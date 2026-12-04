@@ -1,8 +1,8 @@
 // The facts layer of the Python code graph (README.md, "Layout"): each question the rules ask about
 // the code, answered from the program pyright opened over one commit and from the graph's nodes.
 // tool.ts opens the program and builds the facts once per opened repo (pythonFacts); the rules,
-// decorators.ts and fixtures.ts among them, read the code only through PythonFacts, so none of them
-// calls pyright itself. What the facts read once, such as each class of the repo, is kept in the
+// decorators.ts and modules/pytest/fixtures.ts among them, read the code only through
+// PythonFacts, so none of them calls pyright itself. What the facts read once, such as each class of the repo, is kept in the
 // closure pythonFacts makes, so every cache lives as long as one opened program. This file imports
 // the syntax helpers (syntax.ts), the class facts of the override rule (overrides.ts) and the
 // contract's types, never tool.ts or a rule.

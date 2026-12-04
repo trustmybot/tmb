@@ -1,7 +1,7 @@
 // The syntax helpers of Python's type-based resolution: pyright's syntax tree as tool.ts, facts.ts,
-// fixtures.ts and decorators.ts read it, with no question asked of pyright. Each reads a node it is
-// given, and what Python's scoping and binding rules make of it (The Python Language Reference,
-// "Naming and binding"); none knows a repo, a framework or a rule.
+// modules/pytest/fixtures.ts and decorators.ts read it, with no question asked of pyright. Each
+// reads a node it is given, and what Python's scoping and binding rules make of it (The Python
+// Language Reference, "Naming and binding"); none knows a repo, a framework or a rule.
 
 /**
  * The kinds of pyright's syntax tree the module reads, as pyright 1.1.414, the version tmb pins,
@@ -51,7 +51,7 @@ export type ParseNode = { nodeType: number; start: number; length: number; paren
 /** An argument written as a value alone, not unpacked (pyright's `ArgCategory.Simple`). */
 export const SIMPLE_ARGUMENT = 0;
 
-/** The longest a call's text is kept as its name when its callee is no name (index.ts records it so; calledConstruction reads it back). */
+/** The longest a call's text is kept as its name when its callee is no name (index.ts records it so; innerCallOf, in rules/shared.ts, reads it back). */
 export const CALLEE_TEXT_MAX = 80;
 
 /** A node's children, in pyright's tree. */

@@ -1,6 +1,6 @@
-// The fixture module of Python's way B (README.md, "The fixture module"). pytest fills a test's
-// parameter `app` with the fixture named `app`; no type checker knows that, so a call on `app`
-// gets no answer. This module tells pyright each such parameter's type and lets pyright answer:
+// The fixture module of Python's way B (python/README.md, "The fixture module"), what the pytest
+// module (index.ts) reads. pytest fills a test's parameter `app` with the fixture named `app`; no
+// type checker knows that, so a call on `app` gets no answer. This module tells pyright each such parameter's type and lets pyright answer:
 // 1. It finds the fixtures: a def decorated by any decorator whose last dotted name is `fixture`,
 //    named by its `name=` argument, else by the def's name, in the files pytest's `python_files`
 //    discovers (the repo's pytest config, else pytest's defaults) and every `conftest.py`. pytest
@@ -33,15 +33,15 @@
 //    unannotated, annotated `object` and annotated with the override's class: pytest looks a
 //    fixture's own parameters up from the test's scope.
 //    A value pyright types as a class object, not an instance, types nothing: pytest passes the class.
-// 5. It hands tool.ts each consumer's parameter with the fixture its lookup gives (fixtureFacts), so
-//    a call of the parameter whose fixture's every value is one def resolves to it (README.md, "A
-//    called fixture parameter"). A name a `pytest_generate_tests` hook on the lookup path may
+// 5. It hands the called-fixture rule (called-fixture.ts) each consumer's parameter with the
+//    fixture its lookup gives (fixtureFacts), so a call of the parameter whose fixture's every
+//    value is one def resolves to it (python/README.md, "A called fixture parameter"). A name a `pytest_generate_tests` hook on the lookup path may
 //    parametrize gets neither that nor a type (generates).
 // Each rule is pytest's (docs.pytest.org, "How to use fixtures"), never one repo's. The module only
 // changes what pyright reads, in memory; pyright's answer stands, and nothing on disk changes.
 import path from "node:path";
-import type { PythonFacts, QualifiedClass } from "./facts.ts";
-import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, SIMPLE_ARGUMENT } from "./syntax.ts";
+import type { PythonFacts, QualifiedClass } from "../../facts.ts";
+import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, SIMPLE_ARGUMENT } from "../../syntax.ts";
 
 /** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
 const SIMPLE_PARAMETER = 0;

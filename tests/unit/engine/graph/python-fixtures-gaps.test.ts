@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { DEFAULT_DISCOVERY, discovers, matchesPrefixOrGlob, pytestDiscovery } from "../../../../src/engine/graph/languages/python/fixtures.ts";
+import { DEFAULT_DISCOVERY, discovers, matchesPrefixOrGlob, pytestDiscovery } from "../../../../src/engine/graph/languages/python/modules/pytest/fixtures.ts";
 import { pyright } from "../../../../src/engine/graph/languages/python/tool.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";

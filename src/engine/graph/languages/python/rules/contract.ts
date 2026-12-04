@@ -2,8 +2,8 @@
 // gives every rule. A must edge rule reads one call and answers it, or says it is not its call; a
 // may edge rule reads one call and the answer the must edge rules gave, and names its candidates.
 // The tool walks the registry's lists (registry.ts) and names no rule; a rule names no other rule
-// and reaches another rule's answer only through the context.
-import type { CalledFixtures } from "../fixtures.ts";
+// and reaches another rule's answer only through the context. A module's rule (modules/contract.ts)
+// meets the same contracts and holds the module's own reading itself: the context names no module.
 import type { Declaration, PythonFacts, Uri } from "../facts.ts";
 import type { ParseNode } from "../syntax.ts";
 import type { MayEdgeRule as MayEdgeRuleName, ToolAnswer, ToolInput } from "../../contract.ts";
@@ -70,8 +70,6 @@ export type RuleContext = {
   facts: PythonFacts;
   /** The graph's files, nodes and calls, as the tool was given them. */
   input: ToolInput;
-  /** The fixture each pytest fixture parameter is filled from, as the fixture module read it (fixtureFacts). */
-  calledFixtures: CalledFixtures;
   /** The named symbol the call being answered is written in (enclosingNamedDef), by its node; null when it is written in none. */
   callOwner(): number | null;
   /**
@@ -89,5 +87,5 @@ export type RuleContext = {
 };
 
 /** The part of the context the tool gives: the rest is what rules ask of each other, which the registry adds. */
-export type ToolContext = Pick<RuleContext, "facts" | "input" | "calledFixtures" | "callOwner" | "answerAt">;
+export type ToolContext = Pick<RuleContext, "facts" | "input" | "callOwner" | "answerAt">;
 

@@ -8,20 +8,18 @@
 // - unresolved, otherwise: no answer, a declaration that is no node (a parameter, a local, a
 //   function or a class inside another), more than one node, or an answer for another call than the
 //   one asked, such as a callee that is no name.
-// A callee whose declarations are the repo's and no node, a variable, a parameter or an attribute, is
-// then answered from the type pyright gives it at the call (calledValue). A call a rule proves runs one
-// def nested in a function, or one lambda, is a use of the named symbol around it, and its must edge
-// ends there (usedNode; CODE_GRAPH.md, "Granularity").
+// The rules that answer each call, such as a callee answered from the type pyright gives it, live
+// one per file in rules/ and are walked in the order rules/registry.ts gives (README.md, "Layout");
+// this file names none of them.
 // No answer is ever replaced by a guess, and none is corrected (CODE_GRAPH.md, "The tool's answer
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
 // definition follows the stubs and they are one node together; and a construction resolves to the
-// class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
-// gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
-// and the calls of that file are answered from the copy; a file that imports from or subclasses a
-// copied file is answered with the types pyright infers from the copy. A call of a fixture parameter
-// whose fixture's every value is one def of the repo resolves to that def, or to the named symbol
-// around it (calledFixture).
+// class, which is what pyright names. Before any call is asked, each module modules/registry.ts
+// lists, the code for one framework, gives its part (README.md, "The module contract"): in-memory
+// copies of files, from which the calls of those files are answered, a file that imports from or
+// subclasses a copied file with the types pyright infers from the copy; and the rules it adds,
+// which take their places in the rules' lists. This file names no module.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -44,10 +42,10 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixtureFacts, PYTEST_CONFIG_FILES } from "./fixtures.ts";
 import { pythonFacts, STUB_EXTENSION, type Uri } from "./facts.ts";
 import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
-import { type Answered, MAY_EDGE_RULES, type MayEdgeRule, MUST_EDGE_RULES, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
+import { type Answered, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
+import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
@@ -68,7 +66,7 @@ const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonl
  */
 const ENVIRONMENT_MARK = "pyvenv.cfg";
 
-/** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and pytest's config at the repo's top. */
+/** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and the settings files the modules read. */
 export { STUB_EXTENSION };
 const SETTINGS_FILES = new Set(["pyproject.toml", "pyrightconfig.json"]);
 
@@ -386,6 +384,7 @@ function answerCalls(
   input: ToolInput,
   readFrom: (places: readonly string[]) => void,
   machine: Machine,
+  modules: readonly PythonModule[],
 ): ToolAnswer[] | { unavailable: string } {
   const root = path.resolve(repoDir);
   const tops = topEnvironments(root);
@@ -469,10 +468,12 @@ function answerCalls(
     // question reads, where it would read a closed file anew for each.
     for (const [file, text] of input.files) program.setFileOpened(facts.uriOf(file), 1, text);
 
-    // The fixture module gives pyright each pytest fixture parameter's type before any call is asked,
-    // with pytest's discovery settings read from its config among the settings files, and the
-    // fixture each parameter is filled from, for a call of the parameter (calledFixture).
-    const { overlays, called: calledFixtures } = fixtureFacts(input.files, facts, input.configs);
+    // Each module gives its part before any call is asked (modules/contract.ts): the copies of files
+    // pyright then reads, and the rules it adds, which take their places in the rules' lists.
+    const modulePart = moduleContributions(modules, { files: input.files, facts, configs: input.configs });
+    const { overlays } = modulePart;
+    const mustRules = mustEdgeRules(modulePart.mustEdgeRules);
+    const mayRules = mayEdgeRules(modulePart.mayEdgeRules);
 
     /**
      * The names a call written at a name may be recorded by: that name, and the name an import
@@ -520,19 +521,18 @@ function answerCalls(
      */
     const answerByRules = (call: PythonCall): ToolAnswer => {
       let answer: ToolAnswer = UNRESOLVED;
-      for (const rule of MUST_EDGE_RULES) {
+      for (const rule of mustRules) {
         const given = rule.answer(call, answer, ctx);
         if (given === NOT_MINE) continue;
         if (rule.final) return given;
         answer = given;
       }
-      for (const rule of MAY_EDGE_RULES) if (rule.pass === "each call") answer = withMayEdges(answer, rule, rule.candidates(call, answer, ctx, []));
+      for (const rule of mayRules) if (rule.pass === "each call") answer = withMayEdges(answer, rule, rule.candidates(call, answer, ctx, []));
       return answer;
     };
     const ctx = ruleContext({
       facts,
       input,
-      calledFixtures,
       callOwner: () => callOwner,
       // An expression read as if it were called where it is written, by the named symbol it is written in.
       answerAt: (file, uri, name, callee) => {
@@ -555,7 +555,7 @@ function answerCalls(
       const uri = facts.uriOf(call.path);
       const tree = facts.tree(call.path);
       if (tree === undefined) return UNRESOLVED;
-      // In a file the fixture module gives pyright a copy of, the call is where the copy moved it.
+      // In a file a module gives pyright a copy of, the call is where the copy moved it.
       const pos = overlays.get(call.path)?.toOverlay(call.pos) ?? call.pos;
       const name = facts.nodeAt(tree, pos);
       if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
@@ -579,7 +579,7 @@ function answerCalls(
 
     let answers = input.calls.map(answerOf);
     // A may edge rule of the "every call" pass reads every call site with its answer, once all are answered.
-    for (const rule of MAY_EDGE_RULES) {
+    for (const rule of mayRules) {
       if (rule.pass !== "every call") continue;
       const answered: Answered[] = [];
       answers.forEach((answer, index) => {
@@ -597,44 +597,53 @@ function answerCalls(
   }
 }
 
-/** pyright, the type-based tool for Python. */
-export const pyright: LanguageTool = {
-  name: "pyright",
-  // tmb's pinned copy, in its tools folder, installed on ask; never the user's.
-  copy: { library: "pyright", what: "pyright", holds: PYRIGHT_HOLDS, release: PYRIGHT_PIN },
-  reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)) || PYTEST_CONFIG_FILES.has(file),
-  async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
-    const copy = await pyrightAt(found.path);
-    if ("unavailable" in copy) return copy;
-    // The Python on the PATH is asked where its packages are once per open.
-    const asked = new Map<string, ReturnType<typeof askPackagePaths>>();
-    const machine: Machine = {
-      pythonOnPath: () => pythonOn(machinePlaces().searchPath),
-      tracked: gitTracks,
-      askPackagePaths: (program) => {
-        const known = asked.get(program) ?? askPackagePaths(program);
-        asked.set(program, known);
-        return known;
-      },
-    };
-    return {
-      answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, readFrom, machine),
-    };
-  },
-  // The find order gives pyright's copy and its version. What decides the environment besides the
-  // commit: which folders at the top of the repo are environments and whether git tracks each, and,
-  // when no folder decides, the Python on the PATH, so a layer built with none, or with another, is
-  // stale once that changes. Then what the environment read installs, at the places it read.
-  builtWith(repoDir: string, places: readonly string[]): BuiltWith {
-    const root = path.resolve(repoDir);
-    const tops = topEnvironments(root).map((name) => (environmentTracked(path.join(root, name)) ? `${name} (tracked)` : name));
-    // The PATH decides only with no folder at the top and none the config names: places then are
-    // none, or the interpreter it found and the folders it named.
-    const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
-    const onPathNow = pathDecides ? [`python on the PATH: ${pythonOn(machinePlaces().searchPath) ?? "none"}`] : [];
-    return { packages: [`environments: ${tops.join(" ")}`, ...onPathNow, ...places.map(installedAt)].join("\n") };
-  },
-};
+/**
+ * pyright, the type-based tool for Python, with these modules (modules/registry.ts): a test gives
+ * its own; the graph's tool is `pyright`, with the registry's.
+ */
+export function pyrightWith(modules: readonly PythonModule[]): LanguageTool {
+  const moduleConfigs = moduleConfigFiles(modules);
+  return {
+    name: "pyright",
+    // tmb's pinned copy, in its tools folder, installed on ask; never the user's.
+    copy: { library: "pyright", what: "pyright", holds: PYRIGHT_HOLDS, release: PYRIGHT_PIN },
+    reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)) || moduleConfigs.has(file),
+    async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
+      const copy = await pyrightAt(found.path);
+      if ("unavailable" in copy) return copy;
+      // The Python on the PATH is asked where its packages are once per open.
+      const asked = new Map<string, ReturnType<typeof askPackagePaths>>();
+      const machine: Machine = {
+        pythonOnPath: () => pythonOn(machinePlaces().searchPath),
+        tracked: gitTracks,
+        askPackagePaths: (program) => {
+          const known = asked.get(program) ?? askPackagePaths(program);
+          asked.set(program, known);
+          return known;
+        },
+      };
+      return {
+        answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, readFrom, machine, modules),
+      };
+    },
+    // The find order gives pyright's copy and its version. What decides the environment besides the
+    // commit: which folders at the top of the repo are environments and whether git tracks each, and,
+    // when no folder decides, the Python on the PATH, so a layer built with none, or with another, is
+    // stale once that changes. Then what the environment read installs, at the places it read.
+    builtWith(repoDir: string, places: readonly string[]): BuiltWith {
+      const root = path.resolve(repoDir);
+      const tops = topEnvironments(root).map((name) => (environmentTracked(path.join(root, name)) ? `${name} (tracked)` : name));
+      // The PATH decides only with no folder at the top and none the config names: places then are
+      // none, or the interpreter it found and the folders it named.
+      const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
+      const onPathNow = pathDecides ? [`python on the PATH: ${pythonOn(machinePlaces().searchPath) ?? "none"}`] : [];
+      return { packages: [`environments: ${tops.join(" ")}`, ...onPathNow, ...places.map(installedAt)].join("\n") };
+    },
+  };
+}
+
+/** pyright, the type-based tool for Python, with the registry's modules. */
+export const pyright: LanguageTool = pyrightWith(PYTHON_MODULES);
 
 /** What answerCalls reads of the machine beyond the commit and the repo's folder, for choosing and asking the environment. */
 type Machine = { pythonOnPath: () => string | null; tracked: (file: string) => boolean; askPackagePaths: (program: string) => ReturnType<typeof askPackagePaths> };
