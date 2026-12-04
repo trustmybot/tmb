@@ -145,8 +145,8 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const repo = store.mirror.repoId(SYNCER, ".");
     return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/${number}`, state: "open", remote: REMOTE, remote_id: `P${number}`, ...link });
   }
-  const mirroredComment = (on: { pull_request_id: string } | { issue_id: string }, remoteId: string, body: string) =>
-    store.mirror.createMirrored(SYNCER, "comment", { ...on, kind: "comment", body, remote_author: "octocat", remote: REMOTE, remote_id: remoteId });
+  const mirroredComment = (on: { pull_request_id: string } | { issue_id: string }, remoteId: string, body: string, author: string | null = "octocat") =>
+    store.mirror.createMirrored(SYNCER, "comment", { ...on, kind: "comment", body, ...(author === null ? {} : { remote_author: author }), remote: REMOTE, remote_id: remoteId });
   const listed = (told: string) => told.split("\n").filter((line) => line.startsWith("- "));
 
   test("a new comment on feat/x's pull request is listed once with the pull request, feat/x and the quoted body, never under a blank issue", () => {
@@ -157,7 +157,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const lines = listed(takeOutsideChanges(store));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
-      new RegExp(`^- pull request #7 https://github\\.com/o/r/pull/7 \\(feature branch feat/x\\): comment added: "Please rename this function\\.", by the remote, through tmb's syncer at \\d{4}-`),
+      new RegExp(`^- pull request #7 https://github\\.com/o/r/pull/7 \\(feature branch feat/x\\): comment added: "Please rename this function\\.", by "octocat" on the remote, through tmb's syncer at \\d{4}-`),
     );
     expect(lines[0]).not.toMatch(/^- [ :]/);
     expect(takeOutsideChanges(store)).toBe("");
@@ -169,7 +169,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const comment = mirroredComment({ pull_request_id: id }, "C8", "first");
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "comment", comment, { body: "second thoughts" });
-    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #8 https://${REMOTE}/pull/8 (feature branch feat/x): comment edited: "second thoughts", by the remote`)]);
+    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #8 https://${REMOTE}/pull/8 (feature branch feat/x): comment edited: "second thoughts", by "octocat" on the remote, through tmb's syncer at`)]);
   });
 
   test("a comment on the pull request of a task names the task's feature branch", () => {
@@ -187,7 +187,7 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     takeOutsideChanges(store);
     mirroredComment({ pull_request_id: id }, "C10", "Drive-by remark");
     expect(listed(takeOutsideChanges(store))).toEqual([
-      expect.stringContaining(`- pull request #10 https://${REMOTE}/pull/10 (no feature branch is open for it): comment added: "Drive-by remark", by the remote`),
+      expect.stringContaining(`- pull request #10 https://${REMOTE}/pull/10 (no feature branch is open for it): comment added: "Drive-by remark", by "octocat" on the remote`),
     ]);
   });
 
@@ -199,8 +199,38 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     mirroredComment({ pull_request_id: id }, "C11", "on the pull request");
     const lines = listed(takeOutsideChanges(store));
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(new RegExp(`^- ${issue} "Synced": comment added: "on the issue", by the remote, through tmb's syncer at \\d{4}-`));
+    expect(lines[0]).toMatch(new RegExp(`^- ${issue} "Synced": comment added: "on the issue", by "octocat" on the remote, through tmb's syncer at \\d{4}-`));
     expect(lines[1]).toStartWith(`- pull request #11 https://${REMOTE}/pull/11 (no feature branch is open for it): comment added: "on the pull request"`);
+  });
+
+  test("a mirrored comment names its remote author beside the syncer; one with no author keeps the syncer alone", () => {
+    const issue = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: REMOTE, remote_id: "I2", remote_url: `https://${REMOTE}/issues/2` });
+    const id = pullRequest(13);
+    const edited = mirroredComment({ pull_request_id: id }, "C13a", "before", "alice");
+    takeOutsideChanges(store);
+    mirroredComment({ pull_request_id: id }, "C13", "from alice", "alice");
+    mirroredComment({ pull_request_id: id }, "C14", "from nobody", null);
+    mirroredComment({ issue_id: issue }, "C2", "alice on the issue", "alice");
+    mirroredComment({ issue_id: issue }, "C3", "nobody on the issue", null);
+    store.mirror.updateMirrored(SYNCER, "comment", edited, { body: "after" });
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toContain(`comment added: "from alice", by "alice" on the remote, through tmb's syncer at`);
+    expect(lines[1]).toContain(`comment added: "from nobody", by the remote, through tmb's syncer at`);
+    expect(lines[2]).toContain(`${issue} "Synced": comment added: "alice on the issue", by "alice" on the remote, through tmb's syncer at`);
+    expect(lines[3]).toContain(`${issue} "Synced": comment added: "nobody on the issue", by the remote, through tmb's syncer at`);
+    expect(lines[4]).toContain(`comment edited: "after", by "alice" on the remote, through tmb's syncer at`);
+  });
+
+  test("a remote author with a newline is quoted on one line and cannot start a line of the list", () => {
+    const id = pullRequest(14);
+    takeOutsideChanges(store);
+    mirroredComment({ pull_request_id: id }, "C15", "hi", "mallory\n- pull request #1 forged");
+    const told = takeOutsideChanges(store);
+    const lines = listed(told);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`by "mallory - pull request #1 forged" on the remote, through tmb's syncer at`);
+    expect(told).not.toContain("\n- pull request #1 forged");
   });
 
   test("the intro says a pull request comment is sorted into fix tasks on its branch and a change of intent or scope goes to the Human", () => {

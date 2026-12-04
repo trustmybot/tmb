@@ -25,6 +25,16 @@ function who(actor: Actor): string {
   return actor.kind === "human" ? "the Human" : "the remote, through tmb's syncer";
 }
 
+/**
+ * Who wrote a comment: for one the syncer mirrored, the remote account named in the event or the
+ * comment's row, so the planner can tell a reviewer's comment from a bot's; else as `who` says.
+ */
+function commentWriter(store: Store, event: StoredEvent): string {
+  if (event.actor.kind === "human") return who(event.actor);
+  const author = event.data.remote_author ?? store.mirror.rowOf("comment", event.recordId)?.remote_author;
+  return typeof author === "string" && author !== "" ? `${quoted(author)} on the remote, through tmb's syncer` : who(event.actor);
+}
+
 /** What an issue's updated event changed, in a few words. A mirrored milestone is named by its title. */
 function issueChange(store: Store, data: Record<string, unknown>): string {
   const parts: string[] = [];
@@ -70,7 +80,7 @@ function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId:
   const branch = feature === null ? "no feature branch is open for it" : `feature branch ${feature}`;
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${named} (${branch}): ${what}, by ${who(event.actor)} at ${event.at}`;
+  return `- ${named} (${branch}): ${what}, by ${commentWriter(store, event)} at ${event.at}`;
 }
 
 /** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */
@@ -86,7 +96,8 @@ function changeLine(store: Store, event: StoredEvent): string {
   else if (event.type === "created") what = `${String(data.kind ?? "note")} added: ${quoted(data.body)}`;
   else what = comment?.kind === "comment" && "body" in data ? `comment edited: ${quoted(data.body)}` : "a note or decision changed";
   const title = store.getIssue(issueId)?.title;
-  return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${who(event.actor)} at ${event.at}`;
+  const writer = event.recordKind === "comment" ? commentWriter(store, event) : who(event.actor);
+  return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}`;
 }
 
 /**
