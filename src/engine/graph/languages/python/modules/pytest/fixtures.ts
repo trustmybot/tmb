@@ -474,6 +474,9 @@ function lookupModules(file: string): string[] {
   }
 }
 
+/** A mark written as a call in a file, such as `pytest.mark.parametrize(...)`. */
+type Mark = { file: string; node: ParseNode };
+
 /** A def in a module or class body of a test file, before it is known to be a consumer. */
 type Def = { file: string; classes: readonly string[]; fn: ParseNode; fixture: Fixture | null };
 
@@ -481,6 +484,8 @@ type Def = { file: string; classes: readonly string[]; fn: ParseNode; fixture: F
 class FixtureIndex {
   readonly fixtures: Fixture[] = [];
   readonly consumers: Consumer[] = [];
+  /** Each test function pytest collects, with every `parametrize` mark that applies to it (ParametrizedTests). */
+  readonly tests: { file: string; fn: ParseNode; marks: readonly Mark[] }[] = [];
   /** Each scope's fixtures by name: a class of a file, or the file itself. */
   private readonly scopes = new Map<string, Map<string, Fixture>>();
   private readonly classInfo = new Map<string, ClassInfo>();
@@ -741,6 +746,7 @@ class FixtureIndex {
       if (fixture === null) for (const key of order) for (const name of this.classMarks(key)) given.add(name);
     }
     if (fixture === null) for (const name of parametrized(pytestmarks(this.tool.tree(file)!.d.statements as ParseNode[]))) given.add(name);
+    if (fixture === null) this.tests.push({ file, fn, marks: this.testMarks(file, fn, steps) });
     const consumer = { file, source: file, steps, params: fixtureParameters(fn, inClass, given), given, fixture };
     this.consumers.push(consumer);
     if (fixture !== null) this.defScopes.set(fixture.index, consumer);
@@ -805,6 +811,29 @@ class FixtureIndex {
       return false;
     };
     return walk(fixture);
+  }
+
+  /**
+   * The `parametrize` marks that apply to a test function, each with the file it is written in: its
+   * own decorators, each class of the order of each class around it, its decorators and its own
+   * `pytestmark` (since pytest 7.2 a class's marks apply to its subclasses), and its module's
+   * `pytestmark`; a mark two orders share counted once. Whether a mark is pytest's own is not asked
+   * here: the parametrize rule asks it.
+   */
+  private testMarks(file: string, fn: ParseNode, steps: readonly (readonly string[])[]): Mark[] {
+    const marks = new Map<string, Mark>();
+    const add = (where: string, exprs: readonly ParseNode[]): void => {
+      for (const node of exprs) if (node.nodeType === FIXTURE_NODE.Call && lastName(node) === "parametrize") marks.set(`${where}\0${node.start}`, { file: where, node });
+    };
+    add(file, decoratorMarks(fn));
+    for (const order of steps) {
+      for (const key of order) {
+        const info = this.classInfo.get(key)!;
+        add(info.file, [...decoratorMarks(info.node), ...pytestmarks(info.node.d.suite.d.statements as ParseNode[])]);
+      }
+    }
+    add(file, pytestmarks(this.tool.tree(file)!.d.statements as ParseNode[]));
+    return [...marks.values()];
   }
 
   /** The names a class's decorators and its own `pytestmark` parametrize. */
@@ -1293,6 +1322,25 @@ function calledFixtures(index: FixtureIndex, overlays: ReadonlyMap<string, Overl
 }
 
 /**
+ * Each test function pytest collects, by its name's offset in the copy of its file pyright reads,
+ * `${file}\0${offset}` (calledFixtureKey), with each `parametrize` mark that applies to it, by its
+ * file and the offset of the mark's call in that file's copy, for the parametrize rule
+ * (parametrize.ts). A test with no such mark is not listed.
+ */
+export type ParametrizedTests = ReadonlyMap<string, readonly { file: string; offset: number }[]>;
+
+/** The parametrized tests of an index, in the copies' offsets. */
+function parametrizedTests(index: FixtureIndex, overlays: ReadonlyMap<string, Overlay>): ParametrizedTests {
+  const inCopy = (file: string, offset: number): number => overlays.get(file)?.toOverlay(offset) ?? offset;
+  const out = new Map<string, { file: string; offset: number }[]>();
+  for (const { file, fn, marks } of index.tests) {
+    if (marks.length === 0) continue;
+    out.set(calledFixtureKey(file, inCopy(file, (fn.d.name as ParseNode).start)), marks.map((m) => ({ file: m.file, offset: inCopy(m.file, m.node.start) })));
+  }
+  return out;
+}
+
+/**
  * The copies of the repo's test files that give pyright each fixture parameter's type, by file;
  * pyright is left reading them. `configs` are the repo's settings files, pytest's config among
  * them. A file with no fixture parameter pyright could type has none and is read as the commit holds it.
@@ -1302,12 +1350,17 @@ export function fixtureOverlays(files: ReadonlyMap<string, string>, tool: Fixtur
 }
 
 /**
- * The copies fixtureOverlays gives, and each consumer's parameter with the fixture it is filled
- * from (CalledFixtures), in those copies' offsets; pyright is left reading the copies.
+ * The copies fixtureOverlays gives, each consumer's parameter with the fixture it is filled from
+ * (CalledFixtures), and each test's `parametrize` marks (ParametrizedTests), in those copies'
+ * offsets; pyright is left reading the copies.
  */
-export function fixtureFacts(files: ReadonlyMap<string, string>, tool: FixtureTool, configs: ReadonlyMap<string, string> = new Map()): { overlays: ReadonlyMap<string, Overlay>; called: CalledFixtures } {
+export function fixtureFacts(
+  files: ReadonlyMap<string, string>,
+  tool: FixtureTool,
+  configs: ReadonlyMap<string, string> = new Map(),
+): { overlays: ReadonlyMap<string, Overlay>; called: CalledFixtures; parametrized: ParametrizedTests } {
   const index = new FixtureIndex(files, tool, pytestDiscovery(configs));
-  if (index.fixtures.length === 0) return { overlays: new Map(), called: new Map() };
+  if (index.fixtures.length === 0) return { overlays: new Map(), called: new Map(), parametrized: parametrizedTests(index, new Map()) };
   const { types, byDeclaration } = typeFixtures(index, files, tool);
   const independent = independence(index, files, tool, types, byDeclaration);
   // The copies with every typed parameter; an import pyright does not resolve to its class types nothing.
@@ -1319,7 +1372,7 @@ export function fixtureFacts(files: ReadonlyMap<string, string>, tool: FixtureTo
       const named = tool.classAt(imported.file, overlays.get(imported.file)!.tailStart(imported.line) + imported.nameAt, "definition");
       return named === null || named.file !== imported.type.file || named.qualified.join(".") !== imported.type.qualified.join(".");
     });
-    if (failed.length === 0) return { overlays, called: calledFixtures(index, overlays) };
+    if (failed.length === 0) return { overlays, called: calledFixtures(index, overlays), parametrized: parametrizedTests(index, overlays) };
     for (const imported of failed) dropped.add(imported.key);
   }
 }
