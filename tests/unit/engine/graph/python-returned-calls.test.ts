@@ -133,6 +133,10 @@ const FACTORIES = lines(
   "    return built",
   "",
   "",
+  "def make_lambda(n):",
+  "    return lambda x: x + n",
+  "",
+  "",
   "def make_built(n):",
   "    return build(n)",
   "",
@@ -157,6 +161,7 @@ const FACTORIES = lines(
   "",
   "def go():",
   "    make(1)(2)  # nested",
+  "    make_lambda(1)(2)  # lambda",
   "    make_built(1)(2)  # through build",
   "    make_cast(1)(2)  # through cast",
   "    run = make_built(1)",
@@ -351,6 +356,10 @@ describe("what a call of a repo function returns, followed through returned call
     expect(reached(rows, files, "pkg/factories.py", "make(1)", "# nested")).toEqual(["pkg/factories.py:make"]);
     expect(reached(rows, files, "pkg/factories.py", "make_built(1)", "# through build")).toEqual(["pkg/factories.py:build"]);
     expect(reached(rows, files, "pkg/factories.py", "make_cast(1)", "# through cast")).toEqual(["pkg/factories.py:build"]);
+  });
+
+  test("`make(1)(x)` where `make`'s one return is a lambda reaches `make`", () => {
+    expect(reached(rows, files, "pkg/factories.py", "make_lambda(1)", "# lambda")).toEqual(["pkg/factories.py:make_lambda"]);
   });
 
   test("a call of a construction resolves as before", () => {
