@@ -56,12 +56,26 @@ export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.rea
  */
 export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "issue.publish", "extension.install", "extension.remove"];
 
+/**
+ * The waivers: the Human's alone, by the command line after a typed yes, and no role is granted one.
+ * Each has a tool the command line runs, so an agent's call is refused with the command, and its words.
+ */
+const HUMAN_WAIVERS: Readonly<Partial<Record<Permission, string>>> = {
+  "feature.waive": "feature waive <name> --reason <text>",
+  "task.waive": "task waive <id> --reason <text>",
+};
+
+/** True for a permission that is the Human's alone, which no role holds or is granted. */
+function isHumanAlone(permission: Permission): boolean {
+  return FIXED_HUMAN_PERMISSIONS.includes(permission) || Object.hasOwn(HUMAN_WAIVERS, permission);
+}
+
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
 const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"];
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
- * settings, roles, feedback and the waivers. The Human takes these through the dashboard or by
+ * settings, roles and feedback. The Human takes these through the dashboard or by
  * asking the planner; holding one is not a command.
  */
 const SHARED_WITH_PLANNER: readonly Permission[] = [
@@ -73,8 +87,6 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "feature.update",
   "feature.abandon",
   "feature.pr",
-  "feature.waive",
-  "task.waive",
   "settings.set",
   "settings.branching-strategy",
   "team.role_create",
@@ -92,7 +104,7 @@ const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "
 
 /** The permissions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = {
-  [HUMAN_ROLE]: [...FIXED_HUMAN_PERMISSIONS, ...SHARED_WITH_PLANNER],
+  [HUMAN_ROLE]: [...FIXED_HUMAN_PERMISSIONS, "feature.waive", "task.waive", ...SHARED_WITH_PLANNER],
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
@@ -138,12 +150,17 @@ function currentPermissionName(stored: string): string {
   return Object.hasOwn(RENAMED_PERMISSIONS, stored) ? RENAMED_PERMISSIONS[stored]! : stored;
 }
 
-/** The permissions `role` holds in a project: its defaults, plus its grants, minus its revokes; the newest change to a permission wins. */
+/**
+ * The permissions `role` holds in a project: its defaults, plus its grants, minus its revokes; the
+ * newest change to a permission wins. A grant of one of the Human's alone, as one recorded while the
+ * planner still held the waivers, gives nothing.
+ */
 export function effectivePermissions(role: RoleName, changes: readonly RolePermissionChange[]): ReadonlySet<Permission> {
   const permissions = new Set(defaultPermissions(role));
   for (const { role: changed, permission: stored, change } of changes) {
     const permission = currentPermissionName(stored);
     if (changed !== role || !isPermission(permission)) continue;
+    if (role !== HUMAN_ROLE && isHumanAlone(permission)) continue;
     if (change === "grant") permissions.add(permission);
     else permissions.delete(permission);
   }
@@ -168,7 +185,7 @@ export function roleChangeRefusal(role: string, permission: string, change: Role
   if (Object.hasOwn(RENAMED_PERMISSIONS, permission)) return `${permission} is now ${RENAMED_PERMISSIONS[permission]}; give the permission as ${RENAMED_PERMISSIONS[permission]}`;
   if (!isPermission(permission)) return `${JSON.stringify(permission)} is no permission; the permissions are ${Object.keys(PERMISSIONS).join(", ")}`;
   if (role === HUMAN_ROLE) return "the Human's own permissions are not granted or revoked";
-  if ((FIXED_HUMAN_PERMISSIONS as readonly string[]).includes(permission)) return `${permission} is the Human's alone (to ${PERMISSIONS[permission]}), so no role is granted it`;
+  if (isHumanAlone(permission)) return `${permission} is the Human's alone (to ${PERMISSIONS[permission]}), so no role is granted it`;
   if (change === "revoke" && (EVERY_ROLE as readonly string[]).includes(permission)) return `${permission} is what every role may do, so it is not revoked`;
   return null;
 }
@@ -214,5 +231,10 @@ export function requirePermission(actor: Actor, permission: Permission, changes:
   const refusal = consultant && role !== null ? consultantRefusal(role, permission) : null;
   if (refusal !== null) throw new HandlerError("refused", refusal);
   if (mayTake(actor, permission, changes)) return;
-  throw new HandlerError("refused", `${role === null ? "tmb" : named(role)} may not ${PERMISSIONS[permission]} (${permission})`);
+  const refused = `${role === null ? "tmb" : named(role)} may not ${PERMISSIONS[permission]} (${permission})`;
+  const waiver = HUMAN_WAIVERS[permission];
+  if (waiver !== undefined && actor.kind === "agent") {
+    throw new HandlerError("refused", `${refused}: only the Human waives a review, with \`${runningName()} ${waiver}\` on a terminal; report to the Human instead, and give them the reason to waive`);
+  }
+  throw new HandlerError("refused", refused);
 }

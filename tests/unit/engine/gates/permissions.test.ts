@@ -37,7 +37,7 @@ describe("the permission table", () => {
     expect(mayTake(agent("worker"), "task.start")).toBe(false);
     expect(mayTake(agent("reviewer"), "review.record")).toBe(true);
     expect(mayTake(agent("reviewer"), "task.waive")).toBe(false);
-    expect(mayTake(agent("planner"), "task.waive")).toBe(true);
+    expect(mayTake(agent("planner"), "task.waive")).toBe(false);
     expect(mayTake(agent("planner"), "settings.branching-strategy")).toBe(true);
     expect(mayTake(agent("planner"), "review.record")).toBe(false);
   });
@@ -60,8 +60,12 @@ describe("the permission table", () => {
     expect(roleChangeRefusal("planner", "project.freeze", "grant")).toContain("is the Human's alone");
   });
 
-  test("the Human and the planner share what they decide together: issues, feature branches, settings, roles, feedback and the waivers", () => {
-    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.update", "feature.abandon", "feature.pr", "feature.waive", "task.waive", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
+  test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
+    for (const action of ["feature.waive", "task.waive"] as const) {
+      expect(mayTake(HUMAN, action)).toBe(true);
+      expect(mayTake(agent("planner"), action)).toBe(false);
+    }
+    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.update", "feature.abandon", "feature.pr", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
       expect(mayTake(agent("planner"), action)).toBe(true);
@@ -118,7 +122,7 @@ describe("the permission table", () => {
     expect(PERMISSIONS["task.abandon"]).toBe("abandon a task");
     expect(PERMISSIONS["feature.abandon"]).toBe("abandon a feature branch");
     expect(Object.keys(PERMISSIONS)).not.toContain("task.drop");
-    expect(Object.keys(PERMISSIONS)).not.toContain("feature.drop");
+    expect(Object.keys(PERMISSIONS)).not.toContain("feature.abandon");
     expect(OPERATIONS.task_abandon.permission).toBe("task.abandon");
     expect(OPERATIONS.feature_abandon.permission).toBe("feature.abandon");
   });
@@ -138,11 +142,11 @@ describe("the permission table", () => {
 
   test("a refusal names the role, what it may not do and the action", () => {
     try {
-      requirePermission(agent("worker"), "task.waive");
+      requirePermission(agent("worker"), "task.abandon");
       throw new Error("expected a refusal");
     } catch (error) {
       expect(error).toBeInstanceOf(HandlerError);
-      expect((error as HandlerError).message).toBe(`the worker may not ${PERMISSIONS["task.waive"]} (task.waive)`);
+      expect((error as HandlerError).message).toBe(`the worker may not ${PERMISSIONS["task.abandon"]} (task.abandon)`);
     }
   });
 
@@ -187,12 +191,12 @@ describe("a project's grants and revokes", () => {
     expect(store.listRoleChanges()).toHaveLength(1);
   });
 
-  test("revoking the planner's waive refuses its waive through the tool; granting it back restores the default", () => {
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "revoke" }, context());
-    const refused = refusal(() => OPERATIONS.task_waive.run(store, agent("planner"), { id: "01KA0000000000000000000000", reason: "x" }, context()));
-    expect(refused.message).toBe(`the planner may not ${PERMISSIONS["task.waive"]} (task.waive)`);
-    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.waive"]);
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.waive", change: "grant" }, context());
+  test("revoking the planner's task abandon refuses its abandon through the tool; granting it back restores the default", () => {
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.abandon", change: "revoke" }, context());
+    const refused = refusal(() => OPERATIONS.task_abandon.run(store, agent("planner"), { id: "01KA0000000000000000000000", reason: "x" }, context()));
+    expect(refused.message).toBe(`the planner may not ${PERMISSIONS["task.abandon"]} (task.abandon)`);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")?.revoked).toEqual(["task.abandon"]);
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "task.abandon", change: "grant" }, context());
     expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).find((view) => view.role === "planner")).toMatchObject({ granted: [], revoked: [] });
   });
 
@@ -212,7 +216,7 @@ describe("a project's grants and revokes", () => {
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
     expect(change("human", "task.waive", "revoke")).toContain("the Human's own permissions");
     expect(change("worker", "task.anything")).toContain("is no permission");
-    for (const old of ["task.drop", "feature.drop"]) {
+    for (const old of ["task.drop", "feature.abandon"]) {
       const refused = change("worker", old);
       expect(refused).toContain(`"${old}" is no permission; the permissions are `);
       expect(refused).toContain("task.abandon");

@@ -27,7 +27,7 @@ flowchart LR
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
 | `extension.install`, `extension.remove` | Install a project skill or a published extension and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for published extensions (trustmybot/tmb#112) | ✓ | | | |
 | `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
-| `feature.waive`, `task.waive` | Waive a review | ✓ | ✓ on the Human's ask | | |
+| `feature.waive`, `task.waive` | Waive a review, with `tmb feature waive` or `tmb task waive` after a typed yes; an agent's `feature_waive` or `task_waive` is refused, and no role is granted either | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.abandon`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.abandon`, `task.pr`, `code_graph.write` | Start, reopen or abandon a task, open its pull request, the code graph's knowledge | | ✓ | | |
@@ -44,28 +44,30 @@ flowchart LR
 
 ## 2. The Human shares the planner's decisions, and stays out of its agents' work
 
-**The Human and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles, feedback and the waivers. The Human holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** A Human edit there would change work under an agent that does not know of it, so the Human asks the planner instead. Holding an action is not a command: the Human takes these through the dashboard or the chat with the planner, and the command line keeps only the Human's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
+**The Human and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles and feedback. The Human holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** A Human edit there would change work under an agent that does not know of it, so the Human asks the planner instead. Holding an action is not a command: the Human takes these through the dashboard or the chat with the planner, and the command line keeps only the Human's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
 
 ```mermaid
 flowchart LR
-    H["The Human"] -- "issues, feature branches, settings, roles, waivers" --- P["The planner"]
+    H["The Human"] -- "issues, feature branches, settings, roles" --- P["The planner"]
     P -- "tasks, verdicts, the code graph" --- A["Workers, the reviewer, created roles"]
 ```
 
 - **Example 1.** The Human closes an issue on the dashboard. The Human holds the permission, so the close runs and the record names the Human. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
 - **Example 2.** The Human wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
-- **Example 3.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal.
+- **Example 3.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
 - **Edge case.** The Human runs `tmb role grant human task.close`. It is refused: the Human's own permissions are not granted or revoked.
 
 ## 3. The planner takes the Human's steps only when asked
 
-**The planner waives a review or changes a branching strategy already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the preset it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). tmb cannot tell the Human's ask from the planner's own decision, so the rule lives in the planner's prompt. Each waiver needs a reason, and the record names who waived.
+**The planner changes a branching strategy already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the preset it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). tmb cannot tell the Human's ask from the planner's own decision, so that rule lives in the planner's prompt.
 
-- **Example 1.** Human: "That task only fixes a typo, waive its review." The planner waives it, with the Human's words as the reason.
-- **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing.
-- **Edge case.** In an unattended run no one can ask, so the planner never changes a branching strategy already set there ([ENGINE.md](ENGINE.md#unattended-mode)).
+**Only the Human waives a review, and tmb enforces it.** No agent role holds `feature.waive` or `task.waive`, and a project grants neither to one: an agent's `feature_waive` or `task_waive` is refused with the command the Human runs, `tmb feature waive <name> --reason <text>` or `tmb task waive <id> --reason <text>`, which asks for a typed yes on a terminal. Each waiver needs a reason, and the record names the Human. The tools stay listed, because the command line runs them as the Human.
 
-**The cost: review no longer gates the planner itself.** A planner that waives can open a pull request no reviewer passed. The record of who waived, and why, is what the Human has.
+- **Example 1.** Human: "That task only fixes a typo, waive its review." The planner tells the Human to run `tmb task waive <id> --reason "typo fix"`; it does not waive.
+- **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
+- **Edge case.** In an unattended run no one can ask, so the planner never changes a branching strategy already set there ([ENGINE.md](ENGINE.md#unattended-mode)), and no review is waived.
+
+**The cost: none for review.** A pull request opens only after the reviewer passed it or the Human waived it on a terminal; the planner cannot open one no reviewer passed.
 
 ## 4. Roles are data
 
