@@ -83,7 +83,7 @@ Result: the failing-first test is the proof of the fix; no new export framework.
 
 ## Troubleshooting
 
-Error: `task_close` is refused on a failing check
+Error: `` `<command>` exited <code>, so task <id> stays in progress. `` followed by the end of its output
 Cause: a test, the typecheck or the lint fails on the committed work.
 Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again. When the same approach has failed three times, stop and report what you tried.
 

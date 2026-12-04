@@ -22,7 +22,7 @@ The worker calls `task_close` itself.
 Wait for: the task waits in review at its commit; nothing is merged or pushed.
 
 ### Step 3: Start the reviewer
-Start the reviewer with the `review_task=<id>` line `task_close` returned at the head of its prompt.
+Start the reviewer with the `review_task=<id>` line at the head of its prompt: `task_close` returns it, and `task_brief` with the task's id shows it again.
 Wait for: its verdict, recorded with `task_review` at the task's commit.
 With several tasks in review, call `task_list` with state `in_review`: tasks that changed the same files share a `reviewGroup`. Start one reviewer per group, all at once, each with one `review_task=<id>` line per task in its group. Split a group too large to read in one run, and say why; never join two groups in one reviewer, as tmb refuses the verdicts of the second.
 On a pass, judge the design fit against the task's `doc` in `task_brief` before Step 5.

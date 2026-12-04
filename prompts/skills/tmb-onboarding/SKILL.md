@@ -73,8 +73,8 @@ Error: `settings_set` refuses a value
 Cause: the refusal names it.
 Solution: fix that value and call again.
 
-Error: `settings_set` refuses the branching strategy in an unattended run
-Cause: one is already set, and only the Human changes it.
+Error: `the branching strategy is already set, and only the Human changes it: …`
+Cause: `settings_set` changed the branching strategy in an unattended run.
 Solution: leave it; name the one in force in your answer.
 
 Error: `settings_answer` says an answer `is not an answer` or `is not one of the questions settings_questions gave`
@@ -82,7 +82,7 @@ Cause: the answer is not one its card takes, or the cards differ from the ones s
 Solution: ask the Human again with the card's options.
 
 Error: `"workflow" is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, …`
-Cause: the branching strategy is no question.
+Cause: the branching strategy is no question; an answer under `review_mode` gets the same refusal with `"review_mode"`.
 Solution: apply it with `settings_set` (Step 4).
 
 Error: a worker reports a dependency that does not resolve

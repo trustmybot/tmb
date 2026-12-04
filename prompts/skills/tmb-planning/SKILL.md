@@ -1,6 +1,6 @@
 ---
 name: tmb-planning
-description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), for writing a docs task once it is started (use tmb-docs instead), or for a repo on GitHub Flow or trunk-based development, where each task gets its own review and pull request (use tmb-truest instead).
+description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), for writing a docs task once it is started (use tmb-docs instead), or for the review and pull request on GitHub Flow or trunk-based development, where each task gets its own (use tmb-truest instead).
 metadata:
   mcp-server: tmb
 ---
