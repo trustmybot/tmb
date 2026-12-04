@@ -170,7 +170,7 @@ export class Folder {
    * already found, when the caller looked it up some other way than by remote id.
    */
   private put(
-    kind: "issue" | "discussion" | "milestone" | "pull_request",
+    kind: "issue" | "comment" | "milestone" | "pull_request",
     item: RemoteItem,
     next: Record<string, unknown>,
     firstOnly: Record<string, unknown> = {},
@@ -185,8 +185,8 @@ export class Folder {
     const changed = differences(held, next);
     if (Object.keys(changed).length === 0) return;
     // A list does not say who changed an item, only who wrote it, so an update names no account,
-    // unless it closes or merges the item and the batched ask said who did. A discussion has no updated_at of its own, so a comment's edit carries the remote's time.
-    const edited = kind === "discussion" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
+    // unless it closes or merges the item and the batched ask said who did. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
+    const edited = kind === "comment" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
     const closing = "state" in changed && changed.state !== "open";
     const account = closing ? closedBy : null;
     this.store.mirror.updateMirrored(syncerActor(account), kind, held.id, { ...changed, ...edited, remote_updated_at: item.remoteUpdatedAt });
@@ -226,7 +226,7 @@ export class Folder {
   private comment(comment: RemoteComment): void {
     // A comment on a pull request has no issue to sit under yet; one on a line of a change neither.
     // A held comment is found by its own id, so its issue's move does not lose it.
-    const held = comment.on.kind === "issue" && !comment.review ? this.store.mirror.findMirrored("discussion", comment.remoteId) : null;
+    const held = comment.on.kind === "issue" && !comment.review ? this.store.mirror.findMirrored("comment", comment.remoteId) : null;
     // A note or a decision the Human published is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
     if (held !== null && held.kind !== "comment") {
@@ -238,7 +238,7 @@ export class Folder {
       this.count.skipped += 1;
       return;
     }
-    this.put("discussion", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { issue_id: issueId, kind: "comment", remote_author: comment.author });
+    this.put("comment", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { issue_id: issueId, kind: "comment", remote_author: comment.author });
   }
 
   private pullRequest(pullRequest: RemotePullRequest): void {

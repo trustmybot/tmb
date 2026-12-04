@@ -22,7 +22,7 @@ export type ReviewSummary = {
   at: string;
 };
 
-/** A waiver of a feature branch's review; `by` is who waived it: the Human, or the planner on the Human's ask. */
+/** A waiver of a feature branch's review; `by` is who waived it: the Human, as only the Human waives. */
 export type Waiver = { id: string; feature: string; commit: string; reason: string; by: Actor; at: string };
 
 /** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none. */
@@ -89,7 +89,7 @@ export const featureBriefSchema: InputSchema = {
   additionalProperties: false,
 };
 
-// --- review_feature ------------------------------------------------------------------------
+// --- feature_review ------------------------------------------------------------------------
 
 const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 
@@ -140,7 +140,7 @@ export const featurePrSchema: InputSchema = {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "Its title.", pattern: NOT_BLANK },
     body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
-    needed_by: { type: "string", description: "The branch that needs this code now, while a task is open.", pattern: NOT_BLANK },
+    needed_by: { type: "string", description: "The branch that needs this code now, while a task on the feature branch is not done yet.", pattern: NOT_BLANK },
   },
   required: ["feature", "title"],
   additionalProperties: false,

@@ -27,7 +27,7 @@ function prIs(state: "open" | "merged" | "closed") {
 }
 
 describe("a pull request's end moves its feature branch", () => {
-  for (const state of ["open", "pr_open", "ready", "in_review"]) {
+  for (const state of ["open", "pr_open", "approved", "in_review"]) {
     test(`a merged pull request moves a ${state} feature to merged, in one updated event by the syncer`, () => {
       withStore((store) => {
         const id = featureAt(store, state);
@@ -64,7 +64,7 @@ describe("a pull request's end moves its feature branch", () => {
     });
   });
 
-  for (const state of ["merged", "dropped", "closed"]) {
+  for (const state of ["merged", "abandoned", "closed"]) {
     test(`a ${state} feature never moves`, () => {
       withStore((store) => {
         const id = featureAt(store, state);
@@ -126,8 +126,8 @@ describe("a pull request's end moves its feature branch", () => {
       new Folder(store, ".").fold(prIs("merged"), new Map([["P2", { remoteId: "P2", closedBy: "the-merger" }]]));
       const row = store.mirror.findMirrored("pull_request", "P2");
       expect(row).toMatchObject({ task_id: taskId, feature_id: null, state: "merged" });
-      expect(store.getTask(taskId)!.state).toBe("closed");
-      expect(store.history(taskId).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "the-merger" }, data: { state: "closed", cause: "merged", cause_ref: row!.id } });
+      expect(store.getTask(taskId)!.state).toBe("done");
+      expect(store.history(taskId).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "the-merger" }, data: { state: "done", cause: "merged", cause_ref: row!.id } });
       // Folding the merged pull request again writes nothing more on the task.
       const events = store.history(taskId).length;
       new Folder(store, ".").fold(prIs("merged"));
@@ -140,7 +140,7 @@ describe("a pull request's end moves its feature branch", () => {
       const taskId = truestTask(store, URL);
       new Folder(store, ".").fold(prIs("merged"));
       const row = store.mirror.findMirrored("pull_request", "P2");
-      expect(store.history(taskId).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged_unreviewed", cause_ref: row!.id } });
+      expect(store.history(taskId).at(-1)).toMatchObject({ data: { state: "done", cause: "merged_unreviewed", cause_ref: row!.id } });
       const issueId = store.getTask(taskId)!.issueId;
       expect(store.getIssue(issueId)!.state).toBe("closed");
       expect(store.history(issueId).at(-1)).toMatchObject({ actor: { kind: "tmb", source: "syncer" }, data: { state: "closed" } });
@@ -161,9 +161,9 @@ describe("a pull request's end moves its feature branch", () => {
   test("a merge leaves alone a task not in review, and one whose current pull request is another", () => {
     withStore((store) => {
       const reopened = truestTask(store, URL);
-      store.updateTask(PLANNER, reopened, { state: "open", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
+      store.updateTask(PLANNER, reopened, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
       new Folder(store, ".").fold(prIs("merged"));
-      expect(store.getTask(reopened)!.state).toBe("open");
+      expect(store.getTask(reopened)!.state).toBe("in_progress");
     });
     withStore((store) => {
       const taskId = truestTask(store, URL);

@@ -1,4 +1,4 @@
-// The door to the language modules. The graph files beside this folder import it only through
+// The entry point to the language modules. The graph files beside this folder import it only through
 // this file; the files inside it import their siblings directly.
 export {
   type Bound,

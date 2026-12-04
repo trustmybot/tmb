@@ -8,7 +8,7 @@ export const OUTSIDE_CHANGES_HEADING = "## Issues changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
 /** The record kinds the planner is told of: an issue, and its notes and decisions. */
-const TOLD_KINDS: readonly RecordKind[] = ["issue", "discussion"];
+const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment"];
 const TEXT_MAX = 80;
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
@@ -46,12 +46,12 @@ function issueChange(store: Store, data: Record<string, unknown>): string {
 function changeLine(store: Store, event: StoredEvent): string {
   const { data } = event;
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
-  const discussion = event.recordKind === "discussion" && event.type !== "created" ? store.mirror.rowOf("discussion", event.recordId) : null;
-  const issueId = event.recordKind === "discussion" ? String(data.issue_id ?? discussion?.issue_id ?? "") : event.recordId;
+  const comment = event.recordKind === "comment" && event.type !== "created" ? store.mirror.rowOf("comment", event.recordId) : null;
+  const issueId = event.recordKind === "comment" ? String(data.issue_id ?? comment?.issue_id ?? "") : event.recordId;
   let what: string;
   if (event.recordKind === "issue") what = event.type === "created" ? "recorded" : issueChange(store, data);
   else if (event.type === "created") what = `${String(data.kind ?? "note")} added: ${quoted(data.body)}`;
-  else what = discussion?.kind === "comment" && "body" in data ? `comment edited: ${quoted(data.body)}` : "a note or decision changed";
+  else what = comment?.kind === "comment" && "body" in data ? `comment edited: ${quoted(data.body)}` : "a note or decision changed";
   const title = store.getIssue(issueId)?.title;
   return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${who(event.actor)} at ${event.at}`;
 }

@@ -14,7 +14,8 @@ export type ContractEvent =
   /** An agent start that failed after tmb allowed it, so no agent runs (trustmybot/tmb#285). */
   | { type: "agent-start-failed"; role: string; prompt: string }
   | { type: "after-agent-stop"; role: string }
-  | { type: "worker-in-folder"; task: string; folder: string };
+  /** A worker naming its task from its folder: with `closing`, the call closes the task, else it reads the brief. */
+  | { type: "worker-in-folder"; task: string; folder: string; closing?: boolean };
 
 /** One hook run as the host would run it: a shell command from the host's config, its stdin, and the variables the host sets. */
 export type HookCall = { command: string; input: string; env?: Record<string, string> };

@@ -113,8 +113,8 @@ describe("task_list's review queue", () => {
     };
     const service = new TaskService(store, HUMAN, context(), counting);
     service.list({});
-    service.list({ state: "open" });
-    service.list({ state: "closed" });
+    service.list({ state: "in_progress" });
+    service.list({ state: "done" });
     expect(diffs).toEqual([]);
     expect(service.list({ state: "in_review" })[0]).toMatchObject({ changedFiles: ["a.txt"], reviewGroup: 1 });
     service.list({ state: "all" });
@@ -182,7 +182,7 @@ describe("a group review", () => {
     expect(run).toMatchObject({ taskId: a.id });
 
     taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "fail", blocking: ["broken"] }, context());
-    expect(store.getTask(a.id)!.state).toBe("open");
+    expect(store.getTask(a.id)!.state).toBe("in_progress");
     taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context());
     expect(store.listTaskReviews(b.id).map((review) => review.runId)).toEqual([run!.id]);
   });
@@ -194,7 +194,7 @@ describe("a group review", () => {
     expect(() => taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).toThrow(/names a task in its review group/);
   });
 
-  test("one review_task line, even repeated, still names its task", async () => {
+  test("one task_review line, even repeated, still names its task", async () => {
     const a = await inReview(["a.txt"]);
     reviewerStart(`review_task=${a.id}\nAgain: review_task=${a.id}`);
     expect(store.openRuns("reviewer")[0]).toMatchObject({ taskId: a.id, featureId: null });

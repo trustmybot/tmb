@@ -12,7 +12,7 @@ import { runGit, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Run, Store, Task, TaskMove } from "../../record/index.ts";
-import { CLOSED, endReadyLine, IN_REVIEW, localMergeCommand, OPEN, type OperationContext, READY, TRUEST } from "./common.ts";
+import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { HandlerError } from "../errors.ts";
@@ -70,7 +70,7 @@ export class TruestService {
     const findings = await closeFindings(store, task, head, repo.dir, context.projectDir);
     const baseCommit = movedBase(task, head, repo.dir, repo.baseBranch);
     store.transaction(() => {
-      if (requireTask(store, task.id).state !== OPEN) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);
+      if (requireTask(store, task.id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);
       requireHeadAt(worktree, head);
       store.updateTask(actor, task.id, { state: IN_REVIEW, move: { cause: "checks_passed", causeRef: runs[0]!.id }, commitSha: head, ...(baseCommit === null ? {} : { baseCommit }) });
       endTaskRuns(store, actor, task.id, FINISHED);
@@ -82,7 +82,7 @@ export class TruestService {
 
   review(input: unknown): TaskReviewResult {
     const { store, actor } = this;
-    const given = validateInput<TaskReviewInput>("review_task", taskReviewSchema, input);
+    const given = validateInput<TaskReviewInput>("task_review", taskReviewSchema, input);
     // The permission table lets only the reviewer, an agent, record a review.
     if (actor.kind !== "agent") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} task waive <id> --reason <text>\``);
@@ -107,7 +107,7 @@ export class TruestService {
     // The reviewer edits nothing (trustmybot/tmb#303): the task's worktree is clean and at the commit reviewed.
     // With the worktree gone, the repo's folder, where the reviewer runs, must be clean; it holds another branch.
     const ownFiles = this.context.hostOwnFiles?.(this.context.projectDir);
-    if (worktreeReady({ ...task, state: OPEN })) requireUntouchedReview(task.worktree!, task.commitSha!, ownFiles);
+    if (worktreeReady({ ...task, state: IN_PROGRESS })) requireUntouchedReview(task.worktree!, task.commitSha!, ownFiles);
     else requireUntouchedReview(dir, null, ownFiles);
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those,
@@ -123,7 +123,7 @@ export class TruestService {
     const reviewId = store.transaction(() => {
       const id = store.appendReview(actor, { taskId: task.id, verdict: given.verdict, findings, commitSha: task.commitSha!, runId: run.id });
       // A fail sends the work back: the task reopens in the same worktree for its worker.
-      if (given.verdict === "fail") store.updateTask(actor, task.id, { state: OPEN, move: { cause: "review_failed", causeRef: id } });
+      if (given.verdict === "fail") store.updateTask(actor, task.id, { state: IN_PROGRESS, move: { cause: "review_failed", causeRef: id } });
       return id;
     });
     const review = summaryOf(store.listTaskReviews(task.id).find((each) => each.id === reviewId)!);
@@ -132,9 +132,9 @@ export class TruestService {
     const next = covered
       ? hasOrigin(dir)
         ? `the pull request may open: the planner calls task_pr for task ${task.id}`
-        : `the repository has no remote, so no pull request opens: the planner calls task_pr for task ${task.id}, which records it ready for the Human to merge locally`
+        : `the repository has no remote, so no pull request opens: the planner calls task_pr for task ${task.id}, which records it approved for the Human to merge locally`
       : `task ${task.id} is open again: the planner starts a worker on it with the task_id=${task.id} line to rework each blocking finding, and its close sends it back to review`;
-    return { review, task: task.id, state: covered ? IN_REVIEW : OPEN, covered, next, mark };
+    return { review, task: task.id, state: covered ? IN_REVIEW : IN_PROGRESS, covered, next, mark };
   }
 
   /**
@@ -181,14 +181,14 @@ export class TruestService {
     requireNotFrozen(store, "task_pr");
     // A ready task (a repo with no remote) may ask again: for the merge command, or for its pull request once a remote was added.
     const asked = requireTask(store, given.id);
-    const wasReady = asked.state === READY && asked.reviewMode === TRUEST;
+    const wasReady = asked.state === APPROVED && asked.reviewMode === TRUEST;
     let task = wasReady ? asked : this.requireInReview(given.id, "its pull request does not open");
     const repo = repoOfRow(store, this.context.projectDir, task);
     const dir = repo.dir;
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
     if (wasReady && task.branch === null) throw new HandlerError("refused", `task ${task.id} has no branch, so tmb has nothing to bring onto the base branch`);
-    if (!wasReady && (!worktreeReady({ ...task, state: OPEN }) || task.branch === null)) {
+    if (!wasReady && (!worktreeReady({ ...task, state: IN_PROGRESS }) || task.branch === null)) {
       throw new HandlerError("refused", `task ${task.id}'s worktree ${task.worktree ?? "(none)"} is missing, so tmb cannot bring it onto the base branch`);
     }
     const review = truestReviewOf(store, task);
@@ -248,7 +248,7 @@ export class TruestService {
       throw new HandlerError("refused", `task ${id} was started on a feature branch, so it is reviewed with its feature branch, not on its own`);
     }
     if (task.state !== IN_REVIEW) {
-      const why = task.state === OPEN ? "its work is not closed yet: task_close runs its checks first" : `it is ${task.state}`;
+      const why = task.state === IN_PROGRESS ? "its work is not closed yet: task_close runs its checks first" : `it is ${task.state}`;
       throw new HandlerError("refused", `task ${id} is not in review, so ${doing}: ${why}`);
     }
     return task;
@@ -256,7 +256,7 @@ export class TruestService {
 
   /** Reopens the task for its worker, with the move's cause, and refuses with `why`, saying so. */
   private reopenAndRefuse(task: Task, why: string, move: TaskMove): never {
-    this.store.updateTask(this.actor, task.id, { state: OPEN, move });
+    this.store.updateTask(this.actor, task.id, { state: IN_PROGRESS, move });
     throw new HandlerError("refused", `${why}\nTask ${task.id} is open again for its worker; its close sends it back to review.`);
   }
 
@@ -287,7 +287,7 @@ export class TruestService {
     if (rebased === tip) {
       // Nothing is left to bring: the task is done without a pull request, and its files are free again.
       undo();
-      store.updateTask(actor, task.id, { state: CLOSED, move: { cause: "base_holds_change", causeRef: tip } });
+      store.updateTask(actor, task.id, { state: DONE, move: { cause: "base_holds_change", causeRef: tip } });
       // The change is on the base branch, so the task's issue may be done (trustmybot/tmb#438).
       void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], context.remoteIssues);
       const kept = removeTaskCheckout(dir, worktree, null).problems.map((problem) => ` Not cleaned up: ${problem}.`).join("");
@@ -367,7 +367,7 @@ export class TruestService {
     const task = requireTask(store, given.id);
     const coveredBy = truestReviewOf(store, task).coveredBy;
     if (coveredBy === null) throw new HandlerError("refused", `task ${task.id} at ${commit} is no longer covered by a pass or a waiver; review it again`);
-    store.updateTask(actor, task.id, { state: READY, move: { cause: "passed_no_remote", causeRef: coveringRecordOf(store, task) }, pushResult: "skipped", pushDetail: `the repository has no remote named ${ORIGIN}` });
+    store.updateTask(actor, task.id, { state: APPROVED, move: { cause: "passed_no_remote", causeRef: coveringRecordOf(store, task) }, pushResult: "skipped", pushDetail: `the repository has no remote named ${ORIGIN}` });
     const cleanup = removeTaskCheckout(dir, task.worktree!, null);
     return {
       task: task.id,

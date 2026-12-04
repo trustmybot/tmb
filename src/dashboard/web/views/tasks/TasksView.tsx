@@ -10,8 +10,8 @@ const SORTS: Record<string, ListSort> = {
 };
 
 const TABS: ListTab[] = [
-  { key: 'open', label: 'Open', icon: TasklistIcon, filter: (r) => r['state'] !== 'closed' },
-  { key: 'closed', label: 'Closed', icon: CheckIcon, filter: (r) => r['state'] === 'closed' },
+  { key: 'open', label: 'Open', icon: TasklistIcon, filter: (r) => r['state'] !== 'done' },
+  { key: 'done', label: 'Done', icon: CheckIcon, filter: (r) => r['state'] === 'done' },
 ];
 
 const matches = (task: Row, needle: string) =>
@@ -116,7 +116,7 @@ export function TaskList({ rows, params }: { rows: Row[]; params: URLSearchParam
       matches={matches}
       renderRow={(r) => <TaskRow task={r} />}
       chips={chips}
-      tab={params.get('state') === 'closed' ? 'closed' : 'open'}
+      tab={params.get('state') === 'done' ? 'done' : 'open'}
       path="tasks"
       noun={['task', 'tasks', 'Tasks']}
       emptyIcon={TasklistIcon}

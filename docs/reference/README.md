@@ -55,9 +55,9 @@ The examples on this page say `tmb`; use the name of the program you installed.
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
 
 - **A look at session start,** at most once an hour. A newer build is downloaded in the background and checked against the published checksums. `tmb update`, or the end of any session, installs it at once. With no network tmb runs the version it has.
-- **A running session keeps its build** until its next tool call with no task open in the project. It then moves by itself and says so in one line; the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
+- **A running session keeps its build** until its next tool call with none of its own tasks in progress. While other sessions' tasks are in progress, it moves only to a build that keeps the record's schema, so their tasks never meet a reshaped record ([1_INSTALL.md](../flows/1_INSTALL.md#a-running-session-keeps-its-build)). It then moves by itself and says so in one line; the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
-- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start with no task open, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
+- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start with no task in progress, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
 - **`TMB_NO_UPDATE=1` turns updates off.** A tmb run from source never updates itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
@@ -82,8 +82,8 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
-| `tmb role list` | Lists each role's actions in this project. A role the project changed is marked, a granted action with `+` and a revoked one with `-` ([Roles and their actions](#roles-and-their-actions)). | None |
-| `tmb role grant <role> <action>`, `tmb role revoke <role> <action>` | Lets a role take an action, or takes one away ([Roles and their actions](#roles-and-their-actions)). | Yes, a typed yes |
+| `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
+| `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project and published skills installed, each with its source and the roles it is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
@@ -192,7 +192,7 @@ Once the project is set up:
 
 - tmb records each subagent start and subagent end that the hooks report.
 - tmb refuses subagent starts, saying why, while it cannot read the record or the record was made by a newer tmb. A record file that is there but empty counts as one it cannot read.
-- tmb lets a worker start only when its start prompt names an open task as `task_id=<id>` and that task's worktree exists. It records the worker's run from its start to its end.
+- tmb lets a worker start only when its start prompt names a task in progress as `task_id=<id>` and that task's worktree exists. It records the worker's run from its start to its end.
 - When tmb allows an action it says nothing, so Claude Code still asks you for permission as it would without tmb.
 
 ## Unattended runs
@@ -254,9 +254,11 @@ For more information, try 'tmb --help'.
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
-| Worktrees and branches of closed and dropped tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
+| Worktrees and branches of closed and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
+| For a repo that follows Feature branch with a GitHub origin, the guards only GitHub can enforce on its base, read from branch protection and the rulesets: a pull request with an approval or the `tmb/review` status check, so nothing merges by hand; `tmb/review` required, so a push made with `--no-verify` cannot merge without tmb's pass; and no direct push. With gh missing or signed out, GitHub offline, or an answer of 403 or 404, it says it could not check and why | Shown only: each finding names the setting to turn on in GitHub's Settings > Branches or Rulesets. tmb never changes it, and a missing guard is a warning, never a failure |
+| For a repo that follows Feature branch, each feature branch open, its pull request open or approved, that has no code graph area, by name | Shown only: reopening the branch with `feature_start`, or the next `feature_start`, gives it an area. The branch keeps working meanwhile, and the finding is a warning, never a failure |
 | Other records in a folder above the project or below it | Shown only |
 | Work that went around tmb: since the record was made, the commits on each base branch that are not the record's own, as a count, a share and the newest one's date, and pull requests merged with no task where `gh` is signed in. A commit is the record's own when it, or a branch it merged, is a task's commit or a feature branch's, or it names a pull request the record opened. With no GitHub to ask it counts with git alone and says so; it reads at most 5000 commits per repo and says when it stopped | Shown only: a push typed by hand stays allowed |
 | Ended runs that carry no cost, as a count and a share | Shown only |
@@ -313,8 +315,8 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
 | `tmb config` | Show the project's settings: host, base branch, branching strategy, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
-| `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. A `ready` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
-| `tmb task list [--state open\|in_review\|ready\|closed\|dropped\|all]` | List the open tasks, or those in review, the ready ones (waiting for the Human's local merge in a repo with no remote), the closed ones, each with the commit it closed at, the dropped ones, or all |
+| `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. An `approved` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
+| `tmb task list [--state in_progress\|in_review\|approved\|failed\|done\|abandoned\|all]` | List the tasks in progress, or those in review, the approved ones (waiting for the Human's local merge in a repo with no remote), the failed ones, the done ones, each with the commit it closed at, the abandoned ones, or all |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
@@ -333,8 +335,8 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 |---|---|
 | `--area <name>` | On `find` and `scope`: stay inside one area and the areas nested in it. An unknown area is refused with the list of areas |
 | `--skip-area <name>` | On `find` and `scope`: leave an area out, such as `tests`. It can be repeated |
-| `--task <id>` | Read as that open task sees the code; a closed task's id reads its feature branch |
-| `--feature <name>` | Read a feature branch at its tip, with the work already folded into it. Refused together with `--task` |
+| `--task <id>` | Read as that task in progress sees the code; a done task's id reads its feature branch |
+| `--feature <name>` | Read a feature branch at its tip, with the work already merged into it. Refused together with `--task` |
 | `--repo <name>` | In a workspace of several repos: the repo whose graph to read. Left out, it is the repo whose folder the command runs in; in the workspace folder itself a lookup that names none is refused with the list of repos. A task or a feature branch reads its own repo |
 
 `symbol` (the `code_graph_symbol` tool) lists, apart from the proven callers and calls, the may edges into and out of the symbol: `mayCallers` and `mayCallees`, shown as "may be called by" and "may call", each row labelled "may, 1 of N" with the rule that made it ([Edges on proof](../architecture/CODE_GRAPH.md#edges-on-proof)).
@@ -343,20 +345,20 @@ With neither `--task` nor `--feature`, `scope` reads the repo's only open featur
 
 ### Closing a task
 
-A task's close goes through these steps, whoever closes it, and a refusal at any of them leaves the task open, the feature branch where it was and the worktree as it was. The design is in [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
+A task's close goes through these steps, whoever closes it, and a refusal at any of them leaves the task in progress, the feature branch where it was and the worktree as it was. The design is in [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
 
 | Step | Refused when | tmb says |
 |---|---|---|
 | The commit | The worktree has uncommitted changes, or no commit past the point it was cut from | |
 | The checks: the project's, then the task's own, one after another in the worktree, 10 minutes each | A check fails, or the task has no checks at all | The command, and the end of its output |
-| The fold: the feature branch moves to the task's commit. If another task folded in first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
+| The fast-forward merge: the feature branch moves to the task's commit. If another task was merged first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
 | The push of the feature branch to `origin`, never forced | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because there is no `origin` |
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
-- The closed task records its kind, the review unit it was started under and the commit it folded.
+- The done task records its kind, the review unit it was started under and the commit it merged.
 
-What tmb does with a closed task's worktree depends on what is left in it:
+What tmb does with a done task's worktree depends on what is left in it:
 
 | Left in the worktree | tmb |
 |---|---|
@@ -367,13 +369,13 @@ What tmb does with a closed task's worktree depends on what is left in it:
 | A lock set by the host | Keeps both, and the close says so. |
 
 - A file nobody ignored may be work that was not committed, so tmb never deletes it by itself.
-- tmb tries a kept worktree again when the planner's session starts with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
+- tmb tries a kept worktree again when the planner's session starts with no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back). It goes once its files are gone or ignored, or the lock is lifted.
 - The main folder is never removed.
 - Where a task opens its own pull request (GitHub Flow, trunk-based), the worktree follows the same rules and the branch is kept for the pull request.
 
 **A failed task.** `task_close` with `failed` set to `environment_broken` or `spec_contradictory`, and `detail`, marks the task failed instead of closing it. No step above runs, and the worktree stays. The worker marks its own task; the planner any.
 
-**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or open, and `note`, moves it to open on its branch, or keeps an open task open, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
+**Reopening a task.** `task_start` with `reopen` set to a task in review, failed or in progress, and `note`, moves it to `in_progress` on its branch, or keeps a task in progress there, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
 
 ### What a docs task may change
 
@@ -407,36 +409,36 @@ It removes only what `tmb init` added:
 
 It keeps the record in `.tmb/`, because that is your data. It does not remove the `.gitignore` lines. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
 
-**`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the trajectory of every issue, task and review goes with it. If the removal fails, the record is kept.
+**`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 
 **Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
 
 ## Tools
 
-The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [actions](#roles-and-their-actions).
+The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [permissions](#roles-and-their-permissions).
 
-**A subagent role is offered only the tools its actions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `review_feature`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
-- A tool whose action depends on its input, such as `settings_set`, stays listed when the role holds any action it can need.
+**A subagent role is offered only the tools its permissions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `feature_review`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+- A tool whose permission depends on its input, such as `settings_set`, stays listed when the role holds any permission it can need.
 - A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
 
 **Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
-- A tool that only reads still takes its object's prefix: `trajectory_runs` lists runs and changes nothing.
+- A tool that only reads still takes its object's prefix: `run_list` lists runs and changes nothing.
 - Whether a tool reaches GitHub is not in its name, because a setting such as remote issue tracking can change it. Each tool's MCP annotations say it instead: `openWorldHint` for a tool that may reach GitHub, `readOnlyHint` for one that only reads.
 
 | Prefix | Tools |
 |---|---|
 | `issue_` | `issue_create`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
-| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_drop`, `feature_waive`, `feature_pr` |
-| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_drop`, `task_waive`, `task_pr`, `task_history` |
-| `review_` | `review_feature`, `review_task` |
-| `trajectory_` | `trajectory_runs` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_waive`, `task_pr`, `task_history` |
+| `review_` | `feature_review`, `task_review` |
+| `trajectory_` | `run_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
-| `team_` | `team_roles`, `team_role_create`, `team_role_change`, `team_role_delete` |
-| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_miss`, `code_graph_areas`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concepts`, `code_graph_concept_set` |
+| `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
@@ -447,21 +449,21 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied).
 
-**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `review_feature` and `review_task`; `run_list` is `trajectory_runs`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_roles`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `feature_review` and `task_review`; `run_list` is `run_list`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 
 Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 
-## Roles and their actions
+## Roles and their permissions
 
-Each role takes the actions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.drop` lets the worker drop its own task; `tmb role revoke planner task.waive` takes waiving away from the planner. Each change is recorded with who made it.
+Each role holds the permissions in tmb's [permission table](../architecture/PERMISSIONS.md), changed by your grants and revokes. `tmb role grant worker task.abandon` lets the worker abandon its own task; `tmb role revoke worker task.abandon` takes it back. Waiving is never granted to a role: only you waive. Each change is recorded with who made it.
 
-- The planner creates and deletes the project's own roles. A role with no actions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
-- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own actions; an action tmb does not have.
-- The planner makes these changes too, through its tool, but never grants its own role an action, nor one it does not hold. Those are yours, with `tmb role grant`.
+- The planner creates and deletes the project's own roles. A role with no permissions granted holds only reading the record and the code graph, and a grant to a role that does not exist is refused.
+- Refused: granting `tmb.uninstall`, `project.remove`, `project.purge`, `project.freeze`, `issue.publish`, `extension.install` or `extension.remove`, which stay yours; revoking reading; changing your own permissions; a permission tmb does not have.
+- The planner makes these changes too, through its tool, but never grants its own role a permission, nor one it does not hold. Those are yours, with `tmb role grant`.
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may also waive and change the branching strategy through tmb's tools, when you ask it to; the record names who waived. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may change the branching strategy through tmb's tools when you ask it to, but it never waives: tmb refuses an agent's waiver. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.

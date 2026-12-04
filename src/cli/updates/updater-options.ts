@@ -58,14 +58,32 @@ export function updaterOptions(version: string, compiled: boolean, env: NodeJS.P
  */
 const installedVersions = new Map<string, { stamp: string; version: string | null }>();
 export function installedVersionOf(file: string): string | null {
+  return askInstalled(installedVersions, file, ["--version"], (stdout) => stdout.trim().split(/\s+/)[1] ?? null);
+}
+
+/** The probe that prints a build's record schema version and opens no record (src/cli/commands/mcp.ts). */
+export const SCHEMA_PROBE = ["mcp", "--schema-version"];
+
+/**
+ * The record schema version of the tmb installed at `file`, read without starting its engine or
+ * opening a record; null when it cannot say, as a build older than the probe cannot. Asked again
+ * only when the file changes.
+ */
+const installedSchemas = new Map<string, { stamp: string; version: number | null }>();
+export function installedSchemaOf(file: string): number | null {
+  return askInstalled(installedSchemas, file, SCHEMA_PROBE, (stdout) => (/^\d+$/.test(stdout.trim()) ? Number(stdout.trim()) : null));
+}
+
+/** Runs the installed tmb at `file` with `args` and reads its answer, kept in `cache` until the file changes; null when it fails. */
+function askInstalled<T>(cache: Map<string, { stamp: string; version: T | null }>, file: string, args: string[], read: (stdout: string) => T | null): T | null {
   const stat = statSync(file, { throwIfNoEntry: false });
   if (!stat) return null;
   const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
-  const known = installedVersions.get(file);
+  const known = cache.get(file);
   if (known && known.stamp === stamp) return known.version;
   // Asked as a handed-over call, so the installed tmb answers for itself and hands nothing over.
-  const result = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
-  const version = result.status === 0 ? (result.stdout.trim().split(/\s+/)[1] ?? null) : null;
-  installedVersions.set(file, { stamp, version });
+  const result = spawnSync(file, args, { encoding: "utf8", timeout: 30_000, env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
+  const version = result.status === 0 ? read(result.stdout) : null;
+  cache.set(file, { stamp, version });
   return version;
 }

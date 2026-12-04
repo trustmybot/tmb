@@ -76,7 +76,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
         old.query("UPDATE runs SET ended_at = ?, outcome = 'stopped' WHERE id = ?").run(at(n + 1), id);
       }
     }
-    const oldDiscussions = old.query("SELECT * FROM discussions ORDER BY id").all() as Record<string, unknown>[];
+    const oldComments = old.query("SELECT * FROM discussions ORDER BY id").all() as Record<string, unknown>[];
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
     const oldEvents = old.query("SELECT * FROM events ORDER BY id").all();
     const oldSearch = old.query("SELECT * FROM search ORDER BY record_id").all();
@@ -87,19 +87,20 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 30 });
-      expect(db.query("SELECT * FROM discussions ORDER BY id").all()).toEqual(oldDiscussions.map((row) => ({ ...row, pull_request_id: null })));
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
+      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written, and the search index kept its rows.
       expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
-      expect(db.query("SELECT * FROM search ORDER BY record_id").all()).toEqual(oldSearch);
+      // Version 32 names a discussion's search rows a comment.
+      expect(db.query("SELECT * FROM search ORDER BY record_id").all()).toEqual((oldSearch as { record_kind: string }[]).map((row) => (row.record_kind === "discussion" ? { ...row, record_kind: "comment" } : row)));
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       // Every index the table had is kept, and the pull request's one is new.
-      const indexes = (db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'discussions' AND sql IS NOT NULL ORDER BY name").all() as { name: string }[]).map((row) => row.name);
-      expect(indexes).toEqual([...oldIndexes.map((row) => row.name), "idx_discussions_pull_request"].sort());
+      const indexes = (db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'comments' AND sql IS NOT NULL ORDER BY name").all() as { name: string }[]).map((row) => row.name);
+      expect(indexes).toEqual([...oldIndexes.map((row) => row.name.replace("idx_discussions_", "idx_comments_")), "idx_comments_pull_request"].sort());
     });
     // Readers keep their old answers, with pullRequestId null.
-    expect(s.listDiscussions(issueId).map((discussion) => [discussion.kind, discussion.issueId, discussion.pullRequestId])).toEqual([
+    expect(s.listComments(issueId).map((comment) => [comment.kind, comment.issueId, comment.pullRequestId])).toEqual([
       ["note", issueId, null],
       ["decision", issueId, null],
     ]);
@@ -116,7 +117,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     const db = new Database(dbPath);
     try {
       const insert = (issue: string | null, pullRequest: string | null) =>
-        db.query("INSERT INTO discussions (id, issue_id, pull_request_id, kind, body, created_by, created_at) VALUES (?, ?, ?, 'note', 'b', '{}', 'now')").run(newId(), issue, pullRequest);
+        db.query("INSERT INTO comments (id, issue_id, pull_request_id, kind, body, created_by, created_at) VALUES (?, ?, ?, 'note', 'b', '{}', 'now')").run(newId(), issue, pullRequest);
       expect(() => insert(null, null)).toThrow(/CHECK/);
       expect(() => insert(issueId, pullRequestId)).toThrow(/CHECK/);
     } finally {
@@ -125,54 +126,54 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
   });
 });
 
-describe("a pull request's discussion (trustmybot/tmb#411)", () => {
-  test("a note or a decision is written on a pull request and listed oldest first; an issue's discussions read as before plus pullRequestId null", () => {
+describe("a pull request's comment (trustmybot/tmb#411)", () => {
+  test("a note or a decision is written on a pull request and listed oldest first; an issue's comments read as before plus pullRequestId null", () => {
     const { s, issueId, pullRequestId } = withPullRequest();
-    const onIssue = s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "on the issue" });
-    const first = s.appendDiscussion(PLANNER, { pullRequestId, kind: "note", body: "first on the pull request" });
-    const second = s.appendDiscussion(HUMAN, { pullRequestId, kind: "decision", body: "merge after the review" });
-    expect(s.listPullRequestDiscussions(pullRequestId)).toEqual([
+    const onIssue = s.appendComment(PLANNER, { issueId, kind: "note", body: "on the issue" });
+    const first = s.appendComment(PLANNER, { pullRequestId, kind: "note", body: "first on the pull request" });
+    const second = s.appendComment(HUMAN, { pullRequestId, kind: "decision", body: "merge after the review" });
+    expect(s.listPullRequestComments(pullRequestId)).toEqual([
       { id: first, issueId: null, pullRequestId, kind: "note", body: "first on the pull request", remoteAuthor: null, createdBy: PLANNER, createdAt: expect.any(String) },
       { id: second, issueId: null, pullRequestId, kind: "decision", body: "merge after the review", remoteAuthor: null, createdBy: HUMAN, createdAt: expect.any(String) },
     ]);
-    expect(s.listDiscussions(issueId)).toEqual([
+    expect(s.listComments(issueId)).toEqual([
       { id: onIssue, issueId, pullRequestId: null, kind: "note", body: "on the issue", remoteAuthor: null, createdBy: PLANNER, createdAt: expect.any(String) },
     ]);
     // A pull request's decision is not the issue's.
     expect(s.newestDecision(issueId)).toBeNull();
-    expect(s.listPullRequestDiscussions(newId())).toEqual([]);
+    expect(s.listPullRequestComments(newId())).toEqual([]);
     expectRebuildEqual(s);
   });
 
   test("neither an issue nor a pull request, both, or a pull request the record does not hold is refused with a ValueError", () => {
     const { s, issueId, pullRequestId } = withPullRequest();
-    expect(() => s.appendDiscussion(PLANNER, { kind: "note", body: "nowhere" })).toThrow(ValueError);
-    expect(() => s.appendDiscussion(PLANNER, { issueId, pullRequestId, kind: "note", body: "both" })).toThrow(ValueError);
-    expect(() => s.appendDiscussion(PLANNER, { pullRequestId: newId(), kind: "note", body: "lost" })).toThrow(/no pull request/);
+    expect(() => s.appendComment(PLANNER, { kind: "note", body: "nowhere" })).toThrow(ValueError);
+    expect(() => s.appendComment(PLANNER, { issueId, pullRequestId, kind: "note", body: "both" })).toThrow(ValueError);
+    expect(() => s.appendComment(PLANNER, { pullRequestId: newId(), kind: "note", body: "lost" })).toThrow(/no pull request/);
     // The syncer's comment is held to the same rule.
     const comment = { kind: "comment", body: "a comment", remote: REMOTE };
-    expect(() => s.mirror.createMirrored(SYNCER, "discussion", { ...comment, remote_id: "C1" })).toThrow(ValueError);
-    expect(() => s.mirror.createMirrored(SYNCER, "discussion", { ...comment, remote_id: "C2", issue_id: issueId, pull_request_id: pullRequestId })).toThrow(ValueError);
-    expect(peek((db) => db.query("SELECT count(*) AS n FROM discussions").get())).toEqual({ n: 0 });
+    expect(() => s.mirror.createMirrored(SYNCER, "comment", { ...comment, remote_id: "C1" })).toThrow(ValueError);
+    expect(() => s.mirror.createMirrored(SYNCER, "comment", { ...comment, remote_id: "C2", issue_id: issueId, pull_request_id: pullRequestId })).toThrow(ValueError);
+    expect(peek((db) => db.query("SELECT count(*) AS n FROM comments").get())).toEqual({ n: 0 });
   });
 
   test("a comment mirrored from the remote may be on a pull request, and follows the remote's edits", () => {
     const { s, pullRequestId } = withPullRequest();
-    const id = s.mirror.createMirrored(SYNCER, "discussion", { pull_request_id: pullRequestId, kind: "comment", body: "please rename it", remote_author: "teammate", remote: REMOTE, remote_id: "C9" });
-    s.mirror.updateMirrored(SYNCER, "discussion", id, { body: "please rename the flag" });
-    expect(s.listPullRequestDiscussions(pullRequestId)).toEqual([expect.objectContaining({ id, kind: "comment", body: "please rename the flag", remoteAuthor: "teammate", issueId: null })]);
-    expect(s.search("flag")).toEqual([{ kind: "discussion", id, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "please rename the flag" }]);
+    const id = s.mirror.createMirrored(SYNCER, "comment", { pull_request_id: pullRequestId, kind: "comment", body: "please rename it", remote_author: "teammate", remote: REMOTE, remote_id: "C9" });
+    s.mirror.updateMirrored(SYNCER, "comment", id, { body: "please rename the flag" });
+    expect(s.listPullRequestComments(pullRequestId)).toEqual([expect.objectContaining({ id, kind: "comment", body: "please rename the flag", remoteAuthor: "teammate", issueId: null })]);
+    expect(s.search("flag")).toEqual([{ kind: "comment", id, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "please rename the flag" }]);
     expectRebuildEqual(s);
   });
 
-  test("search finds a pull request's discussion with issueId null, and every other hit reads as before", () => {
+  test("search finds a pull request's comment with issueId null, and every other hit reads as before", () => {
     const { s, issueId, pullRequestId } = withPullRequest();
-    const onIssue = s.appendDiscussion(PLANNER, { issueId, kind: "note", body: "the widget cache" });
-    const onPullRequest = s.appendDiscussion(PLANNER, { pullRequestId, kind: "decision", body: "the widget stays" });
+    const onIssue = s.appendComment(PLANNER, { issueId, kind: "note", body: "the widget cache" });
+    const onPullRequest = s.appendComment(PLANNER, { pullRequestId, kind: "decision", body: "the widget stays" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "discussion", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
-    expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "discussion", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
+    expect(hits.find((hit) => hit.id === onIssue)).toEqual({ kind: "comment", id: onIssue, issueId, ref: null, title: "Goal", state: "open", snippet: "the widget cache" });
+    expect(hits.find((hit) => hit.id === onPullRequest)).toEqual({ kind: "comment", id: onPullRequest, issueId: null, pullRequestId, title: `https://${REMOTE}/pull/7`, state: "open", snippet: "the widget stays" });
     // The search tool answers the same.
     expect(search(s, PLANNER, { query: "widget stays" })).toEqual([hits.find((hit) => hit.id === onPullRequest)!]);
   });
@@ -182,7 +183,7 @@ describe("a pull request's discussion (trustmybot/tmb#411)", () => {
 let project: string;
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-pr-discussions-")));
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-pr-comments-")));
   delete process.env.CLAUDE_PROJECT_DIR;
 });
 afterEach(() => {
@@ -204,7 +205,7 @@ function withProject<T>(use: (s: Store) => T, create = false): T {
 /** An open task with a ready worktree, for a worker to start on. */
 function openTask(): string {
   const worktree = mkdtempSync(path.join(project, "wt-"));
-  return withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+  return withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
 }
 
 /** A transcript in Claude Code's JSON lines, one assistant message per model and output tokens given. */
@@ -258,7 +259,7 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
   test("a late stop's transcript gives its model to the run that ended with its task, and a run with a model keeps it", () => {
     const taskId = openTask();
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", runner: "worker", action: `task_id=${taskId}` });
-    withProject((s) => s.updateTask(PLANNER, taskId, { state: "closed", move: { cause: "folded", causeRef: null } }));
+    withProject((s) => s.updateTask(PLANNER, taskId, { state: "done", move: { cause: "folded", causeRef: null } }));
     withProject((s) => {
       const [run] = s.listTaskRuns(taskId);
       s.endRun(PLANNER, run!.id, { outcome: "finished", cost: null });
@@ -290,12 +291,12 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
   });
 });
 
-describe("the MCP tools (lane constraint)", () => {
+describe("the MCP tools (parallel session constraint)", () => {
   test("no tool name or input schema changed: the runs list and search take the inputs they took", () => {
-    expect(Object.keys(OPERATIONS)).toContain("trajectory_runs");
+    expect(Object.keys(OPERATIONS)).toContain("run_list");
     expect(Object.keys(OPERATIONS)).toContain("issue_search");
     expect(Object.keys(OPERATIONS)).toContain("issue_note");
-    expect(Object.keys(OPERATIONS.trajectory_runs.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
+    expect(Object.keys(OPERATIONS.run_list.inputSchema.properties ?? {}).sort()).toEqual(["limit", "offset", "run_role", "state", "task_id"]);
     expect(Object.keys(OPERATIONS.issue_search.inputSchema.properties ?? {}).sort()).toEqual(["limit", "query"]);
     expect(Object.keys(OPERATIONS.issue_note.inputSchema.properties ?? {}).sort()).toEqual(["body", "issue_id", "kind"]);
   });

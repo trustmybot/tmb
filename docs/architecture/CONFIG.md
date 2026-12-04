@@ -26,7 +26,7 @@ flowchart LR
 
 ## Project settings live in a config file
 
-**The eleven project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record is for trajectory only.**
+**The eleven project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR

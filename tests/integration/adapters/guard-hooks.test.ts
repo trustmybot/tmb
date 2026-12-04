@@ -102,7 +102,7 @@ describe("tmb hook pre-tool-use", () => {
 
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
-    const recorded = opened.store.listGuardDecisions();
+    const recorded = opened.store.listGateDecisions();
     // The actor names the sessions row of the payload's session_id (trustmybot/tmb#63).
     const session = opened.store.sessionOf("claude-code", "guard")?.id;
     opened.store.close();
@@ -132,7 +132,7 @@ describe("tmb hook pre-tool-use", () => {
       expect(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub })).toEqual({ status: 0, stdout: "", stderr: "" });
       const opened = openProjectStore(project, { create: false });
       if (!opened.ok) throw opened.error;
-      const recorded = opened.store.listGuardDecisions();
+      const recorded = opened.store.listGateDecisions();
       opened.store.close();
       expect(recorded.map((decision) => JSON.parse(decision.event))).toEqual([{ type: "before-agent-start", role: "Explore", action: "look" }]);
 

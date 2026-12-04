@@ -21,13 +21,13 @@ flowchart LR
 
 ## tmb has no git guards
 
-**tmb blocks no git command. It guards one thing, the base branch: at [the merge gate](3_WORKFLOW.md#merge-gate) and at [the push gate](#the-push-gate-at-gits-own-hook).**
+**tmb blocks no git command. It guards the base branch, at [the merge gate](3_WORKFLOW.md#merge-gate) and at [the push gate](#the-push-gate-at-gits-own-hook), and at the push gate it keeps a recorded feature branch from being rewritten.**
 
 - **Example 1.** Someone commits directly. tmb does not block the commit.
 - **Example 2.** tmb reads no shell command to find a commit, a merge, a checkout or a push. A list of every way to write a git command has no end.
 - **Edge case.** A push to the base branch typed in an unusual shell form still meets the gate, because git itself runs the hook.
 
-The other checkpoints are in [ENGINE.md](../architecture/ENGINE.md#containment).
+The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 
 ## Where the work sits at each stage
 
@@ -87,20 +87,20 @@ The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
 
 ## Closing a task
 
-**There is no planner-side merge. A fold moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
+**There is no planner-side merge. A fast-forward merge moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
 
-- **Example 1.** Another task folded first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
-- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task open, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back).
+- **Example 1.** Another task was merged first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
+- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back).
 - **Edge case.** The worktree holds only files git ignores. They go with the worktree.
 
-What stays after a close or a drop:
+What stays after a task is done or abandoned:
 
 | Thing | Stays when |
 |---|---|
 | A task's worktree and its branch | The worktree holds uncommitted changes, untracked files git does not ignore, or a lock Claude Code set |
 | A task branch's branch | Always, for its pull request |
-| A dropped task's worktree | It holds uncommitted work |
-| A dropped task's branch | It holds commits |
+| An abandoned task's worktree | It holds uncommitted work |
+| An abandoned task's branch | It holds commits |
 | A feature branch | Always: tmb deletes no feature branch |
 
 ## Rebasing a reviewed task
@@ -125,11 +125,11 @@ flowchart TD
 - **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
 - **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
 - **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it ready: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
+- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it approved: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## The push gate at git's own hook
 
-**The push gate guards the base branch only. It refuses a push to the base branch that brings a commit no pass or Human waiver covers. Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -144,16 +144,28 @@ flowchart TD
     D -- yes --> E{"A ref deletes the base branch?"}
     E -- yes --> X1["Denied"]
     E -- no --> G{"A ref pushes to the base branch?"}
-    G -- no --> OK1["Allowed: a feature branch, a task branch or the Human's own branch is a backup"]
+    G -- no --> F{"A ref rewrites, or deletes while open, a recorded feature branch?"}
+    F -- "yes, and it is not tmb's lease push after a reopen" --> X3["Denied"]
+    F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the Human's own branch is a backup"]
     G -- yes --> I{"Every commit it brings is held by a covered tip?"}
     I -- yes --> OK3["Allowed"]
     I -- no --> X2["Denied, naming the commits and the next step"]
 ```
 
-- **Example 1.** The engine pushes a feature branch as a backup. No ref goes to the base branch, so the gate allows it.
+- **Example 1.** The engine pushes a feature branch as a backup. It fast-forwards the branch and no ref goes to the base branch, so the gate allows it.
 - **Example 2.** The Human types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
 - **Example 3.** The rule is the same with one branch per task: a task branch pushed before its review goes freely.
 - **Edge case.** The record file is there but empty. That counts as damaged, so the gate denies the push ([ENGINE.md](../architecture/ENGINE.md#gates-fail-closed)).
+
+### A feature branch is never rewritten
+
+**A push to a feature branch the repo's record holds must fast-forward it: the remote's old tip must be an ancestor of the new one. A force-push is refused, by an agent or by hand. One exception: tmb's own lease push after a squash-merge reopen.**
+
+- **Example 1.** The Human resets a feature branch and types `git push --force`. The new tip does not hold the tip the remote has, so the gate denies it and says to fetch, merge or put the commits on top, and push without forcing.
+- **Example 2.** A reopen after a squash merge moved the branch to the base tip (`moved_to_base`), so its next push does not descend from the old round on the remote. The engine pushes it with a lease on that old tip. The gate allows it only when the remote's old tip is the one the reopen moved away from, and the new tip is the last one tmb made on the branch, both read from the record. A caller cannot claim the exception: no flag or environment variable grants it.
+- **Example 3.** A lease push whose old tip is any other commit, such as one someone else pushed since, is denied.
+- **Example 4.** Deleting a feature branch on the remote is denied while it is open, its pull request is open, or it is approved. A merged, closed or dropped one's copy may be deleted; its rewrite is still denied, since a reopen carries the same branch on.
+- **Edge case.** A branch the record does not hold as a feature branch, or one recorded in another repo, is not judged here. `--no-verify` skips the hook for this rule as for the others.
 
 ### What the gate counts
 
@@ -201,7 +213,7 @@ The health check counts the commits on each base branch that went around tmb. Pl
 
 ## When the base moves after the pull request is open
 
-**An open pull request is never rebased, because that would rewrite what was pushed. Nothing is force-pushed.**
+**An open pull request is never rebased, because that would rewrite what was pushed. Nothing is force-pushed: the push gate refuses a feature branch's force-push, and the one replacement it allows is tmb's lease push after a squash-merge reopen ([the rule](#a-feature-branch-is-never-rewritten)).**
 
 ```mermaid
 flowchart TD
@@ -261,7 +273,7 @@ flowchart TD
 
 - **Example 1.** The workspace has one managed repo. A start may leave the repo out.
 - **Example 2.** The workspace has several managed repos. The engine refuses a start that names none, and lists them.
-- **Example 3.** A feature-branch task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fold, the backup push and the pull request.
+- **Example 3.** A feature-branch task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fast-forward merge, the backup push and the pull request.
 - **Edge case.** There is no default repo. A default would force one repo to be "the" repo, and it breaks as soon as a second joins. Recording the repo on the work lets sibling repos sit side by side.
 
 ### What is per repo, and what is shared

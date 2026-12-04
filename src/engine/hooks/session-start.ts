@@ -71,7 +71,7 @@ export const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
 function awaitingReview(store: Store, projectDir: string): string {
   const lines: string[] = [];
   // A branch whose pull request is open takes fix tasks, and its new tip waits for a review too (trustmybot/tmb#168).
-  for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("ready")]) {
+  for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
     const brief = featureBriefOf(store, projectDir, feature);
     if (brief.groups.length === 0 || brief.covered || brief.reviews.some((review) => review.commit === brief.tip)) continue;
     lines.push(`- ${reviewLine(feature.name)} at ${brief.tip.slice(0, 12)}: ${brief.groups.length} task${brief.groups.length === 1 ? "" : "s"} onto ${brief.baseBranch}`);
@@ -162,12 +162,12 @@ function feedbackSection(feedback: FeedbackEnv): string {
   }
 }
 
-/** The states of a truest task a merge of its pull request does not close: reopened for rework, back in review, or failed. */
-const REWORK_STATES = ["open", "in_review", "failed"] as const;
+/** The states of a truest task a merge of its pull request does not make done: reopened for rework, back in review, or failed. */
+const REWORK_STATES = ["in_progress", "in_review", "failed"] as const;
 
 /**
- * Each truest task open, in review or failed whose current pull request the record holds as merged
- * (trustmybot/tmb#438): the merge did not close it, as one that came during rework does not. A read
+ * Each truest task in progress, in review or failed whose current pull request the record holds as merged
+ * (trustmybot/tmb#438): the merge did not make it done, as one that came during rework does not. A read
  * of the record only. One line each, with the way out; empty when there is none.
  */
 function mergedDuringReworkTasks(store: Store): string[] {
@@ -176,26 +176,26 @@ function mergedDuringReworkTasks(store: Store): string[] {
     if (task.reviewMode !== TRUEST || task.prUrl === null) continue;
     if (store.mirror.pullRequestAt(task.prUrl)?.state !== "merged") continue;
     lines.push(
-      `task ${task.id} ${quoted(task.title)} (${task.state}): its pull request ${task.prUrl} merged, but the merge did not close the task. ` +
-        "Carry its work into a new task, or abandon it with task_drop.",
+      `task ${task.id} ${quoted(task.title)} (${task.state}): its pull request ${task.prUrl} merged, but the merge did not make the task done. ` +
+        "Carry its work into a new task, or abandon it with task_abandon.",
     );
   }
   return lines;
 }
 
 /**
- * With no task open, and none in review without a pull request yet, tries again to remove the
- * worktrees and branches closed and dropped tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
+ * With no task in progress, and none in review without a pull request yet, tries again to remove the
+ * worktrees and branches done and abandoned tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
  * one goes once its files are gone or ignored.
  * Only those tmb made, in a repo it works in. Never throws.
  */
 function tidyClosedTasks(store: Store, projectDir: string): void {
   try {
     // A truest task in review that waits on its open pull request can wait for weeks; only one with no pull request yet still moves files.
-    if (store.listTasks("open").length > 0 || store.listTasks("in_review").some((task) => task.prUrl === null)) return;
+    if (store.listTasks("in_progress").length > 0 || store.listTasks("in_review").some((task) => task.prUrl === null)) return;
     // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
-    for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+    for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
     for (const [repo, tasks] of byRepo) retryKeptCheckouts(repoDirOf(projectDir, repo), tasks);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.
@@ -234,8 +234,8 @@ function endedPullRequests(store: Store, projectDir: string, host: string | unde
   }
 }
 
-/** The task states that still hold work: a task closed or dropped is never named as left behind. */
-const UNFINISHED_TASK_STATES = ["open", "in_review", "ready", "failed"] as const;
+/** The task states that still hold work: a task done or abandoned is never named as left behind. */
+const UNFINISHED_TASK_STATES = ["in_progress", "in_review", "approved", "failed"] as const;
 
 /** Record text on one line and quoted, so a title cannot forge a heading or a line of a list. */
 function quoted(text: string): string {
@@ -257,7 +257,7 @@ const taskList = (tasks: readonly Task[]): string => tasks.map((task) => `task $
 
 /**
  * The tasks a close or a merge outside the flow left behind, from the record alone, at every start
- * while they stay so (trustmybot/tmb#438): each closed issue with a task open, in review, ready or
+ * while they stay so (trustmybot/tmb#438): each closed issue with a task in progress, in review, approved or
  * failed, and each merged feature branch with such a task, with the way out. Empty when there is
  * none. Never throws.
  */
@@ -270,7 +270,7 @@ function leftBehindTasks(store: Store): string {
       if (issue === null || issue.state !== CLOSED) continue;
       // A mirrored issue is linked where it lives; a local one by its id, as the open work names it.
       const link = issue.remoteUrl;
-      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_drop.`);
+      issues.push(`issue ${issue.id} ${quoted(issue.title)}${link === null ? "" : ` (${link})`} is closed, and its tasks are not finished: ${taskList(tasks)}. Finish each one, or abandon it with task_abandon.`);
     }
     const byFeature = unfinishedTasksBy(store, (task) => task.featureId);
     const features: string[] = [];
@@ -278,7 +278,7 @@ function leftBehindTasks(store: Store): string {
       const tasks = byFeature.get(feature.id);
       if (tasks === undefined) continue;
       const where = feature.repo === null ? "" : ` in ${feature.repo}`;
-      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Carry each one's work into a task on a new feature branch, or abandon it with task_drop.`);
+      features.push(`feature branch ${quoted(feature.name)}${where} is merged, and its tasks are not finished: ${taskList(tasks)}. Carry each one's work into a task on a new feature branch, or abandon it with task_abandon.`);
     }
     const section = (heading: string, lines: string[]) => (lines.length === 0 ? "" : `\n\n${heading}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
     return section(CLOSED_ISSUE_TASKS_HEADING, issues) + section(MERGED_FEATURE_TASKS_HEADING, features);

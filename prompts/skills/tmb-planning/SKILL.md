@@ -54,7 +54,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
-Call MCP tool: `code_graph_miss`
+Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
@@ -80,8 +80,8 @@ The project's checks pass on the tip, and each new check runs and fails only for
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (a dropped task this one takes over)
-Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fold.
+Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (an abandoned task this one takes over)
+Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
@@ -90,7 +90,7 @@ A code task: start the worker with the brief's `task_id=<id>` line at the head o
 Call MCP tool: `task_brief`
 Parameters: id (from Step 7)
 Wait for: the task's state and its commit, if any.
-Call MCP tool: `trajectory_runs`
+Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
 A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
@@ -129,7 +129,7 @@ Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
-2. Phase 2: `task_brief` shows the task open with no commit yet: wait.
+2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
 
@@ -154,7 +154,7 @@ Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `task_brief` shows the task open with no commit; `trajectory_runs` shows its worker's run still going.
+Actions: `task_brief` shows the task in progress with no commit; `run_list` shows its worker's run still going.
 Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting
@@ -175,7 +175,7 @@ Error: `<n> feature branches are open (<names>); name the one this task belongs 
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
 
-Error: `feature_pr` is refused: `<n> task(s) on <feature> are still open`
+Error: `feature_pr` is refused: `<n> task(s) on <feature> are not done yet`
 Cause: the topic is not done; a pull request opens when it is.
 Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name.
 

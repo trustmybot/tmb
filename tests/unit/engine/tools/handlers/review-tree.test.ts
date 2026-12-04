@@ -1,4 +1,4 @@
-// The tree check at a verdict (trustmybot/tmb#303): review_feature and review_task are taken only
+// The tree check at a verdict (trustmybot/tmb#303): feature_review and task_review are taken only
 // when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict
 // names; in agile mode the branch's tip must also be the last one tmb made. A refusal records nothing.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -44,7 +44,7 @@ function initLeftovers(folder: string): void {
   writeFileSync(path.join(folder, ".mcp.json"), "{}\n");
 }
 
-describe("review_feature takes a verdict only on an untouched tree", () => {
+describe("feature_review takes a verdict only on an untouched tree", () => {
   test("a clean project folder records the verdict as before", async () => {
     const goal = await featureWithWork();
     expect(passFeature(goal.tip).covered).toBe(true);
@@ -167,7 +167,7 @@ describe("review_feature takes a verdict only on an untouched tree", () => {
   });
 });
 
-describe("review_task takes a verdict only on an untouched worktree", () => {
+describe("task_review takes a verdict only on an untouched worktree", () => {
   async function inReview(file = "t.txt") {
     writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const started = startTask([file]);

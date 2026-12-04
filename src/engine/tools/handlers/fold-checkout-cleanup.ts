@@ -6,7 +6,7 @@ import { gitFailure, runGit } from "../../platform/index.ts";
 import { isManaged, workspaceRepos } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { PLUGIN_IMPORT } from "../../workspace/index.ts";
-import { DROPPED, TRUEST } from "./common.ts";
+import { ABANDONED, TRUEST } from "./common.ts";
 import { branchRef } from "./fold.ts";
 
 /** What cleaning up a closed task's checkout did: what it kept and why, and what it dropped. */
@@ -170,7 +170,7 @@ export function keptCheckouts(projectDir: string, tasks: readonly Task[]): { tas
   for (const task of tasks) {
     if (task.worktree === null) continue;
     // A truest task's branch stays for its pull request, and a dropped task's while it holds commits; only the worktree goes.
-    const keepBranch = task.state === DROPPED ? branchHoldsWork(projectDir, task) : task.reviewMode === TRUEST;
+    const keepBranch = task.state === ABANDONED ? branchHoldsWork(projectDir, task) : task.reviewMode === TRUEST;
     const branch = keepBranch || task.branch === null || !branches.has(task.branch) ? null : task.branch;
     const isListed = listed.has(realPath(task.worktree));
     if (!isListed && branch === null) continue;

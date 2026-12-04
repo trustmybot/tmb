@@ -62,7 +62,7 @@ Each caller must still work and be covered by a test. The graph links a referenc
 #### Step 8: Close the task
 Call MCP tool: `task_close`
 Parameters: id (from Step 1)
-Wait for: the checks to pass and the task to fold into the feature branch
+Wait for: the checks to pass and the task to be fast-forward merged into the feature branch
 A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Then report what changed, each criterion with the test that proves it, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples

@@ -8,11 +8,11 @@ import {
   type ActiveFreeze,
   AuditRepository,
   type FeedbackReport,
-  type GuardAnswer,
-  type GuardDecision,
+  type GateAnswer,
+  type GateDecision,
   type ImportEntry,
   type NewFeedbackReport,
-  type NewGuardDecision,
+  type NewGateDecision,
   type NewImport,
   type NewRoleChange,
   type NewProjectRole,
@@ -29,7 +29,7 @@ import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
-  type Discussion,
+  type Comment,
   type Issue,
   type IssueChanges,
   type IssueOrder,
@@ -37,7 +37,7 @@ import {
   type IssuePage,
   type IssueState,
   type IssueSummary,
-  type NewDiscussion,
+  type NewComment,
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
@@ -133,7 +133,7 @@ export class Store {
     return row ? (JSON.parse(row.value) as string) : null;
   }
 
-  /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the trajectory. */
+  /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
     this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId));
   }
@@ -179,7 +179,7 @@ export class Store {
   }
   backdated<T>(at: string, work: () => T): T { return this.log.backdated(at, work); }
 
-  // --- issues and discussions -----------------------------------------------------------
+  // --- issues and comments -----------------------------------------------------------
 
   createIssue(actor: Actor, issue: NewIssue): string { return this.issues.createIssue(actor, issue); }
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void { this.issues.updateIssue(actor, id, changes); }
@@ -189,11 +189,11 @@ export class Store {
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
-  publishDiscussion(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishDiscussion(actor, id, published); }
-  appendDiscussion(actor: Actor, discussion: NewDiscussion): string { return this.issues.appendDiscussion(actor, discussion); }
-  listDiscussions(issueId: string): Discussion[] { return this.issues.listDiscussions(issueId); }
-  listPullRequestDiscussions(pullRequestId: string): Discussion[] { return this.issues.listPullRequestDiscussions(pullRequestId); }
-  newestDecision(issueId: string): Discussion | null { return this.issues.newestDecision(issueId); }
+  publishComment(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishComment(actor, id, published); }
+  appendComment(actor: Actor, comment: NewComment): string { return this.issues.appendComment(actor, comment); }
+  listComments(issueId: string): Comment[] { return this.issues.listComments(issueId); }
+  listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }
+  newestDecision(issueId: string): Comment | null { return this.issues.newestDecision(issueId); }
   search(query: string, limit?: number): SearchHit[] { return this.issues.search(query, limit); }
 
   // --- repos ------------------------------------------------------------------------------
@@ -295,10 +295,10 @@ export class Store {
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
   recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
-  appendGuardDecision(actor: Actor, guard: NewGuardDecision): string { return this.audit.appendGuardDecision(actor, guard); }
-  askGuardDecision(actor: Actor, event: string): string { return this.audit.askGuardDecision(actor, event); }
-  answerGuardDecision(actor: Actor, id: string, decision: GuardAnswer, reason: string, runId: string | null = null): void { this.audit.answerGuardDecision(actor, id, decision, reason, runId); }
-  unansweredGuardDecisions(askedBefore: string): GuardDecision[] { return this.audit.unansweredGuardDecisions(askedBefore); }
-  listGuardDecisions(): GuardDecision[] { return this.audit.listGuardDecisions(); }
-  guardDenialsNaming(taskId: string): GuardDecision[] { return this.audit.guardDenialsNaming(taskId); }
+  appendGateDecision(actor: Actor, guard: NewGateDecision): string { return this.audit.appendGateDecision(actor, guard); }
+  askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
+  answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void { this.audit.answerGateDecision(actor, id, decision, reason, runId); }
+  unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
+  listGateDecisions(): GateDecision[] { return this.audit.listGateDecisions(); }
+  gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }
 }

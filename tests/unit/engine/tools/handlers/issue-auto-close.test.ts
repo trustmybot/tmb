@@ -40,7 +40,7 @@ function task(issueId: string, state: string, fields: { featureId?: string; revi
 }
 
 function closeBy(id: string, cause: "folded" | "merged" | "merged_unreviewed" | "merged_locally"): void {
-  store.updateTask(PLANNER, id, { state: "closed", move: { cause, causeRef: null } });
+  store.updateTask(PLANNER, id, { state: "done", move: { cause, causeRef: null } });
 }
 
 function feature(state: string): string {
@@ -54,14 +54,14 @@ describe("when an issue's work is done", () => {
     const empty = store.createIssue(PLANNER, { title: "no task" });
     expect(issueWorkDone(store, empty)).toBe(false);
     const abandoned = store.createIssue(PLANNER, { title: "abandoned" });
-    task(abandoned, "dropped");
+    task(abandoned, "abandoned");
     expect(issueWorkDone(store, abandoned)).toBe(false);
   });
 
   test("a task open, in review, ready or failed keeps it from being done", () => {
-    for (const state of ["open", "in_review", "ready", "failed"]) {
+    for (const state of ["in_progress", "in_review", "approved", "failed"]) {
       const issueId = store.createIssue(PLANNER, { title: state });
-      closeBy(task(issueId, "open", { reviewMode: "truest" }), "merged");
+      closeBy(task(issueId, "in_progress", { reviewMode: "truest" }), "merged");
       task(issueId, state);
       expect(issueWorkDone(store, issueId)).toBe(false);
     }
@@ -69,13 +69,13 @@ describe("when an issue's work is done", () => {
 
   test("a truest task is merged when it closed by a merge; an agile task when its feature branch merged", () => {
     const truest = store.createIssue(PLANNER, { title: "truest" });
-    for (const cause of ["merged", "merged_unreviewed", "merged_locally"] as const) closeBy(task(truest, "open", { reviewMode: "truest" }), cause);
-    task(truest, "dropped");
+    for (const cause of ["merged", "merged_unreviewed", "merged_locally"] as const) closeBy(task(truest, "in_progress", { reviewMode: "truest" }), cause);
+    task(truest, "abandoned");
     expect(issueWorkDone(store, truest)).toBe(true);
 
     const featureId = feature("pr_open");
     const agile = store.createIssue(PLANNER, { title: "agile" });
-    closeBy(task(agile, "open", { featureId }), "folded");
+    closeBy(task(agile, "in_progress", { featureId }), "folded");
     expect(issueWorkDone(store, agile)).toBe(false);
     store.updateFeature(PLANNER, featureId, { state: "merged" });
     expect(issueWorkDone(store, agile)).toBe(true);
@@ -85,7 +85,7 @@ describe("when an issue's work is done", () => {
 describe("closeIssuesIfDone", () => {
   test("closes a local issue whose work is done, as tmb, and leaves one that is not", async () => {
     const done = store.createIssue(PLANNER, { title: "done" });
-    closeBy(task(done, "open", { reviewMode: "truest" }), "merged");
+    closeBy(task(done, "in_progress", { reviewMode: "truest" }), "merged");
     const empty = store.createIssue(PLANNER, { title: "no task" });
     const lines = await closeIssuesIfDone(store, LIFECYCLE, [done, empty]);
     expect(store.getIssue(done)!.state).toBe("closed");
@@ -103,7 +103,7 @@ describe("closeIssuesIfDone", () => {
   describe("a mirrored issue", () => {
     function mirrored(): string {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: "2026-01-01T00:00:00Z" });
-      closeBy(task(id, "open", { reviewMode: "truest" }), "merged");
+      closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
       return id;
     }
 
@@ -153,21 +153,21 @@ describe("the moves that finish an issue's work close it", () => {
   test("a feature branch moving to merged closes the issues its folded tasks serve", () => {
     const featureId = feature("pr_open");
     const issueId = store.createIssue(PLANNER, { title: "agile" });
-    closeBy(task(issueId, "open", { featureId }), "folded");
+    closeBy(task(issueId, "in_progress", { featureId }), "folded");
     expect(settleFeatureByPullRequest(store, SYNCER, featureId, PR, "merged")).toBe("merged");
     expect(store.getIssue(issueId)!.state).toBe("closed");
   });
 
   test("abandoning the last unfinished task closes the issue when the rest is merged, and abandoning the only task does not", () => {
     const issueId = store.createIssue(PLANNER, { title: "two tasks" });
-    closeBy(task(issueId, "open", { reviewMode: "truest" }), "merged");
+    closeBy(task(issueId, "in_progress", { reviewMode: "truest" }), "merged");
     const left = task(issueId, "failed");
     taskDrop(store, PLANNER, { id: left, reason: "not needed after all" }, { projectDir: project });
     expect(store.getIssue(issueId)!.state).toBe("closed");
     expect(store.history(issueId).at(-1)).toMatchObject({ actor: LIFECYCLE });
 
     const lone = store.createIssue(PLANNER, { title: "one task" });
-    const only = task(lone, "open");
+    const only = task(lone, "in_progress");
     taskDrop(store, PLANNER, { id: only, reason: "wrong approach" }, { projectDir: project });
     expect(store.getIssue(lone)!.state).toBe("open");
   });
@@ -184,7 +184,7 @@ describe("the moves that finish an issue's work close it", () => {
     } finally {
       store.updateIssue = original;
     }
-    expect(store.getTask(id)!.state).toBe("closed");
+    expect(store.getTask(id)!.state).toBe("done");
     expect(store.getIssue(issueId)!.state).toBe("open");
   });
 });

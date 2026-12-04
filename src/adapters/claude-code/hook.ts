@@ -1,11 +1,11 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import { firstPromptOfTranscriptFile, type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
-import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
+import { type HookName, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
  * Each guarded tool: the tmb event its call raises, the tool input field that names the
@@ -49,6 +49,12 @@ function eventOf(input: JsonObject, type: TmbEventType, action: string, role: st
 /** Claude Code's answer adding one text to the session at `hookEventName`; empty when there is no text. */
 function addedText(context: string, hookEventName = "SessionStart"): string {
   return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: context } });
+}
+
+/** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */
+function denyOutput(answer: Decision): string {
+  if (answer.decision === "allow") return "";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
 }
 
 /** Reads the tokens a subagent's transcript holds, or null when it cannot. */
@@ -95,32 +101,29 @@ export class HookTranslator {
   /**
    * A worker naming its task with one of tmb's tools: inside a worker Claude Code gives the folder
    * it works in as the input's cwd, which is the worktree Claude Code made for it. The engine adopts
-   * that worktree as the task's; the call itself always goes on.
+   * that worktree as the task's. A close says so, and the engine denies one from inside another
+   * open task's worktree; any other call goes on.
    */
-  private workerInFolder(input: JsonObject, toolInput: JsonObject): string {
+  private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
     const task = stringField(toolInput, "id");
     if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return "";
-    decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase() });
-    return "";
+    const closing = toolName === TASK_CLOSE_TOOL ? { closing: true } : {};
+    return denyOutput(decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...closing }));
   }
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
   private preToolUse(input: JsonObject): string {
     const toolName = stringField(input, "tool_name");
     if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
-      return this.workerInFolder(input, isObject(input.tool_input) ? input.tool_input : {});
+      return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
     }
     const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
     if (!tool) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...this.startFacts(tool.roleField, role, toolInput) };
-    const answer = decide(event);
-    if (answer.decision === "allow") return "";
-    return JSON.stringify({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason },
-    });
+    return denyOutput(decide(event));
   }
 
   /**

@@ -43,7 +43,7 @@ function feature(name: string, state: string, prUrl: string | null): string {
 
 describe("the rule a pull request's end applies to its feature branch", () => {
   test("a merge moves an open, pr_open, ready or in_review feature to merged; a close moves it to closed", () => {
-    for (const state of ["open", "pr_open", "ready", "in_review"]) {
+    for (const state of ["open", "pr_open", "approved", "in_review"]) {
       expect(featureStateAfterPullRequest(state, "merged")).toBe(MERGED);
       expect(featureStateAfterPullRequest(state, "closed")).toBe(CLOSED_UNMERGED);
       expect(featureStateAfterPullRequest(state, "open")).toBeNull();
@@ -51,14 +51,14 @@ describe("the rule a pull request's end applies to its feature branch", () => {
   });
 
   test("a merged, dropped or closed feature never moves", () => {
-    for (const state of ["merged", "dropped", "closed"]) {
+    for (const state of ["merged", "abandoned", "closed"]) {
       expect(featureStateAfterPullRequest(state, "merged")).toBeNull();
       expect(featureStateAfterPullRequest(state, "closed")).toBeNull();
     }
   });
 
   test("settling writes one updated event as the actor, and nothing when the feature stays", () => {
-    const id = feature("feat/settle", "ready", "https://github.com/o/r/pull/1");
+    const id = feature("feat/settle", "approved", "https://github.com/o/r/pull/1");
     const before = store.history(id).length;
     expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/1", "merged")).toBe(MERGED);
     expect(store.history(id)).toHaveLength(before + 1);
@@ -76,9 +76,9 @@ describe("the rule a pull request's end applies to its feature branch", () => {
     expect(store.getFeature(id)!.state).toBe("pr_open");
     expect(store.history(id)).toHaveLength(before);
     expect(settleFeatureByPullRequest(store, PLANNER, id, "https://github.com/o/r/pull/3", "merged")).toBe(MERGED);
-    const none = feature("feat/no-pr", "ready", null);
+    const none = feature("feat/no-pr", "approved", null);
     expect(settleFeatureByPullRequest(store, PLANNER, none, "https://github.com/o/r/pull/3", "merged")).toBeNull();
-    expect(store.getFeature(none)!.state).toBe("ready");
+    expect(store.getFeature(none)!.state).toBe("approved");
   });
 });
 
@@ -199,19 +199,19 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     const id = truestTask(TASK_PR, null, { commitSha: "c".repeat(40) });
     store.appendReview(PLANNER, { taskId: id, commitSha: "c".repeat(40), verdict: "pass" });
     expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
-    expect(store.getTask(id)!.state).toBe("closed");
-    expect(store.history(id).at(-1)).toMatchObject({ actor: MERGER, data: { state: "closed", cause: "merged", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
+    expect(store.getTask(id)!.state).toBe("done");
+    expect(store.history(id).at(-1)).toMatchObject({ actor: MERGER, data: { state: "done", cause: "merged", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
   });
 
   test("a merge no pass or waiver covered closes the task with cause merged_unreviewed, the bypass (trustmybot/tmb#438)", () => {
     const failed = truestTask(TASK_PR, null, { commitSha: "d".repeat(40) });
     store.appendReview(PLANNER, { taskId: failed, commitSha: "d".repeat(40), verdict: "fail" });
     expect(settleTaskByPullRequest(store, MERGER, failed, TASK_PR, "merged")).toBe(true);
-    expect(store.history(failed).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged_unreviewed", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
+    expect(store.history(failed).at(-1)).toMatchObject({ data: { state: "done", cause: "merged_unreviewed", cause_ref: store.mirror.pullRequestAt(TASK_PR)!.id } });
     const waived = truestTask(TASK_PR, null, { commitSha: "e".repeat(40) });
     store.recordWaiver(HUMAN, { taskId: waived, commitSha: "e".repeat(40), reason: "the Human waived it" });
     expect(settleTaskByPullRequest(store, MERGER, waived, TASK_PR, "merged")).toBe(true);
-    expect(store.history(waived).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged" } });
+    expect(store.history(waived).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
   });
 
   test("a close without a merge, or an open pull request, leaves the task in review", () => {
@@ -228,9 +228,9 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     expect(settleTaskByPullRequest(store, MERGER, other, TASK_PR, "merged")).toBe(false);
     expect(store.getTask(other)!.state).toBe("in_review");
     const open = truestTask(TASK_PR);
-    store.updateTask(PLANNER, open, { state: "open", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
+    store.updateTask(PLANNER, open, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "a comment asks for a fix" } });
     expect(settleTaskByPullRequest(store, MERGER, open, TASK_PR, "merged")).toBe(false);
-    expect(store.getTask(open)!.state).toBe("open");
+    expect(store.getTask(open)!.state).toBe("in_progress");
     expect(settleTaskByPullRequest(store, MERGER, "no-such-task", TASK_PR, "merged")).toBe(false);
   });
 
@@ -256,9 +256,9 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     try {
       const id = truestTask(TASK_PR, worktree);
       expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
-      expect(store.getTask(id)!.state).toBe("closed");
+      expect(store.getTask(id)!.state).toBe("done");
       expect(existsSync(worktree)).toBe(true);
-      const notes = store.listDiscussions(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
+      const notes = store.listComments(store.getTask(id)!.issueId).filter((each) => each.kind === "note");
       expect(notes.at(-1)!.body).toContain(`Task ${id} is done: its pull request merged, but it was not cleaned up`);
     } finally {
       rmSync(worktree, { recursive: true, force: true });
@@ -300,9 +300,9 @@ describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
     git(project, "push", "-q", "origin", `${commit}:refs/heads/main`);
     const moved = refreshLocalMerges(store, HUMAN, project);
     expect(moved.join("\n")).toContain(`task ${id}`);
-    expect(store.getTask(id)!.state).toBe("closed");
+    expect(store.getTask(id)!.state).toBe("done");
     // No pass or waiver covers the commit, so the merge is a bypass.
-    expect(store.history(id).at(-1)).toMatchObject({ actor: HUMAN, data: { state: "closed", cause: "merged_unreviewed", cause_ref: commit } });
+    expect(store.history(id).at(-1)).toMatchObject({ actor: HUMAN, data: { state: "done", cause: "merged_unreviewed", cause_ref: commit } });
     expect(existsSync(worktree)).toBe(false);
   });
 
@@ -347,7 +347,7 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
     };
     const a = add("a", "in_review");
     git(project, "branch", "-f", "feat/y", a.commit);
-    const b = add("b", "open");
+    const b = add("b", "in_progress");
     const c = add("c", "in_review");
     git(project, "branch", "-f", "feat/y", c.commit);
     return { featureId, base, a: a.id, b: b.id, c: c.id, commits: { a: a.commit, b: b.commit, c: c.commit } };
@@ -359,9 +359,9 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
     store.updateFeature(HUMAN, featureId, { state: "pr_open", prUrl: FEATURE_PR, prHeadCommit: commits.a! });
     expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe(MERGED);
     const row = store.mirror.pullRequestAt(FEATURE_PR)!;
-    expect(store.getTask(a)!.state).toBe("closed");
-    expect(store.history(a).at(-1)).toMatchObject({ actor: MERGER, data: { state: "closed", cause: "merged_unreviewed", cause_ref: row.id } });
-    expect(store.getTask(b)!.state).toBe("open");
+    expect(store.getTask(a)!.state).toBe("done");
+    expect(store.history(a).at(-1)).toMatchObject({ actor: MERGER, data: { state: "done", cause: "merged_unreviewed", cause_ref: row.id } });
+    expect(store.getTask(b)!.state).toBe("in_progress");
     expect(store.getTask(c)!.state).toBe("in_review");
     expect(existsSync(worktrees[0]!)).toBe(false);
   });
@@ -371,9 +371,9 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
     store.updateFeature(HUMAN, featureId, { state: "pr_open", prUrl: FEATURE_PR, prHeadCommit: "f".repeat(40) });
     store.appendReview(PLANNER, { featureId, commitSha: commits.c!, verdict: "pass" });
     expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe(MERGED);
-    expect(store.history(a).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged" } });
-    expect(store.history(c).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged" } });
-    expect(store.getTask(b)!.state).toBe("open");
+    expect(store.history(a).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
+    expect(store.history(c).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
+    expect(store.getTask(b)!.state).toBe("in_progress");
   });
 
   test("a waiver on the commit covers it, and a closed pull request closes no task", () => {
@@ -384,8 +384,8 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
     store.updateFeature(HUMAN, featureId, { state: "pr_open" });
     store.recordWaiver(HUMAN, { featureId, commitSha: commits.a!, reason: "the Human waived it" });
     expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe(MERGED);
-    expect(store.history(a).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged" } });
-    expect(store.history(c).at(-1)).toMatchObject({ data: { state: "closed", cause: "merged_unreviewed" } });
+    expect(store.history(a).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
+    expect(store.history(c).at(-1)).toMatchObject({ data: { state: "done", cause: "merged_unreviewed" } });
   });
 
   test("with issue sync off: once the fetched base holds the feature's tip, a task whose commit it holds closes and one whose commit it does not stays", () => {
@@ -401,9 +401,9 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
       refreshPullRequestStates(store, PLANNER, project);
       expect(store.getFeature(featureId)!.state).toBe(MERGED);
       const row = store.mirror.pullRequestAt(FEATURE_PR)!;
-      expect(store.history(a).at(-1)).toMatchObject({ actor: PLANNER, data: { state: "closed", cause: "merged_unreviewed", cause_ref: row.id } });
-      expect(store.getTask(c)!.state).toBe("closed");
-      expect(store.getTask(b)!.state).toBe("open");
+      expect(store.history(a).at(-1)).toMatchObject({ actor: PLANNER, data: { state: "done", cause: "merged_unreviewed", cause_ref: row.id } });
+      expect(store.getTask(c)!.state).toBe("done");
+      expect(store.getTask(b)!.state).toBe("in_progress");
     } finally {
       rmSync(origin, { recursive: true, force: true });
     }

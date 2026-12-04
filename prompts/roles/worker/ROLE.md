@@ -49,7 +49,7 @@ Stop and report instead of guessing when:
 - The worktree is not ready, such as a dependency that does not resolve. Say what fails, instead of working around it in the code.
 - Three attempts at the same approach have failed. Show what you tried.
 
-When the worktree is broken or the spec contradicts itself, mark the task failed before you report: `task_close` with `failed` (`environment_broken` or `spec_contradictory`) and `detail` naming what failed. No check runs, the worktree stays, and the planner reopens the task or drops it.
+When the worktree is broken or the spec contradicts itself, mark the task failed before you report: `task_close` with `failed` (`environment_broken` or `spec_contradictory`) and `detail` naming what failed. No check runs, the worktree stays, and the planner reopens the task or abandons it.
 
 ## Report
 

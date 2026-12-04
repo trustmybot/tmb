@@ -60,10 +60,10 @@ tmb has two sides. Nothing from the first appears in the second.
 
 ## 3. Lose nothing at a handoff
 
-Context is lost at each handoff: Human → planner → worker → reviewer → the next session. The trajectory exists to cut that loss. Stability comes first, then efficiency.
+Context is lost at each handoff: Human → planner → worker → reviewer → the next session. The record exists to cut that loss. Stability comes first, then efficiency.
 
 - **Example 1.** A session ends in the middle of a task. The next session reads the record and carries on.
-- **Example 2.** One discussion maps to one issue, so a decision can be found from the work it shaped.
+- **Example 2.** An issue keeps its comments, so a decision can be found from the work it shaped.
 - **Test for a new feature.** Does it cut loss at a handoff, or make a past decision findable? If neither, it does not belong.
 
 ## 4. One owner per check
@@ -142,7 +142,7 @@ flowchart LR
 | Remember | The record | Lets a new session carry on |
 
 - **Example 1.** A worker's change breaks a test. Nothing stops the edit. The close runs the task's checks on the commit and refuses it.
-- **Example 2.** A host fails to raise an event. The merge gate still checks the commit: a later checkpoint catches what an earlier one missed.
+- **Example 2.** A host fails to raise an event. The merge gate still checks the commit: a later gate catches what an earlier one missed.
 - **Edge case.** The Human switches tmb off. That is the Human's choice. tmb does not enforce against its own user.
 - **What tmb cannot do.** Make an agent act, see an agent's reasoning, or steer a model mid-turn. So a rule is a refusal or a tool, never a hope.
 - **No background program.** tmb runs only when a session, a hook, git, the command line or the dashboard calls it. Periodic work is triggered by what already happens, such as a session start.
@@ -153,5 +153,5 @@ Where git can do the job, tmb uses git. tmb builds nothing of its own unless it 
 
 - **Example 1.** The push gate on the base branch is git's pre-push hook, so it holds for an agent's push and for a push typed by hand.
 - **Example 2.** Two tasks change the same file. There is no lock: each has its branch and worktree, and the merge decides.
-- **Example 3.** The engine does the git steps itself (branches, worktrees, folds, pushes, pull requests). Agents ask through tmb's tools, so every step is recorded.
-- **Edge case.** tmb needs a sandbox or a lane manager. The host does that well, so tmb builds neither.
+- **Example 3.** The engine does the git steps itself (branches, worktrees, fast-forward merges, pushes, pull requests). Agents ask through tmb's tools, so every step is recorded.
+- **Edge case.** tmb needs a sandbox or a manager of parallel sessions. The host does that well, so tmb builds neither.

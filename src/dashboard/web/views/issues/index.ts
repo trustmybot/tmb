@@ -1,3 +1,3 @@
-// The door to the Issues pages. Files outside views/issues/ import them only through this file.
+// The entry point to the Issues pages. Files outside views/issues/ import them only through this file.
 export { IssuesView } from './IssuesView.tsx';
 export { IssueView } from './IssueView.tsx';

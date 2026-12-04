@@ -38,7 +38,7 @@ describe("a close's checks beyond the checks", () => {
       commitFile(started.worktree, "src/a.txt", "a\n", "a");
       commitFile(started.worktree, "docs/extra.md", "one more\n", "extra");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed.brief.state).toBe("closed");
+      expect(closed.brief.state).toBe("done");
       expect(closed.outsideSpec).toEqual(["docs/extra.md"]);
       expect(closed.notes.join("\n")).toContain("outside the task's declared files, for the planner or the reviewer to check: docs/extra.md");
       expect(closed.brief.spec.files).toEqual(["src/a.txt"]);
@@ -57,7 +57,7 @@ describe("a close's checks beyond the checks", () => {
       git(started.worktree, "rm", "-q", "tests/old.test.ts");
       git(started.worktree, "commit", "-q", "-m", "drop a test");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed.brief.state).toBe("closed");
+      expect(closed.brief.state).toBe("done");
       expect(closed.testsChanged).toEqual(["tests/a.test.ts", "tests/old.test.ts"]);
       expect(closed.notes.join("\n")).toContain(
         "The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: tests/a.test.ts, tests/old.test.ts.",
@@ -75,7 +75,7 @@ describe("a close's checks beyond the checks", () => {
       commitFile(started.worktree, "tests/a.test.ts", "expect(a).toBe(1);\nexpect(b).toBe(2);\n", "one more line");
       commitFile(started.worktree, "tests/b.test.ts", "expect(b).toBe(2);\n", "new test");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed).toMatchObject({ brief: { state: "closed" }, testsChanged: [], notes: [] });
+      expect(closed).toMatchObject({ brief: { state: "done" }, testsChanged: [], notes: [] });
     } finally {
       await client.close();
     }
@@ -87,7 +87,7 @@ describe("a close's checks beyond the checks", () => {
     try {
       commitFile(started.worktree, "tests/a.test.ts", "expect(a).toEqual(1);\n", "reword the test");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed).toMatchObject({ brief: { state: "closed" }, testsChanged: [], notes: [] });
+      expect(closed).toMatchObject({ brief: { state: "done" }, testsChanged: [], notes: [] });
     } finally {
       await client.close();
     }
@@ -106,7 +106,7 @@ describe("a close's checks beyond the checks", () => {
       sh(project, "rm keep.txt");
 
       const closed = await callJson(client, "task_close", worker);
-      expect(closed.brief.state).toBe("closed");
+      expect(closed.brief.state).toBe("done");
       const changes = closed.mainFolder.changes as { path: string; change: string; putBack: string }[];
       expect(changes.map((change) => [change.path, change.change])).toEqual([
         ["README.md", "changed"],
@@ -174,7 +174,7 @@ describe("a worker in a worktree its host made", () => {
 
       commitFile(hostWorktree, "src/a.txt", "a\n", "a");
       const closed = await callJson(client, "task_close", worker);
-      expect(closed).toMatchObject({ brief: { state: "closed" }, cleanupProblems: [], outsideSpec: [], mainFolder: { changes: [] } });
+      expect(closed).toMatchObject({ brief: { state: "done" }, cleanupProblems: [], outsideSpec: [], mainFolder: { changes: [] } });
       expect(existsSync(hostWorktree)).toBe(false);
       expect(git(project, "branch", "--list", started.branch)).toBe("");
     } finally {
@@ -205,7 +205,7 @@ describe("a worker in a worktree its host made", () => {
       const text = JSON.stringify(refused.content);
       expect(text).toContain("no commit past the base commit");
       expect(text).toContain(realpathSync(hostWorktree));
-      expect((await callJson(client, "task_brief", worker)).state).toBe("open");
+      expect((await callJson(client, "task_brief", worker)).state).toBe("in_progress");
     } finally {
       await client.close();
     }

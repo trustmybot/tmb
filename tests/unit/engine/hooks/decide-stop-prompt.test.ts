@@ -6,7 +6,7 @@ import path from "node:path";
 import { decide, openProjectStore } from "../../../../src/engine/index.ts";
 import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { project, useDecideProject, event, createRecord, guardDecisions } from "./decide-fixtures.ts";
+import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,7 +30,7 @@ function openTask(): string {
   const worktree = mkdtempSync(path.join(project, "wt-"));
   return withStore((store) => {
     const issueId = store.createIssue(PLANNER, { title: "goal" });
-    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "open", worktree });
+    return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree });
   });
 }
 
@@ -83,7 +83,7 @@ describe("a stop names its run by its agent's start prompt", () => {
     const [firstRun, secondRun] = withStore((store) => store.openRuns("worker"));
     withStore((store) => {
       for (const taskId of [first, second]) {
-        store.updateTask(PLANNER, taskId, { state: "closed", move: { cause: "checks_passed", causeRef: null } });
+        store.updateTask(PLANNER, taskId, { state: "done", move: { cause: "checks_passed", causeRef: null } });
         endTaskRuns(store, PLANNER, taskId, FINISHED);
       }
     });
@@ -103,9 +103,9 @@ describe("a stop names its run by its agent's start prompt", () => {
     decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${first}` }));
     decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${second}` }));
     stop("worker");
-    expect(guardDecisions().at(-1)!.reason).toContain("2 worker runs are open");
+    expect(gateDecisions().at(-1)!.reason).toContain("2 worker runs are open");
     stop("worker", "no task line here");
-    expect(guardDecisions().at(-1)!.reason).toContain("2 worker runs are open");
+    expect(gateDecisions().at(-1)!.reason).toContain("2 worker runs are open");
     withStore((store) => expect(store.openRuns("worker")).toHaveLength(2));
 
     stop("worker", `task_id=${second}`);

@@ -1,4 +1,4 @@
-// The door to what a session is told. Other engine folders import this folder only through this file.
+// The entry point to what a session is told. Other engine folders import this folder only through this file.
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./questionnaire.ts";
 export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";

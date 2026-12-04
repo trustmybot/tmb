@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, defaultActions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { checksumState, MarkedFiles, withChecksum } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
@@ -40,14 +40,14 @@ export function tmbToolNames(tool: string, install: ToolServerInstall): string[]
 
 /**
  * The agent file's deny list: the host tools of every capability the role lacks, then tmb's tools
- * the role may never call, by the actions it holds (its defaults when the role carries none), so
+ * the role may never call, by the permissions it holds (its defaults when the role carries none), so
  * Claude Code leaves them out of the subagent's tool list. tmb's call-time gate still decides
- * every call, a tool whose action depends on its input included.
+ * every call, a tool whose permission depends on its input included.
  */
 export function roleDeniedTools(role: SubagentRole, install: ToolServerInstall = { kind: "unknown" }): string[] {
   const hostTools = CAPABILITIES.filter((capability) => !role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]);
-  const actions = new Set(role.actions ?? defaultActions(role.name));
-  const tmbTools = toolsOutOfReach(actions).flatMap((tool) => tmbToolNames(tool, install));
+  const permissions = new Set(role.permissions ?? defaultPermissions(role.name));
+  const tmbTools = toolsOutOfReach(permissions).flatMap((tool) => tmbToolNames(tool, install));
   return [...hostTools, ...tmbTools];
 }
 

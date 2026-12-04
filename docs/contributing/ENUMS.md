@@ -23,13 +23,13 @@ A vocabulary is owned in one of three places:
 | Value | Projection table |
 |---|---|
 | `issue` | `issues` |
-| `discussion` | `discussions` |
+| `comment` | `comments` |
 | `task` | `tasks` |
 | `feature` | `features` |
 | `run` | `runs` |
 | `check_run` | `check_runs` |
 | `review` | `reviews` |
-| `guard_decision` | `guard_decisions` |
+| `gate_decision` | `gate_decisions` |
 | `waiver` | `waivers` |
 | `review_mark` | `review_marks` |
 | `setting_change` | `setting_changes` |
@@ -47,14 +47,14 @@ A vocabulary is owned in one of three places:
 | `doc` | `docs` |
 | `extension` | `extensions` |
 
-The engine checks it.
+The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
 ### `events.type` — event type
 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `guard_decision` changes once, from `asked` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `discussion` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is a mirrored comment |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -102,7 +102,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#402).
 
-### `discussions.kind` — narrative kind in issue discussions
+### `comments.kind` — narrative kind in issue comments
 
 | Value | Source | Meaning |
 |---|---|---|
@@ -135,14 +135,14 @@ The engine checks it.
 
 | Value | Source | Meaning |
 |---|---|---|
-| `open` | tmb | Started: its worktree is cut and a worker may run on it |
+| `in_progress` | tmb | Started: its worktree is cut and a worker may run on it |
 | `in_review` | tmb | A task on its own branch whose checks passed at its commit; it waits for the reviewer, or for its pull request once passed |
-| `ready` | tmb | A task on its own branch in a repo with no remote whose review passed or was waived; the Human merges it locally |
-| `closed` | tmb | Done |
-| `dropped` | tmb | Ended by the planner or the Human without its work; `drop_reason` says why |
-| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or drops it |
+| `approved` | tmb | A task on its own branch in a repo with no remote whose review passed or was waived; the Human merges it locally |
+| `done` | tmb | Its work is fast-forward merged into its feature branch, or merged |
+| `abandoned` | tmb | Ended by the planner or the Human without its work; `abandon_reason` says why |
+| `failed` | tmb | Its worker stopped on a broken environment or a contradictory spec; the planner reopens it or abandons it |
 
-Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
+Owned by the code (`TASK_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 they were `open`, `closed`, `ready` and `dropped`, and `abandon_reason` was `drop_reason`; an older event reads with the new names. [`3_TASKS.md`](../flows/3_TASKS.md) holds the lifecycle. `task_list` also takes `all` as a filter; it is not a state.
 
 ### Task move causes
 
@@ -150,23 +150,23 @@ Each move of a task's state names one cause and the id of the record it rests on
 
 | Value | Move | Rests on |
 |---|---|---|
-| `started` | to `open` | the issue |
-| `folded` | `open` to `closed`, on a feature branch | the check run |
-| `checks_passed` | `open` to `in_review`, on its own branch | the check run |
-| `review_failed` | `in_review` to `open` | the review |
-| `rebase_conflict` | `in_review` to `open` | the task's base commit |
-| `rebase_checks_failed` | `in_review` to `open` | the check run |
-| `pull_request_fix` | `in_review` to `open`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
-| `passed_no_remote` | `in_review` to `ready` | the review or the waiver |
-| `merged` | to `closed`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
-| `merged_unreviewed` | to `closed`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
-| `merged_locally` | `ready` to `closed` | the commit |
-| `base_holds_change` | `in_review` to `closed` | the commit |
-| `environment_broken`, `spec_contradictory` | `open` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `open` to `open`, by any other reopen | the task itself, with the note saying why |
-| `dropped` | to `dropped` | none; `drop_reason` is its note |
+| `started` | to `in_progress` | the issue |
+| `folded` | `in_progress` to `done`, on a feature branch | the check run |
+| `checks_passed` | `in_progress` to `in_review`, on its own branch | the check run |
+| `review_failed` | `in_review` to `in_progress` | the review |
+| `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
+| `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
+| `pull_request_fix` | `in_review` to `in_progress`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
+| `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
+| `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
+| `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
+| `merged_locally` | `approved` to `done` | the commit |
+| `base_holds_change` | `in_review` to `done` | the commit |
+| `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by any other reopen | the task itself, with the note saying why |
+| `abandoned` | to `abandoned`, by `task_abandon` | none; `abandon_reason` is its note |
 
-Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
+Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
 ### `tasks.kind` — who writes the task
 
@@ -201,20 +201,20 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | tmb | Takes tasks |
-| `ready` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
+| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
 | `pr_open` | tmb | Its pull request is open; it still takes fix tasks |
 | `merged` | GitHub | Its pull request merged, or the local base branch holds its tip; final |
 | `closed` | GitHub | Its pull request closed without a merge; a task or a new pull request reopens it |
-| `dropped` | tmb | Ended without its work; `drop_reason` says why |
+| `abandoned` | tmb | Ended without its work; `abandon_reason` says why |
 
-Owned by the code (`src/engine/tools/handlers/common.ts`); no `CHECK`.
+Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 `approved` was `ready` and `abandoned` was `dropped`; an older event reads with the new names.
 
 ### `reviews.verdict` — reviewer verdict
 
 | Value | Source | Meaning |
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
-| `fail` | tmb | Blocking findings; a task on its own branch goes back to `open` |
+| `fail` | tmb | Blocking findings; a task on its own branch goes back to `in_progress` |
 
 Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`.
 
@@ -222,7 +222,7 @@ Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`). 
 
 | Value | Meaning |
 |---|---|
-| `finished` | The run did what it was started for: a worker's task left `open`, or a reviewer recorded a verdict |
+| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
@@ -232,13 +232,13 @@ Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 | Value | Meaning |
 |---|---|
 | `failed` | The agent failed |
-| `out_of_turns` | The agent ran out of turns |
-| `killed` | Its task was dropped; `stop_detail` holds the drop's reason |
+| `max_turns` | The agent hit its turn limit (the Agent SDK's word) |
+| `canceled` | It was stopped from outside: its task was abandoned; `stop_detail` holds the reason |
 | `escalated` | The agent handed the work up |
 | `stuck` | The agent made no progress |
 | `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
 
-Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256).
+Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256). Before schema version 34 `max_turns` was stored `out_of_turns` and `canceled` was `killed`; the upgrade rewrites the rows, and an older event's old value reads as the new one.
 
 ### `runs.usage_source` — where a run's tokens came from
 
@@ -260,19 +260,19 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/gates/checks.ts`). Each entry of `check_runs.commands` carries the same three values as its `status`.
 
-### `guard_decisions.decision` — the gate's answer
+### `gate_decisions.decision` — the gate's answer
 
 | Value | Meaning |
 |---|---|
-| `asked` | The gate is still at work on the event; `reason` is empty. Written before the gate's work and answered once (trustmybot/tmb#445) |
+| `pending` | The gate is still at work on the event; `reason` is empty. Written before the gate's work and answered once (trustmybot/tmb#445) |
 | `allow` | The event goes through |
 | `deny` | The event is refused; `reason` says why |
 
-A decision still `asked` ten minutes after it was written is a finding of `tmb doctor`: its hook hung or crashed.
+A decision still `pending` ten minutes after it was written is a finding of `tmb doctor`: its hook hung or crashed. Before schema version 33 a pending decision was stored as `asked`; an older event keeps it as written and reads as `pending`.
 
 The engine checks it.
 
-### `guard_decisions.event` — host events
+### `gate_decisions.event` — host events
 
 `event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/hooks/decide.ts`).
 
@@ -302,10 +302,10 @@ The engine checks both.
 
 | Value | Meaning |
 |---|---|
-| `grant` | The role may take the action |
-| `revoke` | The role may not take the action |
+| `grant` | The role holds the permission |
+| `revoke` | The role does not hold the permission |
 
-The engine checks it. The actions themselves are the permission table's ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
+The engine checks it. The permissions themselves are the permission table's ([PERMISSIONS.md](../architecture/PERMISSIONS.md)), named in `role_changes.permission`, which was `action` before schema version 33.
 
 ### `roles.state` — a created role's life
 

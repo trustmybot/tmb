@@ -2,15 +2,18 @@
 // agent's or one the Human types. Review gates the merge, not the push: a push to the base branch
 // is refused while it carries a commit no covered commit holds (a feature branch tip the reviewer
 // passed or the Human waived in agile mode, a task commit in truest mode), and the base branch is
-// never deleted. Every other push, a feature or task branch's backup among them, goes freely.
+// never deleted. A feature branch the record holds is never rewritten: a push that does not
+// fast-forward it is refused, but for tmb's own lease push after a squash-merge reopen, and an open
+// one is never deleted. Every other push, a feature branch's fast-forward or a task branch's backup
+// among them, goes freely.
 import type { Decision } from "./decide.ts";
 import { type Git, SYSTEM_GIT } from "../platform/index.ts";
-import { coveredCommits } from "../tools/handlers/index.ts";
+import { coveredCommits, lastTipTmbMade, replacedTip } from "../tools/handlers/index.ts";
 import { runningName } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { TRUEST } from "../tools/handlers/index.ts";
 import { readSettings, repoOf, reviewModeOf } from "../workspace/index.ts";
-import { type Actor, type Store, sessionOfActor } from "../record/index.ts";
+import { ABANDONED, type Actor, CLOSED, type Feature, MERGED, type Store, sessionOfActor } from "../record/index.ts";
 
 /** One line git writes to the pre-push hook's stdin. */
 export type PushRef = { localRef: string; localSha: string; remoteRef: string; remoteSha: string };
@@ -18,6 +21,9 @@ export type PushRef = { localRef: string; localSha: string; remoteRef: string; r
 const ZERO_SHA = /^0+$/;
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const SHOWN_COMMITS = 10;
+const BRANCH_REF = "refs/heads/";
+/** A feature branch in one of these states has ended, so deleting its copy on the remote loses nothing tmb still needs. */
+const ENDED: ReadonlySet<string> = new Set([MERGED, CLOSED, ABANDONED]);
 
 /** git's stdin lines `<local-ref> <local-sha> <remote-ref> <remote-sha>`, or null when one is not that shape. */
 export function parsePushRefs(stdin: string): PushRef[] | null {
@@ -35,10 +41,11 @@ export function parsePushRefs(stdin: string): PushRef[] | null {
 
 const short = (sha: string): string => sha.slice(0, 12);
 
-/** How one repo's push is judged: its record, its folder, the remote and the base branch, and whether it follows truest mode. */
+/** How one repo's push is judged: its record, its name and folder, the remote and the base branch, and whether it follows truest mode. */
 class PushJudge {
   constructor(
     private readonly store: Store,
+    private readonly repo: string | null,
     private readonly dir: string,
     private readonly remote: string,
     private readonly base: string,
@@ -46,10 +53,10 @@ class PushJudge {
     private readonly git: Git = SYSTEM_GIT,
   ) {}
 
-  /** Why the push of `ref` is refused, or null when it may go: only a push to the base branch is judged. */
+  /** Why the push of `ref` is refused, or null when it may go: only a push to the base branch or to a recorded feature branch is judged. */
   judge(ref: PushRef): string | null {
     const { base, remote } = this;
-    if (ref.remoteRef !== `refs/heads/${base}`) return null;
+    if (ref.remoteRef !== `${BRANCH_REF}${base}`) return this.judgeFeature(ref);
     if (ZERO_SHA.test(ref.localSha)) return `it deletes the base branch ${base} on ${remote}, and tmb never lets the base branch go`;
     const found = this.uncovered(ref);
     if (found.error !== null) return found.error;
@@ -65,6 +72,34 @@ class PushJudge {
       ...shown,
       how,
     ].join("\n");
+  }
+
+  /**
+   * Why a push to a feature branch this repo's record holds is refused, or null when it may go; a ref
+   * naming no recorded feature branch is not judged. A delete is refused while the branch is open (open,
+   * its pull request open, or approved); a merged, closed or dropped one's copy may go. An update that is
+   * not a fast-forward is refused in every state, since a reopen carries the branch on, but for tmb's own
+   * lease push after a squash-merge reopen (isLeasePush).
+   */
+  private judgeFeature(ref: PushRef): string | null {
+    if (!ref.remoteRef.startsWith(BRANCH_REF)) return null;
+    const feature = this.store.findFeature(ref.remoteRef.slice(BRANCH_REF.length));
+    if (feature === null || feature.repo !== this.repo) return null;
+    const { remote } = this;
+    if (ZERO_SHA.test(ref.localSha)) {
+      if (ENDED.has(feature.state)) return null;
+      return `it deletes the feature branch ${feature.name} on ${remote}, which is still ${feature.state}, and tmb never lets an open feature branch go; finish it through its pull request, or drop it with feature_abandon, first`;
+    }
+    if (ZERO_SHA.test(ref.remoteSha) || this.isAncestor(ref.remoteSha, ref.localSha)) return null;
+    if (isLeasePush(this.store, feature, ref.remoteSha, ref.localSha)) return null;
+    return (
+      `it force-pushes the feature branch ${feature.name} on ${remote}: ${short(ref.localSha)} does not hold ${short(ref.remoteSha)}, the tip ${remote} has, ` +
+      `and tmb never rewrites a feature branch's history. Fetch ${feature.name} from ${remote}, merge it or put your commits on top of it, then push again without forcing.`
+    );
+  }
+
+  private isAncestor(ancestor: string, descendant: string): boolean {
+    return this.git.run(this.dir, ["merge-base", "--is-ancestor", ancestor, descendant]).ok;
   }
 
   /**
@@ -90,6 +125,17 @@ class PushJudge {
   }
 }
 
+/**
+ * Whether a push that replaces `feature` on the remote is tmb's own lease push after a reopen moved the
+ * branch to the base tip (pushFeature): the remote still at the old round's tip that reopen moved away
+ * from (replacedTip), and the new tip the one tmb last made on the branch (lastTipTmbMade). Decided from
+ * the record alone, so no caller can claim it; the same shas pushed by hand are the same safe move.
+ */
+function isLeasePush(store: Store, feature: Feature, remoteSha: string, localSha: string): boolean {
+  const replaced = replacedTip(store, feature.name);
+  return replaced !== undefined && replaced === remoteSha && lastTipTmbMade(store, feature) === localSha;
+}
+
 function denied(remote: string, why: string): Decision {
   return { decision: "deny", reason: `tmb refused the push to ${remote}: ${why}` };
 }
@@ -97,7 +143,7 @@ function denied(remote: string, why: string): Decision {
 /**
  * Judges a push from git's pre-push hook: `remote` is the remote's name (or address) and `stdin`
  * the ref lines git passed. With no record it allows; a record it cannot read denies. With a
- * readable record the decision is recorded as a guard decision made by `pusher`: the agent a push
+ * readable record the decision is recorded as a gate decision made by `pusher`: the agent a push
  * tmb ran names in its environment, or the Human, since git cannot say who typed a push. It names
  * the pusher's session and the one open run of the pusher's role that session started, when there
  * is one; a push typed by hand names neither (trustmybot/tmb#406). `pushDir`
@@ -116,15 +162,15 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
   try {
     const refs = parsePushRefs(stdin);
     const repo = repoOf(store, projectDir, pushDir);
-    // Written `asked` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
-    const asked = store.askGuardDecision(pusher, JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }));
+    // Written `pending` before the push is judged, so a hook that hangs or crashes leaves a record (trustmybot/tmb#445).
+    const asked = store.askGateDecision(pusher, JSON.stringify({ type: "before-push", raisedBy: "git", remote, ...(repo?.name ? { repo: repo.name } : {}), refs: refs ?? stdin }));
     let decision: Decision;
     try {
       decision = judgeRefs(store, remote, refs, repo);
     } catch (error) {
       decision = denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
     }
-    store.answerGuardDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it", runOfPusher(store, pusher));
+    store.answerGateDecision(pusher, asked, decision.decision, decision.reason ?? "no rule denies it", runOfPusher(store, pusher));
     return decision;
   } catch (error) {
     return denied(remote, `tmb could not judge or record the push: ${error instanceof Error ? error.message : String(error)}`);
@@ -147,7 +193,7 @@ function judgeRefs(store: Store, remote: string, refs: ReturnType<typeof parsePu
   if (refs === null) return denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
   if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
   if (base === null) return { decision: "allow", reason: "no base branch is set, so no push is judged" };
-  const judge = new PushJudge(store, repo.dir, remote, base, truest);
+  const judge = new PushJudge(store, repo.name, repo.dir, remote, base, truest);
   const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
   return why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);
 }

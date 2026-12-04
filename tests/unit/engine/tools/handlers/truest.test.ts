@@ -112,7 +112,7 @@ describe("truest mode", () => {
 
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
-    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "open", covered: false });
+    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });
     expect(truestCoveredCommits(store)).toEqual([]);
     const rework = commit(task.worktree, "a.txt", "better\n");
     await taskClose(store, WORKER, { id: task.id }, context());
@@ -135,10 +135,12 @@ describe("truest mode", () => {
     expect(truestCoveredCommits(store)).toEqual([task.sha]);
   });
 
-  test("the planner waives through the tool on the Human's ask, and the record names the planner", async () => {
+  test("only the Human waives: the planner's task_waive is refused, the Human's runs, and the record names the Human", async () => {
     const task = await inReview();
-    const waived = await OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context());
-    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: PLANNER });
+    expect((await refusal(() => OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context()))).message).toContain("only the Human waives a review");
+    const HUMAN: Actor = { kind: "human" };
+    const waived = await OPERATIONS.task_waive.run(store, HUMAN, { id: task.id, reason: "small" }, context());
+    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: HUMAN });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).review).toMatchObject({ covered: true, coveredBy: "waiver" });
   });
 
@@ -148,7 +150,7 @@ describe("truest mode", () => {
     expect((await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()))).message).toContain("no reviewer has reviewed it");
     review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null, push: expect.stringContaining("no remote named origin") });
-    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("ready");
+    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
   });
 
   test("task_pr leaves the task in review with its worktree and records its pull request; after a reopen and a new reviewed commit it updates the same one (trustmybot/tmb#458)", async () => {
@@ -219,7 +221,7 @@ describe("truest mode", () => {
     writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
-    expect(store.getTask(agile.id)?.state).toBe("closed");
+    expect(store.getTask(agile.id)?.state).toBe("done");
     expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("was started on a feature branch");
   });
 
@@ -239,6 +241,6 @@ describe("truest mode", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
-    expect(store.getTask(task.id)!.state).toBe("ready");
+    expect(store.getTask(task.id)!.state).toBe("approved");
   });
 });

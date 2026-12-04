@@ -3,16 +3,16 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { DISCUSSION_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GUARD_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
-  "discussion",
+  "comment",
   "task",
   "run",
   "check_run",
   "review",
-  "guard_decision",
+  "gate_decision",
   "feature",
   "waiver",
   "review_mark",
@@ -100,22 +100,22 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     lists: { kind: ISSUE_LINK_KINDS },
   },
-  discussion: {
-    table: "discussions",
+  comment: {
+    table: "comments",
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
     columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
     updatable: ["body", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
-    lists: { kind: DISCUSSION_KINDS },
+    lists: { kind: COMMENT_KINDS },
   },
   task: {
     table: "tasks",
     // The doc it implements is named when it is made (trustmybot/tmb#302).
     columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id", "doc_id"],
     // A reopen amends its title and spec (trustmybot/tmb#438).
-    updatable: ["state", "title", "spec", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "drop_reason", "repo_id"],
+    updatable: ["state", "title", "spec", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "worktree", "abandon_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["repo", "pr_url"],
@@ -153,19 +153,20 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: false,
     searchable: false,
   },
-  guard_decision: {
-    table: "guard_decisions",
+  gate_decision: {
+    table: "gate_decisions",
     columns: ["event", "decision", "reason", "session_id", "run_id"],
-    // Written `asked` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
+    // Written `pending` before the gate's work, then answered once, with the run it started or was about (trustmybot/tmb#445, trustmybot/tmb#406).
     updatable: ["decision", "reason", "run_id"],
     hasUpdatedAt: true,
     searchable: false,
-    lists: { decision: GUARD_DECISIONS },
+    lists: { decision: GATE_DECISIONS },
   },
   feature: {
     table: "features",
-    columns: ["name", "base_branch", "base_commit", "repo_id"],
-    updatable: ["state", "drop_reason", "base_merged_commit", "repo_id"],
+    columns: ["name", "base_branch", "base_commit", "repo_id", "area"],
+    // A reopen's updated event names the area of a branch that had none (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
+    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit", "area"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     initial: { state: "open" },
@@ -188,7 +189,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   freeze: { table: "freezes", columns: ["reason", "session_id"], updatable: ["lifted_by", "lifted_at", "session_id"], hasUpdatedAt: false, searchable: false },
   feedback_report: { table: "feedback_reports", columns: ["route", "url", "issue_id"], updatable: [], hasUpdatedAt: false, searchable: false },
   import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
-  role_change: { table: "role_changes", columns: ["role", "action", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
+  role_change: { table: "role_changes", columns: ["role", "permission", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
   repo: { table: "repos", columns: ["path"], updatable: [], hasUpdatedAt: false, searchable: false },
   // A remote first made for the project folder moves to the repo the syncer polls it for (trustmybot/tmb#467).
   remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
@@ -246,6 +247,43 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     lists: { state: ROLE_STATES },
   },
 };
+
+/**
+ * An event's record kind as it reads today: one written before schema version 32 names a
+ * discussion or a guard decision, and reads as a comment or a gate decision. The stored event stays.
+ */
+export function currentRecordKind(recordKind: string): string {
+  return RENAMED_RECORD_KINDS[recordKind] ?? recordKind;
+}
+
+/** The record kinds stored events may name for `kinds`: each, and the older name it had, if any. */
+export function storedRecordKinds(kinds: readonly string[]): string[] {
+  const older = Object.entries(RENAMED_RECORD_KINDS).filter(([, now]) => kinds.includes(now)).map(([old]) => old);
+  return [...kinds, ...older];
+}
+
+/**
+ * An event's data as it reads today: an event written before a schema step that renamed a value or a
+ * column (a task's or a feature branch's state and `drop_reason` before version 31, a gate decision's
+ * `asked` and a role change's `action` before version 33, a run's stop cause before version 34, a role
+ * change's `task.drop` or `feature.drop` before version 35) reads with the new names. Columns are renamed
+ * first, so a value maps under its column's current name: a pre-v33 `action: "task.drop"` reads as
+ * `permission: "task.abandon"`. The stored event stays as it was written.
+ */
+export function currentEventData(recordKind: string, data: Record<string, unknown>): Record<string, unknown> {
+  const values = RENAMED_VALUES[recordKind] ?? {};
+  const columns = RENAMED_COLUMNS[recordKind] ?? {};
+  const oldColumns = Object.keys(columns).filter((column) => column in data);
+  const renamed = { ...data };
+  for (const column of oldColumns) {
+    renamed[columns[column]!] = renamed[column];
+    delete renamed[column];
+  }
+  const renamedValues = Object.entries(values).filter(([column, map]) => typeof renamed[column] === "string" && Object.hasOwn(map, renamed[column] as string));
+  if (renamedValues.length === 0 && oldColumns.length === 0) return data;
+  for (const [column, map] of renamedValues) renamed[column] = map[renamed[column] as string];
+  return renamed;
+}
 
 /** The record kind `audit` had before version 13: its old events stay, and the fold skips them (trustmybot/tmb#408). */
 export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
@@ -319,7 +357,7 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (result.changes !== 1) throw new Error(`no ${event.recordKind} ${event.recordId}`);
 }
 
-/** Keeps the full-text index in step with the issue, discussion, task or doc the event changed. */
+/** Keeps the full-text index in step with the issue, comment, task or doc the event changed. */
 function syncSearch(db: Database, event: StoredEvent): void {
   if (event.recordKind === "doc") {
     // A doc names no issue; its purpose and body are searched as one text.
@@ -361,19 +399,19 @@ function syncSearch(db: Database, event: StoredEvent): void {
     }
     return;
   }
-  // A pull request's discussion names no issue (trustmybot/tmb#411).
-  const discussion = db.query("SELECT issue_id, body FROM discussions WHERE id = ?").get(event.recordId) as {
+  // A pull request's comment names no issue (trustmybot/tmb#411).
+  const comment = db.query("SELECT issue_id, body FROM comments WHERE id = ?").get(event.recordId) as {
     issue_id: string | null;
     body: string;
   };
   if (event.type === "updated") {
-    db.query("UPDATE search SET body = ? WHERE record_kind = 'discussion' AND record_id = ?").run(discussion.body, event.recordId);
+    db.query("UPDATE search SET body = ? WHERE record_kind = 'comment' AND record_id = ?").run(comment.body, event.recordId);
     return;
   }
-  db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('discussion', ?, ?, '', ?)").run(
+  db.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('comment', ?, ?, '', ?)").run(
     event.recordId,
-    discussion.issue_id,
-    discussion.body,
+    comment.issue_id,
+    comment.body,
   );
 }
 

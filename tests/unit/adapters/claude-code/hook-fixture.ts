@@ -1,11 +1,11 @@
 // The setup Claude Code's hook tests share: a fresh project per test, its record made or broken,
-// the guard decisions it holds, and a PreToolUse hook answered.
+// the gate decisions it holds, and a PreToolUse hook answered.
 import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
-import type { GuardDecision } from "../../../../src/engine/record/index.ts";
+import type { GateDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 
 export let project: string;
@@ -44,11 +44,11 @@ export function subfolder(): string {
   return dir;
 }
 
-export function guardDecisions(): GuardDecision[] {
+export function gateDecisions(): GateDecision[] {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
-    return opened.store.listGuardDecisions();
+    return opened.store.listGateDecisions();
   } finally {
     opened.store.close();
   }

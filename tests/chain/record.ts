@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import path from "node:path";
 import type { World } from "./world.ts";
 
-export type FeatureRow = { id: string; name: string; repo: string | null; state: string; base_commit: string; pr_url: string | null; drop_reason: string | null; created_at: string };
+export type FeatureRow = { id: string; name: string; repo: string | null; state: string; base_commit: string; pr_url: string | null; abandon_reason: string | null; created_at: string };
 export type TaskRow = {
   id: string;
   issue_id: string;
@@ -19,7 +19,7 @@ export type TaskRow = {
   pr_url: string | null;
   repo: string | null;
   worktree: string | null;
-  drop_reason: string | null;
+  abandon_reason: string | null;
   created_at: string;
 };
 export type ReviewRow = { id: string; task_id: string | null; verdict: string; feature_id: string | null; commit_sha: string | null; run_id: string | null; created_by: string; created_at: string };
@@ -45,7 +45,7 @@ export const tasks = (world: World) => readRecord(world, (db) => db.query(withRe
 export const reviews = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM reviews ORDER BY created_at, id").all() as ReviewRow[]);
 export const runs = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM runs ORDER BY started_at, id").all() as RunRow[]);
 export const issues = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM issues ORDER BY created_at, id").all() as IssueRow[]);
-export const guardDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM guard_decisions ORDER BY created_at, id").all() as GuardRow[]);
+export const gateDecisions = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM gate_decisions ORDER BY created_at, id").all() as GuardRow[]);
 export const audit = (world: World) => readRecord(world, (db) => db.query("SELECT * FROM audit ORDER BY created_at, id").all() as AuditRow[]);
 
 /** The actor a row names, as `{kind, role?, host?}`. */

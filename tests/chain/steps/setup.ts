@@ -120,7 +120,7 @@ export const branchingStrategies: Step = {
       `${set?.text}\nbranching_strategy is now ${chosen}; newest change ${JSON.stringify(newest)}`,
     );
 
-    // The planner's preset is feature-branch, so the probe task goes on a feature branch; both are dropped after, so no later step sees them.
+    // The planner's preset is feature-branch, so the probe task goes on a feature branch; both are abandoned after, so no later step sees them.
     const [feature, started] = await callTools(
       world,
       [
@@ -132,8 +132,8 @@ export const branchingStrategies: Step = {
     const taskId = (started?.json as { id?: string } | null)?.id;
     checks.ok("with the branching strategy set, a task starts", feature?.ok === true && started?.ok === true && typeof taskId === "string", `${feature?.text}\n${started?.text}`);
     const [dropTask, dropFeature] = await callTools(world, [
-      { name: "task_drop", args: { id: taskId ?? "", reason: "The chain's probe of the branching strategy gate; it holds no work." } },
-      { name: "feature_drop", args: { feature: probeFeature, reason: "The chain's probe of the branching strategy gate; it holds no work." } },
+      { name: "task_abandon", args: { id: taskId ?? "", reason: "The chain's probe of the branching strategy gate; it holds no work." } },
+      { name: "feature_abandon", args: { feature: probeFeature, reason: "The chain's probe of the branching strategy gate; it holds no work." } },
     ]);
     checks.ok("the planner drops the probe task and its feature branch", dropTask?.ok === true && dropFeature?.ok === true, `${dropTask?.text}\n${dropFeature?.text}`);
 

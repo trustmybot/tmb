@@ -35,7 +35,7 @@ describe("feature_start", () => {
     const main = git(project, "rev-parse", "main");
     const started = featureStart(store, PLANNER, { name: FEATURE }, context());
 
-    expect(started).toMatchObject({ name: FEATURE, baseBranch: "main", baseCommit: main, state: "open", tasks: [], repo: null, dropReason: null });
+    expect(started).toMatchObject({ name: FEATURE, baseBranch: "main", baseCommit: main, state: "open", tasks: [], repo: null, abandonReason: null });
     expect(tip()).toBe(main);
     expect(git(project, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     expect(git(project, "worktree", "list", "--porcelain")).not.toContain(`refs/heads/${FEATURE}`);
@@ -57,7 +57,7 @@ describe("feature_start", () => {
   test("refuses a branch the record or git already has", () => {
     featureStart(store, PLANNER, { name: FEATURE }, context());
     const recorded = refusal(() => featureStart(store, PLANNER, { name: FEATURE }, context()));
-    expect(recorded.message).toContain(`the record already holds a feature branch ${FEATURE}`);
+    expect(recorded.message).toContain(`the feature branch ${FEATURE} is still open; start its next task on it with task_start`);
 
     git(project, "branch", "feat/in-git");
     for (const name of ["feat/in-git", "main"]) {
@@ -108,8 +108,8 @@ describe("feature_start", () => {
     const second = featureStart(store, HUMAN, { name: "feat/other" }, context());
     const task = startTask(["src"], { feature: FEATURE });
     expect(featureList(store, REVIEWER, {})).toEqual([
-      { id: first.id, name: FEATURE, baseBranch: "main", baseCommit: first.baseCommit, state: "open", tasks: [task.id], repo: null, dropReason: null },
-      { id: second.id, name: "feat/other", baseBranch: "main", baseCommit: second.baseCommit, state: "open", tasks: [], repo: null, dropReason: null },
+      { id: first.id, name: FEATURE, baseBranch: "main", baseCommit: first.baseCommit, state: "open", tasks: [task.id], repo: null, abandonReason: null, area: null },
+      { id: second.id, name: "feat/other", baseBranch: "main", baseCommit: second.baseCommit, state: "open", tasks: [], repo: null, abandonReason: null, area: null },
     ]);
     expect(refusal(() => featureList(store, HUMAN, { state: "open" })).code).toBe("invalid_input");
   });
@@ -143,14 +143,14 @@ describe("feature_start: one open feature branch per planner session and repo", 
     expect(featureStart(store, HUMAN, { name: "feat/fourth" }, context()).name).toBe("feat/fourth");
   });
 
-  test("a finished branch does not count: the session starts its next one after a drop", () => {
+  test("a finished branch does not count: the session starts its next one after abandoning it", () => {
     const planner = plannerIn("s1");
     featureStart(store, planner, { name: FEATURE }, context());
     featureDrop(store, planner, { feature: FEATURE, reason: "nobody will merge it" }, context());
     expect(featureStart(store, planner, { name: second }, context()).name).toBe(second);
   });
 
-  for (const state of ["pr_open", "ready"] as const) {
+  for (const state of ["pr_open", "approved"] as const) {
     test(`a branch whose topic is done (${state}) does not count: the session starts its next one`, () => {
       const planner = plannerIn("s1");
       const first = featureStart(store, planner, { name: FEATURE }, context());

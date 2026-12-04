@@ -2,7 +2,7 @@
 // it recommends when a session starts with them empty, and changes one when the Human asks.
 // The branching strategy is set once to the preset the planner recommends; after that only the Human
 // changes it, by asking the planner or editing .tmb/config.toml.
-import type { Action } from "../../gates/index.ts";
+import type { Permission } from "../../gates/index.ts";
 import { runningName } from "../../platform/index.ts";
 import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
@@ -197,24 +197,24 @@ function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
 }
 
 /**
- * The actions a settings_set call takes: the branching strategy, a project-wide one or a repo's, is its
- * own action; every other setting is settings.set. A malformed call takes settings.set, and its
+ * The permissions a settings_set call needs: the branching strategy, a project-wide one or a repo's, is its
+ * own permission; every other setting is settings.set. A malformed call takes settings.set, and its
  * input is refused after.
  */
-export function settingsSetActions(input: unknown): readonly Action[] {
+export function settingsSetPermissions(input: unknown): readonly Permission[] {
   if (typeof input !== "object" || input === null) return ["settings.set"];
-  const actions = new Set<Action>();
+  const permissions = new Set<Permission>();
   for (const [name, value] of Object.entries(input)) {
     if (value === undefined || name === "role") continue;
-    if (name === "branching_strategy") actions.add("settings.branching-strategy");
+    if (name === "branching_strategy") permissions.add("settings.branching-strategy");
     else if (name === "repos" && typeof value === "object" && value !== null) {
       for (const policy of Object.values(value)) {
         const fields = typeof policy === "object" && policy !== null ? Object.keys(policy) : ["?"];
-        for (const field of fields) actions.add(field === "branching_strategy" ? "settings.branching-strategy" : "settings.set");
+        for (const field of fields) permissions.add(field === "branching_strategy" ? "settings.branching-strategy" : "settings.set");
       }
-    } else actions.add("settings.set");
+    } else permissions.add("settings.set");
   }
-  return actions.size === 0 ? ["settings.set"] : [...actions];
+  return permissions.size === 0 ? ["settings.set"] : [...permissions];
 }
 
 /** The project's settings for one caller: read them, and set the ones the planner may. */

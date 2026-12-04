@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { CLOSED } from "./common.ts";
+import { DONE } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, checkoutOf } from "./fold.ts";
 
@@ -146,8 +146,8 @@ export function featureReviewFolder(dir: string, feature: Feature, tip: string):
 
 /**
  * The newest tip tmb moved the feature branch to: a task's fold (the close that recorded it closed at
- * its commit) or a feature_update (the event that names the commit it moved to). Null when the record
- * holds neither, as for a branch only feature_start made.
+ * its commit), or a feature_update or a feature_start reopen (the event that names the commit it moved
+ * to as `to`). Null when the record holds none, as for a branch only feature_start made.
  */
 export function lastTipTmbMade(store: Store, feature: Feature): string | null {
   let newest: { eventId: string; commit: string } | null = null;
@@ -159,18 +159,32 @@ export function lastTipTmbMade(store: Store, feature: Feature): string | null {
   }
   for (const task of store.listFeatureTasks(feature.id)) {
     for (const event of store.history(task.id)) {
-      if (event.type === "updated" && event.data.state === CLOSED) consider(event.id, event.data.commit_sha);
+      if (event.type === "updated" && event.data.state === DONE) consider(event.id, event.data.commit_sha);
     }
   }
   return (newest as { commit: string } | null)?.commit ?? null;
 }
 
-/** Refuses a verdict on a tip tmb did not make: a commit put on the feature branch after its last fold or feature_update. */
-export function requireTipTmbMade(store: Store, feature: Feature, tip: string): void {
+/** What a refusal of a tip tmb did not make says was not done, and what to do instead. */
+export type TipRefusal = { notDone: string; remedy: string };
+
+/** The verdict's refusal: the reviewer commits nothing, so the planner settles the commit. */
+export const VERDICT_NOT_RECORDED: TipRefusal = {
+  notDone: "the verdict was not recorded",
+  remedy: "The reviewer commits nothing; tell the planner, who settles the commit, then review the branch again",
+};
+
+/**
+ * Refuses a tip tmb did not make: a commit put on the feature branch after its last fold or
+ * feature_update, or, on a branch with no fold or update yet, any tip but the commit it was cut at.
+ * The review, the Human's waiver and the pull request each take only a tip tmb made.
+ */
+export function requireTipTmbMade(store: Store, feature: Feature, tip: string, refusal: TipRefusal = VERDICT_NOT_RECORDED): void {
   const made = lastTipTmbMade(store, feature);
-  if (made === null || made === tip) return;
-  throw new HandlerError(
-    "refused",
-    `the feature branch ${feature.name} is at ${tip}, but the last tip tmb made is ${made}: a commit reached the branch outside a task's fold or feature_update, so the verdict was not recorded. The reviewer commits nothing; tell the planner, who settles the commit, then review the branch again`,
-  );
+  if (made === tip || (made === null && tip === feature.baseCommit)) return;
+  const what =
+    made === null
+      ? `tmb made no tip on it yet and it was cut at ${feature.baseCommit}: a commit reached the branch outside a task's fold or feature_update`
+      : `the last tip tmb made is ${made}: a commit reached the branch outside a task's fold or feature_update`;
+  throw new HandlerError("refused", `the feature branch ${feature.name} is at ${tip}, but ${what}, so ${refusal.notDone}. ${refusal.remedy}`);
 }

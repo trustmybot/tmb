@@ -2,10 +2,62 @@
 // checked by the engine on each write, and a new kind, role or state is a code change, never a
 // reshaped table (trustmybot/tmb#404). docs/contributing/ENUMS.md lists every one.
 
-/** A feature branch's states that the engine names outside the record; a task and an issue share open and closed. */
+/** Open and closed: an issue's, a milestone's and a pull request's states, and a feature branch's (trustmybot/tmb#131). */
 export const OPEN = "open";
 export const CLOSED = "closed";
 export const MERGED = "merged";
+/** A task being worked on: its worktree is cut and a worker may run on it. */
+export const IN_PROGRESS = "in_progress";
+/** A task whose work is done: folded into its feature branch, or merged. */
+export const DONE = "done";
+/** A task or a feature branch whose review passed in a repo with no remote; the Human merges it locally (trustmybot/tmb#183). */
+export const APPROVED = "approved";
+/** A task or a feature branch ended without its work, with the reason (trustmybot/tmb#170). */
+export const ABANDONED = "abandoned";
+/** The states a task takes. The engine names each where it moves a task (src/engine/tools/handlers/common.ts). */
+export const TASK_STATES = [IN_PROGRESS, "in_review", APPROVED, DONE, "failed", ABANDONED] as const;
+/** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
+export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
+/**
+ * The states an event written before schema version 31 sets, and the one each now reads as. The
+ * record keeps those events as they are; reading one maps its state, so a rebuild gives the rows
+ * the step to version 31 left. No event written since sets an old value, so the map is never ambiguous.
+ */
+export const RENAMED_STATES: Readonly<Record<"task" | "feature", Readonly<Record<string, string>>>> = {
+  task: { open: IN_PROGRESS, closed: DONE, ready: APPROVED, dropped: ABANDONED },
+  feature: { ready: APPROVED, dropped: ABANDONED },
+};
+/**
+ * The values an event written before a schema step sets, by record kind and column, and the one each
+ * now reads as: a task's or a feature branch's state before version 31, and a gate decision's
+ * `asked` before version 33, a run's stop cause `out_of_turns` or `killed` before version 34, a
+ * task move's cause `dropped`, written by task_abandon before the cause took the name `abandoned` (no
+ * column stores that cause, so it took no schema step), and a role change's permission `task.drop` or
+ * `feature.drop` before version 35. A column is named as it is now: the value maps after RENAMED_COLUMNS
+ * renames it. Those events stay as they were written.
+ */
+export const RENAMED_VALUES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = {
+  task: { state: RENAMED_STATES.task, cause: { dropped: ABANDONED } },
+  feature: { state: RENAMED_STATES.feature },
+  gate_decision: { decision: { asked: "pending" } },
+  run: { stop_cause: { out_of_turns: "max_turns", killed: "canceled" } },
+  role_change: { permission: { "task.drop": "task.abandon", "feature.drop": "feature.abandon" } },
+};
+/**
+ * The columns an event written before a schema step sets, by record kind, and the name each has now:
+ * an abandoned task's or feature branch's reason before version 31, and the permission a role change
+ * grants or revokes, its `action`, before version 33.
+ */
+export const RENAMED_COLUMNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  task: { drop_reason: "abandon_reason" },
+  feature: { drop_reason: "abandon_reason" },
+  role_change: { action: "permission" },
+};
+/**
+ * The record kinds an event written before schema version 32 names, and the one each now reads as: a
+ * discussion is a comment and a guard decision a gate decision. Those events stay as they were written.
+ */
+export const RENAMED_RECORD_KINDS: Readonly<Record<string, string>> = { discussion: "comment", guard_decision: "gate_decision" };
 
 export const ISSUE_STATES = ["open", "closed"] as const;
 /**
@@ -27,23 +79,23 @@ export type ExtensionKind = (typeof EXTENSION_KINDS)[number];
 export const EXTENSION_STATES = ["installed", "broken", "removed"] as const;
 export type ExtensionState = (typeof EXTENSION_STATES)[number];
 /** A note and a decision are local; a comment is mirrored from the remote. */
-export const DISCUSSION_KINDS = ["note", "decision", "comment"] as const;
+export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
-/** A guard decision is `asked` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
-export const GUARD_DECISIONS = ["asked", "allow", "deny"] as const;
+/** A gate decision is `pending` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
+export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
 export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
 /**
- * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, ran out of turns, was killed (its
- * task dropped), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, hit its turn limit (`max_turns`, the
+ * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, or never started (its host's start failed). Only a stopped
  * run has one; a finished run never does.
  */
-export const STOP_CAUSES = ["failed", "out_of_turns", "killed", "escalated", "stuck", "not_started"] as const;
+export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
  * Why a task moved to its new state (trustmybot/tmb#438). Each move names one, and the id of the
@@ -65,15 +117,15 @@ export const TASK_MOVE_CAUSES = [
   "environment_broken",
   "spec_contradictory",
   "reopened",
-  "dropped",
+  "abandoned",
 ] as const;
 export type TaskMoveCause = (typeof TASK_MOVE_CAUSES)[number];
 /** The causes of a move by hand, or a worker's stop, which carry a note saying why. */
-export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "dropped"];
+export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken", "spec_contradictory", "pull_request_fix", "reopened", "abandoned"];
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
-/** What a project did to one of a role's actions. */
+/** What a project did to one of a role's permissions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
 export const ROLE_STATES = ["active", "deleted"] as const;

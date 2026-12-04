@@ -42,7 +42,7 @@ describe("the freeze at the tools", () => {
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context());
-    expect(store.findFeature(FEATURE)!.state).toBe("ready");
+    expect(store.findFeature(FEATURE)!.state).toBe("approved");
   });
 
   test("while frozen, issue tools, notes, review verdicts, waivers, drops, feature_start and feature_update still work", async () => {
@@ -55,15 +55,16 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.issue_update.run(store, PLANNER, { id: created.id, title: "Another goal, renamed" }, context());
     expect(store.getIssue(created.id)!.title).toBe("Another goal, renamed");
     await OPERATIONS.issue_note.run(store, PLANNER, { issue_id: issueId, kind: "note", body: "frozen for the release" });
-    expect(store.listDiscussions(issueId).map((entry) => entry.body)).toContain("frozen for the release");
+    expect(store.listComments(issueId).map((entry) => entry.body)).toContain("frozen for the release");
+
+    // The review waits for no task on the branch to be open, so the drop comes first.
+    await OPERATIONS.task_abandon.run(store, PLANNER, { id: toDrop.id, reason: "not needed" }, context());
+    expect(store.getTask(toDrop.id)!.state).toBe("abandoned");
 
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
-    await OPERATIONS.review_feature.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
+    await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
-
-    await OPERATIONS.task_drop.run(store, PLANNER, { id: toDrop.id, reason: "not needed" }, context());
-    expect(store.getTask(toDrop.id)!.state).toBe("dropped");
 
     await OPERATIONS.feature_start.run(store, PLANNER, { name: "feat/other" }, context());
     expect(store.findFeature("feat/other")).toBeTruthy();

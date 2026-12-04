@@ -13,14 +13,18 @@ import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER } from "../../src/engine/graph/database/db.ts";
+import type { SourceLanguage } from "../../src/engine/graph/extract.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
-import { withGraph } from "./graph.ts";
+import { languageTexts, withGraph } from "./graph.ts";
 import { graphLinks, graphMayLinks, mayEdgeVerdicts, ranCalls, RUNTIME_UNMAPPED, relationNodes, type RuntimeNode, runtimeCalls, runtimeEndNode, runtimeNodes, scoreRuntime } from "./python.ts";
 import { COLLECTOR, RUNTIME_VERSION, readRuntime, type RuntimeEdge, type RuntimeFile } from "./python_runtime.ts";
 import { runtimeEdgeRecall, runtimeRelationRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The language whose committed files scoreRuntime reads for import aliases and decorators. */
+const PYTHON_FILES: ReadonlySet<SourceLanguage> = new Set(["python"]);
 
 const FIXTURE = path.join(import.meta.dir, "..", "fixtures", "benchmark-runtime");
 const CART = "shop/cart.py";
@@ -110,6 +114,28 @@ describe("runtime edge recall's arithmetic", () => {
 
   test("no calls is a share of nothing", () => {
     expect(runtimeEdgeRecall([], [])).toEqual({ n: 0, of: 0, unmapped: {}, otherLine: 0 });
+  });
+
+  test("a call into a nested def is found by an edge to its own node or to the named symbol around it, with the calls counted unchanged and the roll-up's gain counted apart", () => {
+    // Node 30 is a def nested in the named symbol 3; node 10 is a named symbol of its own.
+    const around = new Map([[30, 3]]);
+    const calls = [
+      { caller: 1, line: 3, callees: [30] }, // found by the edge to 3, the named symbol around 30
+      { caller: 1, line: 4, callees: [30] }, // found by the edge to 30 itself
+      { caller: 1, line: 5, callees: [10] }, // a named callee: an edge to 3 does not find it
+      { caller: 1, line: 6, callees: [30] }, // missed: 3 is linked at another line only
+    ];
+    const graph = [
+      { src: 1, line: 3, dst: 3 },
+      { src: 1, line: 4, dst: 30 },
+      { src: 1, line: 5, dst: 3 },
+      { src: 1, line: 9, dst: 3 },
+    ];
+    expect(runtimeEdgeRecall(calls, graph, around)).toEqual({ n: 2, of: 4, unmapped: {}, otherLine: 1, rolledUp: 1 });
+    // Without the roll-up the same calls are counted, and only the direct match is found.
+    expect(runtimeEdgeRecall(calls, graph)).toEqual({ n: 1, of: 4, unmapped: {}, otherLine: 2 });
+    // A call found both ways counts once, as a direct match.
+    expect(runtimeEdgeRecall([{ caller: 1, line: 3, callees: [30] }], [{ src: 1, line: 3, dst: 3 }, { src: 1, line: 3, dst: 30 }], around)).toEqual({ n: 1, of: 1, unmapped: {}, otherLine: 0, rolledUp: 0 });
   });
 });
 
@@ -227,15 +253,15 @@ describe("runtime edges mapped to the graph", () => {
   });
 
   test("every explicit edge of the fixture maps, and the graph's recall against them is counted", async () => {
-    const got = await withGraph(repo, sha, {}, (db) => ({ calls: runtimeCalls(runtime.edges, runtimeNodes(db)), score: scoreRuntime(db, runtime) }));
+    const got = await withGraph(repo, sha, {}, (db) => ({ calls: runtimeCalls(runtime.edges, runtimeNodes(db)), score: scoreRuntime(db, runtime, languageTexts(repo, sha, PYTHON_FILES)) }));
     const explicit = runtime.edges.filter((e) => e.kind === "explicit");
     expect(got.calls).toHaveLength(explicit.length);
     expect(got.calls.filter((c) => "unmapped" in c)).toEqual([]);
     expect(got.score.recall.of).toBe(explicit.length);
-    // Of the 8, name-based resolution misses two: `cart.count()` on a parameter whose type is not
-    // written, and `@logged`, which runs as a call but which the graph counts as a use (CODE_GRAPH.md,
-    // "What a call is"). Both constructions are found by the graph's edge to the class.
-    expect(got.score.recall).toEqual({ n: 6, of: 8, unmapped: {}, otherLine: 0 });
+    // Of the 8, name-based resolution misses one: `cart.count()` on a parameter whose type is not
+    // written. `@logged` runs as a call and the graph records it as one (CODE_GRAPH.md, "What a call
+    // site is"). Both constructions are found by the graph's edge to the class.
+    expect(got.score.recall).toEqual({ n: 7, of: 8, unmapped: {}, otherLine: 0, rolledUp: 0 });
     expect(got.score.detail[0]).toContain(`${explicit.length} explicit edges, ${runtime.edges.length - explicit.length} implicit (not scored)`);
   });
 
@@ -265,10 +291,10 @@ describe("runtime edges mapped to the graph", () => {
   });
 
   test("of the second script's calls, a module-level assignment, a construction of a class whose `__module__` was rewritten and a method call that spans lines are recalled", async () => {
-    const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras));
+    const got = await withGraph(repo, sha, {}, (db) => scoreRuntime(db, extras, languageTexts(repo, sha, PYTHON_FILES)));
     // Of the 13, name-based resolution misses three, calls on a value whose type is not written:
     // `(query(...)).first()`, `Rows([top]).top()` and `guard.__exit__(...)`.
-    expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0 });
+    expect(got.recall).toEqual({ n: 10, of: 13, unmapped: {}, otherLine: 0, rolledUp: 0 });
     // The exit is implicit, via with, under any Python; `__enter__` is too under 3.14 alone.
     expect(got.detail.filter((line) => line.startsWith("runtime implicit edges, by with: "))).toHaveLength(1);
   });
@@ -359,7 +385,7 @@ describe("runtime recall per relation, rolled up to named symbols", () => {
   });
 
   test("the calls roll up to three relations between named symbols and two file pairs, each found by any one of its call sites", async () => {
-    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)));
     // Per call site, each of the seven calls is scored on its own.
     expect(got.recall.of).toBe(7);
     // run.py to outer, run.py to make (with the call of `made`), outer to helper; run.py to app.py, app.py to lib.py.
@@ -449,7 +475,7 @@ describe("runtime recall per relation, a construction rolled up to its class", (
   });
 
   test("a runtime call to a class and its __init__ from one caller is one relation, found by the graph's link to the class", async () => {
-    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer));
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)));
     // Per call site, each of the three calls is scored on its own, as before.
     expect(got.recall.of).toBe(3);
     // run.py to Cart and run.py to Coin; the graph links `Cart()` and `Coin()` to their classes.
@@ -578,13 +604,13 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
 
   test("may edges raise the recall of must and may edges, leave the must-only recall as it was, and are judged confirmed, unconfirmed or not judged", async () => {
     const got = await withGraph(dir, commit, {}, (db) => {
-      const before = scoreRuntime(db, answer);
+      const before = scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES));
       const nodes = runtimeNodes(db);
       const id = (qualified: string) => nodes.get("shapes.py")!.find((n) => n.qualified === qualified)!.id;
       // `s.area()` in paint and in unrun: a may edge to each override, 1 of 2.
       const insert = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, 'calls', ?, ?, 2, 'override')");
       for (const [caller, line] of [["paint", 14], ["unrun", 17]] as const) for (const dst of ["Circle.area", "Square.area"]) insert.run(BASE_LAYER, id(caller), id(dst), line, 11);
-      return { before, after: scoreRuntime(db, answer), mayLinks: graphMayLinks(db, nodes) };
+      return { before, after: scoreRuntime(db, answer, languageTexts(dir, commit, PYTHON_FILES)), mayLinks: graphMayLinks(db, nodes) };
     });
     // With no may edges, both recalls are the must-only one, and nothing is judged.
     expect(got.before.withMay).toEqual(got.before.recall);
@@ -596,7 +622,7 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
     expect(got.mayLinks.every((m) => m.file === "shapes.py")).toBe(true);
     // paint's line ran with a circle: Circle.area confirmed, Square.area unconfirmed; unrun's line never ran.
     expect(got.after.may).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 2 });
-    expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes");
+    expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes, 0 of them by the named symbol around a nested callee (1 without that roll-up)");
     expect(got.after.detail).toContain("may edges: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
   });
 });

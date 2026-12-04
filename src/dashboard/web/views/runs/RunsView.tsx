@@ -17,7 +17,7 @@ export const CHECK_RUN_COLUMNS: Column[] = [
   { key: 'started_at', header: 'Started', cell: time('started_at') },
 ];
 
-export const GUARD_DECISION_COLUMNS: Column[] = [
+export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
   { key: 'author', header: 'Agent', cell: authorCell, hideBelow: 'sm' },
   { key: 'event', header: 'Event', truncate: true },
@@ -50,7 +50,7 @@ export function RunsView() {
   // The day each run falls on in the browser's time zone, as minutes east of UTC.
   const days = useApi<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
   const checks = useApi<Row[]>('checks?limit=300');
-  const guards = useApi<Row[]>('guard-decisions?limit=300');
+  const guards = useApi<Row[]>('gate-decisions?limit=300');
   return (
     <div className="space-y-8">
       <section>
@@ -71,7 +71,7 @@ export function RunsView() {
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>
-        <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GUARD_DECISION_COLUMNS} />}</Loading>
+        <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
       </section>
     </div>
   );

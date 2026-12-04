@@ -9,11 +9,13 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { BASE_LAYER, openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../src/engine/graph/git-source.ts";
 import { installPinnedTools, JEDI } from "../lib/pinned-tools.ts";
-import { agreedBySameVariable, checkerAnswers, JUDGED_BY, judgeEdge, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges } from "./python.ts";
+import { agreedBySameVariable, CALLED_VALUE, type CheckerAnswer, CONSTRUCTION_RUNS, checkerAnswers, DECORATOR_WRAPPER, ENCLOSING_DEF, graphLinks, JUDGED_BY, judgeEdge, type JudgedResolution, EDGE_CAUSES, measurePython, pythonGroundTruth, groundTruthEdges, type RuntimeNode } from "./python.ts";
 import { judgeCannotRun, judgeDeclarations, NOT_WRITTEN } from "./python_judge.ts";
-import { isRatio } from "./score.ts";
+import type { RuntimeFile } from "./python_runtime.ts";
+import { isRatio, runtimeEdgeRecall } from "./score.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,7 +70,7 @@ const MILL = [
   "    return w.turn()", // 10: a parameter with no type: no answer, though its one caller passes a Waterwheel
   "", // 11
   "def run():", // 12
-  "    ww = Waterwheel(3)", // 13: a construction resolves to the class, not to its __init__
+  "    ww = Waterwheel(3)", // 13: a construction resolves to the class; type-based resolution adds its __init__ beside it
   "    ww.turn()", // 14: an inherited method resolves to the base's
   "    grind(ww)", // 15
   "    hopper = []", // 16
@@ -390,10 +392,19 @@ describe("Jedi as the second judge of Python's edges", () => {
     expect(isRatio(scores.edgePrecision) && scores.edgePrecision.note).toBe(JUDGED_BY);
     // Type-based resolution resolves each of the fixture's ground truth edges, `stir()` too: a function inside a function
     // is a node (CODE_GRAPH.md, Node labels). It resolves `Tint.parse` in dye.py too, which Jedi
-    // does not judge. Jedi answers for every other edge.
+    // does not judge. Jedi answers for every other edge. `brewer(2)` also reaches `steep`, the function
+    // the module-level variable holds, a further target the references cannot judge: a called value.
+    // `Waterwheel(3)` also reaches `Waterwheel.__init__`, what the construction runs, which the references cannot judge either.
     const typeBasedEdges = FIXTURE_EDGES.length;
     if (isRatio(scores.edgePrecision)) expect(scores.edgePrecision).toMatchObject({ n: typeBasedEdges, of: typeBasedEdges });
-    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 1} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``))).toBe(true);
+    expect(
+      detail.some(
+        (d) =>
+          d.startsWith(`edge precision, by Jedi ${JEDI.version}: ${typeBasedEdges + 3} edges, ${typeBasedEdges} right, 0 wrong, 0 not judged (Jedi ${JEDI.version} gives no answer), 1 not judged (Jedi ${JEDI.version}'s answer is ${NOT_WRITTEN}), such as dye.py:11 \`parse\``) &&
+          d.includes(`, 1 ${CALLED_VALUE}, such as brew.py:21 \`brewer\``) &&
+          d.includes(`, 1 ${CONSTRUCTION_RUNS}, such as mill.py:13 \`Waterwheel\``),
+      ),
+    ).toBe(true);
     // The edges right only by another binding of the same variable are shown apart: kiln.py's `heat`.
     expect(detail.some((d) => d.startsWith("edge precision, agreed by same variable: ") && d.includes("kiln.py:3 `heat`"))).toBe(true);
     expect(groundTruth).toContain("Jedi");
@@ -472,9 +483,9 @@ describe("a tool's answer that is a node of another name than the one called", (
   test("is counted apart, not among the answer's nodes, and gives no ground truth edge; a right name and a construction still count", async () => {
     const ref = pythonGroundTruth(files);
     const answers = await checkerAnswers(dishRepo, dishCommit, files, ref, [], { tool: standIn });
-    expect(answers.get(`dish.py:${offsetOf(DISH, 16, "stir")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 16, "stir")}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
     // Spoon's `__new__` is no constructor of Ladle.
-    expect(answers.get(`dish.py:${offsetOf(DISH, 17, "Ladle")}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(answers.get(`dish.py:${offsetOf(DISH, 17, "Ladle")}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
     expect(answers.get(`dish.py:${offsetOf(DISH, 12, "stir")}`)).toMatchObject({ answered: true, nodes: [{ name: "stir", line: 9 }], nameMismatch: 0 });
     const edges = groundTruthEdges(ref, answers, new Set(["dish.py"]));
     expect(edgeLines(edges.calls)).toEqual(["dish.py:12 stir -> dish.py:9", "dish.py:13 Ladle -> dish.py:2", "dish.py:14 Spoon -> dish.py:5", "dish.py:15 Fork -> dish.py:7"]);
@@ -505,6 +516,486 @@ describe("a tool's answer that is a node of another name than the one called", (
     const unnamed = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos }], { tool: standIn, sites: false });
     expect(unnamed.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [{ name: "serve", line: 11 }], nameMismatch: 0 });
     const named = await checkerAnswers(dishRepo, dishCommit, files, ref, [{ file: "dish.py", pos, names: ["stir"] }], { tool: standIn, sites: false });
-    expect(named.get(`dish.py:${pos}`)).toEqual({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+    expect(named.get(`dish.py:${pos}`)).toMatchObject({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1 });
+  });
+});
+
+// A call of a value: the callee is a variable that holds a function. Type-based resolution resolves it
+// by the variable's bindings and type (CODE_GRAPH.md, "A called value resolves by its type"); pyright
+// and Jedi, asked "go to definition", name the variable, which is no node. The references cannot
+// tell such an edge right from wrong, so it is counted apart, in neither side of edge precision.
+const POUR = [
+  "def steep(n):", // 1
+  "    return n", // 2
+  "", // 3
+  "def rinse():", // 4
+  "    return 0", // 5
+  "", // 6
+  "def brew():", // 7
+  "    infuse = steep", // 8: a local alias of a function, which is no node
+  "    steep(2)", // 9: a direct call, which the references judge
+  "    return infuse(1)", // 10: resolves to `steep` through the alias
+  "",
+].join("\n");
+
+describe("an edge whose callee is a value the references name, not what it holds", () => {
+  if (judgeMissing !== null) {
+    console.warn(`skipped: Python's called values: ${judgeMissing}`);
+    test.skip(`Python's called values (skipped: ${judgeMissing})`, () => {});
+    return;
+  }
+
+  const files = new Map([["pour.py", POUR]]);
+  let pourRepo: string;
+  let pourCommit: string;
+  beforeAll(() => {
+    pourRepo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyvalue-")));
+    writeFileSync(path.join(pourRepo, "pour.py"), POUR);
+    for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: pourRepo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    pourCommit = resolveCommit(pourRepo, "HEAD")!;
+  });
+  afterAll(() => {
+    rmSync(pourRepo, { recursive: true, force: true });
+  });
+
+  const nodes = new Map([
+    [
+      "pour.py",
+      [
+        { name: "steep", start: 1, end: 2 },
+        { name: "rinse", start: 4, end: 5 },
+        { name: "brew", start: 7, end: 10 },
+      ],
+    ],
+  ]);
+  const typeBased = (other?: ReadonlyMap<string, CheckerAnswer>): JudgedResolution => ({ resolution: "typeBased", other });
+  const alias = () => ({ file: "pour.py", pos: offsetOf(POUR, 10, "infuse") });
+  const direct = () => ({ file: "pour.py", pos: offsetOf(POUR, 9, "steep") });
+
+  test("is counted as a called value, neither right nor wrong, when both Jedi and pyright name only the variable", async () => {
+    const ref = pythonGroundTruth(files);
+    const asked = [alias(), direct()];
+    const jedi = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { tool: judgeDeclarations, sites: false });
+    const pyright = await checkerAnswers(pourRepo, pourCommit, files, ref, asked, { sites: false });
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    expect(judgeEdge(toSteep, jedi, nodes, typeBased(pyright))).toBe(CALLED_VALUE);
+    expect(judgeEdge(toSteep, pyright, nodes, typeBased())).toBe(CALLED_VALUE);
+    // The references cannot tell one target from another: an edge to `rinse` is not judged either.
+    expect(judgeEdge({ ...toSteep, dstName: "rinse", start: 4, end: 5 }, jedi, nodes, typeBased(pyright))).toBe(CALLED_VALUE);
+    // A call the references name a node for is judged as before.
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "steep", start: 1, end: 2 }, jedi, nodes, typeBased(pyright))).toBe("right");
+    expect(judgeEdge({ ...direct(), dst: "pour.py", dstName: "rinse", start: 4, end: 5 }, jedi, nodes, typeBased(pyright))).toBe("wrong");
+  });
+
+  test("stays wrong when a reference names a node or a place outside the repo, and right when it names the target", () => {
+    const key = `pour.py:${alias().pos}`;
+    const value: CheckerAnswer = { answered: true, nodes: [], nameMismatch: 0, outside: 0, inRepo: 1 };
+    const answers = (a: CheckerAnswer) => new Map([[key, a]]);
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    const naming = (name: string, line: number): CheckerAnswer => ({ answered: true, nodes: [{ file: "pour.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1 });
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers(naming("rinse", 4))))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("rinse", 4)), nodes, typeBased(answers(value)))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers(naming("steep", 1)), nodes, typeBased(answers(value)))).toBe("right");
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers({ answered: true, nodes: [], nameMismatch: 0, outside: 1, inRepo: 0 })))).toBe("wrong");
+    expect(judgeEdge(toSteep, answers({ ...value, outside: 1 }), nodes, typeBased())).toBe("wrong");
+    // A node of another name than the one called is no variable: the edge stays wrong.
+    expect(judgeEdge(toSteep, answers({ ...value, nameMismatch: 1 }), nodes, typeBased())).toBe("wrong");
+    // A reference that gives no answer says nothing against the value.
+    expect(judgeEdge(toSteep, answers(value), nodes, typeBased(answers({ answered: false })))).toBe(CALLED_VALUE);
+  });
+
+  test("is a called value only for type-based resolution: the same edge from name-based resolution stays wrong", async () => {
+    const ref = pythonGroundTruth(files);
+    const pyright = await checkerAnswers(pourRepo, pourCommit, files, ref, [alias()], { sites: false });
+    const toSteep = { ...alias(), dst: "pour.py", dstName: "steep", start: 1, end: 2 };
+    expect(judgeEdge(toSteep, pyright, nodes, typeBased())).toBe(CALLED_VALUE);
+    // Name-based resolution has no rule that resolves a variable by what it holds: its edge on one is wrong.
+    expect(judgeEdge(toSteep, pyright, nodes, { resolution: "nameBased" })).toBe("wrong");
+    expect(judgeEdge(toSteep, pyright, nodes)).toBe("wrong");
+  });
+
+  test("type-based resolution's edge through the alias is printed as a called value and left out of edge precision", async () => {
+    const { scores, detail } = await measurePython(pourRepo, pourCommit, "typeBased");
+    // Two edges, `steep(2)` and `infuse(1)`, both to `steep`: one right, one a called value.
+    expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+    expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 1 ${CALLED_VALUE}, such as pour.py:10 \`infuse\``))).toBe(true);
+    expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+  });
+});
+
+// A call resolved to more than one node is stored as one row in the call's state, its own target,
+// and one row per further target at the call's place with no state (CODE_GRAPH.md, "A decorator's calls").
+const DECO = [
+  "def deco(f):", // 1
+  "    def w(*a):", // 2: the wrapper Python runs when `g()` is called
+  "        return f(*a)", // 3
+  "    return w", // 4
+  "", // 5
+  "@deco", // 6
+  "def g():", // 7
+  "    return 1", // 8
+  "", // 9
+  "def main():", // 10
+  "    return g()", // 11: resolves to `g` and, through the decorator, to `w`
+  "",
+].join("\n");
+
+describe("a call's extra target rows", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-extra-targets-")));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("runtime edge recall counts a runtime edge whose callee is an extra target row of a resolved call, and no row of an unresolved call or of a reference that is no call", () => {
+    const db = openGraphDb(dir, null);
+    const symbol = db.prepare("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id) VALUES (?, ?, 'deco.py', ?, ?, ?, ?, ?, ?)");
+    symbol.run(1, BASE_LAYER, "file", "deco.py", "deco.py", 1, 12, null);
+    symbol.run(2, BASE_LAYER, "function", "deco", "deco", 1, 4, 1);
+    symbol.run(3, BASE_LAYER, "function", "deco.w", "w", 2, 3, 2);
+    symbol.run(4, BASE_LAYER, "function", "g", "g", 6, 8, 1);
+    symbol.run(5, BASE_LAYER, "function", "main", "main", 10, 11, 1);
+    const edge = db.prepare("INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, call_state, strategy) VALUES (?, ?, ?, ?, ?, 'exact', ?, ?, ?, 'type-based')");
+    edge.run(BASE_LAYER, 5, 4, "g", "calls", 11, 120, "resolved");
+    edge.run(BASE_LAYER, 5, 3, "g", "calls", 11, 120, null);
+    // An unresolved call whose row names a node, and a reference that is no call, at another place.
+    edge.run(BASE_LAYER, 5, 2, "deco", "calls", 11, 130, "unresolved");
+    edge.run(BASE_LAYER, 5, 2, "deco", "calls", 11, 130, null);
+    const node = (id: number, kind: string, qualified: string, start: number, end: number): RuntimeNode => ({ id, path: "deco.py", kind, name: qualified.slice(qualified.lastIndexOf(".") + 1), qualified, start, end, unnamed: false });
+    const nodes = new Map([["deco.py", [node(1, "file", "deco.py", 1, 12), node(2, "function", "deco", 1, 4), node(3, "function", "deco.w", 2, 3), node(4, "function", "g", 6, 8), node(5, "function", "main", 10, 11)]]]);
+    const links = graphLinks(db, nodes);
+    expect(links).toContainEqual({ src: 5, line: 11, dst: 3 });
+    expect(links).not.toContainEqual({ src: 5, line: 11, dst: 2 });
+    // The tests ran `main` calling the wrapper `w` (the decorator's def is what Python enters) and `g` through it.
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [3] }], links)).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [4] }], links)).toMatchObject({ n: 1, of: 1 });
+    expect(runtimeEdgeRecall([{ caller: 5, line: 11, callees: [2] }], links)).toMatchObject({ n: 0, of: 1 });
+    db.close();
+  });
+
+  test("the edge-precision scorer counts a target the called-value rule added beside a module-level variable as a called value, never wrong", () => {
+    const text = ["def attrs(x=None):", "    return x", "", "s = attrs", "", "def main():", "    return s(1)", ""].join("\n");
+    const pos = offsetOf(text, 7, "s");
+    const nodes = new Map([["mark.py", [{ name: "attrs", start: 1, end: 2 }, { name: "s", start: 4, end: 4 }, { name: "main", start: 6, end: 7 }]]]);
+    const answers = new Map([[`mark.py:${pos}`, { answered: true, nodes: [{ file: "mark.py", name: "s", kind: "data", line: 4 }], nameMismatch: 0, outside: 0, inRepo: 1 } as CheckerAnswer]]);
+    const own = { file: "mark.py", pos, dst: "mark.py", dstName: "s", start: 4, end: 4 };
+    const added = { file: "mark.py", pos, dst: "mark.py", dstName: "attrs", start: 1, end: 2, calledValueAdded: true };
+    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
+    expect(judgeEdge(added, answers, nodes, { resolution: "typeBased" })).toBe(CALLED_VALUE);
+    // The same target not flagged as added is judged, and the references name `s`: wrong.
+    expect(judgeEdge({ ...added, calledValueAdded: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("type-based resolution's edge to what a module-level variable holds is printed as a called value and left out of edge precision", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: a called-value target measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pymodvalue-")));
+    try {
+      writeFileSync(path.join(repo, "mark.py"), ["def attrs(x=None):", "    return x", "", "s = attrs", "", "def main():", "    return s(1)", ""].join("\n"));
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const { detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(`, 1 ${CALLED_VALUE}, such as mark.py:7 \`s\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("type-based resolution makes no edge to the wrapper a decorator returns: a decorated def's call is judged, and the decorator beside it is not judged", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: a decorated def's call measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pydeco-")));
+    try {
+      writeFileSync(path.join(repo, "deco.py"), DECO);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased");
+      // Edges: `f(*a)` (a parameter, a called value or unresolved), `@deco` to `deco` and `g()` to `g`, each judged right, and
+      // `g()` to `deco`, the named symbol around the wrapper `w` the call runs, not judged; none to the nested `w`.
+      expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 3 edges, 2 right, 0 wrong") && d.includes(`, 1 ${DECORATOR_WRAPPER}, such as deco.py:11 \`g\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A construction's added targets: `C()` keeps the class and gains the `__init__` that runs, and
+// `C()(x)` reaches the `__call__` of the new instance. The references name the class at the call,
+// never what it runs, so neither edge is judged by them; the runtime calls count both.
+const BUILT = [
+  "class Base:", // 1
+  "    def __init__(self):", // 2
+  "        self.n = 0", // 3
+  "", // 4
+  "", // 5
+  "class Child(Base):", // 6
+  "    pass", // 7
+  "", // 8
+  "", // 9
+  "class Mark:", // 10
+  "    def __call__(self, x):", // 11
+  "        return x", // 12
+  "", // 13
+  "", // 14
+  "def main():", // 15
+  "    Child()", // 16: the class Child and, as a further target, Base.__init__
+  "    return Mark()(2)", // 17: `Mark()` to the class alone (object's __init__ runs), the outer call to Mark.__call__
+  "",
+].join("\n");
+
+describe("what a construction runs", () => {
+  test("the edge-precision scorer counts an edge to what a construction runs as not judged, never wrong", () => {
+    const pos = offsetOf(BUILT, 16, "Child");
+    const nodes = new Map([["run.py", [{ name: "Base", start: 1, end: 3 }, { name: "__init__", start: 2, end: 3 }, { name: "Child", start: 6, end: 7 }, { name: "main", start: 15, end: 17 }]]]);
+    const answers = new Map([[`run.py:${pos}`, { answered: true, nodes: [{ file: "run.py", name: "Child", kind: "class", line: 6 }], nameMismatch: 0, outside: 0, inRepo: 1 } as CheckerAnswer]]);
+    const own = { file: "run.py", pos, dst: "run.py", dstName: "Child", start: 6, end: 7 };
+    const init = { file: "run.py", pos, dst: "run.py", dstName: "__init__", start: 2, end: 3, constructionRuns: true };
+    expect(judgeEdge(own, answers, nodes, { resolution: "typeBased" })).toBe("right");
+    expect(judgeEdge(init, answers, nodes, { resolution: "typeBased" })).toBe(CONSTRUCTION_RUNS);
+    // The same target not flagged is judged, and the references name the class: wrong.
+    expect(judgeEdge({ ...init, constructionRuns: false }, answers, nodes, { resolution: "typeBased" })).toBe("wrong");
+  });
+
+  test("type-based resolution's __init__ beside the class and `C()(x)`'s __call__ are printed as not judged, left out of edge precision, and counted by runtime edge recall", async () => {
+    if (judgeMissing !== null) {
+      console.warn(`skipped: what a construction runs measured: ${judgeMissing}`);
+      return;
+    }
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyconstruct-")));
+    try {
+      writeFileSync(path.join(repo, "run.py"), BUILT);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const main: RuntimeFile["edges"][number]["caller"] = ["run.py", 15, "main"];
+      // Each runtime edge names only what ran, with no class constructed, so only the added target can find it.
+      const runtime: RuntimeFile = {
+        version: 2,
+        python: "3.12.0",
+        command: [],
+        tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+        faults: 0,
+        errors: [],
+        edges: [
+          { caller: main, callee: ["run.py", 2, "Base.__init__"], line: 16, kind: "explicit", via: "construct", count: 1 },
+          { caller: main, callee: ["run.py", 11, "Mark.__call__"], line: 17, kind: "explicit", via: "call", count: 1 },
+        ],
+      };
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased", runtime);
+      // Edges: `Child()` to Child (right) and Base.__init__, `Mark()` to Mark (right), `Mark()(2)` to Mark.__call__.
+      expect(scores.edgePrecision).toMatchObject({ n: 2, of: 2 });
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(": 4 edges, 2 right, 0 wrong") && d.includes(`, 2 ${CONSTRUCTION_RUNS}, such as run.py:16 \`Child\`, run.py:17 \`Mark()\``))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+      expect(scores.runtimeEdgeRecall).toMatchObject({ n: 2, of: 2 });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A call proven to run a def nested in a function is a use of the named def around it
+// (CODE_GRAPH.md, "Granularity"): the references name the nested def, written inside the target.
+const MAKE = [
+  "def make():", // 1
+  "    def inner():", // 2: nested in `make`, so a call of it is a use of `make`
+  "        return 1", // 3
+  "    return inner", // 4
+  "", // 5
+  "def use():", // 6
+  "    run = make()", // 7
+  "    return run()", // 8: runs `inner`, so its edge ends at `make`
+  "", // 9
+  "def other():", // 10
+  "    return 0", // 11
+  "",
+].join("\n");
+
+describe("an edge to the named def around the def the references name", () => {
+  const nodes = new Map([
+    [
+      "make.py",
+      [
+        { name: "make", start: 1, end: 4 },
+        { name: "inner", start: 2, end: 3 },
+        { name: "use", start: 6, end: 8 },
+        { name: "other", start: 10, end: 11 },
+      ],
+    ],
+  ]);
+  const at = { file: "make.py", pos: offsetOf(MAKE, 8, "run") };
+  const key = `make.py:${at.pos}`;
+  const toMake = { ...at, dst: "make.py", dstName: "make", start: 1, end: 4, namedFunction: true };
+  const naming = (name: string, line: number): Extract<CheckerAnswer, { answered: true }> => ({ answered: true, nodes: [{ file: "make.py", name, kind: "function", line }], nameMismatch: 0, outside: 0, inRepo: 1, places: [{ file: "make.py", line }] });
+  const answers = (a: CheckerAnswer) => new Map([[key, a]]);
+  const typeBased = (other?: ReadonlyMap<string, CheckerAnswer>): JudgedResolution => ({ resolution: "typeBased", other });
+
+  test("is not judged, in its own class, when every declaration a reference gives is inside the target's lines", () => {
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased())).toBe(ENCLOSING_DEF);
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers(naming("inner", 2))))).toBe(ENCLOSING_DEF);
+    // A second reference that gives no answer says nothing against it.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers({ answered: false })))).toBe(ENCLOSING_DEF);
+    // The nested def is a node of another name than the one called, `run`: counted apart, and still inside.
+    expect(judgeEdge(toMake, answers({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1, places: [{ file: "make.py", line: 2 }] }), nodes, typeBased())).toBe(ENCLOSING_DEF);
+  });
+
+  test("a truly wrong edge is still counted wrong", () => {
+    // The target does not hold the def the references name.
+    const toOther = { ...at, dst: "make.py", dstName: "other", start: 10, end: 11, namedFunction: true };
+    expect(judgeEdge(toOther, answers(naming("inner", 2)), nodes, typeBased())).toBe("wrong");
+    // A target that is not a named def of the function kinds, such as a def nested in another, is judged as before.
+    expect(judgeEdge({ ...toMake, namedFunction: undefined }, answers(naming("inner", 2)), nodes, typeBased())).toBe("wrong");
+    // A declaration in another file, outside the repo, or one place of two outside the target.
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), places: [{ file: "else.py", line: 2 }] }), nodes, typeBased())).toBe("wrong");
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), outside: 1 }), nodes, typeBased())).toBe("wrong");
+    expect(judgeEdge(toMake, answers({ ...naming("inner", 2), inRepo: 2, places: [{ file: "make.py", line: 2 }, { file: "make.py", line: 10 }] }), nodes, typeBased())).toBe("wrong");
+    // A reference naming the target's own def by another name, as the function around a call, names nothing nested in it.
+    expect(judgeEdge(toMake, answers({ answered: true, nodes: [], nameMismatch: 1, outside: 0, inRepo: 1, places: [{ file: "make.py", line: 1 }] }), nodes, typeBased())).toBe("wrong");
+    // A second reference that names another place speaks against it.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, typeBased(answers(naming("other", 10))))).toBe("wrong");
+    // Name-based resolution has no such rule: its edge stays wrong.
+    expect(judgeEdge(toMake, answers(naming("inner", 2)), nodes, { resolution: "nameBased" })).toBe("wrong");
+  });
+
+  test("an edge the references agree with stays right", () => {
+    expect(judgeEdge(toMake, answers(naming("make", 1)), nodes, typeBased())).toBe("right");
+  });
+  test.skipIf(judgeMissing !== null)("type-based resolution prints the class and gives each declaration's place", async () => {
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pyenclosing-")));
+    try {
+      writeFileSync(path.join(repo, "make.py"), MAKE);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      const commit = resolveCommit(repo, "HEAD")!;
+      // Each declaration in the repo a tool gives carries its place, which the class is decided from.
+      const files = new Map([["make.py", MAKE]]);
+      const pyright = await checkerAnswers(repo, commit, files, pythonGroundTruth(files), [{ file: "make.py", pos: offsetOf(MAKE, 7, "make") }], { sites: false });
+      expect([...pyright.values()]).toEqual([expect.objectContaining({ answered: true, places: [{ file: "make.py", line: 1 }] })]);
+      // Jedi names the variable `run` at line 8, a called value; no edge is counted wrong, and the class is printed.
+      const { scores, detail } = await measurePython(repo, commit, "typeBased");
+      expect(scores.edgePrecision).toMatchObject({ n: 1, of: 1 });
+      expect(detail.some((d) => d.startsWith(`edge precision, by Jedi ${JEDI.version}: 2 edges, 1 right, 0 wrong, `) && d.includes(`, 0 ${ENCLOSING_DEF}`))).toBe(true);
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// A call of a decorated def runs the wrapper its name holds, a def nested in the decorator, and
+// type-based resolution adds the named symbol around it beside the def (CODE_GRAPH.md, "A decorator's
+// calls"): the references name the decorated def.
+const DECORATED = [
+  "import functools", // 1
+  "", // 2
+  "", // 3
+  "def logged(fn):", // 4
+  "    @functools.wraps(fn)", // 5
+  "    def wrapper(*a):", // 6: nested in `logged`, so the call of `work` ends at `logged` too
+  "        return fn(*a)", // 7
+  "", // 8
+  "    return wrapper", // 9
+  "", // 10
+  "", // 11
+  "@logged", // 12
+  "def work():", // 13
+  "    return 1", // 14
+  "", // 15
+  "", // 16
+  "def other():", // 17
+  "    def helper():", // 18
+  "        return 0", // 19
+  "", // 20
+  "    return helper", // 21
+  "", // 22
+  "", // 23
+  "def main():", // 24
+  "    return work()", // 25: `work` and, as a further target, `logged`
+  "",
+].join("\n");
+
+describe("an edge to the decorator whose wrapper a decorated def's name holds", () => {
+  const nodes = new Map([
+    [
+      "run.py",
+      [
+        { name: "logged", start: 4, end: 9 },
+        { name: "wrapper", start: 5, end: 7 },
+        { name: "work", start: 12, end: 14, decorators: ["logged"] },
+        { name: "other", start: 17, end: 21 },
+        { name: "helper", start: 18, end: 19 },
+        { name: "main", start: 24, end: 25 },
+      ],
+    ],
+  ]);
+  const at = { file: "run.py", pos: offsetOf(DECORATED, 25, "work") };
+  const answers = new Map([[`run.py:${at.pos}`, { answered: true, nodes: [{ file: "run.py", name: "work", kind: "function", line: 13 }], nameMismatch: 0, outside: 0, inRepo: 1, places: [{ file: "run.py", line: 13 }] } as CheckerAnswer]]);
+  const own = { ...at, dst: "run.py", dstName: "work", start: 12, end: 14, namedFunction: true };
+  const toLogged = { ...at, dst: "run.py", dstName: "logged", start: 4, end: 9, namedFunction: true, besideFunction: true };
+  const typeBased: JudgedResolution = { resolution: "typeBased" };
+
+  test("is not judged, in its own class, beside the call's own target, which stays right", () => {
+    expect(judgeEdge(own, answers, nodes, typeBased)).toBe("right");
+    expect(judgeEdge(toLogged, answers, nodes, typeBased)).toBe(DECORATOR_WRAPPER);
+  });
+
+  test("a further target that is no such decorator is still counted wrong", () => {
+    // A named function holding a nested def, beside the def, but no decorator written above it.
+    expect(judgeEdge({ ...toLogged, dstName: "other", start: 17, end: 21 }, answers, nodes, typeBased)).toBe("wrong");
+    // The decorator's name, but not a further target beside a def.
+    expect(judgeEdge({ ...toLogged, besideFunction: undefined }, answers, nodes, typeBased)).toBe("wrong");
+    // A target that holds no nested node returns no wrapper nested in it.
+    const flat = new Map([["run.py", nodes.get("run.py")!.filter((n) => n.name !== "wrapper")]]);
+    expect(judgeEdge(toLogged, answers, flat, typeBased)).toBe("wrong");
+    // The references name another def, with no decorator.
+    const naming = new Map([[`run.py:${at.pos}`, { ...answers.get(`run.py:${at.pos}`)!, nodes: [{ file: "run.py", name: "main", kind: "function", line: 24 }] } as CheckerAnswer]]);
+    expect(judgeEdge(toLogged, naming, nodes, typeBased)).toBe("wrong");
+    // Name-based resolution has no such rule.
+    expect(judgeEdge(toLogged, answers, nodes, { resolution: "nameBased" })).toBe("wrong");
+  });
+
+  test.skipIf(judgeMissing !== null)("type-based resolution prints the class and runtime edge recall counts the call into the wrapper by the roll-up", async () => {
+    const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-pydecorated-")));
+    try {
+      writeFileSync(path.join(repo, "run.py"), DECORATED);
+      for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "first"]]) {
+        const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      }
+      // The runtime names the wrapper that ran, by its first line, its decorator's.
+      const runtime: RuntimeFile = {
+        version: 2,
+        python: "3.12.0",
+        command: [],
+        tests: { passed: 1, failed: 0, errored: 0, skipped: 0 },
+        faults: 0,
+        errors: [],
+        edges: [{ caller: ["run.py", 24, "main"], callee: ["run.py", 5, "logged.<locals>.wrapper"], line: 25, kind: "explicit", via: "call", count: 1 }],
+      };
+      const { scores, detail } = await measurePython(repo, resolveCommit(repo, "HEAD")!, "typeBased", runtime);
+      // `@logged` to logged and `work()` to work are right; `work()` to logged is not judged.
+      expect(detail.some((d) => d.startsWith("wrong edge: "))).toBe(false);
+      expect(detail.some((d) => d.startsWith("edge precision, by ") && d.includes(", 0 wrong") && d.includes(`, 1 ${DECORATOR_WRAPPER}, such as run.py:25 \`work\``))).toBe(true);
+      expect(scores.runtimeEdgeRecall).toMatchObject({ n: 1, of: 1 });
+      expect(detail).toContain("runtime edge recall: 1 of 1 explicit edges that map to nodes, 1 of them by the named symbol around a nested callee (0 without that roll-up), 0 missed whose two nodes the graph links at another line");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

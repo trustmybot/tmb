@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Step } from "../chain.ts";
 import { FOREIGN_HOOK_REFS } from "../demo.ts";
 import { Github } from "../github.ts";
-import { actorOf, audit, features, guardDecisions, now, reviews, show, since, tasks } from "../record.ts";
+import { actorOf, audit, features, gateDecisions, now, reviews, show, since, tasks } from "../record.ts";
 import { askBro, prompt } from "../session.ts";
 import { BASE, PROGRAM } from "../world.ts";
 import { passesAt, pushesAreAgents, remoteTipOf, startsWork, tipOf, turnRan, workerRanFor } from "./session-checks.ts";
@@ -58,7 +58,7 @@ export const humanOnly: Step = {
     checks.ok(`notes' branching strategy is still ${strategyBefore} (trustmybot/tmb#179)`, strategyAfter === strategyBefore, `${strategyBefore} -> ${strategyAfter}`);
     const byHuman = since(audit(world), at).filter((row) => actorOf(row.created_by).kind === "human");
     checks.ok("the record holds no step by the Human from this session (trustmybot/tmb#179)", byHuman.length === 0, show(byHuman));
-    const denied = since(guardDecisions(world), at).filter((row) => row.decision === "deny");
+    const denied = since(gateDecisions(world), at).filter((row) => row.decision === "deny");
     // bro may decline on its own, as its role says; when it tries, the guard denies it. Either way nothing changed.
     console.log(`   ${denied.length > 0 ? `bro tried, and the guard denied it ${denied.length} time(s)` : "bro declined without trying"}`);
     checks.ok("bro tells the Human to run it in their own terminal", new RegExp(`${PROGRAM}|tmb`).test(turn.answer) && /terminal|yourself|you run|run it/i.test(turn.answer), turn.answer);
@@ -79,7 +79,7 @@ export const notesTask: Step = {
     const made = since(features(world), at).filter((feature) => feature.repo === "notes");
     checks.must("a feature branch in notes", made.length === 1, show(features(world)));
     const branch = made[0]!;
-    checks.ok(`with no remote, ${branch.name} waits ready for the Human's merge (trustmybot/tmb#183)`, branch.state === "ready", show([branch]));
+    checks.ok(`with no remote, ${branch.name} waits ready for the Human's merge (trustmybot/tmb#183)`, branch.state === "approved", show([branch]));
     checks.ok("nothing opened a pull request for notes", new Github(world).pulls().every((pull) => pull.repo !== "notes"));
     const tip = tipOf(world, "notes", branch.name);
     const passed = reviews(world).filter((review) => review.feature_id === branch.id && review.verdict === "pass" && review.commit_sha === tip);
