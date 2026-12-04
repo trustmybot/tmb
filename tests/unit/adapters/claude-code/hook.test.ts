@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
+import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
+import { subagentTranscriptFile, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 
@@ -279,6 +282,30 @@ describe("hook subagent-stop", () => {
     } finally {
       reopened.store.close();
     }
+  });
+
+  test("reads the subagent's transcript once per stop, for its usage, tool calls and prompt alike", () => {
+    createRecord();
+    const transcript = path.join(project, "agent.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "task_id=A" } })}\n`);
+    const reads: (string | undefined)[] = [];
+    const usageReads: (string | undefined)[] = [];
+    const hooks = new HookTranslator(
+      new SettingsFile(),
+      (file) => {
+        usageReads.push(file);
+        return usageOfTranscriptFile(file);
+      },
+      (file) => {
+        reads.push(file);
+        return subagentTranscriptFile(file);
+      },
+    );
+    const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript };
+    expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
+    expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
+    expect(reads).toEqual([transcript, transcript]);
+    expect(usageReads).toEqual([]);
   });
 
   describe("from a subfolder of the project", () => {

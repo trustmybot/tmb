@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HOST_ID } from "../../../../src/adapters/claude-code/host.ts";
-import { toolsOfTranscript, toolsOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { subagentTranscriptFile, toolsOfTranscript } from "../../../../src/adapters/claude-code/usage.ts";
 import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -234,8 +234,8 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
   test("gives no count for a transcript with no message, or a file that cannot be read", () => {
     expect(toolsOfTranscript("")).toBeNull();
     expect(toolsOfTranscript("not json")).toBeNull();
-    expect(toolsOfTranscriptFile(undefined)).toBeNull();
-    expect(toolsOfTranscriptFile(path.join(project, "missing.jsonl"))).toBeNull();
+    expect(subagentTranscriptFile(undefined).tools).toBeNull();
+    expect(subagentTranscriptFile(path.join(project, "missing.jsonl")).tools).toBeNull();
     expect(toolsOfTranscript(JSON.stringify({ type: "user", message: { content: "hi" } }))).toEqual({ toolCalls: 0, tools: {} });
   });
 
@@ -265,6 +265,15 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
     adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker" }), { unattended: false });
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
+  });
+
+  test("a stop whose transcript file is missing writes not_measured and no tool counts", () => {
+    const worktree = mkdtempSync(path.join(project, "wt-"));
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
+    decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
+    const missing = path.join(project, "missing.jsonl");
+    adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker", agent_transcript_path: missing }), { unattended: false });
+    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ outcome: "stopped", usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
   });
 });
 

@@ -97,16 +97,6 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   return { toolCalls: nameOfCall.size, tools };
 }
 
-/** The tool calls in the transcript at `file`, or null when it cannot be read. */
-export function toolsOfTranscriptFile(file: string | undefined): ToolCounts | null {
-  if (file === undefined) return null;
-  try {
-    return toolsOfTranscript(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /** The tokens per model in the transcript at `file`, or null when it cannot be read. */
 export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | null {
   if (file === undefined) return null;
@@ -148,12 +138,22 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** The prompt the subagent of the transcript at `file` started with, or null when it cannot be read. */
-export function firstPromptOfTranscriptFile(file: string | undefined): string | null {
-  if (file === undefined) return null;
+/** What a subagent's stop reads from its transcript: its tokens per model, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; tools: ToolCounts | null; prompt: string | null };
+
+/**
+ * The tokens, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
+ * Each is null when the file cannot be read.
+ */
+export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
+  const unread = { usage: null, tools: null, prompt: null };
+  if (file === undefined) return unread;
+  let text: string;
   try {
-    return firstPromptOfTranscript(readFileSync(file, "utf8"));
+    text = readFileSync(file, "utf8");
   } catch {
-    return null;
+    return unread;
   }
+  return { usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }
