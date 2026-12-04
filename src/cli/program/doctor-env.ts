@@ -1,7 +1,7 @@
 // What `tmb doctor` works with: the program that runs it, the project it looks at, and the
 // outside calls a test replaces (trustmybot/tmb#160). The runtime builds it; doctor's checks read it.
 import type { HostAdapter } from "../../adapters/index.ts";
-import type { Program } from "../../engine/index.ts";
+import type { GhResult, GithubRepo, Program } from "../../engine/index.ts";
 
 export type DoctorEnv = {
   program: Program;
@@ -29,4 +29,9 @@ export type DoctorEnv = {
    * when GitHub cannot be asked. Left out, doctor uses git alone (trustmybot/tmb#257).
    */
   mergedPulls?: (repoDir: string, since: string) => { numbers: number[] } | { why: string };
+  /**
+   * One read of GitHub's REST API for `repo`, through the user's own gh; only GET, so doctor never
+   * changes GitHub. Left out, doctor asks GitHub nothing and says it could not check.
+   */
+  githubApi?: (repoDir: string, repo: GithubRepo, endpoint: string) => GhResult;
 };

@@ -3,7 +3,7 @@
 // process itself.
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
 import type { DoctorEnv } from "./doctor-env.ts";
@@ -187,6 +187,7 @@ export class Runtime {
       },
       now: () => new Date(),
       mergedPulls: mergedPullsByGh,
+      githubApi: (repoDir, repo, endpoint) => ghApi(repoDir, repo, "GET", endpoint),
     };
   }
 }

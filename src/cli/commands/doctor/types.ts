@@ -29,8 +29,8 @@ export type Finding = {
   bug?: boolean;
 };
 
-/** Checks a session start skips: they start other programs, bring themselves up to date anyway, or the session start gives their lines itself (open tasks). */
-export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", "code graph", "gh", "open tasks"]);
+/** Checks a session start skips: they start other programs or ask GitHub, bring themselves up to date anyway, or the session start gives their lines itself (open tasks). */
+export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", "code graph", "gh", "github guards", "open tasks"]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */
 export interface Check<Context> {
