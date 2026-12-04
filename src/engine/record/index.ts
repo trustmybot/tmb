@@ -48,6 +48,7 @@ export {
   type IssueSummary,
   type IssuePage,
   issueRefOf,
+  othersAssignees,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
   type NewCheckRun,
@@ -88,3 +89,4 @@ export {
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
 export { isConsultant } from "./extensions.ts";
 export { runCostOf } from "./runs.ts";
+export type { UngatedPullRequest } from "./pull-requests.ts";

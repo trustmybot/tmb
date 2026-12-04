@@ -110,7 +110,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     const withoutRepo = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "repo" && column !== "pr_url")));
     // Version 24 drops each review's `target_kind` and `target`, and indexes the task for search, a row the old database had none of.
     const withoutTarget = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "target_kind" && column !== "target")));
-    expect(kept(before, upgraded)).toEqual({ ...before, features: withoutRepo(before.features!).map((row) => atV31("feature", row as Record<string, unknown>)), tasks: withoutRepo(before.tasks!).map((row) => atV31("task", row as Record<string, unknown>)), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
+    // Version 37 trades each issue's `milestone` title for `milestone_id`, a milestones row.
+    const withoutMilestone = (rows: unknown[]) => rows.map((row) => Object.fromEntries(Object.entries(row as object).filter(([column]) => column !== "milestone")));
+    expect(kept(before, upgraded)).toEqual({ ...before, issues: withoutMilestone(before.issues!), features: withoutRepo(before.features!).map((row) => atV31("feature", row as Record<string, unknown>)), tasks: withoutRepo(before.tasks!).map((row) => atV31("task", row as Record<string, unknown>)), reviews: withoutTarget(before.reviews!), search: [...before.search!, {}] });
     // The old waiver is a waivers row now, and the NULL repo is the project folder's repos row,
     // each written as a new event by tmb's upgrade.
     const projectFolder = (upgraded.repos as { id: string; path: string }[]).find((row) => row.path === ".")!;
@@ -121,7 +123,11 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       { record_kind: "task", type: "updated", actor_kind: "tmb", data: JSON.stringify({ repo_id: projectFolder.id }) },
       // Version 30 names the issue's repo: the record's only one.
       { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ repo_id: projectFolder.id }) },
+      // Version 37 moves the issue's milestone M1 into a milestones row of that repo.
+      { record_kind: "milestone", type: "created", actor_kind: "tmb", data: JSON.stringify({ title: "M1", state: "open", repo_id: projectFolder.id }) },
+      { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ milestone_id: (upgraded.milestones as { id: string }[])[0]!.id }) },
     ]);
+    expect(upgraded.issues).toMatchObject([{ milestone_id: (upgraded.milestones as { id: string }[])[0]!.id }]);
     expect(upgraded.features).toMatchObject([{ repo_id: projectFolder.id }]);
     expect(upgraded.tasks).toMatchObject([{ repo_id: projectFolder.id }]);
     expect(store.listWaivers()).toMatchObject([{ featureId: before.features![0] && (before.features![0] as { id: string }).id, commitSha: "abc1234", reason: "a typo", createdBy: TMB }]);

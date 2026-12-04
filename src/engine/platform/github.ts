@@ -25,6 +25,23 @@ export function githubRepoOf(projectDir: string): GithubRepo | null {
   return url.ok ? parseRemoteUrl(url.stdout) : null;
 }
 
+/**
+ * The GitHub repository issues come from, by the issue_remote setting (trustmybot/tmb#411): unset,
+ * origin's; an owner/name, that repository on origin's host; a git remote's name, the repository
+ * that remote's URL names. Null when origin names no GitHub repository, for unset or an owner/name,
+ * or when there is no such remote.
+ */
+export function issueRepoOf(projectDir: string, issueRemote: string | null): GithubRepo | null {
+  if (issueRemote === null) return githubRepoOf(projectDir);
+  const slash = issueRemote.indexOf("/");
+  if (slash !== -1) {
+    const origin = githubRepoOf(projectDir);
+    return origin === null ? null : { host: origin.host, owner: issueRemote.slice(0, slash), name: issueRemote.slice(slash + 1) };
+  }
+  const url = runGit(projectDir, ["config", "--get", `remote.${issueRemote}.url`]);
+  return url.ok ? parseRemoteUrl(url.stdout) : null;
+}
+
 /** Parses https://host/owner/name(.git), ssh://user@host[:port]/owner/name(.git) and user@host:owner/name(.git). */
 export function parseRemoteUrl(url: string): GithubRepo | null {
   const trimmed = url.trim();

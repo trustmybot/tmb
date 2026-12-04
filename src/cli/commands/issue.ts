@@ -1,7 +1,7 @@
 // `tmb issue`: list and show issues, and publish a local one to its repo's remote, or a note or a
 // decision as a comment on its published issue. The planner records and changes them, with its
 // tools; publishing is the Human's own step, with no tool (trustmybot/tmb#409).
-import { type Comment, githubRepoOf, type Issue, type IssueDetail, type IssueList, type IssueSummary, openProjectStore, projectRootOf, repoDirOf, type Store } from "../../engine/index.ts";
+import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
 import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
 import { HUMAN, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest, who } from "./record.ts";
@@ -141,7 +141,7 @@ function repoPathOf(store: Store, repoId: string | null): string {
 }
 
 /**
- * Publishes local issue `id` to the remote that its repo's origin names, as the Human: creates it
+ * Publishes local issue `id` to the remote its repo's issues come from (its issue_remote, else origin), as the Human: creates it
  * there through gh, then records its remote, remote id and address once, so the syncer follows it.
  * A refusal changes nothing on the remote or in the record, except when gh created the issue and
  * the record then could not take it: the refusal says so, with the issue's address.
@@ -153,8 +153,10 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
   if (row.remote_id !== null) return { ok: false, why: `issue ${id} is published already, as ${row.remote_url ?? row.remote_id}: an issue is published once` };
   const repoPath = repoPathOf(store, issue.repoId);
   const dir = repoDirOf(projectDir, repoPath === "." ? null : repoPath);
-  const repo = githubRepoOf(dir);
-  if (repo === null) return { ok: false, why: `origin in ${dir} names no GitHub repository, so issue ${id} has no remote to be published to` };
+  const issueRemote = issueRemoteOf(readSettings(store), repoPath === "." ? null : repoPath);
+  const repo = issueRepoOf(dir, issueRemote);
+  const named = issueRemote === null ? "origin" : `issue_remote ${issueRemote}`;
+  if (repo === null) return { ok: false, why: `${named} in ${dir} names no GitHub repository, so issue ${id} has no remote to be published to` };
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
 
   // The milestone goes along only when the record mirrors it from this remote, found by its title as

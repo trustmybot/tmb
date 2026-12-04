@@ -82,7 +82,7 @@ function commitOf(commit: string): string {
 }
 
 /** A word as a shell reads it back: quoted when it holds anything but plain characters. */
-function shellWord(word: string): string {
+export function shellWord(word: string): string {
   return /^[\w./:@%+=,~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
@@ -250,7 +250,16 @@ function excludeLineOf(projectDir: string, folder: string): string {
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValueError(`the host's skill folder ${folder} is outside the project, so it cannot be kept out of its git`);
   const prefix = runGit(projectDir, ["rev-parse", "--show-prefix"], GIT_ENV);
   if (!prefix.ok) throw new ValueError(`the project is not in a git repository, so a published skill cannot be kept out of git: ${gitFailure(prefix)}`);
-  return `/${prefix.stdout}${relative.split(path.sep).join("/")}/`;
+  return `/${gitignoreLiteral(`${prefix.stdout}${relative.split(path.sep).join("/")}`)}/`;
+}
+
+/**
+ * `text` as a gitignore pattern that matches only itself: each backslash, `*`, `?` and `[` escaped
+ * with a backslash, per gitignore(5), and a leading `!` or `#` too. A project in `mono/pk[g]` is then kept
+ * out of git, and its remove finds the same line.
+ */
+function gitignoreLiteral(text: string): string {
+  return text.replace(/[\\*?[]/g, "\\$&").replace(/^[!#]/, "\\$&");
 }
 
 function readLines(file: string): string[] {

@@ -145,7 +145,8 @@ describe("the syncer against a local remote", () => {
     expect(eventCount()).toBe(before);
     expect(heldIssue(number)).toMatchObject({ state: "open" });
     withStore((store) => {
-      const rows = store.mirror.syncRows(REMOTE);
+      // The lists' rows; the batched ask's own row is not reached by a poll whose lists fail.
+      const rows = store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row.lastError).toStartWith("no_network: error connecting to api.github.com");
     });

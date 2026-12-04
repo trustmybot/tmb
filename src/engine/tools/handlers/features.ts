@@ -333,24 +333,35 @@ export class FeatureService {
     );
   }
 
-  /** The area rule in the repo `repo`, from the areas its code graph lists; no graph file lists none. */
+  /**
+   * The area rule in the repo `repo`, from the areas its code graph lists; no graph file lists none.
+   * A graph that cannot be read, such as one a newer tmb made or one that stays locked, lists none
+   * too, as task_start's mainAreas reads it, and the warning names why: the start must not fail on it.
+   */
   private areaRule(repo: string | null, featureBranch: boolean): AreaRule {
     const where = repo === null ? "this project" : `the repo ${repo}`;
     const file = graphDbPath(this.projectDir(), repo);
     let areas: { name: string; builtin: boolean }[] = [];
+    let unreadable: string | undefined;
     if (existsSync(file)) {
-      const db = openGraphDb(this.projectDir(), repo);
       try {
-        areas = listAreas(db);
-      } finally {
-        db.close();
+        const db = openGraphDb(this.projectDir(), repo);
+        try {
+          areas = listAreas(db);
+        } finally {
+          db.close();
+        }
+      } catch (error) {
+        unreadable = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
       }
     }
     const required = featureBranch && areas.some((area) => !area.builtin);
     const warning =
-      featureBranch && !required
-        ? `${where} has no code graph areas yet, so this feature branch has no area and the one-open-branch-per-area rule does not hold it; once code_graph_area_set writes the areas, a new branch names one`
-        : undefined;
+      unreadable !== undefined
+        ? `tmb could not read the code graph of ${where} (${unreadable}), so this feature branch has no area and the one-open-branch-per-area rule does not hold it; once the graph can be read, a new branch names one`
+        : featureBranch && !required
+          ? `${where} has no code graph areas yet, so this feature branch has no area and the one-open-branch-per-area rule does not hold it; once code_graph_area_set writes the areas, a new branch names one`
+          : undefined;
     return { required, known: areas.map((area) => area.name), warning, where };
   }
 

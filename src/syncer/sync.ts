@@ -4,12 +4,17 @@
 // rate limit leaves the record as it is, and the reason is kept for tmb doctor, never thrown.
 import os from "node:os";
 import {
+  detectBaseBranch,
   emptySyncRow,
-  githubRepoOf,
+  gitFailure,
+  issueRemoteOf,
+  issueRepoOf,
   issueSyncOf,
   openProjectStore,
   readSettings,
   repoDirOf,
+  repoOfRow,
+  runGit,
   type Store,
   type SyncRow,
   workingRepos,
@@ -32,6 +37,11 @@ export const GONE_CHECKS_MAX = 50;
 export const DETAILS_ROW = "details";
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
 const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milestones"];
+/**
+ * The sync_state row of the fetch of the base branch after a poll that records a merge: not a
+ * list, but where a failed fetch's error is kept, so tmb doctor shows it.
+ */
+export const FETCH_ROW = "fetch";
 
 export type SyncOptions = {
   /** Skips the floor between reads, never a live claim or the remote's own wait. */
@@ -42,6 +52,8 @@ export type SyncOptions = {
   pageLimit?: number;
   /** Who holds the claim while the poll runs. */
   by?: string;
+  /** How git runs for the fetch after a poll that records a merge; the git on this machine unless a test stands in. */
+  runGit?: typeof runGit;
 };
 
 /** What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names. */
@@ -104,12 +116,17 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   if (!opened.ok) return [{ repo: ".", remote: null, ok: false, cannot: "no_record", why: opened.error.message }];
   const store = opened.store;
   try {
-    const mode = issueSyncOf(readSettings(store));
+    const settings = readSettings(store);
+    const mode = issueSyncOf(settings);
     if (mode === "off") return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }];
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
-    for (const repo of repos) outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open"));
+    for (const repo of repos) {
+      const baseBranch = (): string | null => baseBranchOf(store, projectDir, repo.path, repo.dir);
+      const issueRemote = issueRemoteOf(settings, policies === null ? null : repo.path);
+      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open", baseBranch, issueRemote));
+    }
     return outcomes;
   } catch (error) {
     return [{ repo: ".", remote: null, ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) }];
@@ -118,11 +135,49 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   }
 }
 
-/** `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in. */
-async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean): Promise<SyncOutcome> {
+/**
+ * The repo's base branch, as the code graph reads it: the one the record sets, else, in a
+ * single-repo project, the one tmb detects. Null when neither names one.
+ */
+function baseBranchOf(store: Store, projectDir: string, path: string, dir: string): string | null {
+  const repo = repoOfRow(store, projectDir, { repo: path === "." ? null : path });
+  return repo.baseBranch ?? (repo.name === null ? detectBaseBranch(dir) : null);
+}
+
+/** The base branches of the pull requests in this answer that the fold will record as merged: merged on the remote, not yet in the record. */
+function mergesIn(store: Store, answer: Extract<ReadAnswer, { ok: true }>): Set<string> {
+  const bases = new Set<string>();
+  for (const pullRequest of answer.pullRequests) {
+    if (pullRequest.state !== "merged" || pullRequest.baseBranch === null) continue;
+    const held = store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? store.mirror.pullRequestAt(pullRequest.url);
+    if (held === null || held.state !== "merged") bases.add(pullRequest.baseBranch);
+  }
+  return bases;
+}
+
+/**
+ * After a poll that recorded a merge into the base branch, fetches that branch from origin once,
+ * so the code graph, which reads origin's copy when it is ahead, follows the remote. A failed
+ * fetch is kept on its own sync_state row and never fails the poll; a good one clears that error.
+ */
+function fetchBase(store: Store, remote: string, dir: string, base: string, git: typeof runGit): void {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === FETCH_ROW);
+  const result = git(dir, ["fetch", "origin", base]);
+  const lastError = result.ok ? null : `fetch_failed: git fetch origin ${base}: ${gitFailure(result)}`.slice(0, 1000);
+  if (row === undefined && lastError === null) return;
+  store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, FETCH_ROW)), claimedBy: null, claimUntil: null, waitUntil: null, lastError });
+}
+
+/**
+ * `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in.
+ * `baseBranch` names the repo's base branch, asked only after a poll that records a merge.
+ * `issueRemote`: the repo's issue_remote; one that names no GitHub repository leaves the repo unread, never origin's.
+ * The fetch after a merge still targets the repo's own git dir and origin's base branch, which issue_remote does not change.
+ */
+async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean, baseBranch: () => string | null, issueRemote: string | null): Promise<SyncOutcome> {
   const clock = options.now ?? (() => new Date());
-  const repo: Repo | null = githubRepoOf(dir);
-  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" };
+  const repo: Repo | null = issueRepoOf(dir, issueRemote);
+  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: issueRemote === null ? "origin names no GitHub repository" : `issue_remote ${issueRemote} names no GitHub repository` };
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
   const started = clock();
   const by = options.by ?? `${process.pid}@${os.hostname()}`;
@@ -165,11 +220,13 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
   let lastError: string | null = null;
+  let merged = new Set<string>();
   try {
     // A held item's close or merge is asked for before the fold, so the event that writes it names
     // who did it. Its failure never holds the fold back: what it missed is kept and asked again.
     wanted = folder.wanted(answer);
     first = await askFor(wanted.beforeFold.map((entry) => entry.remoteId));
+    merged = mergesIn(store, answer);
     folder.fold(answer, first.found);
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
   } catch (error) {
@@ -180,6 +237,16 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // it gives the claim back with no floor left, so the next read polls at once.
   keepLists(store, remote, byList, answer, lastError, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
+  // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
+  if (merged.size > 0) {
+    try {
+      const base = baseBranch();
+      if (base !== null && merged.has(base)) fetchBase(store, remote, dir, base, options.runGit ?? runGit);
+    } catch (error) {
+      const row = store.mirror.syncRows(remote).find((each) => each.list === FETCH_ROW) ?? emptySyncRow(remote, FETCH_ROW);
+      store.mirror.putSyncRow({ ...row, lastError: `fetch_failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 1000) });
+    }
+  }
 
   try {
     // Then what only a new item needs, and what an earlier ask missed. They are kept as missed
@@ -231,9 +298,14 @@ function notAsked(ids: readonly string[], failure: DetailsAnswer["failure"]): De
 
 /**
  * Keeps where each list's read stopped, once its changes are folded. A failed fold keeps the old
- * place, so the next read asks again; so does comments while issues were cut short, as a comment
- * whose issue is not in the record yet comes again with the next read, not never.
+ * place, so the next read asks again; so do the comment lists while issues or pull requests were
+ * cut short, as a comment whose issue or pull request is not in the record yet comes again with
+ * the next read, not never.
  */
+/** The lists of comments, and the lists of the rows a comment sits under. */
+const COMMENT_LISTS: readonly string[] = ["comments", "review_comments"];
+const PARENT_LISTS: readonly ListName[] = ["issues", "pull_requests"];
+
 function keepLists(
   store: Store,
   remote: string,
@@ -247,7 +319,7 @@ function keepLists(
 ): void {
   for (const list of LISTS) {
     const row = byList.get(list) ?? emptySyncRow(remote, list);
-    const keepOld = lastError !== null || (list === "comments" && answer.incomplete.includes("issues"));
+    const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && PARENT_LISTS.some((parent) => answer.incomplete.includes(parent)));
     const next = keepOld ? { tag: row.tag, since: row.since, resume: row.resume } : (answer.keep.lists[list] ?? { tag: null, since: null });
     store.mirror.putSyncRow({
       ...row,
@@ -295,7 +367,9 @@ function keepDetails(store: Store, remote: string, row: SyncRow | undefined, ask
 
 /**
  * After a whole read, the held rows the remote no longer listed: each issue and pull request is asked
- * for directly, since only that tells deleted from moved, up to GONE_CHECKS_MAX a poll. A milestone
+ * for directly, since only that tells deleted from moved, up to GONE_CHECKS_MAX a poll. One moved
+ * under the same remote id is moved in place; one that came back under a new id is marked gone and
+ * the answer held as its own row, an issue's linked to the old as its duplicate. A milestone
  * missing from the whole list is gone. When only the open issues were read, a held closed issue is
  * not looked for, and one held open that is there and closed takes its close.
  */
@@ -314,6 +388,7 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
       const item = await readItem({ repo, ask, kind, number });
       if (!item.ok) return;
       if (item.gone) folder.markGone(kind, held.id, at);
+      else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) folder.replaced(kind, held.id, item.item, at);
       else if (item.item.remote !== remote) folder.moved(kind, held.id, item.item);
       else if (kind === "issue") folder.fold({ issues: [item.item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
     }

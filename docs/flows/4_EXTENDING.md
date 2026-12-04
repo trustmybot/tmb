@@ -207,7 +207,7 @@ This part ships. A published skill is a folder holding a `SKILL.md` in a git rep
 - **Edge case 4.** The copy lands but writing an agent file fails. As for a project skill, the skill stays recorded; the command names the failed write and says `tmb init` writes the agent files again.
 - **Edge case 5.** The Human runs install again with other roles. With the same source and commit, the roles are replaced and nothing is fetched again. Another commit of the installed skill is refused, naming the one installed: the Human removes it, then vets and installs the new commit.
 - **Edge case 6.** `--commit` is a short sha. It is refused: an install names the full commit the vet printed.
-- **Edge case 7.** The skill's folder holds a symbolic link. The vet and the install refuse it, so nothing outside the folder is copied.
+- **Edge case 7.** The skill's folder holds a symbolic link, or the `--path` is a link or goes through one. The vet and the install refuse it, so nothing outside the folder is copied.
 - **Edge case 8.** The host's skill folder already has a folder of that name that no row holds, or the project is not a git repository. The install is refused: it overwrites nothing, and it cannot keep the folder out of git.
 
 ### The record is checked against the disk

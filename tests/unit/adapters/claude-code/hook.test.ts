@@ -4,8 +4,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore } from "../../../../src/engine/index.ts";
+import { Database } from "bun:sqlite";
+import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
+import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
+import { subagentTranscriptFile, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 
@@ -165,6 +169,26 @@ describe("hook pre-tool-use", () => {
       expect(call("mcp__tmb__task_brief", a.id, b.worktree)).toBe("");
       expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree });
     });
+
+    test("lets task_brief and task_close go on when the record cannot be read", () => {
+      breakRecord();
+      for (const tool of ["mcp__tmb__task_brief", "mcp__tmb__task_close"]) expect(call(tool, "01M9029PQ2D783WBSYVX06987Q", project)).toBe("");
+    });
+
+    test("lets task_brief and task_close go on when the gate cannot record its decision in a busy record", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      const holder = new Database(projectDbPath(project));
+      holder.run("BEGIN IMMEDIATE");
+      try {
+        // A close from another task's worktree would be denied for ownership, but the gate never gets to its rules.
+        for (const tool of ["mcp__tmb__task_brief", "mcp__tmb__task_close"]) expect(call(tool, a.id, b.worktree)).toBe("");
+      } finally {
+        holder.run("ROLLBACK");
+        holder.close();
+      }
+      expect(gateDecisions()).toHaveLength(0);
+    });
   });
 
   test("still throws on input that is not JSON", () => {
@@ -279,6 +303,30 @@ describe("hook subagent-stop", () => {
     } finally {
       reopened.store.close();
     }
+  });
+
+  test("reads the subagent's transcript once per stop, for its usage, tool calls and prompt alike", () => {
+    createRecord();
+    const transcript = path.join(project, "agent.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", message: { role: "user", content: "task_id=A" } })}\n`);
+    const reads: (string | undefined)[] = [];
+    const usageReads: (string | undefined)[] = [];
+    const hooks = new HookTranslator(
+      new SettingsFile(),
+      (file) => {
+        usageReads.push(file);
+        return usageOfTranscriptFile(file);
+      },
+      (file) => {
+        reads.push(file);
+        return subagentTranscriptFile(file);
+      },
+    );
+    const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript };
+    expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
+    expect(hooks.answer("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
+    expect(reads).toEqual([transcript, transcript]);
+    expect(usageReads).toEqual([]);
   });
 
   describe("from a subfolder of the project", () => {

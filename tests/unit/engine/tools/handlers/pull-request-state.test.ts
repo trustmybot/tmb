@@ -82,6 +82,47 @@ describe("the rule a pull request's end applies to its feature branch", () => {
   });
 });
 
+describe("a feature's pull request found by its remote id (trustmybot/tmb#70)", () => {
+  const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+  const OLD_URL = "https://github.com/o/r/pull/4";
+  const NEW_URL = "https://github.com/o/renamed/pull/4";
+
+  /** A feature in pr_open whose pull request row the syncer has mirrored with remote id `remoteId`. */
+  function mirroredFeature(name: string, remoteId: string): string {
+    const id = feature(name, "pr_open", OLD_URL);
+    store.mirror.updateMirrored(SYNCER, "pull_request", store.mirror.pullRequestAt(OLD_URL)!.id, { remote: "github.com/o/r", remote_id: remoteId });
+    return id;
+  }
+
+  test("a pull request whose url changed but whose remote id matches settles its feature merged or closed", () => {
+    const merged = mirroredFeature("feat/renamed-merge", "PR_kw4");
+    expect(settleFeatureByPullRequest(store, SYNCER, merged, NEW_URL, "merged", "PR_kw4")).toBe(MERGED);
+    expect(store.getFeature(merged)!.state).toBe(MERGED);
+    const closed = mirroredFeature("feat/renamed-close", "PR_kw5");
+    expect(settleFeatureByPullRequest(store, SYNCER, closed, NEW_URL, "closed", "PR_kw5")).toBe(CLOSED_UNMERGED);
+  });
+
+  test("another remote id does not settle it, even at the feature's url", () => {
+    const id = mirroredFeature("feat/other-id", "PR_kw6");
+    expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_URL, "merged", "PR_other")).toBeNull();
+    expect(store.getFeature(id)!.state).toBe("pr_open");
+  });
+
+  test("a row with no remote id yet falls back to the url", () => {
+    const id = feature("feat/unmirrored", "pr_open", OLD_URL);
+    expect(settleFeatureByPullRequest(store, SYNCER, id, NEW_URL, "merged", "PR_kw7")).toBeNull();
+    expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_URL, "merged", "PR_kw7")).toBe(MERGED);
+  });
+
+  test("a pull request of an earlier round still does not move a reopened feature, matched by remote id or not", () => {
+    const id = mirroredFeature("feat/reopened", "PR_kw8");
+    store.updateFeature(PLANNER, id, { state: "open" }, { reopened: true });
+    expect(settleFeatureByPullRequest(store, SYNCER, id, NEW_URL, "merged", "PR_kw8")).toBeNull();
+    expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_URL, "closed", "PR_kw8")).toBeNull();
+    expect(store.getFeature(id)!.state).toBe("open");
+  });
+});
+
 describe("no reader asks GitHub for a pull request's state (trustmybot/tmb#458)", () => {
   let savedPath: string | undefined;
   let calls: string;

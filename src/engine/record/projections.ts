@@ -76,15 +76,17 @@ type RecordShape = {
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
-/** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty. */
+/** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title. */
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "milestone_id", "type", "labels", "assignees", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
     // Its priority and repo are set in the record (trustmybot/tmb#402), as are its type, labels and assignees.
-    columns: ["title", "body", "milestone", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
-    updatable: ["title", "body", "state", "milestone", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    // Before version 37 a local issue kept its milestone's title in `milestone`; the upgrade's events set milestone_id.
+    retired: ["milestone"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: true,

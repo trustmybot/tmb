@@ -77,18 +77,20 @@ describe("the fold names who closed or merged an item", () => {
     });
   });
 
-  test("the batched ask is for an issue the fold closes and a pull request the list showed as new or changed, nothing else", () => {
+  test("the batched ask is for an issue or a pull request the list showed as new or changed, nothing else", () => {
     withStore((store) => {
       const folder = new Folder(store, ".");
       const none = { beforeFold: [], afterFold: [] };
-      expect(folder.wanted(issueIs("open"))).toEqual(none);
+      // A new issue is asked for after the fold, for its links.
+      expect(folder.wanted(issueIs("open"))).toEqual({ beforeFold: [], afterFold: [{ kind: "issue", remoteId: "I1", close: false }] });
       // A new pull request is asked for after the fold.
       expect(folder.wanted(pullRequestIs("open"))).toEqual({ beforeFold: [], afterFold: [{ kind: "pull_request", remoteId: "P2", close: false }] });
       folder.fold({ ...issueIs("open"), pullRequests: pullRequestIs("open").pullRequests });
       // Nothing changed: the same items listed again are not asked for.
-      expect(folder.wanted({ ...issueIs("open", "2026-11-28T00:00:00Z"), pullRequests: pullRequestIs("open").pullRequests })).toEqual(none);
+      expect(folder.wanted({ ...issueIs("open"), pullRequests: pullRequestIs("open").pullRequests })).toEqual(none);
       // A held item that changed is asked for before the fold.
       expect(folder.wanted(issueIs("closed", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "issue", remoteId: "I1", close: true }], afterFold: [] });
+      expect(folder.wanted(issueIs("open", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "issue", remoteId: "I1", close: false }], afterFold: [] });
       expect(folder.wanted(pullRequestIs("merged", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "pull_request", remoteId: "P2", close: true }], afterFold: [] });
       expect(folder.wanted(pullRequestIs("open", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "pull_request", remoteId: "P2", close: false }], afterFold: [] });
     });
@@ -373,11 +375,11 @@ const poll = (answers: [string, Recording][], now?: string) => {
 
 describe("one poll with the batched ask", () => {
   test("a close and a merge on the remote are written by events naming who did them, from one batched ask for the changed items", async () => {
-    const first = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode() })));
+    const first = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode() })));
     expect((await first.done)[0]).toMatchObject({ ok: true });
     const graphql = first.recorded.asked.filter((request) => request.path === "graphql");
-    // The new pull request is asked for; the open issue, whose state is new but not a close, is not.
-    expect(graphql.map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
+    // The new issue, for its links, and the new pull request are asked for in one ask after the fold.
+    expect(graphql.map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
 
     const nodes = { I1: issueNode("alice"), P2: pullRequestNode({ state: "MERGED", mergedBy: "bob", closes: [1], reviewDecision: "APPROVED", checks: "SUCCESS" }) };
     const second = poll(remoteLists([raw.issue("closed", "2026-11-28T00:00:00Z")], [raw.pull("merged", "2026-11-28T00:00:00Z")], graphqlStandIn(nodes)));
@@ -500,7 +502,7 @@ describe("one poll with the batched ask", () => {
       expect(rows.find((row) => row.list === "issues")!.tag).not.toBeNull();
       expect(rows.find((row) => row.list === "pull_requests")!.since).toBe("2026-11-27T00:00:00Z");
     });
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "pull_request", remoteId: "P2", close: false }]);
+    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "issue", remoteId: "I1", close: false }, { kind: "pull_request", remoteId: "P2", close: false }]);
     // Given up with its claim, it leaves no floor on the lists: the next read, even one not forced, polls at once.
     const noFloor = () =>
       withStore((store) => {
@@ -514,9 +516,9 @@ describe("one poll with the batched ask", () => {
     withStore((store) => expect(store.mirror.claim(REMOTE, LISTS, "next", "2026-12-31T00:00:00.000Z", new Date().toISOString(), false)).toBeNull());
     withStore((store) => store.mirror.releaseClaims("next"));
 
-    const next = poll([["graphql", graphqlStandIn({ P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
+    const next = poll([["graphql", graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
     expect((await next.done)[0]).toMatchObject({ ok: true });
-    expect(next.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
+    expect(next.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ review_decision: "approved" }));
     expect(detailsRow()).toMatchObject({ resume: null, lastError: null });
   });
@@ -578,7 +580,7 @@ describe("one poll with the batched ask", () => {
       now: () => new Date("2026-11-30T00:05:00Z"),
     });
     while (secondAsked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["P2", "P3"]);
+    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["I1", "P2", "P3"]);
 
     // The first poll's ask answers P2: P2 leaves the missed list, the second poll's P3 stays.
     releaseFirst(graphqlStandIn({ P2: pullRequestNode() })({ host: "github.com", path: "graphql", graphql: { query: "", variables: { ids: ["P2"] } } }));

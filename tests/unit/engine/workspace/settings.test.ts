@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -39,7 +39,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ host: null, host_roles: null, base_branch: "develop", branching_strategy: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ account: null, issue_remote: null, host: null, host_roles: null, base_branch: "develop", branching_strategy: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -153,7 +153,7 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
+    expect(settingLines({ account: null, issue_remote: null, host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: host-a",
       "host roles: host-a planner, host-b reviewer",
       "base branch: main",
@@ -164,11 +164,13 @@ describe("settingLines", () => {
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
+      "account: (not set; every issue is the user's)",
+      "issue remote: origin (not set)",
     ]);
-    const none = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
-    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-2)).toBe("role models: worker m:e, reviewer n");
-    expect(settingLines({ ...none, role_models: {} }).at(-2)).toBe("role models: each role on its own default");
-    expect(settingLines({ host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
+    const none = { account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
+    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-4)).toBe("role models: worker m:e, reviewer n");
+    expect(settingLines({ ...none, role_models: {} }).at(-4)).toBe("role models: each role on its own default");
+    expect(settingLines({ account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host: (not set)",
       "host roles: (not set)",
       "base branch: (not set)",
@@ -179,7 +181,63 @@ describe("settingLines", () => {
       "issue sync: open (not set)",
       "role models: each role on its own default (not set)",
       "labels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)",
+      "account: (not set; every issue is the user's)",
+      "issue remote: origin (not set)",
     ]);
+  });
+});
+
+describe("account and issue remote (trustmybot/tmb#411)", () => {
+  test("account takes a GitHub login and refuses anything else, naming the value and the shape", () => {
+    for (const login of ["octo", "octo-cat", "A1", "a".repeat(39)]) expect(validateSetting("account", login)).toBe(login);
+    for (const bad of ["-octo", "octo_cat", "", "a".repeat(40), "octo cat", 7]) {
+      expect(() => validateSetting("account", bad)).toThrow(`account must be a GitHub login`);
+      expect(() => validateSetting("account", bad)).toThrow(JSON.stringify(bad));
+    }
+  });
+
+  test("issue remote takes a remote's name or an owner/name, and refuses anything else, naming the value and the shape", () => {
+    for (const value of ["upstream", "my.remote_1", "octo/shop", "octo-org/shop.js"]) expect(validateSetting("issue_remote", value)).toBe(value);
+    for (const bad of ["a/b/c", "/shop", "octo/", "up stream", "", "octo:shop", null]) {
+      expect(() => validateSetting("issue_remote", bad)).toThrow("issue remote must be a git remote's name, such as upstream, or an owner/name");
+      expect(() => validateSetting("issue_remote", bad)).toThrow(JSON.stringify(bad));
+    }
+  });
+
+  test("both start unset, are stored, and the lines show them", () => {
+    expect(readSettings(store)).toMatchObject({ account: null, issue_remote: null });
+    writeSetting(store, HUMAN, "account", "octo-cat");
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    expect(readSettings(store)).toMatchObject({ account: "octo-cat", issue_remote: "upstream" });
+    const lines = settingLines(readSettings(store));
+    expect(lines).toContain("account: octo-cat");
+    expect(lines).toContain("issue remote: upstream");
+  });
+
+  test("a repo's policy takes its own issue remote, and refuses a bad one at its key", () => {
+    expect(validateSetting("repos", { web: { base_branch: "main", issue_remote: "octo/shop" } })).toEqual({ web: { base_branch: "main", issue_remote: "octo/shop" } });
+    let caught: unknown;
+    try {
+      validateSetting("repos", { web: { base_branch: "main", issue_remote: "a/b/c" } });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SettingError);
+    expect((caught as SettingError).keyPath).toEqual(["repos", "web", "issue_remote"]);
+    expect((caught as SettingError).message).toContain('"a/b/c"');
+    expect(settingLines({ ...NO_SETTINGS_FOR_SYNC, repos: { web: { base_branch: "main", issue_remote: "upstream" } } })).toContain("repos: web on main, issues from upstream");
+  });
+
+  test("a repo's own issue remote wins over the workspace's, a repo with none follows the workspace's, and none at all means origin", () => {
+    const repos = { web: { base_branch: "main", issue_remote: "octo/shop" }, api: { base_branch: "main" } };
+    const both = { ...NO_SETTINGS_FOR_SYNC, issue_remote: "upstream", repos };
+    expect(issueRemoteOf(both, "web")).toBe("octo/shop");
+    expect(issueRemoteOf(both, "api")).toBe("upstream");
+    expect(issueRemoteOf(both, null)).toBe("upstream");
+    const reposOnly = { ...NO_SETTINGS_FOR_SYNC, repos };
+    expect(issueRemoteOf(reposOnly, "web")).toBe("octo/shop");
+    expect(issueRemoteOf(reposOnly, "api")).toBeNull();
+    expect(issueRemoteOf(NO_SETTINGS_FOR_SYNC, null)).toBeNull();
   });
 });
 
@@ -207,7 +265,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
+const NO_SETTINGS_FOR_SYNC = { account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -339,7 +397,7 @@ describe("the branching strategy under its old name", () => {
 });
 
 describe("the preset and the review unit a repo follows", () => {
-  const NONE: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+  const NONE: Settings = { account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
 
   test("reviewModeOf is truest when one branch holds a task, agile when it holds an issue or a topic", () => {
     expect(reviewModeOf({ ...NONE, branching_strategy: "feature-branch" }, null)).toBe("agile");

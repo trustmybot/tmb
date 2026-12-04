@@ -13,7 +13,7 @@ import { isTmbFile, RoleFiles } from "./role-files.ts";
 import { SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
-import { usageOfTranscriptFile } from "./usage.ts";
+import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
@@ -34,7 +34,7 @@ export function defaultParts(): ClaudeCodeParts {
     settings,
     roleFiles: new RoleFiles(),
     skillFiles: new SkillFiles(),
-    hooks: new HookTranslator(settings, usageOfTranscriptFile),
+    hooks: new HookTranslator(settings, usageOfTranscriptFile, subagentTranscriptFile),
     worktreeLinks: new WorktreeLinks(),
   };
 }

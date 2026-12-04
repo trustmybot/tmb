@@ -11,7 +11,7 @@ setUpEachTest();
 describe("folding the remote into the record", () => {
   test("each item comes in once, as an event by tmb's syncer naming the account that wrote it", () => {
     const count = withStore((store) => new Folder(store, ".").fold(changes()));
-    expect(count).toEqual({ created: 4, updated: 0, skipped: 1 });
+    expect(count).toEqual({ created: 5, updated: 0, skipped: 0 });
     withStore((store) => {
       const [summary] = store.listIssues();
       const issue = store.getIssue(summary!.id)!;
@@ -39,7 +39,7 @@ describe("folding the remote into the record", () => {
       store.mirror.updateMirrored({ kind: "tmb", source: "upgrade" }, "comment", store.mirror.findMirrored("comment", "C1")!.id, { remote_created_at: null });
     });
     const count = withStore((store) => new Folder(store, ".").fold(old));
-    expect(count).toEqual({ created: 0, updated: 2, skipped: 1 });
+    expect(count).toEqual({ created: 0, updated: 2, skipped: 0 });
     withStore((store) => {
       expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_created_at: opened });
       // Filling in the opened time is not an edit of the comment.
@@ -67,7 +67,7 @@ describe("folding the remote into the record", () => {
     withStore((store) => new Folder(store, ".").fold(changes()));
     const before = eventCount();
     const count = withStore((store) => new Folder(store, ".").fold(changes()));
-    expect(count).toEqual({ created: 0, updated: 0, skipped: 1 });
+    expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
     expect(eventCount()).toBe(before);
   });
 
@@ -106,7 +106,7 @@ describe("folding the remote into the record", () => {
     const issueEvents = () => withStore((store) => store.history(store.mirror.findMirrored("issue", "I1")!.id).length);
     const before = issueEvents();
     const count = withStore((store) => new Folder(store, "api").fold(changes()));
-    expect(count).toEqual({ created: 0, updated: 0, skipped: 1 });
+    expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
     expect(issueEvents()).toBe(before);
     withStore((store) => {
       const web = store.mirror.repoId({ kind: "tmb", source: "syncer" }, "web");

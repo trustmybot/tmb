@@ -1,6 +1,6 @@
 ---
 name: tmb-recovery
-description: Gets tmb's work moving again after a step failed or stalled, by finding who acts and which tool to call next. Use when task_close or feature_update is refused, the reviewer failed a branch, a check or a review comment fails an open pull request, a run never ended, a task or feature branch nobody will finish, or the Human says work is "stuck", "hanging" or "failing again". Not for a failure that is tmb's own fault rather than the project's - that is the tmb-feedback skill.
+description: Gets tmb's work moving again after a step failed or stalled, by finding who acts and which tool to call next. Use when task_close or feature_update is refused, the reviewer failed a branch, a check or a review comment fails an open pull request, a run never ended, a task or feature branch nobody will finish, or the Human says work is "stuck", "hanging" or "failing again". Do NOT use for a failure that is tmb's own fault rather than the project's (use tmb-feedback instead).
 metadata:
   mcp-server: tmb
 ---
@@ -33,7 +33,7 @@ Find the row, and call its tool.
 | 4 | `task_close` refused on a conflict with the feature branch | The rebase is already undone. The task stays in progress: its worker settles the files the refusal names in the worktree and closes again. |
 | 5 | `feature_update` conflicts | Nothing changed. Call MCP tool: `task_start` for a task whose worker merges the base in its worktree, or raise it to the Human; then Call MCP tool: `feature_update` again. |
 | 6 | The reviewer fails the feature branch | Call MCP tool: `task_start` for each blocking finding, then review again once they land. |
-| 7 | A check or a review comment fails an open pull request | One branch per task: reopen its task: Call MCP tool: `task_start`, Parameters: reopen (the task), note (what failed); `task_pr` updates the same pull request once the new commit is reviewed or waived. Feature branch: start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
+| 7 | A check or a review comment fails an open pull request | A comment shows up in the session start's "Issues changed outside this chat" list, with its pull request and feature branch. Sort each: a fix → a fix task on that branch, related comments grouped; one that would change an issue's intent or scope → Call MCP tool: `issue_note`, Parameters: issue_id, kind `note`, body (the comment and its link), then ask the Human; a question or praise → no task. One branch per task: reopen its task: Call MCP tool: `task_start`, Parameters: reopen (the task), note (what failed); `task_pr` updates the same pull request once the new commit is reviewed or waived. Feature branch: start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
 | 8 | A run never ended (Step 1) | Resume the task with a new worker started with the same `task_id=<id>` line, or abandon it (Step 4). When `task_history` shows its work committed and only the close missing: Call MCP tool: `task_close`, Parameters: id, reason (why you closed it and not its worker). |
 | 9 | A worker marked its task failed: a broken environment or a contradictory spec | Fix the cause the task names. Then Call MCP tool: `task_start`, Parameters: reopen (the task), note (what you fixed), and the corrected spec fields when the spec was wrong. Or abandon it (Step 4). |
 | 10 | A task branch's pull request merged while the task was being reworked (named at session start) | Carry its unmerged work into a new task with `task_start`, or abandon it (Step 4). |
@@ -63,14 +63,14 @@ Result: the task is fast-forward merged into the feature branch.
 
 ## Troubleshooting
 
-Error: `feature_abandon`: the pull request is open
+Error: `the feature branch <name> has an open pull request (…), which GitHub could still merge; close the pull request first, …`
 Cause: tmb never closes the Human's pull request.
 Solution: ask the Human to close it, then abandon again.
 
-Error: `task_close` by you: a reason is needed
+Error: `the planner closes a worker's task only with a reason: pass reason, …`
 Cause: you are closing a worker's task.
 Solution: pass `reason` with why the worker did not.
 
-Error: `feature_abandon` refused: a task is in progress or in review
+Error: `the feature branch <name> has tasks still in progress or in review (…); close or abandon them first`
 Cause: the branch still has work on it.
 Solution: close or abandon that task first (Step 4).

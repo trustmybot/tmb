@@ -1,6 +1,6 @@
 ---
 name: tmb-feedback
-description: Drafts a public bug report about tmb itself for its maintainers, shows it to the Human and sends it only after their yes, and tells the Human about tmb's feedback program: a notice once per program, or a question at each session start until they answer. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the Human says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Not for a refusal that names a cause in the project, such as a failing check or a conflict - that is the tmb-recovery skill.
+description: Drafts a public bug report about tmb itself for its maintainers, shows it to the Human and sends it only after their yes, and tells the Human about tmb's feedback program: a notice once per program, or a question at each session start until they answer. Use when a tmb tool or command crashes, errors internally or contradicts its own record although the call was right, when the Human says "tmb is broken" or "report this to tmb", and when the session start shows tmb's feedback program section. Do NOT use for a refusal that names a cause in the project, such as a failing check or a conflict (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -26,7 +26,7 @@ Show the Human the report word for word, say it becomes a public issue, and offe
 | A search in search_skipped | That it was skipped, and why; a new report can still be sent |
 
 ### Step 3: Send it only on a yes
-CRITICAL: `feedback_send` refuses without the Human's yes; never pass `yes` for them.
+CRITICAL: Pass human_answer `yes` only after the Human's own yes in this chat; `feedback_send` cannot tell who said it.
 Call MCP tool: `feedback_send`
 Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answer `yes`, add_to (the match's url, only when the Human chose to add to that match)
 Wait for: the issue's link, or with add_to the comment's link, or the match opened for the Human to add to without gh; give it to the Human. On a no, or no answer, send nothing.
@@ -37,7 +37,7 @@ The session start shows the program's section, with what a report holds and neve
 | The section says | What you do |
 |---|---|
 | The program is on | In your first reply, tell the Human once, in a few lines, that it is on for that channel, what a report holds and never holds, and the commands that turn it on or off |
-| It needs the Human's answer | In your first reply, ask whether to join, with the same few lines. On a yes, run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, run nothing: it stays off, and the next session start asks again |
+| It needs the Human's answer | In your first reply, ask whether to join, with the same few lines. On a yes, tell the Human to run `tmb feedback on`; on a no, `tmb feedback off`. With no answer, nothing changes: it stays off, and the next session start asks again |
 
 ## Examples
 
@@ -64,18 +64,18 @@ Result: the Human gets the comment's link, and no second issue is filed.
 
 ## Troubleshooting
 
-Error: `feedback_draft` refused: the program is off
+Error: `feedback_draft: the feedback program is off: <why>. Do not offer a report; …`
 Cause: the Human has not joined.
 Solution: offer no report; the Human can still run `tmb feedback`.
 
-Error: `feedback_send` refused: no one can answer in this run
+Error: `feedback_send: no one can answer in this run, so no report is sent; …`
 Cause: an unattended run has no Human to say yes.
 Solution: send nothing; say the Human can send one later with `tmb feedback`.
 
-Error: `feedback_send`: GitHub did not take the report
+Error: `feedback_send: GitHub did not take the report: <error>. The draft is kept at <id>.`
 Cause: a network or GitHub failure.
 Solution: the draft is kept: tell the Human, and send it again later.
 
-Error: `feedback_send`: add_to is not one of the draft's matches
+Error: `feedback_send: add_to <url> is not one of draft <id>'s matches; …`
 Cause: the url is not among the matches `feedback_draft` returned for this draft.
 Solution: pass a match's url exactly as returned, or leave add_to out to send a new report.

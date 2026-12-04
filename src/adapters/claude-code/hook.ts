@@ -4,7 +4,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { firstPromptOfTranscriptFile, type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
+import type { SubagentTranscript } from "./usage.ts";
 import { type HookName, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
@@ -59,8 +59,8 @@ function denyOutput(answer: Decision): string {
 
 /** Reads the tokens a subagent's transcript holds, or null when it cannot. */
 export type UsageReader = (transcriptFile: string | undefined) => ModelUsage[] | null;
-/** Reads the tool calls a subagent's transcript holds, or null when it cannot. */
-export type ToolReader = (transcriptFile: string | undefined) => ToolCounts | null;
+/** Reads a subagent's transcript once for its stop: its tokens, tool calls and first prompt, each null when it cannot. */
+export type StopTranscriptReader = (transcriptFile: string | undefined) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -77,7 +77,7 @@ export class HookTranslator {
   constructor(
     private readonly settings: SettingsFile,
     private readonly readUsage: UsageReader,
-    private readonly readTools: ToolReader = toolsOfTranscriptFile,
+    private readonly readStopTranscript: StopTranscriptReader,
   ) {}
 
   /**
@@ -101,15 +101,18 @@ export class HookTranslator {
   /**
    * A worker naming its task with one of tmb's tools: inside a worker Claude Code gives the folder
    * it works in as the input's cwd, which is the worktree Claude Code made for it. The engine adopts
-   * that worktree as the task's. A close says so, and the engine denies one from inside another
-   * open task's worktree; any other call goes on.
+   * that worktree as the task's. A close says so, and only the engine's deny of one from inside
+   * another open task's worktree reaches Claude Code. Any other call goes on, whatever else the engine
+   * answers: a record it cannot read or a decision it cannot record must not stop a worker's brief,
+   * and task_close's own handler reports a record problem itself.
    */
   private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
     const task = stringField(toolInput, "id");
     if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return "";
-    const closing = toolName === TASK_CLOSE_TOOL ? { closing: true } : {};
-    return denyOutput(decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...closing }));
+    const closing = toolName === TASK_CLOSE_TOOL;
+    const answer = decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
   }
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
@@ -163,9 +166,7 @@ export class HookTranslator {
     // The subagent's own transcript holds its usage, tool calls and start prompt; the input's transcript_path is the main session's.
     // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
-    const cost = this.readUsage(transcript);
-    const tools = this.readTools(transcript);
-    const prompt = firstPromptOfTranscriptFile(transcript);
+    const { usage: cost, tools, prompt } = this.readStopTranscript(transcript);
     decide({
       ...eventOf(input, "after-agent-stop", agentType),
       cost,

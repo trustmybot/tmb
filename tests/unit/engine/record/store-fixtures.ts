@@ -75,10 +75,19 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into what version 35 stored: a feature branch has no `area`, in its row
- * or in the events that wrote it. The caller sets the user_version.
+ * Turns a current database back into the shape version 36 stored: issues have the `milestone` text
+ * column again, empty, and keep the `milestone_id` each holds. The caller sets the user_version.
+ */
+export function downgradeIssueMilestoneToV36(db: Database): void {
+  db.run("ALTER TABLE issues ADD COLUMN milestone TEXT");
+}
+
+/**
+ * Turns a current database back into what version 35 stored, after what version 36 stored: a feature
+ * branch has no `area`, in its row or in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeFeatureAreaToV35(db: Database): void {
+  downgradeIssueMilestoneToV36(db);
   db.run("ALTER TABLE features DROP COLUMN area");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.area') WHERE record_kind = 'feature'");

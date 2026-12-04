@@ -18,6 +18,7 @@ import {
   ISSUE_PAGE_MAX,
   isConsultant,
   issueRefOf,
+  othersAssignees,
   type IssueSummary,
   type MirroredRow,
   SEARCH_LIMIT_DEFAULT,
@@ -113,7 +114,7 @@ export const issueCreateSchema: InputSchema = {
   properties: {
     title: { type: "string", description: "Short.", pattern: NOT_BLANK },
     body: { type: "string", description: "Goal and context." },
-    milestone: { type: "string", description: "If any." },
+    milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },
     type: { type: "string", description: "Such as bug or feature.", pattern: NOT_BLANK },
     labels: { type: "array", description: "From the project's labels.", items: TEXTS },
@@ -143,7 +144,12 @@ export const issueListSchema: InputSchema = {
  * One page of issues, newest first: the whole list's size, and, when the page does not reach its
  * end, a line saying how many more there are and how to read them.
  */
-export type IssueList = { issues: IssueSummary[]; total: number; more?: string; nextOffset?: number };
+/** An issue_list item: assignedTo, its assignees, only on an issue that is someone else's (othersAssignees). */
+export type ListedIssue = IssueSummary & { assignedTo?: string[] };
+
+const withAssignedTo = (issue: IssueSummary, others: string[] | null): ListedIssue => (others === null ? issue : { ...issue, assignedTo: others });
+
+export type IssueList = { issues: ListedIssue[]; total: number; more?: string; nextOffset?: number };
 
 export const issueGetSchema: InputSchema = {
   type: "object",
@@ -159,7 +165,7 @@ export const issueUpdateSchema: InputSchema = {
     state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
-    milestone: { type: "string", description: "\"\" clears it." },
+    milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title; a mirrored issue takes only one its remote has. \"\" clears it." },
     priority: { type: "string", description: "\"\" clears it.", enum: ["", ...ISSUE_PRIORITIES] },
     type: { type: "string", description: "\"\" clears it." },
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
@@ -282,7 +288,9 @@ export class IssueService {
       issueListSchema,
       input,
     );
-    const page = this.store.pageIssues({ state: state === "all" ? undefined : state, order, limit, offset });
+    const found = this.store.pageIssues({ state: state === "all" ? undefined : state, order, limit, offset });
+    const { account } = readSettings(this.store);
+    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     const kind = state === "all" ? "issues" : `${state} issues`;

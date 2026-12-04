@@ -84,7 +84,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 36 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -159,6 +159,34 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     expect(s.pullRequestUrls()).toEqual([pr(8)]);
   });
 
+  test("a fork's pull request names the upstream as its remote and origin as its head_remote (trustmybot/tmb#411)", () => {
+    const s = (store = openTestStore());
+    const upstream = s.mirror.remoteOf({ kind: "tmb", source: "syncer" }, TMB);
+    const headRemotes = () => peek((db) => db.query("SELECT url, remote, head_remote FROM pull_requests ORDER BY url").all());
+    const feature = s.createFeature(PLANNER, { name: "feat/fork", baseBranch: "dev", baseCommit: "abc1234" });
+    s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(9), prHeadCommit: "abc1234", prHeadRemote: "github.com/me/tmb" });
+    const issue = s.createIssue(PLANNER, { title: "Work", body: "" });
+    const task = s.appendTask(PLANNER, { issueId: issue, title: "Truest" });
+    s.updateTask(WORKER, task, { prUrl: pr(10), prHeadCommit: "abc1234", prHeadRemote: "github.com/me/tmb" });
+    // Not a fork: no head_remote, as before.
+    const plain = s.createFeature(PLANNER, { name: "feat/plain", baseBranch: "dev", baseCommit: "abc1234" });
+    s.updateFeature(PLANNER, plain, { state: "pr_open", prUrl: pr(11), prHeadCommit: "abc1234" });
+    expect(headRemotes()).toEqual([
+      { url: pr(10), remote: upstream, head_remote: "github.com/me/tmb" },
+      { url: pr(11), remote: upstream, head_remote: null },
+      { url: pr(9), remote: upstream, head_remote: "github.com/me/tmb" },
+    ]);
+
+    // The same write again, or in another case as GitHub ignores case, changes nothing on the row.
+    const events = peek(pullRequestEvents);
+    s.updateFeature(PLANNER, feature, { prUrl: pr(9), prHeadCommit: "abc1234", prHeadRemote: "github.com/Me/TMB" });
+    expect(peek(pullRequestEvents)).toBe(events);
+
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+
   test("the syncer's mirror of the same address links to tmb's row and makes no second one", () => {
     const s = (store = openTestStore());
     const feature = s.createFeature(PLANNER, { name: "feat/mirror", baseBranch: "dev", baseCommit: "abc1234" });
@@ -166,11 +194,13 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(2), prHeadCommit: "abc1234" });
     const [made] = peek((db) => db.query("SELECT id FROM pull_requests").all() as { id: string }[]);
 
-    expect(new Folder(s, ".").fold(changes()).created).toBe(3);
+    // The milestone, the issue and both comments: the one on pull request #2 sits on tmb's row.
+    expect(new Folder(s, ".").fold(changes()).created).toBe(4);
     const rows = peek((db) => db.query("SELECT id, feature_id, author, remote_id FROM pull_requests").all());
     expect(rows).toEqual([{ id: made!.id, feature_id: feature, author: null, remote_id: "P2" }]);
     expect(s.mirror.findMirrored("pull_request", "P2")).toMatchObject({ id: made!.id, remote: TMB, url: pr(2) });
     expect(s.getFeature(feature)?.prUrl).toBe(pr(2));
+    expect(s.listPullRequestComments(made!.id).map((comment) => comment.body)).toEqual(["on a pull request"]);
 
     // A second fold finds it by its remote id and writes nothing.
     const events = peek(pullRequestEvents);
