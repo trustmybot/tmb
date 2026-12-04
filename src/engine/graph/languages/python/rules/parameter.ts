@@ -8,10 +8,10 @@
  *
  * Rule: CODE_GRAPH.md, "Edges on proof".
  */
-import type { Uri } from "../facts.ts";
-import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT } from "../syntax.ts";
+import type { Def, Uri } from "../facts.ts";
+import { childrenOf, FIXTURE_NODE, nestedInFunction, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT } from "../syntax.ts";
 import type { Answered, MayEdgeRule, RuleContext } from "./contract.ts";
-import { OVERRIDE_RULE } from "./shared.ts";
+import { namedSymbolOf, OVERRIDE_RULE } from "./shared.ts";
 
 /** The rule of the may edges of a call of a parameter (CODE_GRAPH.md, "Edges on proof"). */
 const PARAMETER_RULE = "parameter";
@@ -194,6 +194,16 @@ const calledInstance = (ctx: RuleContext, callee: ParseNode): boolean => {
   return type !== undefined && !ctx.facts.isUnknownType(type) && ctx.facts.isInstanceType(type);
 };
 
+/** A def nested in a function that a name is, by the one declaration pyright's definition gives it there; null for anything else. */
+const nestedDefNamed = (ctx: RuleContext, uri: Uri, name: ParseNode): Def | null => {
+  const { facts } = ctx;
+  const decls = facts.definitionsAt(uri, facts.positionAt(uri, name.start));
+  if (decls.length !== 1 || !facts.inRepo(decls[0]!.uri)) return null;
+  const declared = facts.declaredAt(decls[0]!.uri, decls[0]!.range);
+  return declared?.nodeType === NODE.Function && nestedInFunction(declared) ? { file: facts.fileOf(decls[0]!.uri), def: declared } : null;
+};
+const nodeOrNone = (node: number | null): number[] => (node === null ? [] : [node]);
+
 /** The calls that run each def as their callee, with whether each constructs the def's class: read once per pass, from every call's answer. */
 const callersRead = new WeakMap<readonly Answered[], Map<number, Caller[]>>();
 const callersOf = (ctx: RuleContext, answered: readonly Answered[]): Map<number, Caller[]> => {
@@ -259,10 +269,14 @@ const parameterMayEdges = (ctx: RuleContext, p: Parameter, answered: readonly An
       const node = ctx.facts.nodeNamed(uri, value);
       return node === null ? [] : [node];
     }
+    // A lambda is the named symbol around it, the graph's node for what it runs.
+    if (value.nodeType === NODE.Lambda) return nodeOrNone(namedSymbolOf(ctx, { file, def: value }));
     if (value.nodeType !== NODE.Name && value.nodeType !== NODE.MemberAccess) return [];
     if (value.nodeType === NODE.Name) {
       const passedOn = parameterOf(ctx, uri, value, use);
       if (passedOn !== null) return steps < MAX_PARAMETER_STEPS ? [...candidatesOf(passedOn, steps + 1, seen)] : [];
+      const nested = nestedDefNamed(ctx, uri, value);
+      if (nested !== null) return nodeOrNone(namedSymbolOf(ctx, nested));
     }
     // answerAt reads it by the named symbol it is written in, the one around `value`.
     const name = value.nodeType === NODE.MemberAccess ? (value.d.member as ParseNode) : value;

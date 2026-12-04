@@ -39,19 +39,24 @@ export const namedFunctionNode = (ctx: RuleContext, decls: readonly Declaration[
 };
 
 /**
- * The node a call proven to run one def or lambda of the repo is a use of (CODE_GRAPH.md,
- * "Granularity"): the def's own node when it is a named symbol; else the named symbol around it
- * (enclosingNamedDef), since a nested function reaches other code only through it. Null when
- * there is none, or when it is the named symbol the call itself is written in (callOwner): a
- * function's call of its own local helper is no edge.
+ * The named symbol one def or lambda of the repo stands for (CODE_GRAPH.md, "Granularity"): the
+ * def's own node when it is a named symbol; else the named symbol around it (enclosingNamedDef),
+ * since a nested function reaches other code only through it. Null when there is none.
  */
-export const usedNode = (ctx: RuleContext, d: Def): number | null => {
-  const { facts } = ctx;
+export const namedSymbolOf = (ctx: RuleContext, d: Def): number | null => {
   const named = nestedInFunction(d.def) ? enclosingNamedDef(d.def) : d.def;
   if (named === null || named.nodeType !== NODE.Function) return null;
-  const uri = facts.uriOf(d.file);
-  const node = facts.nodeNamed(uri, named.d.name as ParseNode);
-  return node === null || (named !== d.def && node === ctx.callOwner()) ? null : node;
+  return ctx.facts.nodeNamed(ctx.facts.uriOf(d.file), named.d.name as ParseNode);
+};
+
+/**
+ * The node a call proven to run one def or lambda of the repo is a use of: its named symbol
+ * (namedSymbolOf). Null when there is none, or when a nested def's or lambda's named symbol is the
+ * one the call itself is written in (callOwner): a function's call of its own local helper is no edge.
+ */
+export const usedNode = (ctx: RuleContext, d: Def): number | null => {
+  const node = namedSymbolOf(ctx, d);
+  return node !== null && nestedInFunction(d.def) && node === ctx.callOwner() ? null : node;
 };
 
 /**
