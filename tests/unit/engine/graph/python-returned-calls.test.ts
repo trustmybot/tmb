@@ -399,6 +399,16 @@ const GROUPS = lines(
   "    return 0",
   "",
   "",
+  '@g.route("/")',
+  "def routed_on_group():",
+  "    return 0",
+  "",
+  "",
+  '@r.route("/")',
+  "def routed_on_routes():",
+  "    return 0",
+  "",
+  "",
   "def views(u: typing.Union[Routes, Group], n: typing.Union[Routes, int], x: Missing, fn):",
   '    g.get("/")(fn)  # group chained call',
   '    r.get("/")(fn)  # routes chained call',
@@ -408,6 +418,8 @@ const GROUPS = lines(
   '    Routes.get(r, "/")(fn)  # no receiver',
   '    handler = r.get("/")',
   "    handler(fn)  # held",
+  '    g.route("/")(fn)  # group rebound first call',
+  '    r.route("/")(fn)  # routes first call',
   "    return 0",
 );
 
@@ -493,6 +505,16 @@ describe("what a call of a repo function returns, followed through returned call
     expect(reached(rows, files, "pkg/groups.py", "get", '@o.get("/")')).toEqual(["pkg/groups.py:Own.route", "pkg/routes.py:Routes.get"]);
     expect(reached(rows, files, "pkg/groups.py", "first", '@c.first("/")')).toEqual(["pkg/groups.py:Chained.first", "pkg/routes.py:Routes.route"]);
     expect(reached(rows, files, "pkg/groups.py", "first", '@gc.first("/")')).toEqual(["pkg/groups.py:GroupChained.first"]);
+  });
+
+  test("the first call is looked up from its receiver's class: `Group` binds `route` by an assignment, so `g.route(\"/\")(fn)` and `@g.route(\"/\")` run no `Routes.route`", () => {
+    expect(reached(rows, files, "pkg/groups.py", 'g.route("/")', "# group rebound first call")).toBe("unresolved");
+    expect(reached(rows, files, "pkg/groups.py", "route", '@g.route("/")')).not.toContain("pkg/routes.py:Routes.route");
+  });
+
+  test("the first call on an instance whose class's nearest `route` is the def pyright names keeps its must edge", () => {
+    expect(reached(rows, files, "pkg/groups.py", 'r.route("/")', "# routes first call")).toEqual(["pkg/routes.py:Routes.route"]);
+    expect(reached(rows, files, "pkg/groups.py", "route", '@r.route("/")')).toEqual(["pkg/routes.py:Routes.route"]);
   });
 
   test("a step on `self` proves nothing for a union, an unknown receiver, a receiver that is a class, or a value held in a variable", () => {

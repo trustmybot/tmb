@@ -1591,11 +1591,15 @@ function answerCalls(
      * the repo (DecoratorFacts.calledDef) that is proven to return a def nested in a function, or a
      * lambda (factoryReturned): a must edge to the named symbol around it (usedNode). A step on G's
      * `self` or `cls` is looked up from the class of the instance `m` is (DecoratorFacts.receiverClass).
+     * When that class is known, G must also be what Python's lookup of `f` finds on it
+     * (DecoratorFacts.attributeDef), since the class may bind `f` nearer than the def pyright names.
      * Unresolved for anything else.
      */
     const calledReturned = (file: string, callee: ParseNode): ToolAnswer => {
-      const g = decoratorFacts.calledDef(file, callee);
-      const w = g === null ? null : factoryReturned(g, decoratorFacts, decoratorFacts.receiverClass(file, callee));
+      const receiver = decoratorFacts.receiverClass(file, callee);
+      const named = decoratorFacts.calledDef(file, callee);
+      const g = named !== null && receiver !== null && decoratorFacts.attributeDef(receiver, callee.d.member.d.value as string)?.def !== named.def ? null : named;
+      const w = g === null ? null : factoryReturned(g, decoratorFacts, receiver);
       const node = w === null ? null : usedNode(w);
       return node === null ? UNRESOLVED : { nodes: [node] };
     };
