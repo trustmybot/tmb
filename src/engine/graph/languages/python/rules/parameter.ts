@@ -6,6 +6,8 @@
  * Example: `def apply(fn): fn()` with callers `apply(save)` and `apply(load)`: `fn()` has may
  * edges to `save` and `load`. `p` bound again only after the call, `def f(value): value =
  * value()`, keeps them; bound before it, or in a loop that holds the call too, it gives none.
+ * A call with a may edge to F that runs F itself is a caller too: `def run(cb, fn): cb(fn)` called
+ * as `run(each, save)` makes `cb(fn)` a caller of `each`, so `fn()` in `each` gets `save`.
  *
  * Rule: CODE_GRAPH.md, "Edges on proof".
  */
@@ -16,7 +18,7 @@ import { calledDef, OVERRIDE_RULE, type Parameter, parameterOf, SIMPLE_PARAMETER
 
 /** The rule of the may edges of a call of a parameter (CODE_GRAPH.md, "Edges on proof"). */
 const PARAMETER_RULE = "parameter";
-/** How many times the parameter rule follows an argument that is itself a parameter to its own def's callers. */
+/** How many times the parameter rule follows an argument that is itself a parameter to its own def's callers, in one round of the pass. */
 const MAX_PARAMETER_STEPS = 4;
 /** pyright's categories of a parameter and of an argument (`ParamCategory`, `ArgCategory`), as pyright 1.1.414 numbers them. */
 const ARGS_PARAMETER = 1;
