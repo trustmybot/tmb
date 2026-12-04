@@ -8,6 +8,7 @@ import { upgradeAbandonPermissions } from "./upgrade-abandon-permissions.ts";
 import { upgradeAudit } from "./upgrade-audit.ts";
 import { upgradeDocs } from "./upgrade-docs.ts";
 import { upgradeExtensions } from "./upgrade-extensions.ts";
+import { upgradeFeatureArea } from "./upgrade-feature-area.ts";
 import { upgradeGuardDecisions } from "./upgrade-guard-decisions.ts";
 import { upgradeIssueRepo } from "./upgrade-issue-repo.ts";
 import { upgradeIssueLinks } from "./upgrade-issue-links.ts";
@@ -98,12 +99,14 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // with the new names; upgrade-stop-causes.ts.
 // Version 35: the permissions `task.drop` and `feature.drop` are `task.abandon` and `feature.abandon` in
 // `role_changes`; old events read with the new names; upgrade-abandon-permissions.ts.
+// Version 36: a feature branch names its code graph area in `area`, NULL on older feature branches
+// (decision 01M8ZM09EFGR7EFPDXQRCV1MXR); upgrade-feature-area.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

@@ -164,8 +164,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   feature: {
     table: "features",
-    columns: ["name", "base_branch", "base_commit", "repo_id"],
-    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit"],
+    columns: ["name", "base_branch", "base_commit", "repo_id", "area"],
+    // A reopen's updated event names the area of a branch that had none (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
+    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit", "area"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     initial: { state: "open" },
