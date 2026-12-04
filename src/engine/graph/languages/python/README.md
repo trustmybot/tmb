@@ -29,7 +29,7 @@ Every function as a node, with its fixtures and a coverage test of its own, come
 
 ## The fixture module
 
-pytest fills a test's parameter `app` with the fixture named `app`. No type checker knows that, so pyright gives no answer for `app.route()` or `client.get()` in a test, and the call stays unresolved. The fixture module tells pyright each such parameter's type, and pyright answers the calls ([fixtures.ts](fixtures.ts), run by [tool.ts](tool.ts) before it asks any call). It is part of type-based resolution with pyright alone. pyright's answer stands: the module only changes what pyright reads, in memory, and nothing on disk changes.
+pytest fills a test's parameter `app` with the fixture named `app`. No type checker knows that, so pyright gives no answer for `app.route()` or `client.get()` in a test, and the call stays unresolved. The fixture module tells pyright each such parameter's type, and pyright answers the calls ([modules/pytest/fixtures.ts](modules/pytest/fixtures.ts), the pytest module's reading, run by [tool.ts](tool.ts) through the module registry before it asks any call; [The module contract](#the-module-contract)). It is part of type-based resolution with pyright alone. pyright's answer stands: the module only changes what pyright reads, in memory, and nothing on disk changes.
 
 ### What it reads
 
@@ -117,7 +117,7 @@ and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
 - A fixture whose value is a string, a path or an object of a package gets no type: its class is no node of the graph. A tuple is never one class, and is not asked.
 - A class whose base pyright does not resolve to one class of the repo, such as an undefined name, a base built by a call or a `*bases`, is left unannotated, with its subclasses.
 - Two fixtures of one name in one class order, one renamed by `name=` and bound under another def name, are not weighed as pytest's registration order weighs them: the first class of the order that binds the fixture name gives it.
-- A class body's bindings are read in place order, as if every branch ran, by the module's binding walk of a scope (`scopeBindings` in [fixtures.ts](fixtures.ts)), `match` captures included.
+- A class body's bindings are read in place order, as if every branch ran, by the module's binding walk of a scope (`scopeBindings` in [modules/pytest/fixtures.ts](modules/pytest/fixtures.ts)), `match` captures included.
 - A `pytest_generate_tests` hook may parametrize a name, so pytest may pass the test another value than the fixture's. A def named `pytest_generate_tests` outside any class or def, in the consumer's module or in a `conftest.py` of its folder or of a folder above, the path the lookup walks, is read: each `.parametrize(...)` call in its body, by its first argument or `argnames=`. A parameter that a string literal names, its names split by commas, gets no type and no called def ([A called fixture parameter](#a-called-fixture-parameter)); a first argument that is no string literal, such as a list or a variable, does the same for every parameter of every consumer under that module, since its names are not read. A hook that names only other literal names changes nothing.
   - For example, `tests/conftest.py` has `def pytest_generate_tests(metafunc): metafunc.parametrize("app", [1])`: `def test_x(app): app.route()` under `tests/` is unresolved, though a fixture `app` returns `App()`. With `metafunc.parametrize("other", [1])`, it resolves to `App.route`.
   - Edge case: a hook a class body defines, or one bound by import, is not read, nor does a hook's name drop the annotation of a fixture that depends on the name.
@@ -127,7 +127,7 @@ and `app.route()` resolves to `App.route`. Without the module, it is unresolved.
 
 ### A called fixture parameter
 
-A fixture whose value is a function gets no type: Python cannot annotate a parameter as "this function". So the fixture module also hands [tool.ts](tool.ts) each consumer's parameter with the fixture its lookup gives (after the parameters `parametrize` gives are dropped, and none that a `pytest_generate_tests` hook may parametrize), and a call `p(...)` of such a parameter resolves to a def `W` as a must edge, by `W`'s own node, or by the named symbol around `W` when `W` is nested in a function or is a lambda, when all of these hold:
+A fixture whose value is a function gets no type: Python cannot annotate a parameter as "this function". So the fixture module also hands the called-fixture rule ([modules/pytest/called-fixture.ts](modules/pytest/called-fixture.ts)) each consumer's parameter with the fixture its lookup gives (after the parameters `parametrize` gives are dropped, and none that a `pytest_generate_tests` hook may parametrize), and a call `p(...)` of such a parameter resolves to a def `W` as a must edge, by `W`'s own node, or by the named symbol around `W` when `W` is nested in a function or is a lambda, when all of these hold:
 
 1. The fixture is a plain `def`, not `async def`. Its values are, for a generator, every `yield` value, at least one, with no `yield from`; otherwise every `return` value, at least one, with no bare `return`.
 2. Every value gives the same `W`, by one of the readings of [decorators.ts](decorators.ts), `valueDef`: a name or attribute proven to hold one undecorated def of the repo, such as a module-level function returned as it is; a def nested directly in the fixture, read through `functools.update_wrapper(W, …)`, `functools.wraps(…)(W)` and `typing.cast(T, W)`, undecorated or decorated by `functools.wraps(…)` alone, its name bound once in the fixture; a lambda written as the value; or a call `g(…)` of one undecorated def of the repo, not async and no generator, proven to return a nested def ([What a call returns](#what-a-call-returns)), or whose one `return` gives a lambda.
@@ -190,27 +190,46 @@ The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's c
 
 ## Layout
 
-Type-based resolution is four layers, each importing only the ones below it:
+Type-based resolution is four layers, tool, modules, rules and facts, each importing only the ones below it:
 
-- [tool.ts](tool.ts), the tool: it chooses the Python environment, serves pyright the commit's files, opens pyright's program over them, reads each call off pyright's syntax tree, and walks the rules' registry to answer it. It holds no rule's logic and imports, of the rules folder, the registry alone.
+- [tool.ts](tool.ts), the tool: it chooses the Python environment, serves pyright the commit's files, opens pyright's program over them, asks the modules' registry for each module's part, reads each call off pyright's syntax tree, and walks the rules' registry to answer it. It holds no rule's or module's logic and imports, of the rules folder and of the modules folder, each registry alone.
+- [modules/](modules/), the modules: one folder per framework, each exporting one module of the contract [modules/contract.ts](modules/contract.ts), listed in [modules/registry.ts](modules/registry.ts). A module tells the tool what its framework decides at run time and the code alone does not say: today there is one, [modules/pytest/](modules/pytest/), pytest's fixtures. A module imports the facts' types and the rules' contracts and shared helpers, never the tool; no rule file imports a module.
 - [rules/](rules/), the rules: one file per rule, each exporting one rule object of one of two contracts, [rules/contract.ts](rules/contract.ts), listed in [rules/registry.ts](rules/registry.ts). A helper two or more rules share is in [rules/shared.ts](rules/shared.ts). A rule reads the code only through the facts; no rule file imports the tool or another rule's file, and a rule that needs another rule's answer asks the context for it.
 - [facts.ts](facts.ts), the facts: `PythonFacts`, every question a rule asks about the code, such as what pyright's definition names, the type its evaluator gives, every binding of a name the syntax shows, or a class's method resolution order, and `pythonFacts`, which builds them from the opened program and the graph's nodes. No member names a repo, a framework or a rule. Its caches live as long as one opened program. It imports the syntax helpers, [overrides.ts](overrides.ts) and the contract's types, never the tool or a rule module.
 - [syntax.ts](syntax.ts), the syntax helpers: pyright's node kinds and what a syntax tree alone shows, such as a scope's bindings or a method resolution order built from bases. It imports nothing of this folder.
 
-The rule modules, [decorators.ts](decorators.ts), [fixtures.ts](fixtures.ts) and [overrides.ts](overrides.ts), import at most the syntax helpers, each other's types and the facts' types, and take the facts they need as an argument (`DecoratorFacts` and `FixtureTool` are picks of `PythonFacts`); none imports the tool. [index.ts](index.ts), the tree-sitter reading, imports the tool alone.
+The rule modules, [decorators.ts](decorators.ts), [modules/pytest/fixtures.ts](modules/pytest/fixtures.ts) and [overrides.ts](overrides.ts), import at most the syntax helpers, each other's types and the facts' types, and take the facts they need as an argument (`DecoratorFacts` and `FixtureTool` are picks of `PythonFacts`); none imports the tool. [index.ts](index.ts), the tree-sitter reading, imports the tool alone.
 
 ### The two contracts
 
 - A must edge rule (`MustEdgeRule`) reads a call and the answer the rules before it gave, and gives its own answer or `NOT_MINE`. A final rule's answer is the call's and ends the walk; any other rule's answer, such as one that appends the `__init__` a construction runs, is the answer so far the rules after it read.
 - A may edge rule (`MayEdgeRule`), named by the rule its may edges carry (`override`, `parameter`), reads a call and the answer so far and names its candidates, which the tool adds as may edges. Its pass is "each call", as the call is answered, or "every call", once every call has its answer, which it is then given: the parameter rule needs the callers of a def, known only then.
-- Both are given the context (`RuleContext`): the facts, the tool's input, what the fixture module read, the named symbol the call is written in, `answerAt`, which reads an expression as if it were called where it is written, and the answers one rule asks of another: the called-value rule's, the construction rule's and the override rule's.
+- Both are given the context (`RuleContext`): the facts, the tool's input, the named symbol the call is written in, `answerAt`, which reads an expression as if it were called where it is written, and the answers one rule asks of another: the called-value rule's, the construction rule's and the override rule's.
 
 ### The registry and its order
 
-[rules/registry.ts](rules/registry.ts) lists the rules in the order of precedence, which its comment explains. Must edge rules: a call of a construction; the definition pyright names; attribute lookup in method resolution order; a class name bound where pyright does not see; a called fixture parameter; a called value; then the rules that append to the answer: what a module-level variable holds, the `__init__` a construction runs, the wrapper a decorated def's name holds, and what a call returns, which also answers a call of a call the construction rule left. May edge rules: dispatch to an override, on each call; a call of a parameter, on every call.
+[rules/registry.ts](rules/registry.ts) lists the rules in the order of precedence, which its comment explains. Must edge rules: a call of a construction; the definition pyright names; attribute lookup in method resolution order; a class name bound where pyright does not see; the module place, where the modules' must edge rules run, such as the pytest module's called fixture parameter; a called value; then the rules that append to the answer: what a module-level variable holds, the `__init__` a construction runs, the wrapper a decorated def's name holds, and what a call returns, which also answers a call of a call the construction rule left. May edge rules: dispatch to an override, on each call; a call of a parameter, on every call; then the modules' may edge rules, each on its own pass.
+
+The module place is after the class name the syntax binds and before the called value: a call the definition, the lookup order and the syntax's bindings have answered is the code's own answer, which no module replaces, while a callee that is a value the called-value rule would answer from the type pyright gives it without the framework, so a module's rule answers it first. The rules registry imports nothing of the modules: it is given the modules' rules as an argument (`mustEdgeRules`, `mayEdgeRules`), which the tool takes from the modules' registry.
 
 ### How to add a rule
 
 1. Write one file in [rules/](rules/) that exports one rule object of one of the two contracts, with a doc comment: what it answers, one example, and the section of this README or CODE_GRAPH.md that states its rule.
 2. Read the code only through `ctx.facts`; a helper another rule already has goes to [rules/shared.ts](rules/shared.ts), a question about the code to [facts.ts](facts.ts), and another rule's answer comes through the context.
 3. Add one line to the list in [rules/registry.ts](rules/registry.ts), at the place its precedence asks, and say why in the list's comment.
+
+### The module contract
+
+A module (`PythonModule` in [modules/contract.ts](modules/contract.ts)) is the code for one framework. It has:
+
+- a name, for a reader;
+- the settings files of the commit it reads (`configFiles`), by their path from the repo's top, which the tool reads beside its own; pytest's are `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` and `setup.cfg`;
+- `contribute`, which the tool calls once per opened program, before any call is asked, with the commit's files, the facts and the settings files read, and which gives the module's part (`ModuleContribution`): its in-memory copies of files (`FileOverlay`: the text pyright reads, and where an offset of the commit's text is in the copy), and the rules it adds, must edge rules and may edge rules by [the two contracts](#the-two-contracts). A module's rule holds the module's own reading, as a closure or a field of the rule object: the rule context names no module. The pytest module's called-fixture rule holds the fixture each parameter is filled from.
+
+The tool asks the modules in the registry's order. A module may show pyright copies while it works (`PythonFacts.show`), each shown over the commit's text; once every module has given its part, the tool shows pyright the copies it kept. Two modules that give a copy of one file do not merge: the first registered module's copy is kept, every later one's for that file is dropped, and a later module's rules read that file as the first module's copy. The modules' must edge rules run in the module place of the rules' order, in the modules' order; their may edge rules run after the registry's own.
+
+### How to add a module
+
+1. Make one folder in [modules/](modules/), named for the framework, whose `index.ts` exports one module of the contract, with a comment: what the framework decides at run time that the code alone does not say, and the section of this README or CODE_GRAPH.md that states its rules.
+2. Read the code only through the facts the module is given; a module's rule follows [How to add a rule](#how-to-add-a-rule) but lives in the module's folder and holds the module's reading itself.
+3. Add one line to the list in [modules/registry.ts](modules/registry.ts). A module listed earlier keeps its copy of a file over a later one's.
