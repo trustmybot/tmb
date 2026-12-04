@@ -4,7 +4,7 @@
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one the Human published is found by its comment's id and left as the record holds it.
-import { type Actor, type MirroredRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store } from "../engine/index.ts";
+import { type Actor, type MirroredRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -53,6 +53,9 @@ function detailColumns(details: RemoteDetails): Record<string, unknown> {
   return columns;
 }
 
+/** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
+const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
+
 /** The issue number in an issue's address on the remote. */
 const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
 export function numberInUrl(url: string | null): number | null {
@@ -89,16 +92,21 @@ export class Folder {
    * fold writes anything, so the event that closes or merges an item names who did it: an item the
    * record already holds, an issue the fold closes and a pull request the list showed as changed.
    * `afterFold` is asked once the lists are folded and kept, and filled in by `settle`: a pull
-   * request the record does not hold yet, for its closes, review decision and checks. So a first
-   * import folds every list before it asks anything. An issue whose state does not change is not
-   * asked for, and neither is an item the list showed unchanged.
+   * request the record does not hold yet, for its closes, review decision and checks, and an issue
+   * the record does not hold yet, for its parent and blocked-by links. So a first import folds every
+   * list before it asks anything. An item the list showed unchanged is not asked for.
    */
   wanted(changes: Changes): { beforeFold: DetailsWanted[]; afterFold: DetailsWanted[] } {
     const beforeFold: DetailsWanted[] = [];
     const afterFold: DetailsWanted[] = [];
     for (const issue of changes.issues) {
       const held = this.store.mirror.findMirrored("issue", issue.remoteId);
-      if (held !== null && held.state !== "closed" && issue.state === "closed") beforeFold.push({ kind: "issue", remoteId: issue.remoteId, close: true });
+      if (held === null) {
+        if (!(this.openOnly && issue.state === "closed")) afterFold.push({ kind: "issue", remoteId: issue.remoteId, close: false });
+        continue;
+      }
+      const closing = held.state !== "closed" && issue.state === "closed";
+      if (closing || held.remote_updated_at !== issue.remoteUpdatedAt) beforeFold.push({ kind: "issue", remoteId: issue.remoteId, close: closing });
     }
     for (const pullRequest of changes.pullRequests) {
       const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
@@ -114,14 +122,17 @@ export class Folder {
 
   /**
    * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
-   * comments. `details` is what the batched ask found: the account a close or a merge names, and a
-   * pull request's closes, review decision and checks. An item it does not hold keeps those as they are.
+   * comments. `details` is what the batched ask found: the account a close or a merge names, an
+   * issue's parent and blocked-by links, and a pull request's closes, review decision and checks.
+   * An item it does not hold keeps those as they are.
    */
   fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map()): FoldCount {
     this.details = details;
     this.store.transaction(() => {
       for (const milestone of changes.milestones) this.milestone(milestone);
       for (const issue of changes.issues) this.issue(issue);
+      // Once every issue of the answer is held, so a link to an issue new in it finds its target.
+      for (const issue of changes.issues) this.links(issue.remoteId, details.get(issue.remoteId));
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
     });
@@ -131,7 +142,7 @@ export class Folder {
   /**
    * Folds what a batched ask answered after the fold, into rows that fold already wrote: the items
    * an earlier ask missed, and the new pull requests asked for after this fold. A pull request gets
-   * its changed closes, review decision and checks. A close or a merge written with no account gets
+   * its changed closes, review decision and checks, and an issue its links. A close or a merge written with no account gets
    * one event naming it, which changes no state: events are never rewritten. Nothing is written for
    * a value already held.
    */
@@ -141,6 +152,7 @@ export class Folder {
         const found = details.get(entry.remoteId);
         const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
         if (found === undefined || held === null) continue;
+        if (entry.kind === "issue") this.links(entry.remoteId, found);
         const changed = entry.kind === "pull_request" ? differences(held, detailColumns(found)) : {};
         const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
         if (Object.keys(changed).length === 0 && account === null) continue;
@@ -149,6 +161,45 @@ export class Folder {
         this.count.updated += 1;
       }
     });
+  }
+
+  /**
+   * Writes the held issue's parent and blocked_by links as the remote reports them, as tmb's syncer,
+   * to the linked issues the record holds; one it does not hold is left out. A field the answer left
+   * out leaves that kind's links as they are.
+   */
+  private links(remoteId: string, found: RemoteDetails | undefined): void {
+    if (found === undefined) return;
+    const held = this.store.mirror.findMirrored("issue", remoteId);
+    if (held === null) return;
+    if (found.parent !== undefined) this.mirrorLinks(held.id, "parent", found.parent === null ? [] : [found.parent]);
+    if (found.blockedBy !== undefined) this.mirrorLinks(held.id, "blocked_by", found.blockedBy);
+  }
+
+  /**
+   * Removes the syncer's links of this kind the remote no longer reports, then adds those it reports,
+   * so a link the remote moved frees the way for its new one. A link written by anyone else stays
+   * (docs/architecture/ISSUES.md). A link the engine refuses, to itself or closing a cycle of
+   * blocked_by links, is skipped and fails nothing.
+   */
+  private mirrorLinks(issueId: string, kind: "parent" | "blocked_by", remoteIds: readonly string[]): void {
+    const targets = new Set<string>();
+    for (const remoteId of remoteIds) {
+      const target = this.store.mirror.findMirrored("issue", remoteId);
+      if (target !== null) targets.add(target.id);
+    }
+    const live = (this.store.getIssue(issueId)?.links ?? []).filter((link) => link.issueId === issueId && link.kind === kind);
+    for (const link of live) {
+      if (!targets.has(link.targetId) && bySyncer(link.createdBy)) this.store.unlinkIssues(issueId, kind, link.targetId, syncerActor(null));
+    }
+    for (const targetId of targets) {
+      if (live.some((link) => link.targetId === targetId)) continue;
+      try {
+        this.store.linkIssues(issueId, kind, targetId, syncerActor(null));
+      } catch (error) {
+        if (!(error instanceof ValueError)) throw error;
+      }
+    }
   }
 
   /** Marks a held row gone from the remote: deleted, or out of reach. Nothing is deleted. */
