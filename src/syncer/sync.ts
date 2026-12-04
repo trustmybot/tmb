@@ -293,9 +293,14 @@ function notAsked(ids: readonly string[], failure: DetailsAnswer["failure"]): De
 
 /**
  * Keeps where each list's read stopped, once its changes are folded. A failed fold keeps the old
- * place, so the next read asks again; so does comments while issues were cut short, as a comment
- * whose issue is not in the record yet comes again with the next read, not never.
+ * place, so the next read asks again; so do the comment lists while issues or pull requests were
+ * cut short, as a comment whose issue or pull request is not in the record yet comes again with
+ * the next read, not never.
  */
+/** The lists of comments, and the lists of the rows a comment sits under. */
+const COMMENT_LISTS: readonly string[] = ["comments", "review_comments"];
+const PARENT_LISTS: readonly ListName[] = ["issues", "pull_requests"];
+
 function keepLists(
   store: Store,
   remote: string,
@@ -309,7 +314,7 @@ function keepLists(
 ): void {
   for (const list of LISTS) {
     const row = byList.get(list) ?? emptySyncRow(remote, list);
-    const keepOld = lastError !== null || (list === "comments" && answer.incomplete.includes("issues"));
+    const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && PARENT_LISTS.some((parent) => answer.incomplete.includes(parent)));
     const next = keepOld ? { tag: row.tag, since: row.since, resume: row.resume } : (answer.keep.lists[list] ?? { tag: null, since: null });
     store.mirror.putSyncRow({
       ...row,

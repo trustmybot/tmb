@@ -155,6 +155,18 @@ export class MirrorRepository {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
+  /**
+   * The pull request the record holds with this number on this remote, the one tmb made when it
+   * opened it included; null when it holds none. Found by its address, which the remote's text and
+   * the number make, as a pull request never moves to another repository.
+   */
+  pullRequestIdOn(remote: string, number: number): string | null {
+    const row = this.log.db
+      .query("SELECT id FROM pull_requests WHERE url IN (?, ?) ORDER BY id LIMIT 1")
+      .get(`https://${remote}/pull/${number}`, `http://${remote}/pull/${number}`) as { id: string } | null;
+    return row?.id ?? null;
+  }
+
   /** The rows of a kind mirrored from one remote that are not marked gone, with their address. */
   presentMirrored(kind: Exclude<MirrorKind, "comment">, remote: string): { id: string; remoteId: string; url: string | null; state: string }[] {
     const table = tableOf(kind);

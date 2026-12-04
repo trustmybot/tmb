@@ -201,7 +201,7 @@ Every failure and its path, in the order a task meets them:
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. **Planned (trustmybot/tmb#70):** bringing the comments in ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request; **Planned (trustmybot/tmb#70):** sorting them into tasks ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
 | Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose current pull request the record shows merged stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose pull request merged with no pass or waiver on its commit goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
@@ -212,13 +212,13 @@ Every failure and its path, in the order a task meets them:
 
 ## 3.5 Pull request comment triage
 
-Planned (trustmybot/tmb#70).
+Storing the comments is done; the triage, the planner sorting comments into tasks, is Planned (trustmybot/tmb#70).
 
-**Each comment on a pull request is stored once on the linked issue. The planner turns it into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human.**
+**Each comment on a pull request is stored once, on the pull request: a comment on the conversation and a review comment on a line of the change alike. The planner turns it into a fix task, unless it would change the issue's intent or scope: then the planner asks the Human.**
 
 ```mermaid
 flowchart TD
-    A["Trigger: sync with the remote, or the Human points at the pull request"] --> B["Each comment stored once on the linked issue"]
+    A["Trigger: sync with the remote, or the Human points at the pull request"] --> B["Each comment stored once on the pull request"]
     B --> C{"Would it change the issue's intent or scope?"}
     C -- yes --> D["Recorded on the issue: the planner asks the Human"]
     C -- no --> E["Grouped into fix tasks through 3.1, on the same branch"]
@@ -227,8 +227,8 @@ flowchart TD
 
 - **Example 1.** A comment changes neither intent nor scope. It is grouped with others into fix tasks on the same branch. The new tip is reviewed or waived, and then the same pull request is updated.
 - **Example 2.** A comment would change the issue's scope. It is recorded on the issue and the planner asks the Human. Intent stays the Human's.
-- **Example 3.** The comments are fetched a second time. A per-pull-request cursor means the re-fetch returns only newer comments, so each is stored once.
-- **Edge case.** A pull request cannot be resolved. It is skipped, and the gap is recorded.
+- **Example 3.** The comments are fetched a second time. The repo-wide comment lists keep each comment once by its remote id: a comment seen again, edited or not, updates its own row and never makes a second one.
+- **Edge case.** A comment's pull request is not in the record yet, as when the pull request list was cut short. The comment is put under no issue; the comment lists keep their place, so the next poll reads it again and stores it once the pull request is held.
 
 ## Task lifecycle
 

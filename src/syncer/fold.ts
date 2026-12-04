@@ -13,7 +13,7 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean };
 
-/** What one fold did. A comment whose issue the record does not hold is skipped, as is a blank one, a note or a decision the Human published, and a closed issue never held when only the open ones are copied. */
+/** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision the Human published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
 
 /** A blank title on the remote still makes an issue the record can show. */
@@ -58,6 +58,11 @@ const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
 export function numberInUrl(url: string | null): number | null {
   const found = url === null ? null : NUMBER_IN_URL.exec(url);
   return found === null ? null : Number(found[1]);
+}
+
+/** The row a held comment already sits under. */
+function heldParent(held: MirroredRow): { issue_id: string } | { pull_request_id: string } {
+  return held.pull_request_id !== null && held.pull_request_id !== undefined ? { pull_request_id: String(held.pull_request_id) } : { issue_id: String(held.issue_id) };
 }
 
 export class Folder {
@@ -108,8 +113,8 @@ export class Folder {
   }
 
   /**
-   * Folds one answer in the order the rows refer to each other: milestones, issues, comments, pull
-   * requests. `details` is what the batched ask found: the account a close or a merge names, and a
+   * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
+   * comments. `details` is what the batched ask found: the account a close or a merge names, and a
    * pull request's closes, review decision and checks. An item it does not hold keeps those as they are.
    */
   fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map()): FoldCount {
@@ -117,8 +122,8 @@ export class Folder {
     this.store.transaction(() => {
       for (const milestone of changes.milestones) this.milestone(milestone);
       for (const issue of changes.issues) this.issue(issue);
-      for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
+      for (const comment of changes.comments) this.comment(comment);
     });
     return this.count;
   }
@@ -224,21 +229,32 @@ export class Folder {
   }
 
   private comment(comment: RemoteComment): void {
-    // A comment on a pull request has no issue to sit under yet; one on a line of a change neither.
     // A held comment is found by its own id, so its issue's move does not lose it.
-    const held = comment.on.kind === "issue" && !comment.review ? this.store.mirror.findMirrored("comment", comment.remoteId) : null;
+    const held = this.store.mirror.findMirrored("comment", comment.remoteId);
     // A note or a decision the Human published is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
     if (held !== null && held.kind !== "comment") {
       this.count.skipped += 1;
       return;
     }
-    const issueId = held !== null ? String(held.issue_id) : comment.on.kind === "issue" && !comment.review ? this.store.mirror.issueIdOn(comment.remote, comment.on.number) : null;
-    if (issueId === null || comment.body.trim() === "") {
+    // A comment sits under its issue or its pull request, never both. One whose parent the record
+    // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
+    const parent = held !== null ? heldParent(held) : this.parentOf(comment);
+    if (parent === null || comment.body.trim() === "") {
       this.count.skipped += 1;
       return;
     }
-    this.put("comment", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { issue_id: issueId, kind: "comment", remote_author: comment.author });
+    this.put("comment", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+  }
+
+  /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
+  private parentOf(comment: RemoteComment): { issue_id: string } | { pull_request_id: string } | null {
+    if (comment.on.kind === "issue") {
+      const issueId = this.store.mirror.issueIdOn(comment.remote, comment.on.number);
+      return issueId === null ? null : { issue_id: issueId };
+    }
+    const pullRequestId = this.store.mirror.pullRequestIdOn(comment.remote, comment.on.number);
+    return pullRequestId === null ? null : { pull_request_id: pullRequestId };
   }
 
   private pullRequest(pullRequest: RemotePullRequest): void {
