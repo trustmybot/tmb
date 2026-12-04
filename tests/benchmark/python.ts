@@ -805,11 +805,195 @@ export function namedAround(db: Database): Map<number, number> {
   return out;
 }
 
+/**
+ * Why a must edge's target is never what runs, so the runtime cannot judge the edge: a must edge says
+ * where the name binds (CODE_GRAPH.md, "Edges on proof"), and these bind to a declaration no call
+ * ever starts. Each is decided from the graph and the syntax it stores, never from a name list.
+ */
+export const NOT_JUDGED_TARGETS = {
+  variable: "a variable, whose value runs (`s = attrs`, then `s()`)",
+  protocol: "a method of a class with Protocol among its bases, whose implementations run",
+  abstract: "a method decorated with abstractmethod, whose overrides run",
+  unnamedClass: "a class, or its __init__ or __new__, the runtime cannot name: defined inside a function, or with no __init__ or __new__ written in its class chain in the repo",
+} as const;
+
+/** One of {@link NOT_JUDGED_TARGETS}. */
+export type NotJudgedTarget = keyof typeof NOT_JUDGED_TARGETS;
+
+/** The modules whose `Protocol` makes a class a protocol, and the module whose `abstractmethod` makes a method abstract. */
+const PROTOCOL_MODULES: ReadonlySet<string> = new Set(["typing", "typing_extensions"]);
+const ABSTRACT_MODULE = "abc";
+
+/**
+ * The bases written in a class's signature, `class Name(A, b.B[T], metaclass=M):` gives `A` and
+ * `b.B`: each base's dotted name with its subscript dropped, keyword arguments left out. None for a
+ * class written with no parentheses or a signature of another shape.
+ */
+export function classBases(signature: string): string[] {
+  const head = /^\s*class\s+\w+\s*(\[[^\]]*\])?\s*\(/.exec(signature);
+  if (head === null) return [];
+  const parts: string[] = [];
+  let depth = 0;
+  let part = "";
+  for (const ch of signature.slice(head[0].length)) {
+    if (depth === 0 && (ch === "," || ch === ")")) {
+      parts.push(part.trim());
+      part = "";
+      if (ch === ")") break;
+      continue;
+    }
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    part += ch;
+  }
+  return parts.filter((p) => p !== "" && !/^\*|^\w+\s*=[^=]/.test(p)).map((p) => p.split("[")[0]!.trim());
+}
+
+/**
+ * Each node of the graph that is never what runs, with why ({@link NOT_JUDGED_TARGETS}), read from the
+ * graph alone: a variable node; a method of a class whose signature lists `typing.Protocol`,
+ * `typing_extensions.Protocol`, or a bare `Protocol` its file imports from one of them; a method
+ * whose decorator call, owned by its class on the method's own lines, is `abc.abstractmethod` or a
+ * bare `abstractmethod` its file imports from abc, resolved to no node of the repo; a class, or its
+ * `__init__` or `__new__`, defined inside a function, or whose class chain, its bases the graph links
+ * to classes of the repo, writes no `__init__` and no `__new__`. A class or a decorator of the repo
+ * merely named like one of these is none of them.
+ */
+export function targetsThatCannotRun(db: Database): Map<number, NotJudgedTarget> {
+  const symbols = db.query("SELECT id, path, kind, name, signature, start_line AS start, end_line AS end, parent_id AS parent FROM symbols WHERE layer = ?").all(BASE_LAYER) as {
+    id: number;
+    path: string;
+    kind: string;
+    name: string;
+    signature: string;
+    start: number | null;
+    end: number | null;
+    parent: number | null;
+  }[];
+  const byId = new Map(symbols.map((s) => [s.id, s]));
+  const edges = db
+    .query(
+      `SELECT e.src_id AS src, e.dst_id AS dst, e.dst_name AS name, e.kind, e.line, e.hint, e.call_state AS state, s.path,
+              EXISTS (SELECT 1 FROM edges r WHERE r.layer = e.layer AND r.src_id = e.src_id AND r.kind = e.kind AND r.dst_name = e.dst_name AND r.line IS e.line AND r.pos IS e.pos AND r.call_state = 'resolved') AS ofResolved
+         FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = ? AND (e.kind IN ('imports', 'instantiates') OR e.dst_name = 'abstractmethod')`,
+    )
+    .all(BASE_LAYER) as { src: number; dst: number | null; name: string; kind: string; line: number | null; hint: string | null; state: string | null; path: string; ofResolved: number }[];
+  const imported = new Set(edges.filter((e) => e.kind === "imports" && e.hint !== null).map((e) => `${e.path}:${e.name}:${e.hint}`));
+  const importsFrom = (file: string, name: string, modules: Iterable<string>) => [...modules].some((m) => imported.has(`${file}:${name}:${m}`));
+  // A class's bases in the repo: its own instantiates rows, with no state and of no resolved call.
+  const bases = new Map<number, number[]>();
+  for (const e of edges)
+    if (e.kind === "instantiates" && e.state === null && e.ofResolved === 0 && e.dst !== null && byId.get(e.src)?.kind === NODE_LABELS.type && byId.get(e.dst)?.kind === NODE_LABELS.type)
+      bases.set(e.src, [...(bases.get(e.src) ?? []), e.dst]);
+  const children = new Map<number, string[]>();
+  for (const s of symbols) if (s.parent !== null && s.kind === NODE_LABELS.method) children.set(s.parent, [...(children.get(s.parent) ?? []), s.name]);
+  const isProtocol = (cls: (typeof symbols)[number]) =>
+    classBases(cls.signature).some((b) => [...PROTOCOL_MODULES].some((m) => b === `${m}.Protocol`) || (b === "Protocol" && importsFrom(cls.path, "Protocol", PROTOCOL_MODULES)));
+  const abstractAt = new Set(
+    edges
+      .filter((e) => e.kind === "calls" && e.name === "abstractmethod" && e.dst === null && e.line !== null && (e.hint === ABSTRACT_MODULE || (e.hint === null && importsFrom(e.path, "abstractmethod", [ABSTRACT_MODULE]))))
+      .map((e) => `${e.src}:${e.line}`),
+  );
+  const isAbstract = (m: (typeof symbols)[number]) => {
+    if (m.parent === null || m.start === null) return false;
+    for (let line = m.start; line <= (m.end ?? m.start); line++) if (abstractAt.has(`${m.parent}:${line}`)) return true;
+    return false;
+  };
+  const insideFunction = (cls: (typeof symbols)[number]) => {
+    for (let at = cls.parent === null ? undefined : byId.get(cls.parent); at !== undefined; at = at.parent === null ? undefined : byId.get(at.parent)) if (ROLLED_FUNCTIONS.has(at.kind)) return true;
+    return false;
+  };
+  const writesConstructor = (cls: number) => {
+    const seen = new Set<number>();
+    const todo = [cls];
+    while (todo.length > 0) {
+      const at = todo.pop()!;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      if ((children.get(at) ?? []).some((n) => CONSTRUCTORS.has(n))) return true;
+      todo.push(...(bases.get(at) ?? []));
+    }
+    return false;
+  };
+  const out = new Map<number, NotJudgedTarget>();
+  for (const s of symbols) {
+    const parent = s.parent === null ? undefined : byId.get(s.parent);
+    const cls = s.kind === NODE_LABELS.type ? s : s.kind === NODE_LABELS.method && parent?.kind === NODE_LABELS.type ? parent : undefined;
+    if (s.kind === NODE_LABELS.globalVariable || s.kind === NODE_LABELS.field) out.set(s.id, "variable");
+    else if (s.kind === NODE_LABELS.method && parent?.kind === NODE_LABELS.type && isProtocol(parent)) out.set(s.id, "protocol");
+    else if (s.kind === NODE_LABELS.method && isAbstract(s)) out.set(s.id, "abstract");
+    else if (cls !== undefined && (s === cls || CONSTRUCTORS.has(s.name)) && (insideFunction(cls) || !writesConstructor(cls.id))) out.set(s.id, "unnamedClass");
+  }
+  return out;
+}
+
+/** How the must edges stand against the calls seen at runtime, as judged and judged with may edges and without targets that cannot run. */
+export type MustVerdicts = {
+  asJudged: { right: number; contradicted: number; unseen: number };
+  withMay: { right: number; rightByMay: number; notJudged: Record<NotJudgedTarget, number>; contradicted: number; implicitConfirms: number; unseen: number };
+};
+
+/**
+ * Judges each must edge (`graphLinks`) against the calls seen at runtime from its owner node on its
+ * line, a call that spans lines standing on each line of its span. As judged: right when an explicit
+ * call there reached its target, or a node that rolls up to the same named symbol (`around`, as
+ * runtime edge recall rolls a nested callee up); contradicted when a call, explicit or implicit,
+ * stands there and no explicit one did; unseen when none stands there. Then each contradicted edge is
+ * judged again: right by a may edge when a may edge of the same owner and line names a target a call
+ * there reached, explicit or implicit, after the same roll-up; not judged when its target is never
+ * what runs (`cannotRun`); else still contradicted, with the count an implicit call confirms.
+ */
+export function mustEdgeVerdicts(
+  must: readonly GraphLink[],
+  may: readonly GraphLink[],
+  explicit: readonly RuntimeCall[],
+  implicit: readonly RuntimeCall[],
+  around: ReadonlyMap<number, number>,
+  cannotRun: ReadonlyMap<number, NotJudgedTarget>,
+): MustVerdicts {
+  const roll = (id: number) => around.get(id) ?? id;
+  const byCaller = (calls: readonly RuntimeCall[]) => {
+    const out = new Map<number, Exclude<RuntimeCall, { unmapped: string }>[]>();
+    for (const c of calls) if (!("unmapped" in c)) out.set(c.caller, [...(out.get(c.caller) ?? []), c]);
+    return out;
+  };
+  const [explicitBy, implicitBy] = [byCaller(explicit), byCaller(implicit)];
+  const covers = (c: { line: number; lines?: readonly [number, number] }, line: number) => c.line === line || (c.lines !== undefined && line >= c.lines[0] && line <= c.lines[1]);
+  const reaches = (calls: readonly { callees: readonly number[] }[], dst: number) => calls.some((c) => c.callees.some((id) => id === dst || roll(id) === roll(dst)));
+  const mayAt = new Map<string, number[]>();
+  for (const m of may) mayAt.set(`${m.src}:${m.line}`, [...(mayAt.get(`${m.src}:${m.line}`) ?? []), m.dst]);
+  const out: MustVerdicts = {
+    asJudged: { right: 0, contradicted: 0, unseen: 0 },
+    withMay: { right: 0, rightByMay: 0, notJudged: { variable: 0, protocol: 0, abstract: 0, unnamedClass: 0 }, contradicted: 0, implicitConfirms: 0, unseen: 0 },
+  };
+  for (const g of must) {
+    const ex = (explicitBy.get(g.src) ?? []).filter((c) => covers(c, g.line));
+    const im = (implicitBy.get(g.src) ?? []).filter((c) => covers(c, g.line));
+    if (reaches(ex, g.dst)) {
+      out.asJudged.right++;
+      out.withMay.right++;
+    } else if (ex.length + im.length === 0) {
+      out.asJudged.unseen++;
+      out.withMay.unseen++;
+    } else {
+      out.asJudged.contradicted++;
+      const why = cannotRun.get(g.dst);
+      if ((mayAt.get(`${g.src}:${g.line}`) ?? []).some((dst) => reaches([...ex, ...im], dst))) out.withMay.rightByMay++;
+      else if (why !== undefined) out.withMay.notJudged[why]++;
+      else {
+        out.withMay.contradicted++;
+        if (reaches(im, g.dst)) out.withMay.implicitConfirms++;
+      }
+    }
+  }
+  return out;
+}
+
 /** Runtime edge recall of a graph against a runtime answer, per call site and per relation, with the lines that explain it. */
 export function scoreRuntime(
   db: Database,
   runtime: RuntimeFile,
-): { recall: ReturnType<typeof runtimeEdgeRecall>; withMay: ReturnType<typeof runtimeEdgeRecall>; may: MayVerdicts; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
+): { recall: ReturnType<typeof runtimeEdgeRecall>; withMay: ReturnType<typeof runtimeEdgeRecall>; may: MayVerdicts; must: MustVerdicts; relations: ReturnType<typeof runtimeRelationRecall>; detail: string[] } {
   const nodes = runtimeNodes(db);
   const calls = runtimeCalls(runtime.edges, nodes);
   const links = graphLinks(db, nodes);
@@ -819,6 +1003,9 @@ export function scoreRuntime(
   const mayLinks = graphMayLinks(db, nodes);
   const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))], around);
   const may = mayEdgeVerdicts(mayLinks, ranCalls(runtime.edges, nodes));
+  // Must-edge precision against the same calls, shown only: as judged, and judged with may edges and without targets that cannot run.
+  const must = mustEdgeVerdicts(links, mayLinks, calls, runtimeCalls(runtime.edges, nodes, new Set(["implicit"])), around, targetsThatCannotRun(db));
+  const w = must.withMay;
   const relations = runtimeRelationRecall(calls, links, relationNodes(db));
   const explicit = runtime.edges.filter((e) => e.kind === "explicit");
   const implicit: Causes = {};
@@ -829,11 +1016,14 @@ export function scoreRuntime(
     `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.rolledUp ?? 0} of them by the named symbol around a nested callee (${recall.n - (recall.rolledUp ?? 0)} without that roll-up), ${recall.otherLine} missed whose two nodes the graph links at another line`,
     `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes, ${withMay.rolledUp ?? 0} of them by the named symbol around a nested callee (${withMay.n - (withMay.rolledUp ?? 0)} without that roll-up)`,
     `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
+    `runtime must-edge precision, as judged: ${must.asJudged.right} right, ${must.asJudged.contradicted} contradicted, ${format({ n: must.asJudged.right, of: must.asJudged.right + must.asJudged.contradicted })} right; ${must.asJudged.unseen} unseen, on lines where no call from their node was seen, not judged`,
+    `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: w.right + w.rightByMay, of: w.right + w.rightByMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
+    ...(Object.keys(NOT_JUDGED_TARGETS) as NotJudgedTarget[]).map((k) => `runtime must edges not judged, ${NOT_JUDGED_TARGETS[k]}: ${w.notJudged[k]}`),
     `runtime relation recall: ${relations.symbols.n} of ${relations.symbols.of} relations between named symbols, ${relations.filePairs.n} of ${relations.filePairs.of} file pairs`,
     ...Object.entries(sortCauses(implicit)).map(([via, n]) => `runtime implicit edges, by ${via}: ${n}`),
     ...Object.entries(recall.unmapped).map(([cause, n]) => `runtime edges unmapped, ${cause}: ${n}`),
   ];
-  return { recall, withMay, may, relations, detail };
+  return { recall, withMay, may, must, relations, detail };
 }
 
 /** Why runtime edge recall has no value when the measure is given no runtime answer. */
