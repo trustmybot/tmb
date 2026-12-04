@@ -85,7 +85,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
 | `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
-| `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. |
+| `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
 | `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
 
@@ -164,4 +164,4 @@ labels.mapping."Billing Bug" = "area/billing"
 
 ## Planned: more in the config file
 
-- **For a repo shared with others** (trustmybot/tmb#411): the syncer, pull requests and the planner's issue views use `account` and `issue_remote`. Today the settings are stored and resolved, and nothing reads them yet.
+- **For a repo shared with others** (trustmybot/tmb#411): pull requests and the planner's issue views use `account` and `issue_remote`. Today the syncer polls, and publishing a local issue goes to, the repo's `issue_remote`; nothing else reads them yet.

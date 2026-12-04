@@ -5,7 +5,8 @@
 import os from "node:os";
 import {
   emptySyncRow,
-  githubRepoOf,
+  issueRemoteOf,
+  issueRepoOf,
   issueSyncOf,
   openProjectStore,
   readSettings,
@@ -104,12 +105,13 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   if (!opened.ok) return [{ repo: ".", remote: null, ok: false, cannot: "no_record", why: opened.error.message }];
   const store = opened.store;
   try {
-    const mode = issueSyncOf(readSettings(store));
+    const settings = readSettings(store);
+    const mode = issueSyncOf(settings);
     if (mode === "off") return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }];
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
-    for (const repo of repos) outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open"));
+    for (const repo of repos) outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open", issueRemoteOf(settings, policies === null ? null : repo.path)));
     return outcomes;
   } catch (error) {
     return [{ repo: ".", remote: null, ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) }];
@@ -118,11 +120,14 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   }
 }
 
-/** `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in. */
-async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean): Promise<SyncOutcome> {
+/**
+ * `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in.
+ * `issueRemote`: the repo's issue_remote; one that names no GitHub repository leaves the repo unread, never origin's.
+ */
+async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean, issueRemote: string | null): Promise<SyncOutcome> {
   const clock = options.now ?? (() => new Date());
-  const repo: Repo | null = githubRepoOf(dir);
-  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" };
+  const repo: Repo | null = issueRepoOf(dir, issueRemote);
+  if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: issueRemote === null ? "origin names no GitHub repository" : `issue_remote ${issueRemote} names no GitHub repository` };
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
   const started = clock();
   const by = options.by ?? `${process.pid}@${os.hostname()}`;

@@ -99,6 +99,15 @@ export function sharedFoldersOf(settings: Settings, repo: string | null): string
   return repo === null ? (settings.shared_folders ?? []) : (settings.repos?.[repo]?.shared_folders ?? []);
 }
 
+/**
+ * The issue_remote a repo's issues come from (trustmybot/tmb#411): the repo's own, else the
+ * workspace's, else null, meaning origin. `repo` null is the project folder of a single-repo project.
+ */
+export function issueRemoteOf(settings: Settings, repo: string | null): string | null {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.issue_remote;
+  return own ?? settings.issue_remote ?? null;
+}
+
 /** How much of the remote's issues the syncer brings in: the Human's choice, else open. */
 export function issueSyncOf(settings: Settings): IssueSync {
   return settings.issue_sync ?? DEFAULT_ISSUE_SYNC;

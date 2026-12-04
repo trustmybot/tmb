@@ -12,7 +12,7 @@ export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./se
 export { renamedHint } from "./setting-renames.ts";
 export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
-export { hostRole, issueSyncOf, issueSyncOn, presetOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
+export { hostRole, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
 export { SharedFolders } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
 export { collectWorkflowEvidence, type GithubQuery, MERGED_PULL_REQUESTS_READ, scanWorkflow, TAGS_LISTED } from "./workflow-evidence.ts";

@@ -159,7 +159,7 @@ export const settingsSetSchema: InputSchema = {
             enum: [...BRANCHING_STRATEGIES, WORKSPACE_BRANCHING_STRATEGY],
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
-          issue_remote: { type: "string", description: "As issue_remote, for this repo alone. Left out, the repo names none of its own.", pattern: ISSUE_REMOTE_PATTERN },
+          issue_remote: { type: "string", description: "As issue_remote, for this repo alone. Left out, it follows the workspace's.", pattern: ISSUE_REMOTE_PATTERN },
           exempt: { type: "boolean" },
         },
         required: [],

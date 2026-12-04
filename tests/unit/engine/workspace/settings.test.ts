@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
@@ -226,6 +226,18 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect((caught as SettingError).keyPath).toEqual(["repos", "web", "issue_remote"]);
     expect((caught as SettingError).message).toContain('"a/b/c"');
     expect(settingLines({ ...NO_SETTINGS_FOR_SYNC, repos: { web: { base_branch: "main", issue_remote: "upstream" } } })).toContain("repos: web on main, issues from upstream");
+  });
+
+  test("a repo's own issue remote wins over the workspace's, a repo with none follows the workspace's, and none at all means origin", () => {
+    const repos = { web: { base_branch: "main", issue_remote: "octo/shop" }, api: { base_branch: "main" } };
+    const both = { ...NO_SETTINGS_FOR_SYNC, issue_remote: "upstream", repos };
+    expect(issueRemoteOf(both, "web")).toBe("octo/shop");
+    expect(issueRemoteOf(both, "api")).toBe("upstream");
+    expect(issueRemoteOf(both, null)).toBe("upstream");
+    const reposOnly = { ...NO_SETTINGS_FOR_SYNC, repos };
+    expect(issueRemoteOf(reposOnly, "web")).toBe("octo/shop");
+    expect(issueRemoteOf(reposOnly, "api")).toBeNull();
+    expect(issueRemoteOf(NO_SETTINGS_FOR_SYNC, null)).toBeNull();
   });
 });
 
