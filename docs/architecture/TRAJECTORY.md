@@ -142,18 +142,18 @@ flowchart LR
 
 - **Example 1.** A teammate asks for changes on the user's pull request. The comment is recorded on that pull request, so the worker is shown it.
 - **Example 2.** A teammate's pull request closes the user's issue. It is a pull request row with an author, no task and no feature branch.
-- **Edge case 1.** An issue is assigned to a teammate. The planner sees the account is not the user's, which is a setting, and leaves the issue alone.
+- **Edge case 1.** An issue is assigned only to a teammate. The account is not the user's, which is a setting, so session start and `issue_list` mark the issue. It is not hidden.
 - **Edge case 2.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
 
 | The project is | What the record does | |
 |---|---|---|
 | A repo with no remote | Everything is local. The backup push is recorded as not run | |
 | A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record (trustmybot/tmb#411). Planned (trustmybot/tmb#70): mirroring the comments on pull requests from the remote | |
-| A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Work assigned to someone else is left alone | Planned (trustmybot/tmb#411) |
-| A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request names both. Which remote is the upstream is a setting | Planned (trustmybot/tmb#411) |
+| A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Which account is the user's is a setting. Work assigned only to someone else is marked, not hidden | trustmybot/tmb#411 |
+| A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request opens on the upstream. Its row names the upstream in `remote` and the fork in `head_remote`. Which remote is the upstream is a setting | trustmybot/tmb#411 |
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task (trustmybot/tmb#405) | |
-| A repo whose issues are kept in another repository | Which repository the issues come from is a setting. The issue names its own repository | Planned (trustmybot/tmb#411) |
-| A repo with several remotes, such as a mirror | One remote is the one issues come from, by the same setting. The others only take pushes | Planned (trustmybot/tmb#411) |
+| A repo whose issues are kept in another repository | Which repository the issues come from is a setting. The issue names its own repository | trustmybot/tmb#411 |
+| A repo with several remotes, such as a mirror | One remote is the one issues come from, by the same setting. The others only take pushes | trustmybot/tmb#411 |
 | A multi-repo workspace | One record. Each repo is mirrored from its own remote. Each row names its repo | |
 | A remote tmb cannot read: not GitHub, or no sign-in | Works as local. Pushes still go, and `tmb doctor` says the remote is not read | |
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |

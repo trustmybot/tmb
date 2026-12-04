@@ -8,8 +8,10 @@ import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
+  ACCOUNT_PATTERN,
   BRANCHING_STRATEGIES,
   chooseBranchingStrategy,
+  ISSUE_REMOTE_PATTERN,
   ISSUE_SYNC_MODES,
   labelListInForce,
   type LabelListInForce,
@@ -132,6 +134,16 @@ export const settingsSetSchema: InputSchema = {
         "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
+    account: {
+      type: "string",
+      description: "Only on the Human's word: the user's login on the remote, a GitHub login. Left unset, every issue is the user's.",
+      pattern: ACCOUNT_PATTERN,
+    },
+    issue_remote: {
+      type: "string",
+      description: "Only on the Human's word: where issues come from, a git remote's name such as upstream, or an owner/name on origin's host. Left unset, issues come from origin.",
+      pattern: ISSUE_REMOTE_PATTERN,
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -147,6 +159,7 @@ export const settingsSetSchema: InputSchema = {
             enum: [...BRANCHING_STRATEGIES, WORKSPACE_BRANCHING_STRATEGY],
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
+          issue_remote: { type: "string", description: "As issue_remote, for this repo alone. Left out, it follows the workspace's.", pattern: ISSUE_REMOTE_PATTERN },
           exempt: { type: "boolean" },
         },
         required: [],
@@ -158,8 +171,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 

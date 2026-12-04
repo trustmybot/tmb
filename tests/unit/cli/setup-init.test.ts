@@ -73,7 +73,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, issue_remote: null, host: "a", host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -107,7 +107,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, issue_remote: null, host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, ask the planner, or edit `.tmb/config.toml`."]);

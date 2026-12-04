@@ -206,6 +206,31 @@ describe("tmb issue publish, once the Human typed yes", () => {
     expect(fake.sent[0]?.path).toBe("repos/trustmybot/web/issues");
     expect(store.mirror.rowOf("issue", id)).toMatchObject({ remote: "github.com/trustmybot/web" });
   });
+
+  test("with issue_remote set to another remote, the issue is published to that remote's repository", async () => {
+    git(dir, "remote", "add", "upstream", "https://github.com/upstream-org/tmb.git");
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    const id = localIssue();
+    const fake = remote();
+    expect((await publish(id, fake.ghFor)).code).toBe(0);
+    expect(fake.sent[0]?.path).toBe("repos/upstream-org/tmb/issues");
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ remote: "github.com/upstream-org/tmb" });
+  });
+
+  test("a workspace repo's own issue_remote wins over the workspace's", async () => {
+    const sub = join(dir, "web");
+    mkdirSync(sub);
+    git(sub, "init", "-q");
+    git(sub, "remote", "add", "origin", "git@github.com:trustmybot/web.git");
+    git(sub, "remote", "add", "upstream", "git@github.com:upstream-org/web.git");
+    writeSetting(store, HUMAN, "issue_remote", "elsewhere/tmb");
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", issue_remote: "upstream" } });
+    const repoId = store.registerRepo(HUMAN, "web");
+    const id = store.createIssue(HUMAN, { title: "Web work", body: "", repoId });
+    const fake = remote();
+    expect((await publish(id, fake.ghFor)).code).toBe(0);
+    expect(fake.sent[0]?.path).toBe("repos/upstream-org/web/issues");
+  });
 });
 
 describe("a publish that is refused changes nothing on the remote or in the record", () => {
@@ -242,6 +267,19 @@ describe("a publish that is refused changes nothing on the remote or in the reco
     expect(fake.sent).toEqual([]);
     expect(events()).toBe(before);
     expect(store.mirror.rowOf("issue", id)?.remote_id).toBeNull();
+  });
+
+  test("an issue_remote that names no remote refuses, instead of publishing to origin", async () => {
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    const id = localIssue();
+    const fake = remote();
+    const before = events();
+    const { code, err } = await publish(id, fake.ghFor);
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("issue_remote upstream in");
+    expect(err.join("\n")).toContain("names no GitHub repository");
+    expect(fake.sent).toEqual([]);
+    expect(events()).toBe(before);
   });
 
   test("a remote gh cannot read, or a gh failure, is named in plain words", async () => {

@@ -373,6 +373,39 @@ describe("a project in a subfolder of its git repository (Keep out of git)", () 
   });
 });
 
+describe("a project whose folder path holds gitignore pattern characters (Keep out of git)", () => {
+  test("the exclude line escapes them, git ignores the installed folder, and remove takes the same line out", () => {
+    const top = path.join(root, "mono");
+    const pkg = path.join(top, "pk[g]*?");
+    mkdirSync(pkg, { recursive: true });
+    git(top, "init", "-q");
+    const opened = openProjectStore(pkg, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    const inPkg = <T>(use: (store: Store) => T): T => {
+      const again = openProjectStore(pkg, { create: false });
+      if (!again.ok) throw again.error;
+      try {
+        return use(again.store);
+      } finally {
+        again.store.close();
+      }
+    };
+    const exclude = path.join(top, ".git", "info", "exclude");
+    const lines = () => (existsSync(exclude) ? readFileSync(exclude, "utf8").split("\n") : []);
+    const escaped = "/pk\\[g]\\*\\?/host-skills/pdf-forms/";
+
+    inPkg((store) => installPublishedSkill(store, host, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }, HUMAN));
+    expect(lines()).toContain(escaped);
+    expect(git(top, "check-ignore", "-v", "pk[g]*?/host-skills/pdf-forms/SKILL.md")).toContain(escaped);
+    expect(git(top, "status", "--porcelain", "--untracked-files=all")).not.toContain("host-skills");
+
+    inPkg((store) => removeSkill(store, host, pkg, "pdf-forms", HUMAN));
+    expect(lines()).not.toContain(escaped);
+    expect(lines().filter((line) => line.includes("host-skills"))).toEqual([]);
+  });
+});
+
 describe("a folder no installed row holds (Edge case 8)", () => {
   test("a reinstall after a remove is refused when a hand-written folder of that name is there, and keeps it", () => {
     install("pdf-forms", ["worker"], tagged);

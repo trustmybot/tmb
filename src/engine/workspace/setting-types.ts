@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -21,6 +21,13 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
   all: "open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record",
   off: "no issues from the remote; the record holds only local ones",
 };
+
+/** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
+export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
+/** One part of an issue remote: a git remote's name, or the owner or the name of an owner/name. */
+export const REMOTE_PART_PATTERN = "^[A-Za-z0-9._-]+$";
+/** Where issues come from: a git remote's name, such as upstream, or an owner/name (trustmybot/tmb#411). */
+export const ISSUE_REMOTE_PATTERN = "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?$";
 
 /** The branching strategies a repo may follow: the built presets' ids (3_WORKFLOW.md, "Branching strategies"). */
 export const BRANCHING_STRATEGIES: readonly BuiltPresetId[] = BUILT_PRESET_IDS;
@@ -48,11 +55,20 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
  * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286).
  */
-export type RepoPolicy = { base_branch?: string; checks?: string[]; shared_folders?: string[]; branching_strategy?: BranchingStrategy; graph_resolution?: ResolutionStrategy; exempt?: boolean; git?: false };
+export type RepoPolicy = {
+  base_branch?: string;
+  checks?: string[];
+  shared_folders?: string[];
+  branching_strategy?: BranchingStrategy;
+  graph_resolution?: ResolutionStrategy;
+  issue_remote?: string;
+  exempt?: boolean;
+  git?: false;
+};
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
-export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
 // A RepoPolicy field missing from the list fails here: the excluded keys must be none.
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;
@@ -92,6 +108,10 @@ export type SettingValues = {
   issue_sync: IssueSync;
   role_models: RoleModels;
   labels: LabelList;
+  /** The user's login on the remote; unset, every issue is the user's. */
+  account: string;
+  /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
+  issue_remote: string;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

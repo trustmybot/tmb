@@ -63,8 +63,11 @@ export type TmbEvent = {
   action: string;
 };
 
-/** A deny always says why; an allow may. */
-export type Decision = { decision: "allow"; reason?: string } | { decision: "deny"; reason: string };
+/**
+ * A deny always says why; an allow may. A worker's close denied from inside another open task's
+ * worktree names that task as `worktreeOwner`, so a host tells the ownership deny from any other.
+ */
+export type Decision = { decision: "allow"; reason?: string } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
 const NO_RULE_DENIES = "no rule denies it";
 
@@ -461,15 +464,20 @@ class EventRules {
    * when it recorded a verdict during the run; a created role's agent finished when it names no task
    * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
-  /** The open task whose worktree holds `folder`, compared resolved and at a path separator; none when no open task's does. */
+  /**
+   * The open task whose worktree holds `folder`, compared resolved and at a path separator; none when
+   * no open task's does. Of nested worktrees that hold it, the deepest, with the longest resolved path.
+   */
   private openTaskHolding(folder: string): { id: string; worktree: string } | undefined {
     const here = resolvedPath(folder);
+    let holder: { id: string; worktree: string; resolved: string } | undefined;
     for (const open of this.store.listTasks(IN_PROGRESS)) {
       if (open.worktree === null) continue;
       const worktree = resolvedPath(open.worktree);
-      if (here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep)) return { id: open.id, worktree: open.worktree };
+      const holds = here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep);
+      if (holds && (holder === undefined || worktree.length > holder.resolved.length)) holder = { id: open.id, worktree: open.worktree, resolved: worktree };
     }
-    return undefined;
+    return holder === undefined ? undefined : { id: holder.id, worktree: holder.worktree };
   }
 
   private outcomeOf(run: Run): string {
@@ -498,6 +506,7 @@ class EventRules {
         return {
           decision: "deny",
           reason: `the worker's folder ${event.action} is inside task ${owner.id}'s worktree ${owner.worktree}, so it may not close task ${event.task}: a worker closes only the task it was started for. Close task ${event.task} from its own worker.`,
+          worktreeOwner: owner.id,
         };
       }
     }

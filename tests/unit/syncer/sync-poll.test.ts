@@ -67,6 +67,31 @@ describe("polling the remote", () => {
     expect(local).toMatchObject({ ok: false, cannot: "not_github" });
   });
 
+  test("issue_remote set to another remote: the poll asks for that remote's owner/name; unset, origin's", async () => {
+    const asked: string[] = [];
+    const noClient: Ask = async (request) => (asked.push(request.path), { sent: false, why: "no_client", said: "gh is not installed" });
+    const [fromOrigin] = await syncProject(dir, { askFor: () => noClient, force: true });
+    expect(fromOrigin).toMatchObject({ remote: REMOTE });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((path) => path.includes("repos/trustmybot/tmb/"))).toBe(true);
+    asked.length = 0;
+    spawnSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/upstream-org/tmb.git"]);
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    const [fromUpstream] = await syncProject(dir, { askFor: () => noClient, force: true });
+    expect(fromUpstream).toMatchObject({ remote: "github.com/upstream-org/tmb" });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((path) => path.includes("repos/upstream-org/tmb/"))).toBe(true);
+  });
+
+  test("issue_remote naming a remote that does not exist leaves the repo unread, never falling back to origin", async () => {
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    const asked = recordedAsk(everyList());
+    const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
+    expect(outcome).toMatchObject({ ok: false, cannot: "not_github", remote: null, why: "issue_remote upstream names no GitHub repository" });
+    expect(asked.asked).toEqual([]);
+    withStore((store) => expect(store.listIssues()).toEqual([]));
+  });
+
   test("after a whole read, a held issue the remote no longer has is marked gone, never deleted", async () => {
     const first = recordedAsk(everyList());
     await syncProject(dir, { askFor: () => first.ask, force: true });

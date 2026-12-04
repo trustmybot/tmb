@@ -2,11 +2,13 @@
 // Feature branch repo with areas, feature_start takes a known area, refuses a second open branch for an
 // area that holds one, and points a new name at the area's merged branch to reopen. A branch open with
 // no area keeps working, and one reopened takes an area. Runs against real git repositories in a temporary folder.
+import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureList, featureStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
+import { graphDbPath } from "../../../../../src/engine/graph/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, startTask, store, useFeatureProject } from "./feature-branch-fixtures.ts";
 
@@ -155,6 +157,20 @@ describe("feature_start where there are no areas to name", () => {
     const started = featureStart(store, HUMAN, { name: FEATURE }, context());
     expect(started).toMatchObject({ name: FEATURE, state: "open", area: null });
     expect(started.warning).toContain("area");
+  });
+
+  test("with a code graph that cannot be opened a new branch starts with no area and the answer warns why", () => {
+    const file = graphDbPath(project, null);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const db = new Database(file, { create: true });
+    db.run("PRAGMA user_version = 9999");
+    db.close();
+    const started = featureStart(store, HUMAN, { name: FEATURE }, context());
+    expect(started).toMatchObject({ name: FEATURE, state: "open", area: null });
+    expect(started.warning).toContain("could not read the code graph");
+    expect(started.warning).toContain("newer tmb");
+    const refused = refusal(() => featureStart(store, HUMAN, { name: "feat/second", area: "login" }, context()));
+    expect(refused.message).toContain("is not a code graph area");
   });
 
   test("an area named where the code graph holds none is refused", () => {
