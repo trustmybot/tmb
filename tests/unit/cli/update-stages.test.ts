@@ -2,13 +2,15 @@
 // hashing it. These run against a local release server, never the real release repo.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { UpdateCommand } from "../../../src/cli/commands/update.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
+import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
+import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { version } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -119,9 +121,9 @@ async function runUpdate(program: string, args: string[], options: { tty: boolea
   return { status, stdout, stderr, requestsAtFirstLine, file };
 }
 
-/** Every `.part` file left under `dir`. */
+/** Every half-written file left under `dir`: the download's `.tmp` or an older build's `.part`. */
 function partFiles(dir: string): string[] {
-  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part"));
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part") || name.endsWith(".tmp"));
 }
 
 describe("tmb update prints each stage to stderr", () => {
@@ -247,27 +249,94 @@ describe("the updater streams the build to disk", () => {
   });
 });
 
-describe("apply() hashes a build only when this process did not just verify it", () => {
-  test("after a download in this process, the copy is not hashed again", async () => {
+describe("apply() hashes a build unless tmb update says it just verified it", () => {
+  test("with no options, a build this process just downloaded and verified is hashed again, and a changed one refused and dropped", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
     await tmb.check({ force: true });
-    // Changed behind the updater's back: only a second hash would notice.
+    // Changed behind the updater's back, as in the hours between a session's start and its end.
     writeFileSync(tmb.staged()!.file, "changed after the check");
-    const reports: UpdateProgress[] = [];
-    expect(tmb.apply({ onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "applied", version: NEXT.dev });
-    expect(reports).toEqual([{ stage: "installing", version: NEXT.dev }]);
+    const applied = tmb.apply();
+    expect(applied.outcome).toBe("failed");
+    expect(applied.reason).toContain("no longer matches its checksum");
+    expect(tmb.staged()).toBeNull();
+    expect(existsSync(path.join(scratch, "state", "staged.json"))).toBe(false);
+    expect(readFileSync(path.join(scratch, "bin", "tmb-dev"), "utf8")).toBe(`build ${version}`);
+  });
+
+  test("with trustVerified, a build this process just downloaded and verified is not hashed again", async () => {
+    serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const tmb = updater();
+    await tmb.check({ force: true });
+    // Only a second hash would notice this change.
+    writeFileSync(tmb.staged()!.file, "changed after the check");
+    expect(tmb.apply({ trustVerified: true })).toEqual({ outcome: "applied", version: NEXT.dev });
     expect(readFileSync(path.join(scratch, "bin", "tmb-dev"), "utf8")).toBe("changed after the check");
   });
 
-  test("a build kept from an earlier run is still checked", async () => {
+  test("tmb update installs the build it verified", async () => {
+    const build = buildBytes(1024);
+    const seen = serveRelease({ version: NEXT.dev, build });
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen });
+    expect(run.status).toBe(0);
+    expect(readFileSync(run.file)).toEqual(Buffer.from(build));
+  });
+
+  test("a build kept from an earlier run is still checked, even with trustVerified", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     await updater().check({ force: true });
     const later = new Updater({ version, target: path.join(scratch, "bin", "tmb-dev"), stateDir: path.join(scratch, "state"), ...releaseUrls(), enabled: true });
     writeFileSync(later.staged()!.file, "changed after the check");
-    const applied = later.apply();
+    const applied = later.apply({ trustVerified: true });
     expect(applied.outcome).toBe("failed");
     expect(applied.reason).toContain("no longer matches its checksum");
     expect(readFileSync(path.join(scratch, "bin", "tmb-dev"), "utf8")).toBe(`build ${version}`);
+  });
+});
+
+describe("apply() says it installs only once it holds the lock", () => {
+  test("while another running tmb holds update.lock, it reports no installing stage and waits", async () => {
+    serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const tmb = updater();
+    await tmb.check({ force: true });
+    // This test's own process is running, so the lock counts as held by another live tmb.
+    writeFileSync(path.join(scratch, "state", "update.lock"), String(process.ppid));
+    const reports: UpdateProgress[] = [];
+    const applied = tmb.apply({ onProgress: (progress) => reports.push(progress) });
+    expect(applied).toEqual({ outcome: "waiting", version: NEXT.dev, reason: "another tmb is updating" });
+    expect(reports).toEqual([]);
+  });
+
+  test("when it takes the lock and installs, it reports installing once", async () => {
+    serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const tmb = updater();
+    await tmb.check({ force: true });
+    const reports: UpdateProgress[] = [];
+    expect(tmb.apply({ onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "applied", version: NEXT.dev });
+    expect(reports).toEqual([{ stage: "installing", version: NEXT.dev }]);
+  });
+});
+
+describe("doctor and a download under way", () => {
+  test("the download's file is not left over while its process runs, and is once that process is gone", async () => {
+    const build = buildBytes(4096);
+    const chunks = [build.slice(0, 1024), build.slice(1024, 2048), build.slice(2048, 3072), build.slice(3072)];
+    serveRelease({ version: NEXT.dev, build, chunks });
+    const stateDir = path.join(scratch, "state");
+    const leftovers = (isRunning: (pid: number) => boolean) => updateLeftovers({ installed: null, stateDir, isRunning } as unknown as DoctorEnv);
+    const seen: { file: string[]; whileRunning: string[]; onceGone: string[] }[] = [];
+    const tmb = updater();
+    const checked = await tmb.check({
+      force: true,
+      onProgress: (progress) => {
+        if (progress.stage !== "bytes" || seen.length > 0) return;
+        seen.push({ file: partFiles(stateDir).map((name) => path.join(stateDir, name)), whileRunning: leftovers((pid) => pid === process.pid), onceGone: leftovers(() => false) });
+      },
+    });
+    expect(checked).toEqual({ outcome: "staged", version: NEXT.dev });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.file).toHaveLength(1);
+    expect(seen[0]!.whileRunning).toEqual([]);
+    expect(seen[0]!.onceGone).toEqual(seen[0]!.file);
   });
 });

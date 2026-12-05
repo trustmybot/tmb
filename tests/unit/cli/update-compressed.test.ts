@@ -78,7 +78,7 @@ function updater(): Updater {
 }
 
 function partFiles(dir: string): string[] {
-  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part"));
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part") || name.endsWith(".tmp"));
 }
 
 const asset = () => assetName();

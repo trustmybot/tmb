@@ -17,7 +17,7 @@ import { type Channel, channelOf, openProjectStore, type Program, projectHasOpen
 
 export class Updater {
   readonly program: Program;
-  /** The kept build this process downloaded and verified itself, which `apply` need not hash again. */
+  /** The kept build this process downloaded and verified itself, which `apply({ trustVerified: true })` need not hash again. */
   private verifiedHere: { file: string; sha256: string } | null = null;
 
   constructor(readonly options: UpdaterOptions) {
@@ -191,8 +191,9 @@ export class Updater {
     const totalBytes = Number.isInteger(length) && length >= 0 ? length : null;
     onProgress?.({ stage: "downloading", version: release.version, totalBytes });
     mkdirSync(this.options.stateDir, { recursive: true });
-    // Streamed under a name of this process's own and renamed, so a cut-short write is never taken for the build.
-    const part = this.file(`${asset}.${process.pid}.part`);
+    // Streamed under a name of this process's own and renamed, so a cut-short write is never taken
+    // for the build. `.<pid>.tmp`, which doctor leaves alone while the pid runs: a download takes minutes.
+    const part = this.file(`${asset}.${process.pid}.tmp`);
     const actual = await streamToFile(response.body, part, (receivedBytes) => onProgress?.({ stage: "bytes", receivedBytes, totalBytes }), { gunzip: gzip });
     onProgress?.({ stage: "verifying" });
     if (actual !== expected) {
@@ -332,18 +333,21 @@ export class Updater {
   /**
    * Swaps the kept build in for the installed file at once, whatever is running. A session still
    * running this build keeps it: the installed file is first copied aside under its version, and
-   * the swap is a rename, so a process still running the old file keeps it until it ends. A build
-   * this process downloaded and verified is not hashed again; one kept by an earlier run is.
+   * the swap is a rename, so a process still running the old file keeps it until it ends. The copy
+   * is hashed before the swap, unless `trustVerified` and this process just downloaded and verified
+   * it: only `tmb update`, which checks and installs in one go, passes it. A session checks at its
+   * start and installs at its end, hours later, so its copy is always hashed again.
    */
-  apply(options: { except?: number; onProgress?: OnUpdateProgress } = {}): { outcome: "off" | "none" | "waiting" | "applied" | "failed"; version?: string; reason?: string } {
+  apply(options: { except?: number; onProgress?: OnUpdateProgress; trustVerified?: boolean } = {}): { outcome: "off" | "none" | "waiting" | "applied" | "failed"; version?: string; reason?: string } {
     if (!this.active) return { outcome: "off" };
     const staged = this.staged();
     if (!staged) return { outcome: "none" };
     const target = this.options.target!;
     const except = options.except ?? process.pid;
-    const verified = this.verifiedHere !== null && this.verifiedHere.file === staged.file && this.verifiedHere.sha256 === staged.sha256;
-    options.onProgress?.({ stage: "installing", version: staged.version });
+    const verified = options.trustVerified === true && this.verifiedHere !== null && this.verifiedHere.file === staged.file && this.verifiedHere.sha256 === staged.sha256;
     const swapped = this.withLock(() => {
+      // Said only once the lock is held, so a tmb that waits for another never says it installs.
+      options.onProgress?.({ stage: "installing", version: staged.version });
       // Copied next to the target first, under a name of this process's own, and checked there
       // unless this process just verified it, so the last step is a rename within one folder.
       const next = `${target}.${process.pid}.new`;

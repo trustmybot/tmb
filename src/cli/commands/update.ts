@@ -55,7 +55,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       out(`${name} ${staged.version} is ready on the ${updater.channel} channel; this is ${version}.`);
       return 0;
     }
-    const applied = updater.apply({ onProgress: stages.onProgress });
+    const applied = updater.apply({ onProgress: stages.onProgress, trustVerified: true });
     if (applied.outcome === "applied") {
       out(`Updated ${name} from ${version} to ${applied.version}.`);
       for (const line of waitingLines(updater.waiting(applied.version!))) out(line);
