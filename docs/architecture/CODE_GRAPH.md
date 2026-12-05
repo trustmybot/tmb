@@ -82,7 +82,7 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Directories and files | Each directory with a summary from its README. Each file with a short summary from its header | Git |
 | Symbols | Each file's definitions and the edges between them: calls, imports, database reads and writes, and which tests cover what. The depth is the named symbol ([Granularity](#granularity)) | Git |
 | Concepts | Flows and rules, each an ordered list of anchors to symbols or files. See [Concepts](#concepts) | Agents |
-| Areas | The project's logical parts, such as login or billing. Each is a named group of files; Planned (trustmybot/tmb#308): of functions. See [Areas](#areas) | The planner |
+| Areas | The project's logical parts, such as login or billing. Each is a named group of files, and of functions and classes placed by name (trustmybot/tmb#308). See [Areas](#areas) | The planner |
 
 Two things contain a symbol:
 
@@ -469,7 +469,7 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 
 An area is a logical part of the project, such as login or billing, with a one-line purpose. With areas the planner can say which part a piece of code belongs to, and tests are one area.
 
-**Planned: an area holds functions, not only files** (trustmybot/tmb#308). Folders match the design only in a well-kept codebase, so an area is a group of nodes at function level. A path pattern stays as the shortcut for whole files, and one file may hold functions of several areas.
+**An area holds functions, not only files** (trustmybot/tmb#308). Folders match the design only in a well-kept codebase, so an area is a group of nodes at function level. A path pattern stays as the shortcut for whole files, and one file may hold functions of several areas.
 
 - **Example.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
 - **The planner judges, tmb stores.** Which functions belong to an area is the planner's call, as naming the areas is. tmb decides no placement by rule: it stores what the planner places, checks it at each index and lists what is not placed yet.
@@ -483,9 +483,9 @@ An area is a logical part of the project, such as login or billing, with a one-l
 
 How a write is checked, what the re-check does and what counts as not placed yet are in [Areas: cases](#areas-cases).
 
-Until then an area is a named group of files, as below.
+The rest holds for patterns and placements alike.
 
-- **Defined by path patterns**, to include and to leave out. A path rule cannot tell login from billing, so the planner names the areas and tmb stores and checks them. A function takes its file's area.
+- **Defined by path patterns**, to include and to leave out, **and by placements**. A path rule cannot tell login from billing, so the planner names the areas and tmb stores and checks them. A function with no placement, its own or one around it, takes its file's areas.
 - **Only the planner writes or removes an area.** It names them itself and asks nothing ([When the areas change](#when-the-areas-change)). Every role can list them, and so can the Human from the command line.
 - **"tests" is there from the start**, and holds every file the built-in test rule matches. The planner changes that rule on the area itself, with patterns to add and to leave out. It cannot be removed.
 - **One level of nesting.** An area may have a parent.
@@ -1082,7 +1082,7 @@ flowchart LR
 
 The cases of [Areas](#areas).
 
-- **Planned: an area holds functions, not only files** (trustmybot/tmb#308).
+- **An area holds functions, not only files** (trustmybot/tmb#308).
   - **Example 1.** `billing/` holds only billing code. One path pattern places every function in it.
   - **Example 2.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
   - **Example 3.** A test file tests both billing and login. Its billing tests are in billing and tests, its login tests in login and tests. The file is in all three.
@@ -1090,11 +1090,11 @@ The cases of [Areas](#areas).
   - **Edge case 1.** Two overloads share one qualified name. A placement names both: the name is the key.
   - **Edge case 2.** A function is renamed. The placement still names the old one, so the next re-check marks the area broken and the planner places the new name. tmb does not follow a rename.
 
-  | Case, once built | What happens |
+  | Case | What happens |
   |---|---|
-  | A placement names a symbol the base branch does not hold | The write is refused, with the name |
+  | A placement names a symbol the base branch does not hold | The write is refused, with the name and how to look the name up |
   | An area is written with placements and no pattern | Allowed; an area with neither is refused |
-  | A symbol an area names is gone at a re-check | The area is marked broken, with the name |
+  | A symbol an area names is gone at a re-check | The area is marked broken, with the name, and its list marks that placement gone |
   | A file no pattern matches holds a placed function | The file counts as placed |
   | Not placed yet | Still a list of files; each area's answer adds how many symbols it places by name |
   | An area's size moved by more than a quarter | Counted in files, as today; placements are not counted |
@@ -1126,8 +1126,8 @@ flowchart TD
 
 Where an area shows:
 
-- **Answers.** Every file's and function's answer names its areas, main one first.
-- **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in. The anchors a caller names stay in a scope regardless.
+- **Answers.** Every file's answer names the file's areas, and every function's its own, main one first: a function placed by name shows its placements before its file's areas.
+- **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in, and for a function any of the function's own areas. The anchors a caller names stay in a scope regardless.
 - **The dashboard's Code page** draws the files of an area inside a folder in one tinted box.
 
 ### Answers and the Code page

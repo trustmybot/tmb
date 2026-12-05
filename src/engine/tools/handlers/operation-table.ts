@@ -434,7 +434,7 @@ const DEFINITIONS = {
   code_graph_area_list: {
     permission: "code_graph.read",
     description:
-      "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area.",
+      "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area. Use it before writing or redrawing an area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },
