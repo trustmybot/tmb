@@ -15,8 +15,9 @@
 //!   interpolates a value, is not stated: the edge goes to the store alone.
 //! - A statement no dialect parses still says, in its head, what code it creates: `CREATE`, the
 //!   words a dialect puts before the kind (`OR REPLACE`, `DEFINER = user`, ...), `FUNCTION`,
-//!   `PROCEDURE` or `TRIGGER`, `IF NOT EXISTS`, the name. That head, read from the tokenizer, is
-//!   returned with the unread statement, with no tables, for the caller to make the node.
+//!   `PROCEDURE` (or SQL Server's `PROC`) or `TRIGGER`, `IF NOT EXISTS`, the name. That head, read
+//!   from the tokenizer, is returned with the unread statement, with no tables, for the caller to
+//!   make the node. The same head is the one thing that makes a statement a routine for the split.
 //! - A line holding only `/` (Oracle's) or `GO` (SQL Server's batch separator) ends a statement and
 //!   is none itself; in a text that has such lines, code that runs in the store runs to the next one.
 
@@ -425,12 +426,15 @@ fn offset(text: &str, starts: &[usize], line: u64, column: u64) -> usize {
     text[start..].char_indices().nth((column as usize).saturating_sub(1)).map(|(i, _)| start + i).unwrap_or(text.len())
 }
 
-/// The keywords after `CREATE` that start code that runs in the store, whose `BEGIN ... END` body
-/// holds `;`.
-const ROUTINE_WORDS: [Keyword; 3] = [Keyword::TRIGGER, Keyword::FUNCTION, Keyword::PROCEDURE];
-
 /// The words after `BEGIN` that start a transaction, not a block.
 const TRANSACTION_WORDS: [Keyword; 3] = [Keyword::TRAN, Keyword::TRANSACTION, Keyword::WORK];
+
+/// Whether the `BEGIN` before `i` starts a transaction, not a block: `BEGIN TRANSACTION`, or SQL
+/// Server's `BEGIN DISTRIBUTED TRANSACTION`.
+fn begins_transaction(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let at = |j: usize| tokens.get(j).map(|t| &t.token);
+    is_word(at(i), &TRANSACTION_WORDS) || (is_text(at(i), &["DISTRIBUTED"]) && is_word(at(i + 1), &[Keyword::TRAN, Keyword::TRANSACTION]))
+}
 
 /// The words after `END` that close a block opened by no `BEGIN` or `CASE` (`END IF`, `END LOOP`):
 /// the splitter counts no opener for them, as `IF` and `WHILE` open no block in every dialect.
@@ -492,7 +496,6 @@ fn split(text: &str) -> Vec<Piece> {
     let separated = (0..tokens.len()).any(|i| separates(&tokens, i));
     let mut pieces = Vec::new();
     let mut current: Option<Piece> = None;
-    let mut words: Vec<Keyword> = Vec::new();
     // Inside code that runs in the store: whether its body has begun, how many blocks are open, how
     // many parentheses, and whether a declaration section waits for its `BEGIN`.
     let mut routine = false;
@@ -512,7 +515,6 @@ fn split(text: &str) -> Vec<Piece> {
                 }
                 pieces.push(piece);
             }
-            words.clear();
             routine = false;
             body = false;
             depth = 0;
@@ -520,6 +522,8 @@ fn split(text: &str) -> Vec<Piece> {
             declaring = false;
             continue;
         }
+        // The head alone says whether a statement is code that runs in the store: a table or a
+        // column named like a routine's kind makes no routine.
         if current.is_none() && head_at(&plain[i..]).is_some() {
             routine = true;
         }
@@ -532,17 +536,10 @@ fn split(text: &str) -> Vec<Piece> {
             _ => {}
         }
         let Some(k) = word(&t.token) else { continue };
-        if words.len() < 5 {
-            words.push(k);
-            if words[0] == Keyword::CREATE && ROUTINE_WORDS.contains(&k) {
-                routine = true;
-            }
-        }
         if routine {
-            let next = tokens.get(i + 1).map(|n| &n.token);
             let after_end = i > 0 && is_word(Some(&tokens[i - 1].token), &[Keyword::END]);
             match k {
-                Keyword::BEGIN if !is_word(next, &TRANSACTION_WORDS) => {
+                Keyword::BEGIN if !begins_transaction(&tokens, i + 1) => {
                     body = true;
                     if declaring {
                         declaring = false;
@@ -582,7 +579,8 @@ fn kind_of(token: &Token) -> Option<Kind> {
     match word(token)? {
         Keyword::TRIGGER => Some(Kind::Trigger),
         Keyword::FUNCTION => Some(Kind::Function),
-        Keyword::PROCEDURE => Some(Kind::Procedure),
+        // SQL Server's `PROC` is its short form of `PROCEDURE`.
+        Keyword::PROCEDURE | Keyword::PROC => Some(Kind::Procedure),
         _ => None,
     }
 }

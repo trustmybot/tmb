@@ -218,6 +218,66 @@ const FILES: Record<string, string> = {
     "GO",
     "",
   ].join("\n"),
+  // Tables and columns named Procedure, Function or Trigger in texts with separator lines: no statement
+  // is a routine, so each `;` ends one and every statement is read.
+  "db/go-names.sql": [
+    "CREATE TABLE [dbo].[Procedure] (id INT);",
+    "INSERT INTO [dbo].[Procedure] VALUES (1);",
+    "GO",
+    "CREATE TABLE events (trigger VARCHAR(10), id INT);",
+    "INSERT INTO events VALUES ('a', 1);",
+    "UPDATE counts SET n = n + 1;",
+    "GO",
+    "",
+  ].join("\n"),
+  "db/slash-names.sql": [
+    "CREATE TABLE Trigger (id INT);",
+    "INSERT INTO Trigger VALUES (1);",
+    "/",
+    'CREATE TABLE "Function" (id INT);',
+    'INSERT INTO "Function" VALUES (2);',
+    "DELETE FROM docks;",
+    "/",
+    "",
+  ].join("\n"),
+  // BEGIN DISTRIBUTED TRANSACTION in a routine opens no block: the statement after it is read.
+  "db/distributed.sql": [
+    "CREATE PROCEDURE dbo.ship_all AS",
+    "BEGIN",
+    "  BEGIN DISTRIBUTED TRANSACTION;",
+    "  UPDATE crates SET size = 2;",
+    "  COMMIT TRANSACTION;",
+    "END;",
+    "CREATE PROCEDURE dbo.ship_some AS",
+    "BEGIN",
+    "  BEGIN DISTRIBUTED TRAN;",
+    "  UPDATE pallets SET size = 2;",
+    "  COMMIT TRAN;",
+    "END;",
+    "INSERT INTO ship_log (crate_id) VALUES (5);",
+    "",
+  ].join("\n"),
+  // SQL Server's short form CREATE PROC reads as CREATE PROCEDURE does: the same lines and tables.
+  "db/proc.sql": [
+    "CREATE PROC dbo.clear_bins (@min INT) AS",
+    "BEGIN",
+    "  DELETE FROM bins WHERE size < @min;",
+    "  UPDATE crates SET size = 0;",
+    "END;",
+    "CREATE OR ALTER PROC dbo.count_bins AS SELECT count(*) FROM bins;",
+    "INSERT INTO bin_log (bin_id) VALUES (1);",
+    "",
+  ].join("\n"),
+  "db/procedure.sql": [
+    "CREATE PROCEDURE dbo.clear_trays (@min INT) AS",
+    "BEGIN",
+    "  DELETE FROM trays WHERE size < @min;",
+    "  UPDATE crates SET size = 0;",
+    "END;",
+    "CREATE OR ALTER PROCEDURE dbo.count_trays AS SELECT count(*) FROM trays;",
+    "INSERT INTO tray_log (tray_id) VALUES (1);",
+    "",
+  ].join("\n"),
   // What is not a routine node: an aggregate, a macro, a type, an operator and an anonymous DO block (both not
   // read), a call and a DROP of a function.
   "db/not-routines.sql": [
@@ -451,14 +511,14 @@ describe("what the parser cannot read", () => {
     expect(nodeNames().some((n) => /crate_gone|crate_notes|ledger_lines/.test(n))).toBe(false);
     // db/legacy.sql's two, db/not-routines.sql's operator and DO block, and the routines read from
     // their heads alone: db/mysql.sql's three, db/heads.sql's four, db/oracle.sql's, db/plsql.sql's and
-    // db/batches.sql's two each.
-    expect(stats.notRead.statements).toBe(17);
+    // db/batches.sql's two each, and db/distributed.sql's two.
+    expect(stats.notRead.statements).toBe(19);
   });
 
   test("the answer's freshness says how many statements were not read", async () => {
     const view = await openView(project, store);
     try {
-      expect(view.freshness.statementsNotRead).toBe(17);
+      expect(view.freshness.statementsNotRead).toBe(19);
     } finally {
       view.db.close();
     }
@@ -608,5 +668,55 @@ describe("routines no dialect parses: a node from the statement's head", () => {
   test("a routine in a string of code that no dialect parses gives nothing, with a name or a placeholder", () => {
     expect(routinesIn("src/unparsed.ts")).toEqual([]);
     expect(linksFrom("installTidy")).toEqual([]);
+  });
+});
+
+describe("what makes a statement a routine: its head alone", () => {
+  const routinesIn = (file: string) => routines.filter((r) => r.includes(` @${file}:`));
+
+  test("with GO lines, a table named Procedure in [ ] and a column named trigger make no routine: every statement is read", () => {
+    expect(routinesIn("db/go-names.sql")).toEqual([]);
+    expect(linksFrom("db/go-names.sql")).toEqual([
+      `db/go-names.sql writes_data ${TABLE}counts`,
+      `db/go-names.sql writes_data ${TABLE}events`,
+      `db/go-names.sql writes_data ${TABLE}events`,
+      `db/go-names.sql writes_data ${TABLE}procedure`,
+      `db/go-names.sql writes_data ${TABLE}procedure`,
+    ]);
+  });
+
+  test("with / lines, tables named Trigger unquoted and Function in quotes make no routine: every statement is read", () => {
+    expect(routinesIn("db/slash-names.sql")).toEqual([]);
+    expect(linksFrom("db/slash-names.sql")).toEqual([
+      `db/slash-names.sql writes_data ${TABLE}docks`,
+      `db/slash-names.sql writes_data ${TABLE}function`,
+      `db/slash-names.sql writes_data ${TABLE}function`,
+      `db/slash-names.sql writes_data ${TABLE}trigger`,
+      `db/slash-names.sql writes_data ${TABLE}trigger`,
+    ]);
+  });
+
+  test("BEGIN DISTRIBUTED TRANSACTION and TRAN in a routine open no block: each routine ends at its END, and the statement after is read", () => {
+    expect(routinesIn("db/distributed.sql")).toEqual([
+      "function:procedure ship_all @db/distributed.sql:1-6 in db/distributed.sql []",
+      "function:procedure ship_some @db/distributed.sql:7-12 in db/distributed.sql []",
+    ]);
+    expect(linksFrom("db/distributed.sql")).toEqual([`db/distributed.sql writes_data ${TABLE}ship_log`]);
+  });
+
+  test("CREATE PROC and CREATE OR ALTER PROC give the procedure nodes, lines and tables CREATE PROCEDURE gives", () => {
+    const procs = routinesIn("db/proc.sql");
+    const procedures = routinesIn("db/procedure.sql");
+    expect(procs).toEqual([
+      "function:procedure clear_bins @db/proc.sql:1-5 in db/proc.sql []",
+      "function:procedure count_bins @db/proc.sql:6-6 in db/proc.sql []",
+    ]);
+    expect(procs.map((r) => r.replaceAll("bins", "trays").replaceAll("proc.sql", "procedure.sql"))).toEqual(procedures);
+    const spelled = (names: string[], from: string, to: string) =>
+      names.flatMap((n) => linksFrom(n)).map((l) => l.replaceAll(from, to)).sort();
+    expect(spelled(["clear_bins", "count_bins"], "bins", "trays")).toEqual(spelled(["clear_trays", "count_trays"], "trays", "trays"));
+    expect(linksFrom("clear_trays")).toEqual([`clear_trays writes_data ${TABLE}crates`, `clear_trays writes_data ${TABLE}trays`]);
+    expect(linksFrom("db/proc.sql")).toEqual([`db/proc.sql writes_data ${TABLE}bin_log`]);
+    expect(linksFrom("db/procedure.sql")).toEqual([`db/procedure.sql writes_data ${TABLE}tray_log`]);
   });
 });
