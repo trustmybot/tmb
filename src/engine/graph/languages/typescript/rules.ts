@@ -23,21 +23,84 @@ function unescaped(sequence: string): string {
 
 const isPlus = (node: Node | null): boolean => node?.type === 'binary_expression' && node.childForFieldName('operator')?.text === '+';
 
+/** How many constants deep a string's value follows a constant inside a constant. */
+const CONSTANT_DEPTH_MAX = 8;
+
+/** The value a name read at an identifier is proven to hold: a same-file constant's string node, else null. */
+type ConstantOf = (identifier: Node) => Node | null;
+
+const NO_CONSTANTS: ConstantOf = () => null;
+
 // A string's value as SQL reads it (CODE_GRAPH.md, "Data sources"): each escape as what it stands
 // for, each interpolated value as SQL_HOLE, joined across `+` with any operand that is no string
-// literal as SQL_HOLE. Null when no part is a string literal.
-function stringValue(node: Node): string | null {
+// literal as SQL_HOLE. Null when no part is a string literal. An interpolated name, or a name
+// joined by `+`, that `constantOf` proves a same-file constant of a string is that constant's
+// value, read by the same rule, to CONSTANT_DEPTH_MAX deep; `within` holds the constants being
+// read, so one that names itself through others stays a hole.
+function stringValue(node: Node, constantOf: ConstantOf = NO_CONSTANTS, within: readonly string[] = []): string | null {
+  const constant = (operand: Node | null | undefined): string | null => {
+    if (operand?.type !== 'identifier' || within.length >= CONSTANT_DEPTH_MAX || within.includes(operand.text)) return null;
+    const value = constantOf(operand);
+    return value === null ? null : stringValue(value, constantOf, [...within, operand.text]);
+  };
   if (node.type === 'string' || node.type === 'template_string') {
     return named(node)
-      .map((c) => (c.type === 'escape_sequence' ? unescaped(c.text) : c.type === 'template_substitution' ? SQL_HOLE : c.text))
+      .map((c) =>
+        c.type === 'escape_sequence' ? unescaped(c.text) : c.type === 'template_substitution' ? (constant(c.namedChildren[0]) ?? SQL_HOLE) : c.text,
+      )
       .join('');
   }
   if (!isPlus(node)) return null;
   const left = node.childForFieldName('left');
   const right = node.childForFieldName('right');
-  const l = left ? stringValue(left) : null;
-  const r = right ? stringValue(right) : null;
+  const l = left ? (stringValue(left, constantOf, within) ?? constant(left)) : null;
+  const r = right ? (stringValue(right, constantOf, within) ?? constant(right)) : null;
   return l === null && r === null ? null : `${l ?? SQL_HOLE}${r ?? SQL_HOLE}`;
+}
+
+/** Whether stringValue reads the node's value: a string, a template string or a `+` join. */
+const holdsString = (node: Node): boolean => node.type === 'string' || node.type === 'template_string' || isPlus(node);
+
+// Each name the file binds exactly once, by a `const` of the file itself, to a string, a template
+// string or a `+` join, with that value. A name the file binds anywhere else at its top, imports, or
+// declares with a file-wide `var` is left out. A binding nearer the reference is the caller's to rule
+// out, by the scope rules of localBinding.
+function fileStringConstants(root: Node, imports: ReadonlyMap<string, string>): Map<string, Node> {
+  const count = new Map<string, number>();
+  const values = new Map<string, Node>();
+  const bind = (name: string): void => {
+    count.set(name, (count.get(name) ?? 0) + 1);
+  };
+  for (const top of named(root)) {
+    const decl = top.type === 'export_statement' ? (top.childForFieldName('declaration') ?? top) : top;
+    if (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration') {
+      const isConst = decl.type === 'lexical_declaration' && decl.childForFieldName('kind')?.text === 'const';
+      for (const d of named(decl)) {
+        if (d.type !== 'variable_declarator') continue;
+        const bound = new Set<string>();
+        patternNames(d.childForFieldName('name'), bound);
+        for (const name of bound) bind(name);
+        const n = d.childForFieldName('name');
+        const value = unwrapped(d.childForFieldName('value'));
+        if (isConst && n?.type === 'identifier' && value !== null && holdsString(value)) values.set(n.text, value);
+      }
+    } else if (DECLARATIONS.has(decl.type)) {
+      const n = decl.childForFieldName('name');
+      if (n) bind(n.text);
+    }
+  }
+  // A file-wide `var` in a block or a loop's head; one written at the top is counted above.
+  for (const d of root.descendantsOfType('variable_declarator')) {
+    const stmt = d?.parent;
+    const holder = stmt?.parent?.type === 'export_statement' ? stmt.parent.parent : stmt?.parent;
+    if (stmt && fileVar(stmt) && holder?.type !== 'program') {
+      const bound = new Set<string>();
+      patternNames(d.childForFieldName('name'), bound);
+      for (const name of bound) bind(name);
+    }
+  }
+  for (const name of [...values.keys()]) if (count.get(name) !== 1 || imports.has(name)) values.delete(name);
+  return values;
 }
 
 // The text of a `description:` value built from string literals, joined
@@ -996,6 +1059,10 @@ export function extractTs(file: SourceFile, out: Collector): void {
   const typeOf = receiverTypes(root);
   const bindings = moduleBindings(root);
   const names = fileNames(root);
+  const stringConstants = fileStringConstants(root, names.imports);
+  // A name read at `identifier` is a same-file constant of a string when no scope nearer than the
+  // file binds it (trustmybot/tmb#309).
+  const constantOf: ConstantOf = (identifier) => (localBinding(identifier, identifier.text) === null ? (stringConstants.get(identifier.text) ?? null) : null);
   // Where a call's lookup ends past the functions, blocks and declarations of the file
   // (trustmybot/tmb#252): an import, with its module, or a global of the compiler's library.
   // `member` is the name called on the object, which the global must declare as callable.
@@ -1294,7 +1361,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       if (tag?.type === 'identifier' && /^[A-Z]/.test(tag.text)) reference(scope, 'instantiates', tag.text, tag);
     } else if ((t === 'string' || t === 'template_string' || isPlus(node)) && !isPlus(node.parent)) {
       // SQL in a string, read whole across the `+` that joins it.
-      const text = stringValue(node);
+      const text = stringValue(node, constantOf);
       if (text !== null) sqlInCode(text, scope, node.startPosition.row + 1, node.endPosition.row + 1, out);
     }
     if (FUNCTION_NODES.has(t)) around.set(node.id, { scope, cls, container, owner });
