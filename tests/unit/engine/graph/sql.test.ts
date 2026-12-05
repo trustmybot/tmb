@@ -92,6 +92,85 @@ const FILES: Record<string, string> = {
   "scripts/seed.sh": '#!/bin/bash\nseed() {\n  sqlite3 dock.db "insert into crate_moves (crate_id) values (1)"\n}\n',
   // Dialects that parse a statement and disagree on its tables give no edge.
   "src/vault.ts": 'declare const db: { query(s: string): unknown };\nexport function vaultBoxes() {\n  return db.query("SELECT * FROM `vault.boxes`");\n}\n',
+  // Routines in PostgreSQL: a body in a string (`AS $$ $$`, `AS '...'`) read as SQL, a PL/pgSQL body
+  // that is not SQL, a RETURN body, a BEGIN ATOMIC procedure; two overloads of one name.
+  "db/routines.sql": [
+    "-- The dock's routines.",
+    "CREATE OR REPLACE FUNCTION public.crate_count(min_size integer) RETURNS bigint",
+    "AS $$ SELECT count(*) FROM crates WHERE size >= min_size $$ LANGUAGE sql;",
+    "CREATE FUNCTION crate_count(label text) RETURNS bigint AS 'SELECT count(*) FROM crate_text WHERE label = $1' LANGUAGE sql;",
+    "CREATE FUNCTION bump_size() RETURNS trigger AS $$",
+    "BEGIN",
+    "  UPDATE crates SET size = size + 1;",
+    "  RETURN NEW;",
+    "END;",
+    "$$ LANGUAGE plpgsql;",
+    "CREATE FUNCTION heaviest(n integer) RETURNS integer LANGUAGE SQL",
+    "RETURN (SELECT max(size) FROM pallets WHERE size > n);",
+    "CREATE PROCEDURE restock(s integer) LANGUAGE SQL",
+    "BEGIN ATOMIC",
+    "  INSERT INTO crates (size) VALUES (s);",
+    "  DELETE FROM crate_moves WHERE crate_id = s;",
+    "END;",
+    "SELECT id FROM shelves;",
+    "",
+  ].join("\n"),
+  // Routines in SQL Server: CREATE OR ALTER PROCEDURE ... AS BEGIN ... END with a nested block, an
+  // AS RETURN function, a procedure whose body is one statement; schema-qualified names.
+  "db/procedures.sql": [
+    "CREATE OR ALTER PROCEDURE dbo.purge_crates (@min INT) AS",
+    "BEGIN",
+    "  DELETE FROM crates WHERE size < @min;",
+    "  BEGIN",
+    "    SELECT CASE WHEN size > 1 THEN 1 ELSE 0 END FROM pallets;",
+    "  END;",
+    "END;",
+    "CREATE FUNCTION dbo.big_crates (@n INT) RETURNS TABLE AS RETURN (SELECT id FROM crates WHERE size > @n);",
+    "CREATE PROCEDURE dbo.list_shelves AS SELECT * FROM shelves;",
+    "INSERT INTO crate_log (crate_id) VALUES (1);",
+    "",
+  ].join("\n"),
+  // BigQuery: IF NOT EXISTS with a query body, and a body in JavaScript, which is a node with no edge.
+  "db/udfs.sql": [
+    "CREATE FUNCTION IF NOT EXISTS dock.crate_weight(x INT64) RETURNS INT64 AS ((SELECT max(size) FROM crates WHERE size < x));",
+    'CREATE TEMP FUNCTION js_add(x FLOAT64) RETURNS FLOAT64 LANGUAGE js AS "return x + 1;";',
+    "",
+  ].join("\n"),
+  // MySQL's `BEGIN ... END` body with nested blocks, which sqlparser does not read in any dialect: one
+  // statement not read, no node, and the statement after it still read.
+  "db/mysql.sql": [
+    "CREATE PROCEDURE move_crate(IN cid INT)",
+    "BEGIN",
+    "  UPDATE crates SET size = 0 WHERE id = cid;",
+    "  IF cid > 0 THEN",
+    "    INSERT INTO crate_moves (crate_id) VALUES (cid);",
+    "  END IF;",
+    "  CASE WHEN cid = 1 THEN SELECT 1; ELSE SELECT 2; END CASE;",
+    "END;",
+    "INSERT INTO pallets (id) VALUES (7);",
+    "",
+  ].join("\n"),
+  // What is not a routine node: an aggregate, a macro, a type, an operator and an anonymous DO block (both not
+  // read), a call and a DROP of a function.
+  "db/not-routines.sql": [
+    "CREATE AGGREGATE crate_sum (int) (SFUNC = int4pl, STYPE = int);",
+    "CREATE MACRO plus_one(a) AS a + 1;",
+    "CREATE TYPE crate_size AS ENUM ('s', 'm');",
+    "CREATE OPERATOR === (LEFTARG = int, RIGHTARG = int, FUNCTION = int4eq);",
+    "DO $$ BEGIN PERFORM 1; END $$;",
+    "SELECT crate_count(3) FROM shelves;",
+    "DROP FUNCTION crate_count;",
+    "",
+  ].join("\n"),
+  // Routines in strings of code live in the function that holds the string. A call of a routine's
+  // name in code is no call of the routine.
+  "src/routines.py": [
+    "def install_counts(cur):",
+    '    cur.execute("CREATE FUNCTION shelf_count() RETURNS bigint AS $$ SELECT count(*) FROM shelves $$ LANGUAGE sql")',
+    "",
+  ].join("\n"),
+  "src/routines.ts":
+    'declare const db: { run(s: string): unknown };\ndeclare function clear_moves(): void;\nexport function installClear() {\n  clear_moves();\n  return db.run("CREATE PROCEDURE clear_moves() LANGUAGE SQL BEGIN ATOMIC DELETE FROM crate_moves; END");\n}\n',
 };
 
 let project: string;
@@ -101,6 +180,8 @@ let links: string[];
 let nodes: string[];
 let triggers: string[];
 let triggerLangs: Record<string, string>;
+/** Every node of code that runs in the store: `signature @path:start-end in parent [lang]`. */
+let routines: string[];
 
 beforeAll(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-sql-")));
@@ -145,6 +226,14 @@ beforeAll(async () => {
       .all(view.layer) as { kind: string; lang: string; name: string; path: string; parent: string | null }[];
     triggers = written.map((s) => `${s.kind}:${s.name} @${s.path} in ${s.parent ?? "-"}`).sort();
     triggerLangs = Object.fromEntries(written.map((s) => [s.name, s.lang]));
+    const stored = view.db
+      .query(
+        `SELECT s.kind, s.signature AS sig, s.lang, s.path, s.start_line AS start, s.end_line AS "end", p.qualified_name AS parent
+           FROM symbols s LEFT JOIN symbols p ON p.id = s.parent_id
+          WHERE s.layer = ? AND (s.path LIKE '%.sql' OR s.lang = 'sql') AND s.kind <> 'file'`,
+      )
+      .all(view.layer) as { kind: string; sig: string; lang: string; path: string; start: number; end: number; parent: string | null }[];
+    routines = stored.map((s) => `${s.kind}:${s.sig} @${s.path}:${s.start}-${s.end} in ${s.parent ?? "-"} [${s.lang}]`).sort();
   } finally {
     view.db.close();
   }
@@ -287,15 +376,103 @@ describe("what the parser cannot read", () => {
   test("a statement of an .sql file gives no edge and is counted; a string is not", () => {
     expect(linksFrom("db/legacy.sql")).toEqual([]);
     expect(nodeNames().some((n) => /crate_gone|crate_notes|ledger_lines/.test(n))).toBe(false);
-    expect(stats.notRead.statements).toBe(2);
+    // db/legacy.sql's two, db/mysql.sql's procedure, and db/not-routines.sql's operator and DO block.
+    expect(stats.notRead.statements).toBe(5);
   });
 
   test("the answer's freshness says how many statements were not read", async () => {
     const view = await openView(project, store);
     try {
-      expect(view.freshness.statementsNotRead).toBe(2);
+      expect(view.freshness.statementsNotRead).toBe(5);
     } finally {
       view.db.close();
     }
+  });
+});
+
+describe("routines: CREATE FUNCTION and CREATE PROCEDURE", () => {
+  const routinesIn = (file: string) => routines.filter((r) => r.includes(` @${file}:`));
+
+  test("PostgreSQL: each routine is a function node in its file, named by the last part of its name, signed with its kind", () => {
+    expect(routinesIn("db/routines.sql")).toEqual([
+      "function:function bump_size @db/routines.sql:5-10 in db/routines.sql []",
+      "function:function crate_count @db/routines.sql:2-3 in db/routines.sql []",
+      "function:function crate_count @db/routines.sql:4-4 in db/routines.sql []",
+      "function:function heaviest @db/routines.sql:11-12 in db/routines.sql []",
+      "function:procedure restock @db/routines.sql:13-17 in db/routines.sql []",
+    ]);
+  });
+
+  test("a body in a string is read as SQL; one that is not SQL, as PL/pgSQL, gives no edge and is not counted", () => {
+    // Two overloads of one name are two nodes; their edges are the union of both bodies.
+    expect(linksFrom("crate_count")).toEqual([`crate_count reads_data ${TABLE}crate_text`, `crate_count reads_data ${TABLE}crates`]);
+    expect(linksFrom("bump_size")).toEqual([]);
+  });
+
+  test("a RETURN body and a BEGIN ATOMIC body give their tables", () => {
+    expect(linksFrom("heaviest")).toEqual([`heaviest reads_data ${TABLE}pallets`]);
+    expect(linksFrom("restock")).toEqual([`restock writes_data ${TABLE}crate_moves`, `restock writes_data ${TABLE}crates`]);
+  });
+
+  test("the statement after the routines is still read, and a routine's body gives the file no edge", () => {
+    expect(linksFrom("db/routines.sql")).toEqual([`db/routines.sql reads_data ${TABLE}shelves`]);
+  });
+
+  test("SQL Server: CREATE OR ALTER PROCEDURE ... AS BEGIN ... END, AS RETURN, a one-statement body; a nested block's tables count", () => {
+    expect(routinesIn("db/procedures.sql")).toEqual([
+      "function:function big_crates @db/procedures.sql:8-8 in db/procedures.sql []",
+      "function:procedure list_shelves @db/procedures.sql:9-9 in db/procedures.sql []",
+      "function:procedure purge_crates @db/procedures.sql:1-7 in db/procedures.sql []",
+    ]);
+    expect(linksFrom("purge_crates")).toEqual([`purge_crates reads_data ${TABLE}pallets`, `purge_crates writes_data ${TABLE}crates`]);
+    expect(linksFrom("big_crates")).toEqual([`big_crates reads_data ${TABLE}crates`]);
+    expect(linksFrom("list_shelves")).toEqual([`list_shelves reads_data ${TABLE}shelves`]);
+    expect(linksFrom("db/procedures.sql")).toEqual([`db/procedures.sql writes_data ${TABLE}crate_log`]);
+  });
+
+  test("IF NOT EXISTS with a query body; a body in another language is a node with no edge", () => {
+    expect(routinesIn("db/udfs.sql")).toEqual([
+      "function:function crate_weight @db/udfs.sql:1-1 in db/udfs.sql []",
+      "function:function js_add @db/udfs.sql:2-2 in db/udfs.sql []",
+    ]);
+    expect(linksFrom("crate_weight")).toEqual([`crate_weight reads_data ${TABLE}crates`]);
+    expect(linksFrom("js_add")).toEqual([]);
+  });
+
+  test("MySQL's BEGIN ... END, which the parser does not read, stays one statement: no node, and the statement after it is read", () => {
+    expect(routinesIn("db/mysql.sql")).toEqual([]);
+    expect(linksFrom("db/mysql.sql")).toEqual([`db/mysql.sql writes_data ${TABLE}pallets`]);
+  });
+
+  test("an aggregate, a macro, a type, an operator, a DO block, a call and a DROP are no routine node", () => {
+    expect(routinesIn("db/not-routines.sql")).toEqual([]);
+    expect(linksFrom("db/not-routines.sql")).toEqual([`db/not-routines.sql reads_data ${TABLE}shelves`]);
+  });
+
+  test("a routine in a string of code is a function node in the function that holds the string, naming SQL as its language", () => {
+    expect(routinesIn("src/routines.py")).toEqual(["function:function shelf_count @src/routines.py:2-2 in install_counts [sql]"]);
+    expect(routinesIn("src/routines.ts")).toEqual(["function:procedure clear_moves @src/routines.ts:5-5 in installClear [sql]"]);
+    expect(linksFrom("shelf_count")).toEqual([`shelf_count reads_data ${TABLE}shelves`]);
+    expect(linksFrom("clear_moves")).toEqual([`clear_moves writes_data ${TABLE}crate_moves`]);
+    expect(linksFrom("install_counts")).toEqual([]);
+  });
+
+  test("a call of a routine's name in code is no call of the routine", async () => {
+    const view = await openView(project, store);
+    try {
+      const calls = view.db
+        .query(
+          `SELECT e.dst_id AS dst, e.call_state AS state FROM edges e JOIN symbols s ON s.id = e.src_id
+            WHERE e.layer = ? AND s.qualified_name = 'installClear' AND e.kind = 'calls' AND e.dst_name = 'clear_moves'`,
+        )
+        .all(view.layer) as { dst: number | null; state: string }[];
+      expect(calls).toEqual([{ dst: null, state: "unresolved" }]);
+    } finally {
+      view.db.close();
+    }
+  });
+
+  test("triggers and routines share one shape: a trigger's node is signed with its kind like a routine's", () => {
+    expect(routinesIn("db/triggers.sql")).toEqual(["function:trigger crate_moved @db/triggers.sql:1-5 in db/triggers.sql []"]);
   });
 });

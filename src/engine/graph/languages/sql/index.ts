@@ -1,11 +1,12 @@
 // SQL (CODE_GRAPH.md, "Data sources"): the tables a statement reads and writes, from the SQL parser
 // tmb carries (parser.ts), in an .sql file and in a string in code, which the other languages hand
 // to sqlInCode. Whatever a statement names as a table is a table, by the last part of its name; a
-// name the code does not state resolves to the store alone. A statement of an .sql file the parser
-// cannot read gives no edge and is counted.
+// name the code does not state resolves to the store alone. Code that runs in the store (a trigger,
+// a function, a procedure) is a function node where it is written. A statement of an .sql file the
+// parser cannot read gives no edge and is counted.
 import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
-import { readSql, type SqlRef, type SqlStatement } from './parser.ts';
+import { readSql, type SqlRef, type SqlRoutine, type SqlStatement } from './parser.ts';
 
 /**
  * The word a language puts in a string where code interpolates a value, so the statement still
@@ -37,9 +38,6 @@ const STATEMENT_STARTS: ReadonlySet<string> = new Set([
 /** SQL's name as a language, which a node names as its own when SQL is written inside another language's string. */
 const SQL_LANGUAGE = 'sql';
 
-/** What a trigger's node is keyed by in its file, apart from any function of the code around its string. */
-const TRIGGER_KEY = 'trigger';
-
 /** The kinds of data source SQL reaches: a table by its name, and the store alone when the code states no table's name. */
 export const SQL_DATA = { table: 'table', store: 'database' } as const;
 
@@ -56,6 +54,34 @@ function addEdge(out: Collector, src: number, ref: SqlRef, line: number): void {
 }
 
 /**
+ * Code that runs in the store, written in the statement at `line` to `end`: a function node in
+ * `owner`, whose signature says what it is (`trigger name`, `function name`, `procedure name`), keyed
+ * by its kind, name and line so overloads of one name are apart. Its body's edges start at it, and a
+ * trigger's edge to the table it fires on. No call of another language resolves to it: the store
+ * runs a trigger on its table's event, and calls between SQL routines are not read.
+ */
+function addRoutine(out: Collector, owner: number, routine: SqlRoutine, line: number, end: number, lang?: string): void {
+  const id = out.symbol(
+    {
+      kind: NODE_LABELS.function,
+      qualified_name: routine.name,
+      signature: `${routine.kind} ${routine.name}`,
+      doc: '',
+      start_line: line,
+      end_line: end,
+      body_hash: md5(JSON.stringify(routine)),
+      exported: 0,
+      parent: owner,
+      reach: 'none',
+      ...(lang === undefined ? {} : { lang }),
+    },
+    `${routine.kind}\u0000${routine.name}\u0000${line}`,
+  );
+  if (routine.on?.to === 'table') out.dataLink(id, 'triggers_on', SQL_DATA.table, routine.on.name, line);
+  for (const ref of routine.refs) addEdge(out, id, ref, line);
+}
+
+/**
  * One read statement's edges, from `owner`; `lineOf` turns its lines into the file's. `lang` is the
  * language its nodes name as their own: SQL in another language's string, none in an .sql file.
  */
@@ -63,28 +89,7 @@ function addStatement(out: Collector, owner: number, statement: SqlStatement, li
   const line = lineOf(statement.line);
   const end = lineOf(statement.end);
   for (const ref of statement.refs ?? []) addEdge(out, owner, ref, line);
-  for (const trigger of statement.triggers ?? []) {
-    // A trigger is code that runs in the store: a function node where it is written, and its body's
-    // edges start at it. The store runs it on its table's event, so no call of any language names it.
-    const id = out.symbol(
-      {
-        kind: NODE_LABELS.function,
-        qualified_name: trigger.name,
-        signature: `trigger ${trigger.name}`,
-        doc: '',
-        start_line: line,
-        end_line: end,
-        body_hash: md5(JSON.stringify(trigger)),
-        exported: 0,
-        parent: owner,
-        reach: 'none',
-        ...(lang === undefined ? {} : { lang }),
-      },
-      `${TRIGGER_KEY}\u0000${trigger.name}\u0000${line}`,
-    );
-    if (trigger.on?.to === 'table') out.dataLink(id, 'triggers_on', SQL_DATA.table, trigger.on.name, line);
-    for (const ref of trigger.refs) addEdge(out, id, ref, line);
-  }
+  for (const routine of statement.routines ?? []) addRoutine(out, owner, routine, line, end, lang);
 }
 
 /**

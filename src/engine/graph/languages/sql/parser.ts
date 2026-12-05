@@ -10,6 +10,13 @@ export type SqlPlace = { to: "table"; name: string } | { to: "store" };
 
 export type SqlRef = { op: "read" | "write"; at: SqlPlace };
 
+/**
+ * Code that runs in the store, as a statement creates it: a trigger, a function or a procedure, by
+ * its name as written (the last part), with the table a trigger fires on and the tables its body
+ * reads and writes.
+ */
+export type SqlRoutine = { kind: "trigger" | "function" | "procedure"; name: string; on: SqlPlace | null; refs: SqlRef[] };
+
 /** One statement of a text, its lines counted from the text's first line as 1. */
 export type SqlStatement = {
   line: number;
@@ -23,7 +30,8 @@ export type SqlStatement = {
   /** Whether the general dialect parsed it, when it was read. */
   general?: boolean;
   refs?: SqlRef[];
-  triggers?: { name: string; on: SqlPlace | null; refs: SqlRef[] }[];
+  /** The code that runs in the store the statement creates, when it was read. */
+  routines?: SqlRoutine[];
 };
 
 type Exports = {
