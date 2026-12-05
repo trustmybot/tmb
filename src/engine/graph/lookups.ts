@@ -243,13 +243,16 @@ function ftsHits(db: Database, layer: string, words: string[], joiner: "AND" | "
   return out.sort((a, b) => a.rank - b.rank);
 }
 
-/** Symbols named `name`, by qualified or short name, ignoring case; files and unnamed functions left out. */
+/**
+ * Symbols named `name`, by qualified or short name, ignoring case; files and unnamed functions left
+ * out. Settings keys come after every code symbol, as a top-level key's qualified name is its name.
+ */
 export function symbolsNamed(db: Database, layer: string, name: string, path?: string): SymbolRow[] {
   const rows = db
     .query(
       `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind <> '${NODE_LABELS.file}' AND s.unnamed = 0
          AND (s.qualified_name = ? COLLATE NOCASE OR s.name = ? COLLATE NOCASE)
-       ORDER BY s.qualified_name = ? DESC, s.name = ? DESC, s.exported DESC, s.path`,
+       ORDER BY s.kind = '${NODE_LABELS.setting}', s.qualified_name = ? DESC, s.name = ? DESC, s.exported DESC, s.path`,
     )
     .all(layer, name, name, name, name) as SymbolRow[];
   return path === undefined ? rows : rows.filter((row) => row.path === path);
@@ -263,20 +266,30 @@ function fileRow(db: Database, layer: string, path: string): { path: string; sum
   return db.query("SELECT path, summary, lane FROM files WHERE layer = ? AND path = ?").get(layer, path) as { path: string; summary: string; lane: string } | null;
 }
 
-/** Where X lives: exact names and paths first, then a full-text match over symbols, files and directory summaries. */
+const isSettingHit = (hit: Hit) => hit.kind === "symbol" && hit.symbolKind === NODE_LABELS.setting;
+
+/** The hits with each settings key moved after every other symbol hit, files and directories kept in place, each group in its order. */
+function settingsAfterCode(hits: readonly Hit[]): Hit[] {
+  const symbols = hits.filter((hit) => hit.kind === "symbol");
+  const reordered = [...symbols.filter((hit) => !isSettingHit(hit)), ...symbols.filter(isSettingHit)];
+  let next = 0;
+  return hits.map((hit) => (hit.kind === "symbol" ? reordered[next++]! : hit));
+}
+
+/** Where X lives: exact names and paths first, then a full-text match over symbols, files and directory summaries; settings keys after code symbols. */
 export function find(db: Database, layer: string, query: string, k = 10, filter: PathFilter | null = null): Hit[] {
   const limit = Math.min(Math.max(k, 1), FIND_MAX);
   // A filter drops hits after ranking, so it ranks more of them to fill the list.
   const ranked = filter === null ? limit * 2 : limit * 8;
   const seen = new Set<string>();
-  const hits: Hit[] = [];
+  const candidates: Hit[] = [];
   const add = (hit: Hit) => {
     const key = hitKey(hit);
-    if (seen.has(key) || hits.length >= limit) return;
+    if (seen.has(key)) return;
     // A directory is in no area; a search narrowed to areas lists files and symbols only.
     if (filter !== null && (hit.kind === "dir" || !filter(hit.path))) return;
     seen.add(key);
-    hits.push(hit);
+    candidates.push(hit);
   };
   const trimmed = query.trim();
   for (const row of symbolsNamed(db, layer, trimmed)) add(symbolHit(row));
@@ -291,6 +304,8 @@ export function find(db: Database, layer: string, query: string, k = 10, filter:
     }
     for (const { hit } of found) add(hit);
   }
+  // Ordered before the cut, so settings never crowd a code symbol out of the list.
+  const hits = settingsAfterCode(candidates).slice(0, limit);
   const areas = areasOf(db, [...new Set(hits.filter((h) => h.kind !== "dir").map((h) => h.path))]);
   return hits.map((hit) => (hit.kind === "dir" ? hit : { ...hit, areas: areas.get(hit.path) ?? [] }));
 }
