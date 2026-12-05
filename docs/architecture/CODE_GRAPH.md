@@ -469,6 +469,15 @@ An area is a logical part of the project, such as login or billing, with a one-l
 
 - **Example.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
 - **The planner judges, tmb stores.** Which functions belong to an area is the planner's call, as naming the areas is. tmb decides no placement by rule: it stores what the planner places, checks it at each index and lists what is not placed yet.
+- **A function or a class is placed by name.** The planner names it as a concept's anchor is named: its path and its qualified name. There is no pattern on names: a pattern is for whole files.
+  - **Example.** Billing places `src/utils.ts` `formatInvoice`. Nothing else in `utils.ts` moves.
+- **A placement stores the path and the qualified name, not a row id**, so it holds across a rebuild, as an anchor does. The placements are kept beside the area's patterns, and an area may have placements and no pattern.
+- **A member follows the symbol around it.** A method with no placement of its own takes its class's, and so on outward to the nearest symbol that is placed.
+- **A placement comes before the file's areas.** A symbol's areas are the areas it is placed in, then its file's. Its main area is the first: a placement, else its file's main area.
+  - **Example.** `utils.ts` is in the area shared by a path pattern. `formatInvoice` is in billing and shared, with billing its main area. `slugify`, which nobody placed, is in shared.
+- **A file is in every area that holds one of its functions.** Its areas by pattern come first and keep their order, so a placement never changes a file's main area when a pattern names the file.
+
+How a write is checked, what the re-check does and what counts as not placed yet are in [Areas: cases](#areas-cases).
 
 Until then an area is a named group of files, as below.
 
@@ -992,6 +1001,19 @@ The cases of [Areas](#areas).
   - **Example 1.** `billing/` holds only billing code. One path pattern places every function in it.
   - **Example 2.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
   - **Example 3.** A test file tests both billing and login. Its billing tests are in billing and tests, its login tests in login and tests. The file is in all three.
+  - **Example 4.** Billing places the class `Invoice`. Its method `Invoice.total` is in billing with it. Login then places `Invoice.sign` by name, so that one method is in login and the rest of the class stays in billing.
+  - **Edge case 1.** Two overloads share one qualified name. A placement names both: the name is the key.
+  - **Edge case 2.** A function is renamed. The placement still names the old one, so the next re-check marks the area broken and the planner places the new name. tmb does not follow a rename.
+
+  | Case, once built | What happens |
+  |---|---|
+  | A placement names a symbol the base branch does not hold | The write is refused, with the name |
+  | An area is written with placements and no pattern | Allowed; an area with neither is refused |
+  | A symbol an area names is gone at a re-check | The area is marked broken, with the name |
+  | A file no pattern matches holds a placed function | The file counts as placed |
+  | Not placed yet | Still a list of files; each area's answer adds how many symbols it places by name |
+  | An area's size moved by more than a quarter | Counted in files, as today; placements are not counted |
+  | A search or a scope stays inside an area | It keeps a function when any of the function's areas matches, and a file when any of the file's does |
 - **A file can be in several areas, and has one main area**, by the order in the chart.
 
 ```mermaid
