@@ -3,7 +3,9 @@
 // a string, a template string or a `+` join of those is replaced by that value, read by the same rule,
 // so a constant inside a constant resolves too. Every other interpolation stays a hole, as before:
 // a `let`, a parameter, a call, an imported name, a name a nearer scope binds again, a const bound to
-// no string, a name bound twice. The edges are read from the stored graph, and on tmb's own repo a
+// no string, a name bound twice. Each statement keeps the line it is written on, a statement a
+// constant breaks is read with its holes while the others keep their constants, and a value past
+// the length cap stays a hole. The edges are read from the stored graph, and on tmb's own repo a
 // scope anchored on code that reads a table lists the file whose schema constant creates it.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
