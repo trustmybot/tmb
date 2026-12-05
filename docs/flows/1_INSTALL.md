@@ -153,6 +153,23 @@ flowchart TD
 
 **An update installs at a session's end or on `tmb update`, whatever is running.**
 
+`tmb update` prints each stage to stderr as it starts, with a byte bar for the download only when stderr is a terminal.
+In the chart, `<channel>` is the program's own channel (stable, rc or dev), `<version>` the newer build and `<program>` the program's name.
+
+```mermaid
+flowchart TD
+    A["Checking the &lt;channel&gt; channel…"] --> B{"Newer build on the channel?"}
+    B -- no --> X1["Already the newest, or channel unreachable"]
+    B -- yes --> C["Downloading &lt;version&gt;: byte bar, streamed to disk"]
+    C --> D{"Verifying…"}
+    D -- bad --> X2["Checksum mismatch: dropped, exits 1"]
+    D -- ok --> E{"Called with --check?"}
+    E -- yes --> X3["Ready, not installed; kept for the next run"]
+    E -- no --> F["Installing…: no second hash"]
+    F --> G["Updated &lt;program&gt; to &lt;version&gt;"]
+    G --> H["The waiting sessions and the old builds"]
+```
+
 - **Example 1.** `tmb update --check` only looks. `TMB_NO_UPDATE=1` turns updates off.
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its open task to close.
 - **Edge case 1.** A tmb run from source never updates itself.
