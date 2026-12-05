@@ -2,6 +2,7 @@
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./knowledge/index.ts";
 export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith, TOO_LARGE } from "./build.ts";
 export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
+export { areasOfSymbols, type Placement, symbolAreaFilter } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
 export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
 export { baseCommit, hasNoCommit, resolveCommit } from "./git-source.ts";

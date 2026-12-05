@@ -1263,6 +1263,7 @@ erDiagram
 
     concepts ||--o{ concept_anchors : "concept_id (CASCADE)"
     areas |o--o{ areas : "parent_id (SET NULL)"
+    areas ||--o{ area_placements : "area_id (CASCADE)"
     layers {
         TEXT layer PK
         TEXT commit_sha "NOT NULL"
@@ -1388,6 +1389,13 @@ erDiagram
         TEXT updated_by "NOT NULL"
         TEXT created_at "NOT NULL"
         TEXT updated_at "NOT NULL"
+    }
+    area_placements {
+        TEXT area_id PK,FK "NOT NULL; → areas.id"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT path "NOT NULL"
+        TEXT qualified_name "NOT NULL"
+        INTEGER present "NOT NULL"
     }
     misses {
         INTEGER id PK
@@ -1576,6 +1584,22 @@ Table constraints:
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
 
+##### `area_placements`
+
+One row per function or class an area places by name ([Areas](#areas)): its path and its exact qualified name, not a row id, so a placement holds across a rebuild. `present` says whether the last re-check found the symbol in the base branch.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `area_id` | TEXT | NOT NULL |  | FK → `areas.id` ON DELETE CASCADE |
+| `ordinal` | INTEGER | NOT NULL |  |  |
+| `path` | TEXT | NOT NULL |  |  |
+| `qualified_name` | TEXT | NOT NULL |  |  |
+| `present` | INTEGER | NOT NULL | `1` |  |
+
+Table constraints:
+
+- PRIMARY KEY `(area_id, ordinal)`
+
 ##### `misses`
 
 | Column | Type | Null | Default | Constraints |
@@ -1593,6 +1617,7 @@ Table constraints:
 |---|---|---|
 | `concept_anchors.concept_id` | `concepts.id` | CASCADE |
 | `areas.parent_id` | `areas.id` | SET NULL |
+| `area_placements.area_id` | `areas.id` | CASCADE |
 
 The graph file opens with `foreign_keys = ON`.
 
