@@ -5,6 +5,8 @@
 //! - A text is split into statements at each `;` outside the `BEGIN ... END` body of code that runs
 //!   in the store (a trigger, a function or a procedure; the body ends at the `END ;` that closes
 //!   its `BEGIN`, as SQLite's sqlite3_complete reads a trigger), by the general dialect's tokenizer.
+//!   Each statement is reported with where its text starts and ends in the text, as offsets in
+//!   UTF-16 code units (a JavaScript string's), without the `;` that ends it.
 //! - Each statement is parsed by the general dialect, then by every other dialect the crate has.
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.

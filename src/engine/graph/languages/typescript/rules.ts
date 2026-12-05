@@ -5,7 +5,7 @@ import type { Node } from 'web-tree-sitter';
 import { type Bound, type CallMark, type Collector, type EdgeType, type ExtractedSymbol, type FunctionParams, type ParamInfo, type SourceFile, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, memberHint, named, normalizedHash, oneLine, signatureOf } from '../kit.ts';
 import { settingName } from '../settings/keys.ts';
-import { type CodeString, SQL_HOLE, sqlInFilledCode, startsLikeStatement } from '../sql/index.ts';
+import { SQL_HOLE, sqlInFilledCode, type StringPiece, startsLikeStatement } from '../sql/index.ts';
 import { GLOBALS } from './globals.ts';
 
 const STRING_PARTS = new Set(['string_fragment', 'escape_sequence']);
@@ -41,42 +41,35 @@ type Fill = (identifier: Node) => string | null;
 
 const HOLES: Fill = () => null;
 
-/**
- * A piece of a string's value and the line of the file, counted from 0, its first character is
- * written on. A constant's value is one piece, on the line of the hole it fills, so a statement
- * written after it keeps its own line however many lines the value spans.
- */
-interface Piece {
-  text: string;
-  row: number;
-}
-
-// A string's value as SQL reads it (CODE_GRAPH.md, "Data sources"), in pieces: each escape as what it
-// stands for, each interpolated value as SQL_HOLE, joined across `+` with any operand that is no string
-// literal as SQL_HOLE. Null when no part is a string literal. An interpolated name, or a name joined by
-// `+`, that `fill` gives a value is that value. Null too when a value would make the text pass
+// A string's value as SQL reads it (CODE_GRAPH.md, "Data sources"), in pieces, each on the line of the
+// file its first character is written on: each escape as what it stands for, each interpolated value as
+// SQL_HOLE, joined across `+` with any operand that is no string literal as SQL_HOLE. Null when no part
+// is a string literal. An interpolated name, or a name joined by `+`, that `fill` gives a value is filled
+// with that value, one piece on the line of its hole, so a statement written after it keeps its own line
+// however many lines the value spans. Null too when a value would make the filled text pass
 // CONSTANT_LENGTH_MAX: such a text is not built.
-function stringPieces(node: Node, fill: Fill): Piece[] | null {
-  const pieces: Piece[] = [];
+function stringPieces(node: Node, fill: Fill): StringPiece[] | null {
+  const pieces: StringPiece[] = [];
   let length = 0;
   let tooLong = false;
-  const push = (text: string, row: number): void => {
-    if (text === '') return;
-    pieces.push({ text, row });
-    length += text.length;
+  const push = (written: string, filled: string, row: number): void => {
+    if (written === '') return;
+    pieces.push({ written, filled, row });
+    length += filled.length;
   };
+  const literal = (text: string, row: number): void => push(text, text, row);
   const filled = (operand: Node | null | undefined, at: Node): boolean => {
     const value = operand?.type === 'identifier' && !tooLong ? fill(operand) : null;
     tooLong ||= value !== null && length + value.length > CONSTANT_LENGTH_MAX;
-    push(value !== null && !tooLong ? value : SQL_HOLE, at.startPosition.row);
+    push(SQL_HOLE, value !== null && !tooLong ? value : SQL_HOLE, at.startPosition.row);
     return value !== null;
   };
   const walk = (n: Node): boolean => {
     if (n.type === 'string' || n.type === 'template_string') {
       for (const c of named(n)) {
-        if (c.type === 'escape_sequence') push(unescaped(c.text), c.startPosition.row);
+        if (c.type === 'escape_sequence') literal(unescaped(c.text), c.startPosition.row);
         else if (c.type === 'template_substitution') filled(c.namedChildren[0], c);
-        else c.text.split(/(?<=\n)/).forEach((line, i) => push(line, c.startPosition.row + i));
+        else c.text.split(/(?<=\n)/).forEach((line, i) => literal(line, c.startPosition.row + i));
       }
       return true;
     }
@@ -99,20 +92,7 @@ function stringPieces(node: Node, fill: Fill): Piece[] | null {
 
 /** A string's value as SQL reads it, with each interpolated value as SQL_HOLE ({@link stringPieces}). */
 function stringValue(node: Node): string | null {
-  return stringPieces(node, HOLES)?.map((p) => p.text).join('') ?? null;
-}
-
-/** A string's value as handed to SQL, with the file line, counted from 1, each line of the value starts on. */
-function codeString(pieces: readonly Piece[]): CodeString {
-  const starts: number[] = [];
-  let lineStarts = true;
-  for (const { text, row } of pieces) {
-    if (lineStarts) starts.push(row);
-    lineStarts = text.endsWith('\n');
-    const inside = text.split('\n').length - 1 - (lineStarts ? 1 : 0);
-    for (let k = 0; k < inside; k++) starts.push(row);
-  }
-  return { text: pieces.map((p) => p.text).join(''), lineOf: (line) => (starts[Math.min(line, starts.length) - 1] ?? 0) + 1 };
+  return stringPieces(node, HOLES)?.map((p) => p.written).join('') ?? null;
 }
 
 /**
@@ -138,7 +118,7 @@ function constantValues(constantOf: ConstantOf): Fill {
       return value.text;
     });
     building.delete(node.id);
-    const text = pieces?.map((p) => p.text).join('') ?? null;
+    const text = pieces?.map((p) => p.filled).join('') ?? null;
     const value = text !== null && text.length <= CONSTANT_LENGTH_MAX ? { text, depth } : null;
     values.set(node.id, value);
     return value;
@@ -1451,11 +1431,9 @@ export function extractTs(file: SourceFile, out: Collector): void {
       // SQL in a string, read whole across the `+` that joins it. A `+` of no string literal is one
       // hole as written. The constants are filled in only when the string starts like a statement or
       // with a hole a constant may fill; a string they would make too long is read with its holes.
-      const holed = codeString(stringPieces(node, HOLES) ?? [{ text: SQL_HOLE, row: node.startPosition.row }]);
-      if (startsLikeStatement(holed.text) || holed.text.trimStart().startsWith(SQL_HOLE)) {
-        const filled = stringPieces(node, constants);
-        sqlInFilledCode(filled === null ? holed : codeString(filled), holed, scope, out);
-      }
+      const holed = stringPieces(node, HOLES) ?? [{ written: SQL_HOLE, filled: SQL_HOLE, row: node.startPosition.row }];
+      const written = holed.map((p) => p.written).join('');
+      if (startsLikeStatement(written) || written.trimStart().startsWith(SQL_HOLE)) sqlInFilledCode(stringPieces(node, constants) ?? holed, scope, out);
     }
     if (FUNCTION_NODES.has(t)) around.set(node.id, { scope, cls, container, owner });
     // A decorator runs when the thing it decorates is defined, so its call belongs to what

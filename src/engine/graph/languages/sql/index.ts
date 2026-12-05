@@ -109,59 +109,79 @@ export function sqlInCode(text: string, owner: number, first: number, last: numb
   for (const statement of readSql(text, SQL_HOLE)) if (statement.read) addStatement(out, owner, statement, lineOf, SQL_LANGUAGE);
 }
 
-/** A string of code as SQL reads it: its value, and the line of the file each line of the value starts on. */
-export interface CodeString {
-  text: string;
-  lineOf: (line: number) => number;
+/**
+ * A piece of a string of code: its text as written, SQL_HOLE for an interpolation, the text a
+ * language fills in for it (the same for a literal, a constant's value for a hole it proves one),
+ * and the line of the file, counted from 0, its first character is on. A literal piece is at most
+ * one line of the string.
+ */
+export interface StringPiece {
+  written: string;
+  filled: string;
+  row: number;
+}
+
+/** A string's text from one side of its pieces, and the line of the file each of its lines starts on. */
+function codeString(pieces: readonly StringPiece[], side: 'written' | 'filled'): { text: string; lineOf: (line: number) => number } {
+  const starts: number[] = [];
+  let lineStarts = true;
+  for (const piece of pieces) {
+    const text = piece[side];
+    if (text === '') continue;
+    if (lineStarts) starts.push(piece.row);
+    lineStarts = text.endsWith('\n');
+    const inside = text.split('\n').length - 1 - (lineStarts ? 1 : 0);
+    for (let k = 0; k < inside; k++) starts.push(piece.row);
+  }
+  return { text: pieces.map((p) => p[side]).join(''), lineOf: (line) => (starts[Math.min(line, starts.length) - 1] ?? 0) + 1 };
+}
+
+/**
+ * The pieces of one statement of the written text, `from` to `to`: a piece wholly inside it as it
+ * is, with what fills it, and the part inside it of a piece it cuts. The parser cuts only between
+ * tokens, and a hole is one, so a piece it cuts is a literal.
+ */
+function statementPieces(pieces: readonly StringPiece[], from: number, to: number): StringPiece[] {
+  const own: StringPiece[] = [];
+  let end = 0;
+  for (const piece of pieces) {
+    const start = end;
+    end += piece.written.length;
+    if (end <= from || start >= to) continue;
+    if (start >= from && end <= to) own.push(piece);
+    else {
+      const part = piece.written.slice(Math.max(0, from - start), to - start);
+      own.push({ written: part, filled: part, row: piece.row });
+    }
+  }
+  return own;
 }
 
 /** Whether a statement was read and gives an edge or a node. */
 const gives = (statement: SqlStatement): boolean => statement.read && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
 
 /**
- * Where each statement is in the file: its first line, then its order among the statements that
- * start on that line, so two statements are apart even on one line.
- */
-function placed(statements: readonly SqlStatement[], lineOf: (line: number) => number): [number, number][] {
-  let line = 0;
-  let order = 0;
-  return statements.map((s) => {
-    const at = lineOf(s.line);
-    order = at === line ? order + 1 : 0;
-    line = at;
-    return [at, order];
-  });
-}
-
-const atOrBefore = (a: readonly [number, number], b: readonly [number, number]): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
-
-/**
  * The tables of a string of code whose constants a language filled in, with edges from `owner`, as
- * sqlInCode reads one: `filled` is the string with its constants' values, `holed` the same string
- * with every interpolation SQL_HOLE, each with the file lines its value's lines start on. Each
- * statement of `filled` that gives an edge or a node gives it. A statement of the string as written,
- * one of `holed`, to which no such statement belongs is read from `holed`, as before its constants
- * were read, so a constant that breaks one statement costs no other its edges. A statement of
- * `filled` belongs to the last statement of `holed` placed at or before it, so the statements a hole
- * holds belong to the statement the hole is written in.
+ * sqlInCode reads one. The string as written is cut into its statements where the parser says each
+ * starts and ends, and each is filled in with its constants and read on its own: the statements its
+ * filled-in text gives, however many a hole's value holds, belong to it and give their edges and
+ * nodes. One whose filled-in text gives none is read with its holes, as before its constants were
+ * read, so a constant that breaks one statement costs no other its edges. Each side is read only
+ * when its whole text starts like a statement.
  */
-export function sqlInFilledCode(filled: CodeString, holed: CodeString, owner: number, out: Collector): void {
-  const statementsOf = (s: CodeString): SqlStatement[] => (startsLikeStatement(s.text) ? readSql(s.text, SQL_HOLE) : []);
-  const read = statementsOf(filled);
-  const written = holed.text === filled.text ? read : statementsOf(holed);
-  const writtenAt = placed(written, holed.lineOf);
-  const kept = new Set<number>();
-  let w = 0;
-  for (const [i, at] of placed(read, filled.lineOf).entries()) {
-    const statement = read[i]!;
-    if (!gives(statement)) continue;
-    addStatement(out, owner, statement, filled.lineOf, SQL_LANGUAGE);
-    while (w + 1 < writtenAt.length && atOrBefore(writtenAt[w + 1]!, at)) w++;
-    kept.add(w);
+export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, out: Collector): void {
+  const written = codeString(pieces, 'written');
+  const writtenReadable = startsLikeStatement(written.text);
+  const filledReadable = startsLikeStatement(pieces.map((p) => p.filled).join(''));
+  for (const statement of readSql(written.text, SQL_HOLE)) {
+    const own = statementPieces(pieces, statement.from, statement.to);
+    const filled = codeString(own, 'filled');
+    const unchanged = filled.text === codeString(own, 'written').text;
+    const read = !filledReadable ? [] : unchanged ? [statement] : readSql(filled.text, SQL_HOLE);
+    const given = read.filter(gives);
+    for (const s of given) addStatement(out, owner, s, unchanged ? written.lineOf : filled.lineOf, SQL_LANGUAGE);
+    if (given.length === 0 && writtenReadable && statement.read) addStatement(out, owner, statement, written.lineOf, SQL_LANGUAGE);
   }
-  written.forEach((statement, i) => {
-    if (statement.read && !kept.has(i)) addStatement(out, owner, statement, holed.lineOf, SQL_LANGUAGE);
-  });
 }
 
 export const sql: LanguageModule = {
