@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 import { type KeptBuild, keptBuilds } from "./builds.ts";
-import { assetName, CHECK_INTERVAL_MS, compareVersions, DOWNLOAD_TIMEOUT_MS, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
+import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, openProjectStore, type Program, projectHasOpenTask, runningProgramOf } from "../../engine/index.ts";
@@ -182,24 +182,18 @@ export class Updater {
   private async download(release: Release, signal?: AbortSignal, onProgress?: OnUpdateProgress): Promise<void> {
     const asset = assetName();
     const sums = await fetchText(`${release.base}/SHA256SUMS`, signal);
-    const expected = sums
-      .split("\n")
-      .map((line) => line.trim().split(/\s+/))
-      .find((parts) => parts[1]?.replace(/^\*/, "") === asset)?.[0]
-      ?.toLowerCase();
+    // The raw build's line is the trust anchor, also for the decompressed .gz copy.
+    const expected = checksumOf(sums, asset);
     if (!expected) throw new Error(`no checksum for ${asset} in ${release.base}/SHA256SUMS`);
-    const response = await fetch(`${release.base}/${asset}`, {
-      headers: { "user-agent": "tmb-updater" },
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    });
-    if (!response.ok || !response.body) throw new Error(`${release.base}/${asset} answered ${response.status}`);
+    const { response, gzip } = await fetchBuild(release.base, asset, checksumOf(sums, `${asset}.gz`) !== null, signal);
+    // With the .gz copy, the bar counts its compressed bytes against its own length.
     const length = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     const totalBytes = Number.isInteger(length) && length >= 0 ? length : null;
     onProgress?.({ stage: "downloading", version: release.version, totalBytes });
     mkdirSync(this.options.stateDir, { recursive: true });
     // Streamed under a name of this process's own and renamed, so a cut-short write is never taken for the build.
     const part = this.file(`${asset}.${process.pid}.part`);
-    const actual = await streamToFile(response.body, part, (receivedBytes) => onProgress?.({ stage: "bytes", receivedBytes, totalBytes }));
+    const actual = await streamToFile(response.body, part, (receivedBytes) => onProgress?.({ stage: "bytes", receivedBytes, totalBytes }), { gunzip: gzip });
     onProgress?.({ stage: "verifying" });
     if (actual !== expected) {
       rmSync(part, { force: true });
