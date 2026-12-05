@@ -273,7 +273,9 @@ describe("a build: whose copy built the layer", () => {
     await build();
     const db = openGraphDb(project, null);
     try {
-      expect(baseLanguages(db)).toEqual(["rust"]);
+      // Cargo.toml is read for its keys; as a settings format, it has no row of `tmb tools`.
+      expect(baseLanguages(db)).toEqual(["rust", "toml"]);
+      expect(toolRows(baseLanguages(db), places()).map((row) => row.language)).toEqual(["rust"]);
     } finally {
       db.close();
     }

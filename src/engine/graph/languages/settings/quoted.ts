@@ -20,8 +20,8 @@ const SINGLE_ESCAPES: Readonly<Record<string, string>> = {
   '\\': '\\',
   N: '\x85',
   _: '\xa0',
-  L: ' ',
-  P: ' ',
+  L: '\u2028',
+  P: '\u2029',
 };
 
 const HEX_DIGITS: Readonly<Record<string, number>> = { x: 2, u: 4, U: 8 };
