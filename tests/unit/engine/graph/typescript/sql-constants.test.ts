@@ -16,6 +16,7 @@ import { buildLayer } from "../../../../../src/engine/graph/build.ts";
 import { BASE_LAYER, openGraphDb } from "../../../../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../../../../src/engine/graph/git-source.ts";
 import { CREATING_WRITE } from "../../../../../src/engine/graph/languages/contract.ts";
+import { SQL_HOLE } from "../../../../../src/engine/graph/languages/sql/index.ts";
 import { CONSTANT_LENGTH_MAX } from "../../../../../src/engine/graph/languages/typescript/rules.ts";
 import { scope } from "../../../../../src/engine/graph/lookups.ts";
 import { REPO_ROOT } from "../../../../lib/paths.ts";
@@ -226,6 +227,18 @@ const MORE_FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A procedure whose name is a constant.
+  "src/named-routine.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const NAME = 'np';",
+    "export function namedRoutine() {",
+    "  return db.exec(`CREATE PROCEDURE ${NAME} AS",
+    "  DELETE FROM n1;",
+    "GO",
+    "`);",
+    "}",
+    "",
+  ].join("\n"),
   // An Oracle trigger ended by a `/` line, a constant in its body.
   "src/oracle-trigger.ts": [
     "declare const db: { exec(s: string): unknown };",
@@ -402,9 +415,14 @@ describe("a string with constants loses no edge it gave with holes", () => {
     [{ named: withConstants }, { named: withHoles }] = await Promise.all([dataEdgesOf(LISTED), dataEdgesOf(withoutConstants(LISTED))]);
   });
 
-  test.each(Object.keys(LISTED))("%s: every edge to a named table it gives with holes it gives with its constants, same source, kind and table", (file) => {
-    const ofFile = (edges: string[]) => edges.filter((e) => e.startsWith(`${file} `));
+  // A routine named by a hole names no source: its constant gives it its name.
+  test.each(Object.keys(LISTED))("%s: every edge from a named source to a named table it gives with holes it gives with its constants, same source, kind and table", (file) => {
+    const ofFile = (edges: string[]) => edges.filter((e) => e.startsWith(`${file} `) && !e.split(" ")[1]?.includes(SQL_HOLE));
     expect(ofFile(withHoles).filter((e) => !withConstants.includes(e))).toEqual([]);
+  });
+
+  test("a routine named by a constant gives its edges by that name alone, none by its hole", () => {
+    expect(withConstants.filter((e) => e.startsWith("src/named-routine.ts "))).toEqual(["src/named-routine.ts np writes_data n1"]);
   });
 
   test("the list holds at least ten strings that give an edge with holes", () => {

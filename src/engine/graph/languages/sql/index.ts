@@ -207,7 +207,8 @@ export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, o
     }
     if (holed === undefined) continue;
     const refs = lacking(given.flatMap((s) => s.refs ?? []), holed.refs ?? []);
-    const routines = unmatched.map((h) => ({ ...h, refs: lacking([], h.refs) }));
+    // A routine whose name holds a hole names none: the filled-in reading gives it by its name.
+    const routines = unmatched.filter((h) => !h.name.toLowerCase().includes(SQL_HOLE)).map((h) => ({ ...h, refs: lacking([], h.refs) }));
     addStatement(out, owner, { ...holed, refs, routines }, written.lineOf, SQL_LANGUAGE);
   }
 }
