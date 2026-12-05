@@ -91,7 +91,7 @@ describe("macroFunctions", () => {
 
   test("when the parser read the call as one function over the same lines, it is renamed once and the other functions are added: none doubled", () => {
     const { made } = macroFunctions("src/unix/signal.c", [generatorMacro("RB_GENERATE_STATIC", 57, 59)], [{ index: 2, name: "RB_GENERATE_STATIC", start: 58, end: 60 }]);
-    expect(made[0]).toEqual({ node: 2, name: GENERATED[0], kind: "function" });
+    expect(made[0]).toEqual({ node: 2, name: GENERATED[0]!, kind: "function" });
     expect(made.slice(1).map((m) => ("path" in m ? m.name : null))).toEqual(GENERATED.slice(1));
   });
 
