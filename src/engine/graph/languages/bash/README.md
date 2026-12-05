@@ -16,7 +16,17 @@ The code graph's rules for the files GitHub Linguist's list and rules call Shell
   - a `source` of one.
 - SQL held in a command's strings resolves to the tables it reads or writes, through the [SQL module](../sql/index.ts).
 
-tree-sitter-bash 0.25 takes only `{ }`, `( )`, `[[ ]]`, `(( ))` and `if` as a function's body. A file with a `for`, `select`, `while`, `until` or `case` body is parsed again with each such function's head left out, so the body reads as the command it is ([repair.ts](repair.ts)).
+## Bodies tree-sitter cannot read
+
+Where tree-sitter-bash 0.25 misreads valid bash, the definition lands in an error node. Two known gaps are repaired, so the body parses: the file is parsed again with a stretch of its text left out of what tree-sitter reads, every other token at its own line and column ([repair.ts](repair.ts)). The repaired tree is kept only when it has no more errors than the first.
+
+- The grammar takes only `{ }`, `( )`, `[[ ]]`, `(( ))` and `if` as a function's body. With a `for`, `select`, `while`, `until` or `case` body, the function's head is left out, so the body reads as the command it is.
+- In a case pattern, a glob and then a quoted part holding a blank, such as `--name=*' '*)`, is lexed so the quotes after it pair wrongly, and the rest of the file can read as strings. The blanks inside that quoted part are left out.
+
+A body that still does not parse, such as one with `[ 1 $op 2 ]`, a `[` command with two operands that the grammar reads as a test expression, gives a function node from its head alone. A head is `name ( )`, `function name` or `function name ( )`, read from tree-sitter's own tokens at the start of a command inside an error node; definition text in a string, a here-document or a comment is a token of its own and is none. Its node is held by the file, as every function is, and:
+
+- it starts at its head and ends on the line before the next function definition in the file, parsed or not, or at the end of the outermost error node holding the head, whichever comes first;
+- the calls, sources and runs inside the error on its lines are its own, but tree-sitter may have read the unparsed body wrongly, so edges inside it may be missing, and code after the body's real end, up to the node's end, is counted as its.
 
 ## Second parser
 

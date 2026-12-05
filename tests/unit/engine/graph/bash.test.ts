@@ -103,6 +103,75 @@ const COMPOUND = lines(
   "tail_call", //                                             15
 );
 
+// A for loop with no in list, its do on the next line: tree-sitter-bash 0.25 reads it.
+const FOR_NO_LIST = lines(
+  "Function1 () {", //                                        1
+  "for Var", //                                               2
+  "do", //                                                    3
+  '    echo "$Var"', //                                       4
+  "done", //                                                  5
+  "}", //                                                     6
+);
+
+// A [ command with two operands and no operator, which the grammar reads as a test expression it cannot
+// parse: each function here is made from its head alone and ends on the line before the next head, or at
+// the end of the error.
+const TEST_OPERANDS = lines(
+  "# Compares each argument.", //                             1
+  "compare_each () {", //                                     2
+  "for word", //                                              3
+  "do", //                                                    4
+  "    [ 1 $word 2 ] && each_call", //                        5
+  "done", //                                                  6
+  "}", //                                                     7
+  "", //                                                      8
+  "function compare_twice {", //                              9
+  "    [ 2 $1 1 ] && twice_call", //                          10
+  "}", //                                                     11
+  "compare_each 3 -lt", //                                    12
+);
+
+// A case pattern with a glob and then a quoted part holding a blank: the grammar's scanner pairs the quotes
+// after it wrongly, so the repair leaves the blank out and the body parses.
+const CASE_PATTERN = lines(
+  "take_flag() {", //                                         1
+  '  case "$1" in', //                                        2
+  "    --name=*' '*) flag_call ;;", //                        3
+  "    '--mode '*) shift ;;", //                              4
+  "  esac", //                                                5
+  "  echo 'done with flags'", //                              6
+  "}", //                                                     7
+  "after_flag() {", //                                        8
+  "  echo 'after'", //                                        9
+  "  after_call", //                                          10
+  "}", //                                                     11
+);
+
+// Definition text beside bodies the grammar cannot read, and a name an unparsed head defines again, after a
+// blank first line, where tree-sitter's root node starts later than the file.
+const NEAR_TEXT = lines(
+  "", //                                                      1
+  "noisy() {", //                                             2
+  "  [ a b ]", //                                             3
+  "  # comment_head() { :; }", //                             4
+  "  echo 'single_head() { :; }'", //                         5
+  '  echo "double_head() { :; }"', //                         6
+  "  cat <<EOT", //                                           7
+  "heredoc_head() { :; }", //                                 8
+  "function heredoc_keyword { :; }", //                       9
+  "EOT", //                                                   10
+  "  echo function word_head", //                             11
+  "}", //                                                     12
+  "function keyword_parens() {", //                           13
+  "  [ x y ]", //                                             14
+  "}", //                                                     15
+  "noisy() {", //                                             16
+  "  [ c d ]", //                                             17
+  "}", //                                                     18
+);
+
+const UNREAD = { "bin/for.sh": FOR_NO_LIST, "bin/operands.sh": TEST_OPERANDS, "bin/pattern.sh": CASE_PATTERN, "bin/near.sh": NEAR_TEXT };
+
 const FILES = { "bin/forms.sh": FORMS, "bin/not.bash": NOT_DEFINITIONS, "bin/compound.sh": COMPOUND };
 
 async function built(files: Record<string, string>): Promise<Database> {
@@ -237,6 +306,54 @@ describe("bash functions", () => {
     try {
       expect(functions(db, "bin/not.bash")).toEqual([fn("twice", 11)]);
       expect(edges(db, "bin/not.bash", "calls")).toEqual(["twice -> first_call", "twice -> second_call"]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("bash functions whose body tree-sitter cannot read", () => {
+  test("a for loop with no in list, its do on the next line, is one function node held by the file", async () => {
+    const db = await built(UNREAD);
+    try {
+      expect(functions(db, "bin/for.sh")).toEqual([fn("Function1", 1, 6)]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a function whose body still does not parse is made from its head, held by the file, with the doc above it", async () => {
+    const db = await built(UNREAD);
+    try {
+      // compare_each ends on the line before the next head; compare_twice at the end of the error, the file's last line.
+      expect(functions(db, "bin/operands.sh")).toEqual([fn("compare_each", 2, 8), fn("compare_twice", 9, 12)]);
+      const doc = db.query("SELECT doc FROM symbols WHERE layer = 'a' AND path = 'bin/operands.sh' AND qualified_name = 'compare_each'").get() as { doc: string };
+      expect(doc.doc).toBe("Compares each argument.");
+      // The head's own name is no call; the calls written in each unparsed body are that function's.
+      const calls = edges(db, "bin/operands.sh", "calls");
+      expect(calls).not.toContain("<file> -> compare_each");
+      expect(calls).toContain("compare_each -> each_call");
+      expect(calls).toContain("compare_twice -> twice_call");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a case pattern with a glob and a quoted blank is repaired, so both functions parse with their own lines and calls", async () => {
+    const db = await built(UNREAD);
+    try {
+      expect(functions(db, "bin/pattern.sh")).toEqual([fn("take_flag", 1, 7), fn("after_flag", 8, 11)]);
+      expect(edges(db, "bin/pattern.sh", "calls")).toEqual(["after_flag -> after_call", "take_flag -> flag_call"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("definition text in a comment, a string, a here-document or a command's words beside an unparsed body gives no function", async () => {
+    const db = await built(UNREAD);
+    try {
+      // noisy is defined twice: one node, at its first definition.
+      expect(functions(db, "bin/near.sh")).toEqual([fn("noisy", 2, 12), fn("keyword_parens", 13, 15)]);
     } finally {
       db.close();
     }
