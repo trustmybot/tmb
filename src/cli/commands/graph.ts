@@ -233,6 +233,8 @@ export function formatCard(card: IssuedCard): string {
     if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
     if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
     lines.push(...mayLines("may be called by", card.mayCallers, card.more.mayCallers, "caller"), ...mayLines("may call", card.mayCallees, card.more.mayCallees, "callee"));
+    // A settings file's card lists the readers of its keys; any other file or symbol has none.
+    if (card.settingReaders.length > 0) lines.push(...settingReaderLines(card.settingReaders, card.more.settingReaders));
   }
   lines.push(...tableReaderLines(card.tableReaders, card.more.tableReaders), ...settingReadLines(card.settingsRead, card.more.settingsRead));
   if (card.calls.resolved + card.calls.external + card.calls.unresolved > 0) lines.push(`  ${callCountsText(card.calls)}`);

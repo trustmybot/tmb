@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatCard } from "../../../../src/cli/commands/graph.ts";
+import { CodeGraphView } from "../../../../src/dashboard/graph/index.ts";
 import { CARD_LIST_MAX, lookupSymbol, type SymbolCard } from "../../../../src/engine/graph/lookups.ts";
 import { graphSymbol } from "../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
@@ -42,6 +43,8 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A read at the file's top is the file's own.
+  "src/boot.ts": ['import app from "../config/app.json";', "console.log(app.version);", ""].join("\n"),
   // More keys read by one symbol than a card lists.
   "config/wide.json": `{\n${Array.from({ length: OVER }, (_, i) => `  "k${pad(i)}": ${i}`).join(",\n")}\n}\n`,
   "src/wide.ts": ['import wide from "../config/wide.json";', "export function readAll(): number[] {", "  return [", ...Array.from({ length: OVER }, (_, i) => `    wide.k${pad(i)},`), "  ];", "}", ""].join("\n"),
@@ -190,5 +193,90 @@ describe("where the card is shown", () => {
     expect(setting.cards[0]!.settingReaders.map(readerText)).toEqual(["readServer src/server.ts:9 server", "readHost src/server.ts:6 server.host", "readPort src/server.ts:3 server.port"]);
     expect(OPERATIONS.code_graph_symbol.description).toContain("settingsRead");
     expect(OPERATIONS.code_graph_symbol.description).toContain("settingReaders");
+  });
+});
+
+describe("a read of a key is no call", () => {
+  test("a symbol's card lists a key it reads in settingsRead only: not among its callees, and not in its call counts", async () => {
+    const card = await cardOf("readHost");
+    expect(card.settingsRead.map(readText)).toEqual(["server.host config/app.json:5 @ 6"]);
+    expect(card.callees.map((c) => c.edge)).not.toContain("reads_config");
+    expect(card.callees.map((c) => c.name)).not.toContain("server.host");
+    expect(card.more.callees).toBe(0);
+    const written = card.callees.filter((c) => c.state !== null).reduce((n, c) => n + c.lines.length, 0);
+    expect(card.calls.resolved + card.calls.external + card.calls.unresolved).toBe(written);
+    const reader = await cardOf("readPort");
+    expect(reader.callees).toEqual([]);
+    expect(reader.calls).toEqual({ resolved: 0, external: 0, unresolved: 0 });
+  });
+
+  test("a file's card lists a read at its top in settingsRead only, not among its callees", async () => {
+    const card = await cardOf("src/boot.ts");
+    expect(card.settingsRead.map(readText)).toEqual(["version config/app.json:2 @ 2"]);
+    expect(card.callees.map((c) => c.edge)).not.toContain("reads_config");
+    expect(card.callees.map((c) => c.name)).not.toContain("version");
+  });
+
+  test("the tmb graph command prints a key a symbol reads only under the settings section", async () => {
+    const text = formatCard(await cardOf("readPort"));
+    expect(text).not.toContain("calls:");
+    expect(text).not.toContain("calls written");
+    expect(text.split("server.port")).toHaveLength(2);
+    expect(text).toContain("  settings it reads:\n    server.port  config/app.json:6  read at 3");
+  });
+
+  test("the dashboard's function view draws no read of a key as a call", async () => {
+    const view = await openView(project, store);
+    try {
+      const { id } = view.db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = 'readServer'").get(view.layer) as { id: number };
+      const fn = new CodeGraphView(view.db, view.layer).functionView(id)!;
+      expect(fn.callees).toEqual([]);
+      expect(fn.card.settingsRead.map(readText)).toEqual(["server config/app.json:4 @ 9"]);
+    } finally {
+      view.db.close();
+    }
+  });
+});
+
+describe("a settings file's card lists the readers of its keys", () => {
+  test("every key's readers, each with the key it reads, and no callers or callees from the reads", async () => {
+    const card = await cardOf("config/app.json");
+    expect(card.settingReaders.map(readerText)).toEqual([
+      "readServer src/server.ts:9 server",
+      "readHost src/server.ts:6 server.host",
+      "readPort src/server.ts:3 server.port",
+      "src/boot.ts src/boot.ts:2 version",
+      "appVersion src/server.ts:12 version",
+    ]);
+    expect(card.more.settingReaders).toBe(0);
+    expect(card.callers).toEqual([]);
+    expect(card.callees).toEqual([]);
+    expect(card.mayCallers).toEqual([]);
+    expect(card.mayCallees).toEqual([]);
+    expect(card.calls).toEqual({ resolved: 0, external: 0, unresolved: 0 });
+  });
+
+  test("a setting's card has no callers or callees from the reads of it", async () => {
+    const card = await cardOf("server.port");
+    expect(card.callers).toEqual([]);
+    expect(card.callees).toEqual([]);
+    expect(card.mayCallers).toEqual([]);
+    expect(card.mayCallees).toEqual([]);
+  });
+
+  test(`more readers than ${CARD_LIST_MAX}: the list is cut at the limit, in order, and the card says how many more`, async () => {
+    const card = await cardOf("config/many.json");
+    expect(card.settingReaders).toHaveLength(CARD_LIST_MAX);
+    expect(card.settingReaders[0]!.qualifiedName).toBe("readShared00");
+    expect(card.settingReaders.every((r) => r.key === "shared")).toBe(true);
+    expect(card.more.settingReaders).toBe(OVER - CARD_LIST_MAX);
+  });
+
+  test("a code file's card lists no setting readers, and the tmb graph command prints a settings file's readers", async () => {
+    expect((await cardOf("src/server.ts")).settingReaders).toEqual([]);
+    const text = formatCard(await cardOf("config/app.json"));
+    expect(text).toContain("  read by:\n    readServer  src/server.ts:9  key server");
+    expect(text).not.toContain("calls:");
+    expect(formatCard(await cardOf("src/server.ts"))).not.toContain("read by");
   });
 });

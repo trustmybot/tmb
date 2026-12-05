@@ -3,13 +3,13 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, languageCounts, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
+import { areasOf, CALL_EDGES, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, languageCounts, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
 import type { FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
 /** The edges drawn between folders and files: proven calls and proven imports. */
-const CALL_KINDS = ["calls", "instantiates", "runs", "sources"];
+const CALL_KINDS = CALL_EDGES;
 const EDGE_KINDS = [...CALL_KINDS, "imports"];
 export const SEARCH_MAX = 30;
 

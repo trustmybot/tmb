@@ -16,7 +16,13 @@ export const CARD_LIST_MAX = 50;
 export const ROW_LINES_MAX = 10;
 const SYMBOL_MATCHES_MAX = 10;
 const MIN_AND_HITS = 3;
-const CALL_EDGES = ["calls", "instantiates", "runs", "sources"];
+/** The edge kinds that are calls: a symbol's callers, its call edges drawn, and the references that reach its tests. */
+export const CALL_EDGES: readonly string[] = ["calls", "instantiates", "runs", "sources"];
+/**
+ * The edge of a read of a settings key (CODE_GRAPH.md, "Settings keys"): no call and no reference a
+ * card lists among callers or callees; only `settingsRead` and `settingReaders` show it.
+ */
+const SETTING_READ_EDGE = "reads_config";
 
 export type FileNode = { path: string; lane: string; summary: string; lang: string | null; symbols: number };
 export type DirNode = { path: string; summary: string; fileCount: number; files?: FileNode[] };
@@ -76,7 +82,7 @@ export type SymbolCard = {
   callers: RefRow[];
   /** Proven imports of it, or of its file when it is a file, one row per importer. */
   importers: RefRow[];
-  /** What it references, one row each, resolved to its definition only on proof. */
+  /** What it references, one row each, resolved to its definition only on proof; a read of a settings key is in `settingsRead` instead. */
   callees: CalleeRow[];
   /** Symbols with a may edge into it (into a symbol of it, for a file), apart from `callers` and never counted in them. */
   mayCallers: MayEdgeRow[];
@@ -92,7 +98,10 @@ export type SymbolCard = {
    * reads and those of the unnamed functions inside it; a file's, every read made in it.
    */
   settingsRead: SettingReadRow[];
-  /** For a setting: the symbols that read it or a key below it, one row per reader and key read; empty for any other node. */
+  /**
+   * For a setting: the symbols that read it or a key below it; for a settings file: the readers of every
+   * key in it. One row per reader and key read; empty for any other node.
+   */
   settingReaders: SettingReaderRow[];
   /** How many distinct rows of each list were left out past the cap. */
   more: { callers: number; importers: number; callees: number; mayCallers: number; mayCallees: number; tableReaders: number; settingsRead: number; settingReaders: number };
@@ -405,7 +414,7 @@ function settingReadsOf(db: Database, layer: string, ids: readonly number[]): Se
   return db
     .query(
       `SELECT d.id, d.qualified_name AS name, d.path, d.start_line AS key_line, e.line FROM edges e JOIN symbols src ON src.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.kind = 'reads_config' AND COALESCE(src.named_id, src.id) IN (${placeholders(ids)})
+        WHERE e.layer = ? AND e.kind = '${SETTING_READ_EDGE}' AND COALESCE(src.named_id, src.id) IN (${placeholders(ids)})
         ORDER BY d.path, d.qualified_name, e.line`,
     )
     .all(layer, ...ids) as SettingReadRef[];
@@ -427,7 +436,7 @@ function settingReadersOf(db: Database, layer: string, id: number): SettingReade
     .query(
       `WITH RECURSIVE held(id) AS (SELECT ? UNION SELECT k.id FROM symbols k JOIN held h ON k.parent_id = h.id WHERE k.layer = ? AND k.kind = '${NODE_LABELS.setting}')
        SELECT s.id, s.qualified_name, s.kind, s.path, e.line, d.id AS key_id, d.qualified_name AS key FROM edges e ${NAMED_SOURCE} JOIN symbols d ON d.id = e.dst_id
-        WHERE e.layer = ? AND e.kind = 'reads_config' AND e.dst_id IN (SELECT id FROM held)
+        WHERE e.layer = ? AND e.kind = '${SETTING_READ_EDGE}' AND e.dst_id IN (SELECT id FROM held)
         ORDER BY d.qualified_name, s.path, s.qualified_name, e.line`,
     )
     .all(id, layer, layer) as SettingReaderRef[];
@@ -458,7 +467,7 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
     .query(
       `SELECT e.dst_name, e.kind, e.line, e.resolution, e.call_state, e.dst_id, d.qualified_name AS target_name, d.path AS target_path
          FROM edges e LEFT JOIN symbols d ON d.id = e.dst_id
-        WHERE e.src_id = ? OR e.src_id IN (SELECT id FROM symbols WHERE named_id = ?) ORDER BY e.line`,
+        WHERE (e.src_id = ? OR e.src_id IN (SELECT id FROM symbols WHERE named_id = ?)) AND e.kind <> '${SETTING_READ_EDGE}' ORDER BY e.line`,
     )
     .all(row.id, row.id) as { dst_name: string; kind: string; line: number | null; resolution: string; call_state: CallState | null; dst_id: number | null; target_name: string | null; target_path: string | null }[];
   const callees = grouped(
@@ -483,7 +492,8 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   const tableReaderList = tableReaderRows(tableReadsOf(db, layer, row.id));
   // Settings read and their readers are reached through a key, not a call: apart from the lists, counts and tests above too.
   const settingReadList = settingReadRows(settingReadsOf(db, layer, isModule ? targetIds : [row.id]));
-  const settingReaderList = isSetting ? settingReaderRows(settingReadersOf(db, layer, row.id)) : [];
+  // A settings file holds its top keys, so its readers are those of every key in it.
+  const settingReaderList = isSetting || isModule ? settingReaderRows(settingReadersOf(db, layer, row.id)) : [];
 
   const tests = new Set<string>();
   const direct = [...callers, ...importers];
