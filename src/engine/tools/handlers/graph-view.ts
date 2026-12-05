@@ -1,6 +1,6 @@
 // The view every graph tool reads through: the answer type, the input fields the tools share,
 // and the area filter. withView brings the graph forward first and answers in one transaction.
-import { areaFilter, type PathFilter, recordMiss, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { areaFilter, type AreaFilters, recordMiss, symbolAreaFilter, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Freshness, type GraphView, openView, type ViewTarget } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -40,10 +40,15 @@ export const SKIP_AREAS: FieldSchema = {
   items: { type: "string", pattern: NOT_BLANK },
 };
 
-/** The filter the area fields ask for, or null; an area the graph does not have is refused with the names it has. */
-export function filterFor(view: GraphView, area: string | undefined, skip: string[] | undefined): PathFilter | null {
+/**
+ * The filters the area fields ask for, or null: a file by its file's areas, a function or a class
+ * by its own. An area the graph does not have is refused with the names it has.
+ */
+export function filterFor(view: GraphView, area: string | undefined, skip: string[] | undefined): AreaFilters | null {
   try {
-    return areaFilter(view.db, view.layer, { area, skip });
+    const path = areaFilter(view.db, view.layer, { area, skip });
+    const symbol = symbolAreaFilter(view.db, view.layer, { area, skip });
+    return path === null || symbol === null ? null : { path, symbol };
   } catch (error) {
     if (error instanceof UnknownAreaError) throw new HandlerError("not_found", error.message);
     throw error;

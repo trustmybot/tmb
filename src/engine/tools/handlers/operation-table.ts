@@ -419,7 +419,7 @@ const DEFINITIONS = {
   code_graph_area_set: {
     permission: "code_graph.write",
     description:
-      "Write an area, a project part such as billing: path patterns in and out, and a purpose; find and scope filter by it. A pattern matching no file is refused. Use it at onboarding and when parts change.",
+      "Write an area, a project part such as billing: path patterns in and out, functions and classes placed by name, and a purpose; find and scope filter by it. A pattern matching no file or a placement naming no symbol is refused. Use it at onboarding and when parts change.",
     inputSchema: graphAreas.graphAreaUpsertSchema,
     run: graphAreas.graphAreaUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -434,7 +434,7 @@ const DEFINITIONS = {
   code_graph_area_list: {
     permission: "code_graph.read",
     description:
-      "List the areas with patterns, file counts and whether each still matches, and the files in no area.",
+      "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
     annotations: { readOnlyHint: true, openWorldHint: false },
