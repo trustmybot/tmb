@@ -44,6 +44,13 @@ export type SqlStatement = {
   parsed?: number;
   /** Whether the general dialect parsed it, when it was read. */
   general?: boolean;
+  /**
+   * Whether it is complete, when it was read: false for a DELETE with no FROM keyword and no WHERE,
+   * a CREATE TABLE with no column list, query, LIKE or CLONE, and a COPY to or from an unquoted file
+   * name, the shapes a label in a string of code may take ("Delete row"). A string of code drops
+   * such a statement; an .sql file reads it as any other.
+   */
+  complete?: boolean;
   refs?: SqlRef[];
   /** The code that runs in the store the statement creates, when it was read. */
   routines?: SqlRoutine[];
