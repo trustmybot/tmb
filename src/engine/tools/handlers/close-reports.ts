@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFiles, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
@@ -184,17 +184,23 @@ function baseSide(store: Store, task: Task): { feature: string } | null {
   return feature === null || feature.state === MERGED || feature.state === CLOSED ? null : { feature: feature.name };
 }
 
-function withCallers(db: Database, layer: string, symbol: SpanSymbol, removed: boolean, outside: ReadonlySet<string>): SymbolCallers | null {
-  const callers = callerFiles(db, layer, symbol.id, outside);
-  if (callers.length === 0) return null;
-  return {
-    symbol: symbol.qualifiedName,
-    kind: symbol.kind,
-    path: symbol.path,
-    removed,
-    callers: callers.slice(0, CALLER_FILES_SHOWN),
-    moreCallers: Math.max(0, callers.length - CALLER_FILES_SHOWN),
-  };
+/** The symbols of one file with a caller outside `outside`, in their order, each with its first caller files; one graph read for all of them. */
+function withCallers(db: Database, layer: string, symbols: readonly SpanSymbol[], removed: boolean, outside: ReadonlySet<string>): SymbolCallers[] {
+  const callersOf = callerFilesOf(db, layer, symbols.map((symbol) => symbol.id), outside);
+  return symbols.flatMap((symbol) => {
+    const callers = callersOf.get(symbol.id) ?? [];
+    if (callers.length === 0) return [];
+    return [
+      {
+        symbol: symbol.qualifiedName,
+        kind: symbol.kind,
+        path: symbol.path,
+        removed,
+        callers: callers.slice(0, CALLER_FILES_SHOWN),
+        moreCallers: Math.max(0, callers.length - CALLER_FILES_SHOWN),
+      },
+    ];
+  });
 }
 
 /**
@@ -272,16 +278,10 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
             }
             const now = symbolsInFile(atHead.db, atHead.layer, file);
             const touches = touched.get(file) ?? [];
-            for (const symbol of now.filter((candidate) => spanTouched(candidate, touches))) {
-              const entry = withCallers(atHead.db, atHead.layer, symbol, false, outside);
-              if (entry !== null) found.push(entry);
-            }
+            found.push(...withCallers(atHead.db, atHead.layer, now.filter((candidate) => spanTouched(candidate, touches)), false, outside));
             const kept = new Set(now.map((symbol) => `${symbol.kind}\0${symbol.qualifiedName}`));
-            for (const symbol of symbolsInFile(baseDb, baseLayer, file)) {
-              if (kept.has(`${symbol.kind}\0${symbol.qualifiedName}`)) continue;
-              const entry = withCallers(baseDb, baseLayer, symbol, true, outside);
-              if (entry !== null) found.push(entry);
-            }
+            const gone = symbolsInFile(baseDb, baseLayer, file).filter((symbol) => !kept.has(`${symbol.kind}\0${symbol.qualifiedName}`));
+            found.push(...withCallers(baseDb, baseLayer, gone, true, outside));
           }
         };
         // One transaction per graph file connection, so each read sees one build of each layer.
