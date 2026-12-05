@@ -2,20 +2,31 @@
 //! (CODE_GRAPH.md, "Data sources"). tmb's SQL module calls this through WebAssembly; it returns
 //! only names, never what is inside a table.
 //!
-//! - A text is split into statements at each `;` outside a trigger's body (a trigger's body ends
-//!   at `END ;`, as SQLite's sqlite3_complete reads it), by the general dialect's tokenizer.
+//! - A text is split into statements at each `;` outside the `BEGIN ... END` body of code that runs
+//!   in the store (a trigger, a function or a procedure; the body ends at the `END ;` that closes
+//!   its `BEGIN`, as SQLite's sqlite3_complete reads a trigger), by the general dialect's tokenizer.
 //! - Each statement is parsed by the general dialect, then by every other dialect the crate has.
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.
+//! - Code that runs in the store (a trigger, a function, a procedure) is returned apart, with the
+//!   tables its body reads and writes. A body given as a string is read as a text of its own, by
+//!   the same rule; it counts only when every statement in it is read.
 //! - A name is its last part. A name holding the hole marker, which a caller puts where code
 //!   interpolates a value, is not stated: the edge goes to the store alone.
+//! - A statement no dialect parses still says, in its head, what code it creates: `CREATE`, the
+//!   words a dialect puts before the kind (`OR REPLACE`, `DEFINER = user`, ...), `FUNCTION`,
+//!   `PROCEDURE` (or SQL Server's `PROC`) or `TRIGGER`, `IF NOT EXISTS`, the name. That head, read
+//!   from the tokenizer, is returned with the unread statement, with no tables, for the caller to
+//!   make the node. The same head is the one thing that makes a statement a routine for the split.
+//! - A line holding only `/` (Oracle's) or `GO` (SQL Server's batch separator) ends a statement and
+//!   is none itself; in a text that has such lines, code that runs in the store runs to the next one.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    CopyIntoSnowflakeKind, CopySource, FromTable, ObjectName, ObjectNamePart, ObjectType, Query, Statement,
-    TableFactor, TableObject, TableWithJoins, Visit, Visitor,
+    CopyIntoSnowflakeKind, CopySource, CreateFunctionBody, CreateProcedureBody, Expr, FromTable, ObjectName, ObjectNamePart,
+    ObjectType, Query, Statement, TableFactor, TableObject, TableWithJoins, Visit, Visitor,
 };
 use sqlparser::dialect::{Dialect, GenericDialect};
 use sqlparser::keywords::Keyword;
@@ -35,8 +46,29 @@ struct Ref {
     to: To,
 }
 
+/// What a piece of code that runs in the store is.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Trigger,
+    Function,
+    Procedure,
+}
+
+impl Kind {
+    fn word(self) -> &'static str {
+        match self {
+            Kind::Trigger => "trigger",
+            Kind::Function => "function",
+            Kind::Procedure => "procedure",
+        }
+    }
+}
+
+/// Code that runs in the store, as a statement creates it: its name as written (the last part),
+/// the table it fires on (a trigger's), and the tables its body reads and writes.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Trigger {
+struct Routine {
+    kind: Kind,
     name: String,
     on: Option<To>,
     refs: BTreeSet<Ref>,
@@ -45,7 +77,7 @@ struct Trigger {
 #[derive(Clone, PartialEq, Eq, Default)]
 struct Tables {
     refs: BTreeSet<Ref>,
-    triggers: Vec<Trigger>,
+    routines: Vec<Routine>,
 }
 
 struct Names<'a> {
@@ -239,24 +271,89 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
             }
         },
         Statement::CreateTrigger(trigger) => {
-            let mut body = BTreeSet::new();
-            if let Some(statements) = &trigger.statements {
-                for s in statements.statements() {
-                    if let Some(inner) = tables_of(s, names) {
-                        body.extend(inner.refs);
-                    }
-                }
-            }
+            let mut body = trigger.statements.as_ref().map(|s| body_refs(s.statements(), names)).unwrap_or_default();
             if let Some(condition) = &trigger.condition {
                 body.extend(reads(names, condition, Vec::new()));
             }
-            tables.triggers.push(Trigger { name: names.own(&trigger.name).unwrap_or_default(), on: names.last(&trigger.table_name), refs: body });
-            return Some(tables);
+            return Some(routine(Kind::Trigger, names.own(&trigger.name), names.last(&trigger.table_name), body));
+        }
+        Statement::CreateFunction(function) => {
+            let body = function.function_body.as_ref().map(|b| function_refs(b, names)).unwrap_or_default();
+            return Some(routine(Kind::Function, names.own(&function.name), None, body));
+        }
+        Statement::CreateProcedure { name, body, .. } => {
+            let statements = match body {
+                CreateProcedureBody::As(statements) => statements.statements(),
+                CreateProcedureBody::BeginAtomic(block) => &block.statements,
+            };
+            return Some(routine(Kind::Procedure, names.own(name), None, body_refs(statements, names)));
         }
         _ => return None,
     }
     tables.refs.extend(reads(names, statement, skip));
     Some(tables)
+}
+
+/// A statement's answer when all it does is create code that runs in the store.
+fn routine(kind: Kind, name: Option<String>, on: Option<To>, refs: BTreeSet<Ref>) -> Tables {
+    Tables { refs: BTreeSet::new(), routines: vec![Routine { kind, name: name.unwrap_or_default(), on, refs }] }
+}
+
+/// Every statement of a body, at any depth: one in a nested `BEGIN ... END`, an `IF` or a loop too.
+struct BodyStatements<'a, 'n> {
+    names: &'n Names<'a>,
+    out: BTreeSet<Ref>,
+}
+
+impl Visitor for BodyStatements<'_, '_> {
+    type Break = ();
+
+    fn pre_visit_statement(&mut self, statement: &Statement) -> ControlFlow<()> {
+        if let Some(tables) = tables_of(statement, self.names) {
+            self.out.extend(tables.refs);
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+/// The tables the statements of a body read and write, at any depth.
+fn body_refs(statements: &[Statement], names: &Names) -> BTreeSet<Ref> {
+    let mut visitor = BodyStatements { names, out: BTreeSet::new() };
+    for statement in statements {
+        let _ = statement.visit(&mut visitor);
+    }
+    visitor.out
+}
+
+/// The tables a function's body reads and writes: its statements, its query or expression, or the
+/// SQL of a body given as a string.
+fn function_refs(body: &CreateFunctionBody, names: &Names) -> BTreeSet<Ref> {
+    match body {
+        CreateFunctionBody::AsBeforeOptions { body, .. }
+        | CreateFunctionBody::AsAfterOptions(body)
+        | CreateFunctionBody::Return(body)
+        | CreateFunctionBody::AsReturnExpr(body) => match body {
+            Expr::Value(value) => value.clone().into_string().map(|text| text_refs(&text, names)).unwrap_or_default(),
+            _ => reads(names, body, Vec::new()),
+        },
+        CreateFunctionBody::AsBeginEnd(block) | CreateFunctionBody::BeginAtomic(block) => body_refs(&block.statements, names),
+        CreateFunctionBody::AsReturnSelect(select) => reads(names, select, Vec::new()),
+    }
+}
+
+/// The tables of a body given as a string, read as a text of its own: none unless every statement
+/// in it is read, since a body in another language (PL/pgSQL, JavaScript) may hold a line that
+/// parses as SQL by chance.
+fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
+    let dialects = dialects();
+    let mut refs = BTreeSet::new();
+    for piece in split(text) {
+        match agreed(&text[piece.start..piece.end], names, &dialects) {
+            Some((tables, _, _)) => refs.extend(tables.refs),
+            None => return BTreeSet::new(),
+        }
+    }
+    refs
 }
 
 fn write(tables: &mut Tables, to: Option<To>) {
@@ -329,7 +426,59 @@ fn offset(text: &str, starts: &[usize], line: u64, column: u64) -> usize {
     text[start..].char_indices().nth((column as usize).saturating_sub(1)).map(|(i, _)| start + i).unwrap_or(text.len())
 }
 
-/// The text's statements, split at each `;` that ends one.
+/// The words after `BEGIN` that start a transaction, not a block.
+const TRANSACTION_WORDS: [Keyword; 3] = [Keyword::TRAN, Keyword::TRANSACTION, Keyword::WORK];
+
+/// Whether the `BEGIN` before `i` starts a transaction, not a block: `BEGIN TRANSACTION`, or SQL
+/// Server's `BEGIN DISTRIBUTED TRANSACTION`.
+fn begins_transaction(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let at = |j: usize| tokens.get(j).map(|t| &t.token);
+    is_word(at(i), &TRANSACTION_WORDS) || (is_text(at(i), &["DISTRIBUTED"]) && is_word(at(i + 1), &[Keyword::TRAN, Keyword::TRANSACTION]))
+}
+
+/// The words after `END` that close a block opened by no `BEGIN` or `CASE` (`END IF`, `END LOOP`):
+/// the splitter counts no opener for them, as `IF` and `WHILE` open no block in every dialect.
+const UNCOUNTED_BLOCKS: [&str; 5] = ["IF", "WHILE", "LOOP", "REPEAT", "FOR"];
+
+fn is_word(token: Option<&Token>, words: &[Keyword]) -> bool {
+    token.and_then(word).is_some_and(|k| words.contains(&k))
+}
+
+/// Whether the `END` at `i` closes a block the splitter did not count: `END IF ;` or `END LOOP
+/// label ;`. An `END` that a statement such as T-SQL's `IF` follows with no `;` between is not one.
+fn closes_uncounted(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let at = |j: usize| tokens.get(j).map(|t| &t.token);
+    let ends = |j: usize| matches!(at(j), None | Some(Token::SemiColon));
+    let closer = matches!(at(i + 1), Some(Token::Word(w)) if w.quote_style.is_none() && UNCOUNTED_BLOCKS.iter().any(|b| w.value.eq_ignore_ascii_case(b)));
+    closer && (ends(i + 2) || (matches!(at(i + 2), Some(Token::Word(_))) && ends(i + 3)))
+}
+
+/// The words after an `IS` or `AS` in a routine's head that start no declaration: a body of one
+/// statement (SQL Server's `AS SELECT ...`), a body in another language, `EXECUTE AS`'s principal,
+/// and an `IS NULL` test.
+const NO_DECLARATION: [&str; 26] = [
+    "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "VALUES", "TABLE", "RETURN", "RETURNS", "SET", "EXEC", "EXECUTE",
+    "IF", "WHILE", "DECLARE", "TRUNCATE", "CALL", "PRINT", "RAISERROR", "THROW", "LANGUAGE", "EXTERNAL", "CALLER", "OWNER", "NOT",
+];
+
+/// Whether the `IS` or `AS` before `i` opens a declaration section, as Oracle's PL/SQL writes a
+/// routine (`IS v NUMBER; BEGIN ... END;`): a name and a type, two words, whose first starts no
+/// statement. Its `;` ends no statement; the `BEGIN` after it continues the same block.
+fn opens_declarations(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let at = |j: usize| tokens.get(j).map(|t| &t.token);
+    let named = matches!(at(i), Some(Token::Word(w)) if w.quote_style.is_none() && w.keyword != Keyword::BEGIN && w.keyword != Keyword::NULL);
+    named && !is_text(at(i), &NO_DECLARATION) && matches!(at(i + 1), Some(Token::Word(_)))
+}
+
+/// Whether the token at `i` is a line of its own that separates statements: Oracle's `/` or SQL
+/// Server's `GO`.
+fn separates(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let t = tokens[i];
+    let alone = (i == 0 || tokens[i - 1].span.end.line < t.span.start.line) && tokens.get(i + 1).is_none_or(|n| n.span.start.line > t.span.end.line);
+    alone && (t.token == Token::Div || is_text(Some(&t.token), &["GO"]))
+}
+
+/// The text's statements, split at each `;` that ends one and at each separator line.
 fn split(text: &str) -> Vec<Piece> {
     let dialect = GenericDialect {};
     let tokens: Vec<TokenWithSpan> = match Tokenizer::new(&dialect, text).tokenize_with_location() {
@@ -339,66 +488,182 @@ fn split(text: &str) -> Vec<Piece> {
             return vec![Piece { start: 0, end: text.len(), line, end_line: text.lines().count().max(1) as u64 }];
         }
     };
+    let tokens: Vec<&TokenWithSpan> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF)).collect();
+    let plain: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
     let starts = line_starts(text);
+    // A text with separator lines runs each piece of code that runs in the store to the next one, as
+    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing.
+    let separated = (0..tokens.len()).any(|i| separates(&tokens, i));
     let mut pieces = Vec::new();
     let mut current: Option<Piece> = None;
-    let mut words: Vec<Keyword> = Vec::new();
-    let mut trigger = false;
+    // Inside code that runs in the store: whether its body has begun, how many blocks are open, how
+    // many parentheses, and whether a declaration section waits for its `BEGIN`.
+    let mut routine = false;
     let mut body = false;
-    let mut cases = 0usize;
-    let mut last: Option<Keyword> = None;
-    for t in &tokens {
-        if matches!(t.token, Token::Whitespace(_) | Token::EOF) {
-            continue;
-        }
+    let mut depth = 0usize;
+    let mut parens = 0usize;
+    let mut declaring = false;
+    for (i, t) in tokens.iter().enumerate() {
         let at = offset(text, &starts, t.span.start.line, t.span.start.column);
         let to = offset(text, &starts, t.span.end.line, t.span.end.column);
-        if t.token == Token::SemiColon {
-            let ends = !trigger || !body || (last == Some(Keyword::END) && cases == 0);
-            if ends {
-                if let Some(mut piece) = current.take() {
+        let separator = separates(&tokens, i);
+        if separator || (t.token == Token::SemiColon && (!routine || (!separated && (!body || depth == 0)))) {
+            if let Some(mut piece) = current.take() {
+                if !separator {
                     piece.end = to;
                     piece.end_line = t.span.end.line;
-                    pieces.push(piece);
                 }
-                words.clear();
-                trigger = false;
-                body = false;
-                cases = 0;
-                last = None;
-                continue;
+                pieces.push(piece);
             }
+            routine = false;
+            body = false;
+            depth = 0;
+            parens = 0;
+            declaring = false;
+            continue;
+        }
+        // The head alone says whether a statement is code that runs in the store: a table or a
+        // column named like a routine's kind makes no routine.
+        if current.is_none() && head_at(&plain[i..]).is_some() {
+            routine = true;
         }
         let piece = current.get_or_insert(Piece { start: at, end: to, line: t.span.start.line, end_line: t.span.end.line });
         piece.end = to;
         piece.end_line = t.span.end.line;
-        let kw = word(&t.token);
-        if let Some(k) = kw {
-            if words.len() < 5 {
-                words.push(k);
-                if words[0] == Keyword::CREATE && k == Keyword::TRIGGER {
-                    trigger = true;
-                }
-            }
-            if trigger {
-                match k {
-                    Keyword::BEGIN => body = true,
-                    Keyword::CASE if body => cases += 1,
-                    Keyword::END if body && cases > 0 && last != Some(Keyword::END) => {
-                        cases -= 1;
-                        last = Some(Keyword::NoKeyword);
-                        continue;
+        match t.token {
+            Token::LParen => parens += 1,
+            Token::RParen => parens = parens.saturating_sub(1),
+            _ => {}
+        }
+        let Some(k) = word(&t.token) else { continue };
+        if routine {
+            let after_end = i > 0 && is_word(Some(&tokens[i - 1].token), &[Keyword::END]);
+            match k {
+                Keyword::BEGIN if !begins_transaction(&tokens, i + 1) => {
+                    body = true;
+                    if declaring {
+                        declaring = false;
+                    } else {
+                        depth += 1;
                     }
-                    _ => {}
                 }
+                Keyword::IS | Keyword::AS if !body && parens == 0 && opens_declarations(&tokens, i + 1) => {
+                    body = true;
+                    depth = 1;
+                    declaring = true;
+                }
+                // `END CASE` closes a CASE statement; its CASE opens nothing.
+                Keyword::CASE if !after_end => depth += 1,
+                Keyword::END if !closes_uncounted(&tokens, i) => depth = depth.saturating_sub(1),
+                _ => {}
             }
         }
-        last = kw;
     }
     if let Some(piece) = current.take() {
         pieces.push(piece);
     }
     pieces
+}
+
+/// The words that may stand between `CREATE` and the kind of code a statement creates, as the
+/// dialects write them: `OR REPLACE`, `OR ALTER`, `TEMP`, `TEMPORARY`, Oracle's `EDITIONABLE` and
+/// `NONEDITIONABLE`. MySQL's `DEFINER = user` is read apart.
+const HEAD_MODIFIERS: [&str; 7] = ["OR", "REPLACE", "ALTER", "TEMP", "TEMPORARY", "EDITIONABLE", "NONEDITIONABLE"];
+
+/// Whether a token is an unquoted word written as one of `words`, in any letter case.
+fn is_text(token: Option<&Token>, words: &[&str]) -> bool {
+    matches!(token, Some(Token::Word(w)) if w.quote_style.is_none() && words.iter().any(|x| w.value.eq_ignore_ascii_case(x)))
+}
+
+fn kind_of(token: &Token) -> Option<Kind> {
+    match word(token)? {
+        Keyword::TRIGGER => Some(Kind::Trigger),
+        Keyword::FUNCTION => Some(Kind::Function),
+        // SQL Server's `PROC` is its short form of `PROCEDURE`.
+        Keyword::PROCEDURE | Keyword::PROC => Some(Kind::Procedure),
+        _ => None,
+    }
+}
+
+/// Where a `DEFINER = user` clause that starts at `i` ends: the user is a word or a string, with
+/// `@` and a host after it, or `CURRENT_USER` with or without `()`.
+fn definer_end(tokens: &[&Token], i: usize) -> Option<usize> {
+    let value = |j: usize| matches!(tokens.get(j), Some(Token::Word(_) | Token::SingleQuotedString(_) | Token::DoubleQuotedString(_)));
+    if tokens.get(i + 1) != Some(&&Token::Eq) || !value(i + 2) {
+        return None;
+    }
+    let mut end = i + 3;
+    if tokens.get(end) == Some(&&Token::AtSign) && value(end + 1) {
+        end += 2;
+    }
+    if tokens.get(end) == Some(&&Token::LParen) && tokens.get(end + 1) == Some(&&Token::RParen) {
+        end += 2;
+    }
+    Some(end)
+}
+
+/// The kind of code a statement's head says it creates, and where its name starts: `CREATE`, the
+/// words a dialect puts before the kind, the kind, and `IF NOT EXISTS`.
+fn head_at(tokens: &[&Token]) -> Option<(Kind, usize)> {
+    if tokens.first().and_then(|t| word(t)) != Some(Keyword::CREATE) {
+        return None;
+    }
+    let mut i = 1;
+    let kind = loop {
+        let token = *tokens.get(i)?;
+        if let Some(kind) = kind_of(token) {
+            break kind;
+        }
+        if is_text(Some(token), &["DEFINER"]) {
+            i = definer_end(tokens, i)?;
+        } else if is_text(Some(token), &HEAD_MODIFIERS) {
+            i += 1;
+        } else {
+            return None;
+        }
+    };
+    i += 1;
+    let at = |j: usize| tokens.get(j).copied();
+    if is_word(at(i), &[Keyword::IF]) && is_word(at(i + 1), &[Keyword::NOT]) && is_word(at(i + 2), &[Keyword::EXISTS]) {
+        i += 3;
+    }
+    Some((kind, i))
+}
+
+/// The last part of the name that starts at `i`, as written: parts are words, quoted or not, or a
+/// word in `[ ]`, joined by `.`.
+fn head_name(tokens: &[&Token], mut i: usize) -> Option<String> {
+    loop {
+        let part = match (tokens.get(i), tokens.get(i + 1), tokens.get(i + 2)) {
+            (Some(Token::Word(w)), _, _) => {
+                i += 1;
+                w.value.clone()
+            }
+            (Some(Token::LBracket), Some(Token::Word(w)), Some(Token::RBracket)) => {
+                i += 3;
+                w.value.clone()
+            }
+            _ => return None,
+        };
+        if tokens.get(i) == Some(&&Token::Period) {
+            i += 1;
+        } else {
+            return Some(part);
+        }
+    }
+}
+
+/// The code that runs in the store a statement creates, from its head alone: its kind and name, no
+/// table. None for a statement whose head creates no such code, and for a name holding the hole.
+fn head(text: &str, names: &Names) -> Option<Routine> {
+    let tokens = Tokenizer::new(&GenericDialect {}, text).tokenize().ok()?;
+    let tokens: Vec<&Token> = tokens.iter().filter(|t| !matches!(t, Token::Whitespace(_) | Token::EOF)).collect();
+    let (kind, at) = head_at(&tokens)?;
+    let name = head_name(&tokens, at)?;
+    if !names.hole.is_empty() && name.to_lowercase().contains(names.hole) {
+        return None;
+    }
+    Some(Routine { kind, name, on: None, refs: BTreeSet::new() })
 }
 
 fn json_string(out: &mut String, s: &str) {
@@ -438,8 +703,23 @@ fn json_refs(out: &mut String, refs: &BTreeSet<Ref>) {
     out.push(']');
 }
 
+fn json_routine(out: &mut String, routine: &Routine) {
+    out.push_str(&format!("{{\"kind\":\"{}\",\"name\":", routine.kind.word()));
+    json_string(out, &routine.name);
+    out.push_str(",\"on\":");
+    match &routine.on {
+        Some(on) => json_to(out, on),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"refs\":");
+    json_refs(out, &routine.refs);
+    out.push('}');
+}
+
 /// The statements of `text` as JSON: each one's first and last line, whether it was read, how many
-/// of the dialects (`of`) parsed it and whether the general one did, and its tables.
+/// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
+/// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
+/// A statement not read whose head creates such code has it as `head`, with no tables.
 pub fn analyze(text: &str, hole: &str) -> String {
     let names = Names { hole };
     let dialects = dialects();
@@ -456,23 +736,17 @@ pub fn analyze(text: &str, hole: &str) -> String {
             out.push_str(&format!(",\"parsed\":{},\"general\":{}", parsed, general));
             out.push_str(",\"refs\":");
             json_refs(&mut out, &t.refs);
-            out.push_str(",\"triggers\":[");
-            for (i, trigger) in t.triggers.iter().enumerate() {
+            out.push_str(",\"routines\":[");
+            for (i, routine) in t.routines.iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
-                out.push_str("{\"name\":");
-                json_string(&mut out, &trigger.name);
-                out.push_str(",\"on\":");
-                match &trigger.on {
-                    Some(on) => json_to(&mut out, on),
-                    None => out.push_str("null"),
-                }
-                out.push_str(",\"refs\":");
-                json_refs(&mut out, &trigger.refs);
-                out.push('}');
+                json_routine(&mut out, routine);
             }
             out.push(']');
+        } else if let Some(routine) = head(&text[piece.start..piece.end], &names) {
+            out.push_str(",\"head\":");
+            json_routine(&mut out, &routine);
         }
         out.push('}');
     }

@@ -243,13 +243,16 @@ function ftsHits(db: Database, layer: string, words: string[], joiner: "AND" | "
   return out.sort((a, b) => a.rank - b.rank);
 }
 
-/** Symbols named `name`, by qualified or short name, ignoring case; files and unnamed functions left out. */
+/**
+ * Symbols named `name`, by qualified or short name, ignoring case; files and unnamed functions left
+ * out. Settings keys come after every code symbol, as a top-level key's qualified name is its name.
+ */
 export function symbolsNamed(db: Database, layer: string, name: string, path?: string): SymbolRow[] {
   const rows = db
     .query(
       `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind <> '${NODE_LABELS.file}' AND s.unnamed = 0
          AND (s.qualified_name = ? COLLATE NOCASE OR s.name = ? COLLATE NOCASE)
-       ORDER BY s.qualified_name = ? DESC, s.name = ? DESC, s.exported DESC, s.path`,
+       ORDER BY s.kind = '${NODE_LABELS.setting}', s.qualified_name = ? DESC, s.name = ? DESC, s.exported DESC, s.path`,
     )
     .all(layer, name, name, name, name) as SymbolRow[];
   return path === undefined ? rows : rows.filter((row) => row.path === path);
@@ -263,20 +266,30 @@ function fileRow(db: Database, layer: string, path: string): { path: string; sum
   return db.query("SELECT path, summary, lane FROM files WHERE layer = ? AND path = ?").get(layer, path) as { path: string; summary: string; lane: string } | null;
 }
 
-/** Where X lives: exact names and paths first, then a full-text match over symbols, files and directory summaries. */
+const isSettingHit = (hit: Hit) => hit.kind === "symbol" && hit.symbolKind === NODE_LABELS.setting;
+
+/** The hits with each settings key moved after every other symbol hit, files and directories kept in place, each group in its order. */
+function settingsAfterCode(hits: readonly Hit[]): Hit[] {
+  const symbols = hits.filter((hit) => hit.kind === "symbol");
+  const reordered = [...symbols.filter((hit) => !isSettingHit(hit)), ...symbols.filter(isSettingHit)];
+  let next = 0;
+  return hits.map((hit) => (hit.kind === "symbol" ? reordered[next++]! : hit));
+}
+
+/** Where X lives: exact names and paths first, then a full-text match over symbols, files and directory summaries; settings keys after code symbols. */
 export function find(db: Database, layer: string, query: string, k = 10, filter: PathFilter | null = null): Hit[] {
   const limit = Math.min(Math.max(k, 1), FIND_MAX);
   // A filter drops hits after ranking, so it ranks more of them to fill the list.
   const ranked = filter === null ? limit * 2 : limit * 8;
   const seen = new Set<string>();
-  const hits: Hit[] = [];
+  const candidates: Hit[] = [];
   const add = (hit: Hit) => {
     const key = hitKey(hit);
-    if (seen.has(key) || hits.length >= limit) return;
+    if (seen.has(key)) return;
     // A directory is in no area; a search narrowed to areas lists files and symbols only.
     if (filter !== null && (hit.kind === "dir" || !filter(hit.path))) return;
     seen.add(key);
-    hits.push(hit);
+    candidates.push(hit);
   };
   const trimmed = query.trim();
   for (const row of symbolsNamed(db, layer, trimmed)) add(symbolHit(row));
@@ -291,6 +304,8 @@ export function find(db: Database, layer: string, query: string, k = 10, filter:
     }
     for (const { hit } of found) add(hit);
   }
+  // Ordered before the cut, so settings never crowd a code symbol out of the list.
+  const hits = settingsAfterCode(candidates).slice(0, limit);
   const areas = areasOf(db, [...new Set(hits.filter((h) => h.kind !== "dir").map((h) => h.path))]);
   return hits.map((hit) => (hit.kind === "dir" ? hit : { ...hit, areas: areas.get(hit.path) ?? [] }));
 }
@@ -748,7 +763,7 @@ export function scope(db: Database, layer: string, input: { objective: string; a
 /** A named symbol of one file, with its span: what a change to the file can touch. */
 export type SpanSymbol = { id: number; qualifiedName: string; kind: string; path: string; startLine: number | null; endLine: number | null };
 
-/** A file that calls or imports a symbol, and the test files that call or import that file's code. */
+/** A file that calls, imports or reads a symbol, and the test files that call or import that file's code. */
 export type CallerFile = { path: string; tests: string[] };
 
 /** The named symbols defined in `path`, in line order; the file itself and unnamed functions left out. */
@@ -761,25 +776,66 @@ export function symbolsInFile(db: Database, layer: string, path: string): SpanSy
   return rows.map((row) => ({ id: row.id, qualifiedName: row.qualified_name, kind: row.kind, path: row.path, startLine: row.start_line, endLine: row.end_line }));
 }
 
+/** The rows of `kinds` edges into the symbols `ids`, each from the nearest named symbol around it, in one query whatever the number of ids. */
+function edgesInto(db: Database, layer: string, ids: readonly number[], kinds: readonly string[]): { target: number; id: number; path: string }[] {
+  // The ids go in as one JSON array, so a file of thousands of keys stays within SQLite's bound on parameters.
+  return db
+    .query(
+      `SELECT DISTINCT e.dst_id AS target, s.id, s.path FROM edges e ${NAMED_SOURCE}
+        WHERE e.layer = ? AND e.dst_id IN (SELECT value FROM json_each(?)) AND e.kind IN (${placeholders(kinds)})`,
+    )
+    .all(layer, JSON.stringify(ids), ...kinds) as { target: number; id: number; path: string }[];
+}
+
 /**
- * The files outside `excluded` whose code calls, instantiates, runs, sources or imports the symbol,
- * by path, each with the test files that call or import that file's code. A caller that is itself a
- * test lists no tests of its own.
+ * For each of the symbols `ids`, the files outside `excluded` whose code calls, instantiates, runs,
+ * sources or imports it, or reads it as a settings key, by path, each with the test files that call or
+ * import that file's code that reaches it. A caller that is itself a test lists no tests of its own.
+ * One query reads the callers of every symbol, and one the tests of each caller file, so a file of many
+ * symbols, such as a settings file of many keys, costs no query per symbol. A symbol with no caller
+ * has no entry.
  */
-export function callerFiles(db: Database, layer: string, id: number, excluded: ReadonlySet<string>): CallerFile[] {
-  const byPath = new Map<string, number[]>();
-  for (const ref of refsInto(db, [id], [...CALL_EDGES, "imports"])) {
-    if (excluded.has(ref.path)) continue;
-    byPath.set(ref.path, [...(byPath.get(ref.path) ?? []), ref.id]);
+export function callerFilesOf(db: Database, layer: string, ids: readonly number[], excluded: ReadonlySet<string>): Map<number, CallerFile[]> {
+  const result = new Map<number, CallerFile[]>();
+  if (ids.length === 0) return result;
+  const byTarget = new Map<number, Map<string, Set<number>>>();
+  const callersByPath = new Map<string, Set<number>>();
+  for (const row of edgesInto(db, layer, ids, [...CALL_EDGES, "imports", SETTING_READ_EDGE])) {
+    if (excluded.has(row.path)) continue;
+    const byPath = byTarget.get(row.target) ?? new Map<string, Set<number>>();
+    byPath.set(row.path, (byPath.get(row.path) ?? new Set()).add(row.id));
+    byTarget.set(row.target, byPath);
+    callersByPath.set(row.path, (callersByPath.get(row.path) ?? new Set()).add(row.id));
   }
-  return [...byPath]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, ids]) => {
-      if (isTestFile(db, layer, path)) return { path, tests: [] };
-      // The file's own node too, so a test that imports the file covers it.
-      const module = moduleOf(db, layer, path);
-      const reached = refsInto(db, module === null ? ids : [...ids, module.id], [...CALL_EDGES, "imports"]);
-      const tests = new Set(reached.filter((ref) => ref.path !== path && isTestFile(db, layer, ref.path)).map((ref) => ref.path));
-      return { path, tests: [...tests].sort() };
-    });
+  const testFile = new Map<string, boolean>();
+  const isTest = (path: string) => {
+    if (!testFile.has(path)) testFile.set(path, isTestFile(db, layer, path));
+    return testFile.get(path)!;
+  };
+  // Per caller file: the tests reaching each of its calling symbols, and those reaching the file's own node.
+  const testsOf = new Map<string, { bySymbol: Map<number, Set<string>>; module: number | null }>();
+  for (const [path, callers] of callersByPath) {
+    if (isTest(path)) continue;
+    // The file's own node too, so a test that imports the file covers it.
+    const module = moduleOf(db, layer, path)?.id ?? null;
+    const bySymbol = new Map<number, Set<string>>();
+    for (const ref of edgesInto(db, layer, module === null ? [...callers] : [...callers, module], [...CALL_EDGES, "imports"])) {
+      if (ref.path === path || !isTest(ref.path)) continue;
+      bySymbol.set(ref.target, (bySymbol.get(ref.target) ?? new Set()).add(ref.path));
+    }
+    testsOf.set(path, { bySymbol, module });
+  }
+  for (const [target, byPath] of byTarget) {
+    const files = [...byPath]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, callers]) => {
+        const reached = testsOf.get(path);
+        if (reached === undefined) return { path, tests: [] };
+        const tests = new Set<string>();
+        for (const id of reached.module === null ? callers : [...callers, reached.module]) for (const test of reached.bySymbol.get(id) ?? []) tests.add(test);
+        return { path, tests: [...tests].sort() };
+      });
+    result.set(target, files);
+  }
+  return result;
 }

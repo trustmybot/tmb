@@ -18,11 +18,13 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 94;
+export const EXTRACTOR_VERSION = 100;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
 export const MINIFIED = "minified; not parsed";
+/** Why a file over MAX_PARSE_BYTES has no symbols: by design, so the doctor does not count it as a problem. */
+export const TOO_LARGE = `larger than ${MAX_PARSE_BYTES} bytes; not parsed`;
 const MAX_ERROR_CHARS = 200;
 
 export type BuildStats = {
@@ -204,7 +206,7 @@ async function planCommit(
     const text = texts.get(plan.entry.blob) ?? null;
     if (plan.lang !== null && plan.extraction === null && plan.error === null) {
       if (plan.entry.size > MAX_PARSE_BYTES) {
-        plan.error = `larger than ${MAX_PARSE_BYTES} bytes; not parsed`;
+        plan.error = TOO_LARGE;
       } else if (text !== null && languageNamed(plan.lang)?.minified?.(text) === true) {
         // A minified bundle stays a file of the graph, counted and found by path, but adds no symbol.
         plan.error = MINIFIED;

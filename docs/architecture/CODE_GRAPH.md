@@ -136,6 +136,7 @@ Today the graph stores code at function level, and no function is left out. The 
   - **Example.** A lookup finds nothing. Its answer names the unread languages, so "not there" is never mistaken for "not read". A lookup of a file in an unread language says the file is there and its language is not read.
 - **A minified file is kept as a file and not parsed**, whatever its name. The test is the one used by [GitHub Linguist](https://github.com/github-linguist/linguist), the library GitHub uses to tell a repo's languages and to mark vendored and generated files: lines that average more than 110 characters. It holds for TypeScript and JavaScript.
   - **Why.** One bundle of one line can add thousands of functions and answer a search first.
+- **A file larger than 1,000,000 bytes is kept as a file and not parsed**, in every language. Like a minified file, it is skipped by design: `tmb doctor` counts neither among the files not parsed, as indexing again cannot parse them.
 - **A file's language comes from Linguist's data**, and the repo's `.gitattributes` wins. What happens to each file, what is left out by rule, and how a shared file ending is settled, are in [What is not read, and a file's language](#what-is-not-read-and-a-files-language).
   - **Example.** `Makefile` is Makefile by its name. `run` has no ending and starts with `#!/usr/bin/env python3`, so it is Python.
 
@@ -210,7 +211,9 @@ Each language is a module of its own. Every module answers the same questions fo
 | Java | Yes | Yes |
 | Rust | Yes | Yes |
 | C, C++ | Yes, except a function that only a macro's expansion defines: name-based resolution expands no macro (Planned, trustmybot/tmb#431: clangd supplies these) | Yes |
-| bash, SQL, Perl | Planned (trustmybot/tmb#141) | No |
+| bash | Yes, each named function as its name, held by its file wherever it is written, proven one to one against shfmt ([bash](../../src/engine/graph/languages/bash/README.md)) | No |
+| SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` as its name's last part, held by its file or by the function that holds its string; in an `.sql` file one the parser reads in no dialect is named from its head alone, with no table edge; proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
+| Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
 
 ## Edges on proof
 
@@ -383,7 +386,7 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
-- **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger is code, so it lives where it is written: in its file, or in the function that holds its string.
+- **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger, a function and a procedure are code, so each lives where it is written: in its file, or in the function that holds its string.
 - **The names come from a tool.** A table name in an SQL statement, in a file or in a string in code, comes from an SQL parser chosen as every tool is ([Name-based and type-based resolution](#name-based-and-type-based-resolution)). A call that reaches a store is known from the call's own answer: it is external, to a package.
 - **SQL in a string is found by parsing it.** Any string that starts like a statement is given to the parser, in any letter case. An interpolated value becomes a placeholder. A table counts only when the statement parses cleanly.
   - **Example 1.** `"select * from orders where id = " + id` parses, so it is a read of `orders`.
@@ -416,6 +419,9 @@ A settings file, such as `.env` or `config.ini`, is read for its keys (trustmybo
 - **The card shows the links both ways.** The card of a symbol or a file lists, as `settingsRead`, the keys it reads, each with its file and line and the line where each symbol first reads it; a named symbol's list holds the reads made in the unnamed functions inside it, and a file's every read made in it. The card of a setting lists, as `settingReaders`, the symbols that read it, and the readers of each key below it with the key they read, because a change to a key changes the keys it holds; the card of a settings file lists the readers of every key in it, each with the key it reads. A read of a key is no call: it is in no card's callers, callees, may edges or call counts, and both lists are cut at the card's limit with the rest counted.
   - **Example.** The card of `server` in `config/app.json` lists `port` in `src/server.ts` with the key `server.port`.
   - **Edge case.** A setting's card has no callers, importers, callees or unresolved references, which cannot apply to a key; with no reader, `tmb graph symbol` says no read is proven, since a read the graph cannot prove may still exist.
+- **A lookup by name lists code before keys.** A key with nothing above it has a qualified name equal to its name, so a symbol card lookup, a scope's anchor and `find` each list every symbol of that name that is not a setting first, and the settings of that name after them, each group in its usual order.
+  - **Example.** A method `Person.name` and twelve JSON files with a key `name`: the lookup of `name` shows the method's card first, though the settings outnumber the cards a lookup shows.
+- **The close names the readers of a changed key.** The close's report of files outside the commit that call a symbol it changed or removed names, for a changed or removed key, the files that read it through a `reads_config` edge. The callers of one changed file's symbols are read in one query, so a settings file of thousands of keys costs no query per key.
 - **Edge case.** A key is never the target of a call, so a key named `type` does not hide the builtin `type`.
 
 ## Concepts
@@ -936,21 +942,21 @@ flowchart LR
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example 1.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
   - **Example 2.** A function sends a file to a bucket named in a setting. The name is not in the code, so the edge goes to the store alone: object storage.
-  - **Edge case 1.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with an edge to its table.
-  - **Edge case 2.** The store runs a trigger; no code calls it by name. So no call ever resolves to a trigger, even one that shares its name.
+  - **Edge case 1.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with an edge to its table. So is each `CREATE FUNCTION` and `CREATE PROCEDURE`: its signature says what it is (`trigger name`, `function name`, `procedure name`), and two overloads of one name are two nodes. In an `.sql` file, a routine whose statement the parser reads in no dialect is still a node: its head (`CREATE`, the kind, the name) says what it defines. It has no table edges, since its body is unknown, and the statement is still counted as not read. A string of code that does not parse gives no node: it may be a label.
+  - **Edge case 2.** The store runs a trigger; no code calls it by name. So no call ever resolves to a trigger, even one that shares its name. No call resolves to an SQL function or procedure either: a call from another language does not say which store it reaches, and calls between SQL routines are not read yet.
   - **Edge case 3.** A trigger written in a string inside a method is still a function, and the method is its parent. Its kind follows SQL, where it is declared outside any type.
   - **A node names its own language when it differs from its file's.** A trigger in a TypeScript string is an SQL node in a TypeScript file. Every other node has its file's language.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
   - **Example 1.** A view, a virtual table and a system table such as `sqlite_master` are each a table node.
   - **Example 2.** `CREATE TABLE orders` and `CREATE INDEX … ON orders` change `orders`, so each is a write to `orders`. The index itself is no node.
-  - **Example 3.** A trigger's body reads and writes tables. Those edges start at the trigger.
+  - **Example 3.** A trigger's body reads and writes tables. Those edges start at the trigger. A function's or a procedure's body does the same, where the parser gives it as statements or a query, or as a string that reads as SQL; a body in another language, such as PL/pgSQL, gives the node and no edge.
   - **Edge case 4.** A foreign key is a link between two tables, so it is no edge in the graph.
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
   - **Example 1.** A statement built around a table name held in a variable has an edge to the store, not to a table.
   - **Example 2.** A placeholder stands where a table's name would be. The statement names no table there.
   - **Edge case 5.** `COPY orders FROM 's3://reports/…'` is a write to the table `orders`. The address is not read as a bucket: tmb keeps no list of address schemes of its own.
-- **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger is code, so it lives where it is written: in its file, or in the function that holds its string.
+- **A data source belongs to no file.** It is one node for the repo, wherever its name is written. A trigger, a function and a procedure are code, so each lives where it is written: in its file, or in the function that holds its string.
 - **The names come from a tool.** A table name in an SQL statement, in a file or in a string in code, comes from an SQL parser chosen as every tool is ([Name-based and type-based resolution](#name-based-and-type-based-resolution)). A call that reaches a store is known from the call's own answer: it is external, to a package.
   - **The parser.** tmb carries sqlparser-rs, built from its source at a pinned version and loaded only when a repo has SQL.
   - **Edge case 6.** The parser cannot read a statement. The statement gives no edge and is counted in the snapshot's note. tmb keeps no pattern of its own beside the parser.
@@ -1536,7 +1542,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
-| bash, SQL and Perl get every function too, each with its own recall test. Their rules are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
+| The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | A task's scope follows table edges: a function in scope that reads or writes a table brings in the file that defines the table | trustmybot/tmb#309 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
