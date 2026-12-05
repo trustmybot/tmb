@@ -382,6 +382,7 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
+- **A `CREATE` is a write that defines the table.** `CREATE TABLE`, `CREATE VIEW`, `CREATE MATERIALIZED VIEW` and `CREATE VIRTUAL TABLE` make a write edge marked as the table's creating write ([SQL](../../src/engine/graph/languages/sql/README.md)). A data source's edges are still only reads and writes: the mark changes no lookup of writes, and only a task's scope uses it ([Consumers](#consumers)).
 - **A writer's card lists the table's readers.** The card of a symbol that writes a table lists, as `tableReaders`, each other symbol that reads that table, with the table's name and the lines of its reading statements (trustmybot/tmb#148). The list is apart from the callers and changes no count; a write to the store alone, with no table's name, gives no readers.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
@@ -512,7 +513,8 @@ flowchart LR
 ```
 
 - **Agents read it through tmb's tools**, as calls that return an answer. The Human reads it on the dashboard's Code page and from the command line, which reads the same graph ([the reference](../reference/README.md#the-record-from-the-command-line)).
-- **The planner** reads the map at cold start and asks "where does X live" directly. A scope gives it a draft of a task's files: the hits for the task's objective, plus the callers, importers and tests of the symbols it names.
+- **The planner** reads the map at cold start and asks "where does X live" directly. A scope gives it a draft of a task's files: the hits for the task's objective, plus the callers, importers and tests of the symbols it names, and the files that define the tables those symbols read or write.
+  - **A scope follows table edges to the defining file.** Each symbol a scope widens (a named anchor, an anchored file's code, the first search hits) that reads or writes a table brings in the files holding that table's creating write ([Data sources](#data-sources)), with the reason `defines:<table>` (trustmybot/tmb#309). A file that only reads or changes the table is not brought in, and an edge to the store alone brings in nothing. One table brings in at most `TABLE_DEFINERS_MAX` files ([lookups.ts](../../src/engine/graph/lookups.ts)), five, the first by path, so a table created in many migration files does not flood the draft. The area filter holds for them as for callers, and a defining file's own tables are not followed.
 - **The reviewer starts from git's diff.** The diff says what changed, and no graph tool repeats it. The reviewer asks the graph only what the diff cannot say: what calls a changed function, and which tests cover it.
 - **The dashboard has a Code page**: folders, then files, then functions, one level at a time. It never draws every function at once.
 - **Answers stay shallow.** Search by name first, callers before callees, one step by default.
@@ -1543,7 +1545,6 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
-| A task's scope follows table edges: a function in scope that reads or writes a table brings in the file that defines the table | trustmybot/tmb#309 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
 | The outcome measures of H1 and H2; of H3, uses that are no calls, and for TypeScript and JavaScript file level and whether a missed relation is reported as unresolved; and a measure designed for each of H4 to H9 ([Outcome measures](#outcome-measures)) | A local issue, not on GitHub yet |
