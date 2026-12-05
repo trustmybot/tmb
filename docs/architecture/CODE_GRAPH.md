@@ -212,7 +212,7 @@ Each language is a module of its own. Every module answers the same questions fo
 | Rust | Yes | Yes |
 | C, C++ | Yes, except a function that only a macro's expansion defines: name-based resolution expands no macro (Planned, trustmybot/tmb#431: clangd supplies these) | Yes |
 | bash | Yes, each named function as its name, held by its file wherever it is written, proven one to one against shfmt ([bash](../../src/engine/graph/languages/bash/README.md)) | No |
-| SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` the parser reads as its name's last part, held by its file or by the function that holds its string, proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
+| SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` as its name's last part, held by its file or by the function that holds its string; in an `.sql` file one the parser reads in no dialect is named from its head alone, with no table edge; proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
 | Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
 
 ## Edges on proof
@@ -942,7 +942,7 @@ flowchart LR
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example 1.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
   - **Example 2.** A function sends a file to a bucket named in a setting. The name is not in the code, so the edge goes to the store alone: object storage.
-  - **Edge case 1.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with an edge to its table. So is each `CREATE FUNCTION` and `CREATE PROCEDURE`: its signature says what it is (`trigger name`, `function name`, `procedure name`), and two overloads of one name are two nodes.
+  - **Edge case 1.** An index is inside the store, so it is no node. A trigger is code that runs in the store, so it is a function node, with an edge to its table. So is each `CREATE FUNCTION` and `CREATE PROCEDURE`: its signature says what it is (`trigger name`, `function name`, `procedure name`), and two overloads of one name are two nodes. In an `.sql` file, a routine whose statement the parser reads in no dialect is still a node: its head (`CREATE`, the kind, the name) says what it defines. It has no table edges, since its body is unknown, and the statement is still counted as not read. A string of code that does not parse gives no node: it may be a label.
   - **Edge case 2.** The store runs a trigger; no code calls it by name. So no call ever resolves to a trigger, even one that shares its name. No call resolves to an SQL function or procedure either: a call from another language does not say which store it reaches, and calls between SQL routines are not read yet.
   - **Edge case 3.** A trigger written in a string inside a method is still a function, and the method is its parent. Its kind follows SQL, where it is declared outside any type.
   - **A node names its own language when it differs from its file's.** A trigger in a TypeScript string is an SQL node in a TypeScript file. Every other node has its file's language.
