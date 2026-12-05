@@ -8,7 +8,7 @@ import { md5 } from '../kit.ts';
 export type SettingKey = { path: readonly string[]; line: number };
 
 /** A settings format: a language module with no rules of its own but the keys it reads from a file. */
-export type SettingsFormat = Omit<LanguageModule, 'extract' | 'comment'> & { keys(file: SourceFile): SettingKey[] };
+export type SettingsFormat = Omit<LanguageModule, 'extract' | 'comment' | 'keysOnly'> & { keys(file: SourceFile): SettingKey[] };
 
 // A part is written as it is unless it would read as more than one part, or as a quoted one: then
 // it is quoted as a JSON string, so two different paths never share a name.
@@ -25,6 +25,7 @@ export function settingsModule(format: SettingsFormat): LanguageModule {
   return {
     ...module,
     comment: 'hash',
+    keysOnly: 1,
     extract: (file, out) => {
       // The file's leading comment may hold a value, such as a key commented out: the file keeps no doc, so its summary is empty.
       out.symbols[file.module]!.doc = '';

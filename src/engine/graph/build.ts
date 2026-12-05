@@ -335,7 +335,8 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
   const tools = new Map<LanguageTool, SourceLanguage[]>();
   for (const language of LANGUAGES) if (language.tool) tools.set(language.tool, [...(tools.get(language.tool) ?? []), language.name]);
   const notes: string[] = [];
-  const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined).sort();
+  // A settings format holds no code: no call of it waits on a tool.
+  const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined && languageNamed(lang)?.keysOnly !== 1).sort();
   if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}`);
   const answers = new Map<number, ToolAnswer>();
   const builtWith: BuiltWithRecord = {};

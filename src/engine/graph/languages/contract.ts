@@ -297,6 +297,9 @@ export interface LanguageModule {
   // from, which keeps every line and column of the file's own text.
   parse?(parser: Parser, src: string): { tree: Tree; src: string } | null;
   extract(file: SourceFile, out: Collector): void;
+  // 1 on a settings format, whose files hold keys and no code (CODE_GRAPH.md, "Settings keys"): no
+  // call of its files waits on a tool, so no note names it a language with no tool.
+  keysOnly?: 1;
   // The language's own tool, which makes the edges of its calls when a repo asks for it (type-based resolution,
   // trustmybot/tmb#311); absent for a language with no tool, whose edges are always made by
   // name-based resolution. Languages that share one tool name the same object, so one program reads them all.
