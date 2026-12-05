@@ -210,7 +210,8 @@ Each language is a module of its own. Every module answers the same questions fo
 | Java | Yes | Yes |
 | Rust | Yes | Yes |
 | C, C++ | Yes, except a function that only a macro's expansion defines: name-based resolution expands no macro (Planned, trustmybot/tmb#431: clangd supplies these) | Yes |
-| bash, SQL, Perl | Planned (trustmybot/tmb#141) | No |
+| bash, SQL | Planned (trustmybot/tmb#141) | No |
+| Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
 
 ## Edges on proof
 

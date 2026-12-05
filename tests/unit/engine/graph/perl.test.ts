@@ -85,7 +85,8 @@ const SHOP = lines(
   "sub after_end { 1 }", //                                                  53
 );
 
-// No package statement: every name is bare. Two subs on one row, braces in a block and a regex.
+// No package statement: every name is bare. Two subs on one row, braces in a block and in a regex, AUTOLOAD
+// written without `sub` (perlsub), a substitution delimited by commas, and a division after the variable `$x`.
 const PLAIN = lines(
   "#!/usr/bin/perl", //                                  1
   "use strict;", //                                      2
@@ -96,8 +97,11 @@ const PLAIN = lines(
   "  my ($x) = @_;", //                                  7
   "  return $x =~ /\\{/ ? 1 : 0;", //                    8
   "}", //                                                9
-  "__DATA__", //                                         10
-  "sub in_data { 1 }", //                                11
+  "AUTOLOAD { my $x = 1; $x =~ s,a,{,; return $x }", //  10
+  "sub halve { my $x = 4; return int($x / 2) }", //      11
+  "sub after_halve { 1 }", //                            12
+  "__DATA__", //                                         13
+  "sub in_data { 1 }", //                                14
 );
 
 // The class feature of Perl 5.38 (perlclass): `class Name {…}` and `class Name;` are packages, and a
@@ -165,6 +169,9 @@ describe("Perl functions", () => {
         { qualified_name: "one_line", start_line: 4, end_line: 4, parent: "file" },
         { qualified_name: "same_line", start_line: 4, end_line: 4, parent: "file" },
         { qualified_name: "last_one", start_line: 6, end_line: 9, parent: "file" },
+        { qualified_name: "AUTOLOAD", start_line: 10, end_line: 10, parent: "file" },
+        { qualified_name: "halve", start_line: 11, end_line: 11, parent: "file" },
+        { qualified_name: "after_halve", start_line: 12, end_line: 12, parent: "file" },
       ]);
     } finally {
       db.close();

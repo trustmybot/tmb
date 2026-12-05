@@ -45,9 +45,18 @@ sub qualified {
 
 my %files;
 for my $path (@ARGV) {
-  my $doc = PPI::Document->new($path, readonly => 1);
+  my $text;
+  if (open(my $fh, '<', $path)) {
+    local $/;
+    $text = <$fh>;
+  }
+  if (!defined $text) {
+    $files{$path} = { error => "cannot read $path: $!" };
+    next;
+  }
+  my $doc = eval { PPI::Document->new(\$text, readonly => 1) };
   if (!$doc) {
-    $files{$path} = { error => PPI::Document->errstr };
+    $files{$path} = { error => $@ || PPI::Document->errstr || 'PPI cannot parse it' };
     next;
   }
   my $subs = $doc->find(sub { $_[1]->isa('PPI::Statement::Sub') && !$_[1]->isa('PPI::Statement::Scheduled') && $_[1]->block }) || [];
