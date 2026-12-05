@@ -47,7 +47,7 @@ A read returns the smallest useful unit, and an index says where to read before 
 
 ## 4. Pinned memory is the dearest
 
-Every agent pays for the role prompt and every tool description on every call. A line or a tool stays pinned only if most calls need it.
+Every agent pays, on every call, for the role prompt and for what its tools load at session start: every tool description where the host does not defer tools, and the names and pinned tools where it does. A line or a tool stays pinned only if most calls need it.
 
 - **Example 1.** A rule only the reviewer needs is in the reviewer's prompt, not the planner's.
 - **Example 2.** Guidance needed for one kind of work loads when that work starts, not at session start. Planned, as skills (trustmybot/tmb#112).

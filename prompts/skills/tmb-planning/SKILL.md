@@ -14,6 +14,14 @@ The worker and the reviewer judge the work from the spec alone, not from this co
 ### Phase 1: Before the task
 
 #### Step 1: Read the goal
+When the goal has no issue yet, record it first:
+Call MCP tool: `issue_form_list`
+Parameters: none
+Wait for: the project's issue forms and their fields
+Call MCP tool: `issue_create`
+Parameters: title (in the Human's words); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
+
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
 Wait for: its text and decisions. The newest decision is the one in force and beats the issue's first text.

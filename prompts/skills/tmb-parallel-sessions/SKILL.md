@@ -21,8 +21,11 @@ Call MCP tool: `issue_list`
 Parameters: none (state defaults to open)
 Wait for: the open issues; confirm the list with the Human first.
 For a goal not yet recorded:
+Call MCP tool: `issue_form_list`
+Parameters: none
+Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (in the Human's words), body
+Parameters: title (in the Human's words); form and fields (the form that fits), or body when no form fits
 Wait for: the new issue's id.
 
 ### Step 2: Scope each issue's likely files
