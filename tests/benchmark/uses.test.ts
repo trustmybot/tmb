@@ -890,6 +890,13 @@ describe("Python: the calls seen, mapped as Python runs them", () => {
     expect(same!.callees).toEqual([3]);
   });
 
+  test("a class defined in a function, named with `<locals>`, is the class its construction reaches", () => {
+    // `test_open` (id 9, lines 41-46) defines `Local(Account)` (id 10, lines 42-43), which the graph names `Local`.
+    const nodes = new Map([["shop.py", [...NODES.get("shop.py")!, node(9, NODE_LABELS.function, "test_open", 41, 46), node(10, NODE_LABELS.type, "Local", 42, 43)]]]);
+    const [local] = seenCalls([edge(45, ["shop.py", "test_open.<locals>.Local"], ["shop.py", 41, "test_open"])], nodes);
+    expect(local).toEqual({ file: "shop.py", line: 45, explicit: true, callees: [10], caller: 9 });
+  });
+
   test("a call whose caller maps to no node still reaches its callee on its line", () => {
     // Two lambdas start on line 31: the caller is one of several, which maps to no node.
     const [c] = seenCalls([{ caller: ["shop.py", 31, "<lambda>"], callee: ["shop.py", 21, "make"], line: 31, kind: "explicit", via: "call", count: 1 }], NODES);

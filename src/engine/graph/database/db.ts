@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
-import { NODE_LABELS, type NodeLabel } from "../languages/index.ts";
+import { type MayEdgeRule, NODE_LABELS, type NodeLabel } from "../languages/index.ts";
 import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
@@ -77,8 +77,8 @@ CREATE INDEX IF NOT EXISTS may_edges_src ON may_edges(src_id);
 CREATE INDEX IF NOT EXISTS may_edges_dst ON may_edges(dst_id);
 `;
 
-/** The rules that make may edges: `override`, dispatch to an override in a class below the value's class. */
-export type MayEdgeRule = "override";
+/** The rules that make may edges, as the language tools name them (MayEdgeRule in languages/contract.ts). */
+export type { MayEdgeRule };
 
 /** The layers table: one row per layer, with the strategy it was asked to be built by and why a language fell back to name-based resolution. */
 const LAYERS_TABLE = `

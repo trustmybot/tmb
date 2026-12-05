@@ -289,12 +289,17 @@ describe("a call of a construction", () => {
     db.close();
   });
 
-  test("a called result of a function, a factory returning an instance, a call returning a class object, and a class with its own __new__ stay unresolved", async () => {
+  test("a factory returning an instance, a call returning a class object, and a class with its own __new__ stay unresolved", async () => {
     const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/built.py": MODULE });
     expect(callAt(rows, "pkg/built.py", "make(1)", 49)).toEqual(unresolved);
     expect(callAt(rows, "pkg/built.py", "cls_of(1)", 50)).toEqual(unresolved);
-    expect(callAt(rows, "pkg/built.py", "adder(1)", 51)).toEqual(unresolved);
     expect(callAt(rows, "pkg/built.py", "Fresh(1)", 52)).toEqual(unresolved);
+    db.close();
+  });
+
+  test("a called result of a function proven to return its nested def is a must edge to that function", async () => {
+    const { db, rows } = await typeBased({ "pkg/__init__.py": "", "pkg/built.py": MODULE });
+    expect(callAt(rows, "pkg/built.py", "adder(1)", 51)).toEqual(resolvedTo("pkg/built.py:adder"));
     db.close();
   });
 

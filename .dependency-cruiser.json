@@ -500,6 +500,76 @@
       }
     },
     {
+      "name": "python-rules-import-no-tool",
+      "comment": "The Python code graph's rules read the code through the facts, never through the tool: no file under python/rules/ imports python/tool.ts (python/README.md, Layout).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/rules/"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/tool\\.ts$"
+      }
+    },
+    {
+      "name": "python-tool-imports-only-the-rules-registry",
+      "comment": "The Python tool names no rule: of python/rules/, python/tool.ts imports the registry alone (python/README.md, Layout).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/tool\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/rules/",
+        "pathNot": "^src/engine/graph/languages/python/rules/registry\\.ts$"
+      }
+    },
+    {
+      "name": "python-rule-imports-no-other-rule",
+      "comment": "A Python rule reaches another rule's answer through the context: a file under python/rules/ imports of that folder only the contracts and the shared helpers; the registry alone imports the rules (python/README.md, Layout).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/rules/",
+        "pathNot": "^src/engine/graph/languages/python/rules/registry\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/rules/",
+        "pathNot": "^src/engine/graph/languages/python/rules/(contract|shared)\\.ts$"
+      }
+    },
+    {
+      "name": "python-modules-import-no-tool",
+      "comment": "A Python module reads the code through the facts it is given, never through the tool: no file under python/modules/ imports python/tool.ts (python/README.md, The module contract).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/modules/"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/tool\\.ts$"
+      }
+    },
+    {
+      "name": "python-tool-imports-only-the-modules-registry",
+      "comment": "The Python tool names no module: of python/modules/, python/tool.ts imports the registry alone (python/README.md, The module contract).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/tool\\.ts$"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/modules/",
+        "pathNot": "^src/engine/graph/languages/python/modules/registry\\.ts$"
+      }
+    },
+    {
+      "name": "python-rules-import-no-module",
+      "comment": "The Python rules name no module: no file under python/rules/ imports python/modules/; the rules registry is given the modules' rules as an argument (python/README.md, The module contract).",
+      "severity": "error",
+      "from": {
+        "path": "^src/engine/graph/languages/python/rules/"
+      },
+      "to": {
+        "path": "^src/engine/graph/languages/python/modules/"
+      }
+    },
+    {
       "name": "graph-tooling-through-its-entry-point",
       "comment": "One entry point: a file directly in graph/ imports graph/tooling/ only through tooling/index.ts. Files inside tooling/ import their siblings directly.",
       "severity": "error",

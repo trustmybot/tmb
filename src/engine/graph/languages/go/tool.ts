@@ -294,6 +294,60 @@ function moduleCache(program: string): string | null {
   return run.error === undefined && run.status === 0 && run.stdout.trim() !== "" ? run.stdout.trim() : null;
 }
 
+/**
+ * The `go env` settings that select which files and packages the helper loads, recorded in what a
+ * layer is built with. Each is read as `go env` reports it, run as the helper runs (HELPER_ENV).
+ * - From `go help environment`, "General-purpose environment variables": GOFLAGS (flags such as
+ *   -tags or -mod for every go command), GOOS and GOARCH (the target, hence the build constraints
+ *   satisfied), GOWORK (the workspace, hence the main modules), GO111MODULE (module or GOPATH
+ *   mode), GOROOT (the standard library's sources), GOPATH (where GOPATH mode finds packages, and
+ *   the default module cache) and GOTOOLCHAIN (which Go runs).
+ * - From the same, "Environment variables for use with cgo": CGO_ENABLED (the `cgo` build tag).
+ * - From the same, "Architecture-specific environment variables", and `go help buildconstraint`:
+ *   GO386, GOAMD64, GOARM, GOARM64, GOMIPS, GOMIPS64, GOPPC64, GORISCV64 and GOWASM set the
+ *   GOARCH.feature build tags; `go env` reports the ones for the host's architecture.
+ * - From the same, "Special-purpose environment variables": GOEXPERIMENT (toolchain experiments,
+ *   which set goexperiment.* build tags) and GOFIPS140 ("select alternate versions of the
+ *   cryptography source code").
+ * go/build's documentation ("Build Constraints", "Go Path", and Default: "the GOARCH, GOOS,
+ * GOROOT, and GOPATH environment variables") names the same inputs for which files are read.
+ * Left out: settings that hold a temporary or per-run path (GOGCCFLAGS, which names a temporary
+ * folder; GOMOD, the scratch folder's go.mod), and settings that do not change what is loaded: the
+ * build cache (GOCACHE, GOCACHEPROG), telemetry, the proxy and checksum database (GOPROXY, GOSUMDB,
+ * GOPRIVATE, GONOPROXY, GONOSUMDB, GOINSECURE, GOAUTH, GOVCS), and GOMODCACHE, whose place the
+ * record already names.
+ */
+export const RECORDED_GO_SETTINGS = [
+  "CGO_ENABLED",
+  "GO111MODULE",
+  "GO386",
+  "GOAMD64",
+  "GOARCH",
+  "GOARM",
+  "GOARM64",
+  "GOEXPERIMENT",
+  "GOFIPS140",
+  "GOFLAGS",
+  "GOMIPS",
+  "GOMIPS64",
+  "GOOS",
+  "GOPATH",
+  "GOPPC64",
+  "GORISCV64",
+  "GOROOT",
+  "GOTOOLCHAIN",
+  "GOWASM",
+  "GOWORK",
+] as const;
+
+/** One line per recorded setting `go env` reports, `go env <NAME>: <value>`, sorted by name; a setting it does not report has no line. */
+export function goSettings(env: Readonly<Record<string, string>>): string[] {
+  return [...RECORDED_GO_SETTINGS]
+    .sort()
+    .filter((name) => typeof env[name] === "string")
+    .map((name) => `go env ${name}: ${env[name]}`);
+}
+
 /** Go's type checker, the type-based tool for Go. */
 export const goTypeChecker: LanguageTool = {
   name: "Go's type checker (go/types)",
@@ -325,10 +379,13 @@ export const goTypeChecker: LanguageTool = {
   },
   helper: (found: FoundCopy, stateDir: string) => goHelper(found.path ?? GO, stateDir),
   // The installed packages are the module cache: of each module version go.sum lists, whether the
-  // cache holds it.
+  // cache holds it. Then the Go settings that select what is loaded (RECORDED_GO_SETTINGS).
   builtWith(_repoDir: string, places: readonly string[], found): BuiltWith {
-    const cache = moduleCache(found.path ?? GO);
+    const program = found.path ?? GO;
+    const cache = moduleCache(program);
     const held = places.map((place) => `${place}: ${cache !== null && existsSync(path.join(cache, ...place.split("/"))) ? "held" : "not held"}`);
-    return { packages: [`module cache: ${cache ?? "none"}`, ...held].join("\n") };
+    const env = goEnv(program);
+    const settings = "fails" in env ? ["go env: none"] : goSettings(env);
+    return { packages: [`module cache: ${cache ?? "none"}`, ...held, ...settings].join("\n") };
   },
 };

@@ -1,6 +1,6 @@
 // The benchmark's measure of a Rust repo (trustmybot/tmb#354): each strategy's graph against Rust's own
-// tools. rust-analyzer's parser (`rust-analyzer parse`) is the ground truth for the functions and the
-// calls; rust-analyzer itself, run as type-based resolution runs it (languages/rust/tool.ts), is the ground truth for
+// tools. rust-analyzer's parser (`rust-analyzer parse`) is the ground truth for the functions, the
+// calls and the fields; rust-analyzer itself, run as type-based resolution runs it (languages/rust/tool.ts), is the ground truth for
 // the edges. Type-based resolution's edges are made by that same tool, so its edge precision is no proof of type-based resolution.
 //
 // What the ground truth counts, by its syntax tree:
@@ -14,7 +14,12 @@
 //   follows, is a call when the symbol rust-analyzer gives at it is a function or a method; it is
 //   in the innermost function around the macro, else in the file;
 // - a call's name: a method call's own name; else, when the callee is a path, its last segment.
-//   A callee that is no path names nothing, and its call is no edge of the ground truth.
+//   A callee that is no path names nothing, and its call is no edge of the ground truth;
+// - a field (trustmybot/tmb#312): each RECORD_FIELD of a STRUCT's or a UNION's RECORD_FIELD_LIST,
+//   never a VARIANT's, and each CONST or STATIC with a NAME (`const _` has none) in a MODULE's
+//   ITEM_LIST or in an IMPL's or a TRAIT's ASSOC_ITEM_LIST; none inside a FN or a BLOCK_EXPR, where
+//   an item is local to its block. A TUPLE_FIELD has no name and is none. A field starts at its
+//   first doc comment or attribute, else at its first token that is no comment.
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -33,8 +38,9 @@ const LANGUAGES: ReadonlySet<SourceLanguage> = new Set(["rust"]);
  * The version of the Rust ground truth, raised when the ground truth changes what it counts.
  * 2: edges are judged against rust-analyzer.
  * 3: the names written as calls in a macro's input that rust-analyzer answers as calls are calls.
+ * 4: each file gives its fields (trustmybot/tmb#312).
  */
-export const GROUND_TRUTH_VERSION = 3;
+export const GROUND_TRUTH_VERSION = 4;
 
 /** How each resolution builds the graph, as the program builds it. */
 const BUILD: Record<Strategy, BuildOptions> = {
@@ -59,6 +65,17 @@ const MACRO_CALL = "MACRO_CALL";
 const TOKEN_TREE = "TOKEN_TREE";
 const IDENT = "IDENT";
 const L_PAREN = "L_PAREN";
+const RECORD_FIELD = "RECORD_FIELD";
+const RECORD_FIELD_LIST = "RECORD_FIELD_LIST";
+/** The items whose RECORD_FIELD_LIST holds fields: a struct's and a union's, never an enum variant's. */
+const FIELD_HOLDERS = new Set(["STRUCT", "UNION"]);
+/** The constant and static items, and the lists that make them fields, by the item that holds each list. */
+const DATA_NODES = new Set(["CONST", "STATIC"]);
+const DATA_LISTS: Record<string, ReadonlySet<string>> = { ITEM_LIST: new Set(["MODULE"]), ASSOC_ITEM_LIST: new Set(["IMPL", "TRAIT"]) };
+/** The nodes inside which an item is local to its block. */
+const LOCAL_SCOPES = new Set(["FN", "BLOCK_EXPR"]);
+const NAME = "NAME";
+const COMMENT = "COMMENT";
 
 /** How a call names what it calls: a bare name, a path of segments, or a method's name. */
 export type CallShape = "name" | "path" | "method";
@@ -69,7 +86,7 @@ export type NamedCall = { pos: number; line: number; name: string; shape: CallSh
 /** A name written as a call in a macro's input: where, its line, its name, and the function it is in ("" for the file). */
 export type MacroName = { pos: number; line: number; name: string; owner: string };
 
-type FileAnswer = { functions: string[]; calls: Record<string, number>; named: NamedCall[]; inMacro: MacroName[] } | { error: string };
+type FileAnswer = { functions: string[]; calls: Record<string, number>; named: NamedCall[]; inMacro: MacroName[]; fields: string[] } | { error: string };
 export type RustGroundTruth = { version: string; files: Record<string, FileAnswer> };
 
 /** One line of `rust-analyzer parse`'s tree: `  KIND@start..end` with byte offsets, two spaces a level. */
@@ -84,7 +101,10 @@ function treeLines(out: string): TreeLine[] {
   return lines;
 }
 
-/** The functions and calls of one file's tree, its byte offsets read as the file's lines. */
+/** Whether a comment is an outer doc comment, `///` or `/**` (comments.html#doc-comments): `////` and `/***` are plain comments. */
+const isOuterDocComment = (text: string): boolean => (text.startsWith("///") && !text.startsWith("////")) || (text.startsWith("/**") && !text.startsWith("/***") && text !== "/**/");
+
+/** The functions, calls and fields of one file's tree, its byte offsets read as the file's lines. */
 export function fileAnswer(text: string, tree: string): FileAnswer {
   const bytes = Buffer.from(text, "utf8");
   // The line each byte offset is on, 1-based.
@@ -129,6 +149,18 @@ export function fileAnswer(text: string, tree: string): FileAnswer {
   const calls: Record<string, number> = {};
   const named: NamedCall[] = [];
   const inMacro: MacroName[] = [];
+  const fields: string[] = [];
+  // The text of a node, by its byte offsets.
+  const textOf = (n: TreeLine): string => bytes.subarray(n.start, n.end).toString("utf8");
+  // Whether the node at `i`, held by the open ancestors, is a field.
+  const isField = (i: number): boolean => {
+    const n = nodes[i]!;
+    const list = stack[stack.length - 1]?.line;
+    const holder = stack[stack.length - 2]?.line;
+    if (list === undefined || holder === undefined || stack.some((s) => LOCAL_SCOPES.has(s.line.kind))) return false;
+    if (n.kind === RECORD_FIELD) return list.kind === RECORD_FIELD_LIST && FIELD_HOLDERS.has(holder.kind);
+    return DATA_NODES.has(n.kind) && DATA_LISTS[list.kind]?.has(holder.kind) === true && childOf(i, NAME) !== undefined;
+  };
   // Whether the IDENT at `i` is followed, past trivia, by a TOKEN_TREE that opens with L_PAREN.
   const writtenAsCall = (i: number): boolean => {
     const depth = nodes[i]!.depth;
@@ -171,12 +203,18 @@ export function fileAnswer(text: string, tree: string): FileAnswer {
         named.push({ pos: utf16(ref.start), line: lineOf(ref.start), name: bytes.subarray(ref.start, ref.end).toString("utf8"), shape: name.shape });
       }
     }
+    if ((n.kind === RECORD_FIELD || DATA_NODES.has(n.kind)) && isField(i)) {
+      // Its first doc comment or attribute, else its first token that is no comment.
+      const kids = childrenOf(i).map((j) => nodes[j]!);
+      const lead = kids.find((k) => LEADING.has(k.kind) || (k.kind === COMMENT && isOuterDocComment(textOf(k)))) ?? kids.find((k) => !TRIVIA.has(k.kind));
+      fields.push(`${lineOf(lead?.start ?? n.start)}-${lineOf(Math.max(n.start, n.end - 1))}`);
+    }
     if (n.kind === IDENT && inMacroInput() && writtenAsCall(i)) {
       inMacro.push({ pos: utf16(n.start), line: lineOf(n.start), name: bytes.subarray(n.start, n.end).toString("utf8"), owner: fn ?? "" });
     }
     stack.push({ line: n, fn });
   }
-  return { functions, calls, named, inMacro };
+  return { functions, calls, named, inMacro, fields };
 }
 
 /** rust-analyzer's version, or null when it is not on PATH. */
@@ -185,7 +223,7 @@ export function rustAnalyzerVersion(tool = "rust-analyzer"): string | null {
   return run.status === 0 ? run.stdout.trim() : null;
 }
 
-/** rust-analyzer's parser's functions and calls for the given files, run with the `rust-analyzer` on PATH. */
+/** rust-analyzer's parser's functions, calls and fields for the given files, run with the `rust-analyzer` on PATH. */
 export function rustGroundTruth(texts: ReadonlyMap<string, string>, tool = "rust-analyzer"): RustGroundTruth {
   const version = rustAnalyzerVersion(tool);
   if (version === null) throw new Error(`${tool} is not on PATH`);

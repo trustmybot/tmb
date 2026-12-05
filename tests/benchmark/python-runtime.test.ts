@@ -500,6 +500,113 @@ describe("runtime recall per relation, a construction rolled up to its class", (
   });
 });
 
+// A class defined in a function or a method: the runtime names it with `<locals>`, as
+// `outer.<locals>.Foo`, and the graph names it `Foo`, its qualified name restarting at the body of
+// the function around it. The runtime edges are written by hand, as the collector writes them, so
+// these need no Python.
+describe("runtime edges mapped to the graph, a construction of a class defined in a function", () => {
+  const SOURCE = [
+    "def outer():", // 1
+    "    class Foo:", // 2
+    "        def __init__(self):", // 3
+    "            pass", // 4
+    "    return Foo()", // 5
+    "", // 6
+    "class TestAsDict:", // 7
+    "    def test_retain(self):", // 8
+    "        class Coordinates:", // 9
+    "            def __init__(self):", // 10
+    "                pass", // 11
+    "        return Coordinates()", // 12
+    "", // 13
+    "def both(flag):", // 14
+    "    if flag:", // 15
+    "        class Bar:", // 16
+    "            def __init__(self):", // 17
+    "                pass", // 18
+    "    else:", // 19
+    "        class Bar:", // 20
+    "            def __init__(self):", // 21
+    "                pass", // 22
+    "    return Bar()", // 23
+    "", // 24
+    "def deep():", // 25
+    "    def mid():", // 26
+    "        class Inner:", // 27
+    "            def __init__(self):", // 28
+    "                pass", // 29
+    "        return Inner()", // 30
+    "    return mid()", // 31
+    "", // 32
+    "class Plain:", // 33
+    "    def __init__(self):", // 34
+    "        pass", // 35
+    "", // 36
+    "def make():", // 37
+    "    return Plain()", // 38
+    "",
+  ].join("\n");
+  const FILE = "shop.py";
+  const construct = (caller: RuntimeEdge["caller"], init: RuntimeEdge["callee"], line: number, cls: string): RuntimeEdge => ({ caller, callee: init, line, kind: "explicit", via: "construct", count: 1, class: [FILE, cls] });
+  const FOO = construct([FILE, 1, "outer"], [FILE, 3, "outer.<locals>.Foo.__init__"], 5, "outer.<locals>.Foo");
+  const COORDINATES = construct([FILE, 8, "TestAsDict.test_retain"], [FILE, 10, "TestAsDict.test_retain.<locals>.Coordinates.__init__"], 12, "TestAsDict.test_retain.<locals>.Coordinates");
+  const BAR = construct([FILE, 14, "both"], [FILE, 17, "both.<locals>.Bar.__init__"], 23, "both.<locals>.Bar");
+  const INNER = construct([FILE, 26, "deep.<locals>.mid"], [FILE, 28, "deep.<locals>.mid.<locals>.Inner.__init__"], 30, "deep.<locals>.mid.<locals>.Inner");
+  const PLAIN = construct([FILE, 37, "make"], [FILE, 34, "Plain.__init__"], 38, "Plain");
+  let dir = "";
+  let commit = "";
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-benchmark-local-classes-")));
+    writeFileSync(path.join(dir, FILE), SOURCE);
+    for (const args of [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]]) {
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    }
+    commit = resolveCommit(dir, "HEAD")!;
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** The graph's type nodes of a qualified name in the fixture, by their first line. */
+  const typesOf = (nodes: Map<string, RuntimeNode[]>, qualified: string): Map<number, number> => new Map(nodes.get(FILE)!.filter((n) => n.kind === "type" && n.qualified === qualified).map((n) => [n.start, n.id]));
+
+  test("`outer.<locals>.Foo` maps to the type `Foo` defined in `outer`, and the graph's must edge to it finds the call", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      const calls = runtimeCalls([FOO, COORDINATES, INNER], nodes);
+      return { calls, foo: typesOf(nodes, "Foo").get(2), coordinates: typesOf(nodes, "Coordinates").get(9), inner: typesOf(nodes, "Inner").get(27), recall: runtimeEdgeRecall(calls, graphLinks(db, nodes)) };
+    });
+    // The graph names each class by its own name, in the function or method around it.
+    expect([got.foo, got.coordinates, got.inner]).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+    expect(got.calls.map((c) => ("callees" in c ? c.callees[1] : c))).toEqual([got.foo, got.coordinates, got.inner]);
+    // Each call's must edge goes to the class, not to its `__init__`: all three are found.
+    expect(got.recall).toMatchObject({ n: 3, of: 3, unmapped: {} });
+  });
+
+  test("two classes of one name defined in one function are no match; the call is still counted", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      return { bars: typesOf(nodes, "Bar").size, calls: runtimeCalls([BAR], nodes) };
+    });
+    expect(got.bars).toBe(2);
+    expect(got.calls).toHaveLength(1);
+    expect(got.calls[0]).toMatchObject({ line: 23, callees: [expect.any(Number)] });
+  });
+
+  test("a class name with no `<locals>` maps as before, by its file and its qualified name", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => {
+      const nodes = runtimeNodes(db);
+      return { plain: typesOf(nodes, "Plain").get(33), foo: typesOf(nodes, "Foo").get(2), calls: runtimeCalls([PLAIN, { ...FOO, class: [FILE, "Foo"] }, { ...FOO, class: [FILE, "outer.Foo"] }], nodes) };
+    });
+    expect(got.calls.map((c) => ("callees" in c ? c.callees[1] : c))).toEqual([got.plain, got.foo, undefined]);
+  });
+
+  test("the calls counted stay the same: every construction maps, only the found count rises", async () => {
+    const got = await withGraph(dir, commit, {}, (db) => scoreRuntime(db, { version: RUNTIME_VERSION, python: "3.12", command: [], tests: { passed: 1, failed: 0, errored: 0, skipped: 0 }, faults: 0, errors: [], edges: [FOO, COORDINATES, BAR, INNER, PLAIN] }, languageTexts(dir, commit, PYTHON_FILES)));
+    // `Bar()` is the one miss: the graph cannot tell which of the two classes it constructs.
+    expect(got.recall).toMatchObject({ n: 4, of: 5, unmapped: {} });
+  });
+});
+
 // May edges are scored apart from must edges (CODE_GRAPH.md, Benchmark detail, "Must edges and may
 // edges are scored apart"): runtime edge recall is given by must edges alone and by must and may edges
 // together, and each may edge on a line the tests ran is confirmed or unconfirmed, one on a line no
@@ -522,6 +629,16 @@ describe("may edges judged against the calls seen at runtime", () => {
   test("a call that spans lines stands on every line of its span", () => {
     const calls = [ran(9, [10], [5, 9])];
     expect(mayEdgeVerdicts([may(5, 10), may(7, 10), may(9, 11), may(10, 10)], calls)).toEqual({ confirmed: 2, unconfirmed: 1, notJudged: 1 });
+  });
+
+  test("a call that reached a nested def or a lambda confirms a may edge to the named symbol around it, by the roll-up runtime edge recall reads", () => {
+    // 21 is a lambda written in the function 20 (namedAround's map); 22 is a nested def with no named symbol around it.
+    const around = new Map([[21, 20]]);
+    expect(mayEdgeVerdicts([may(3, 20), may(5, 20), may(7, 22)], [ran(3, [21]), ran(5, [22]), ran(7, [21])], around)).toEqual({ confirmed: 1, unconfirmed: 2, notJudged: 0 });
+    // Without the roll-up the runtime callee must be the candidate itself.
+    expect(mayEdgeVerdicts([may(3, 20)], [ran(3, [21])])).toEqual({ confirmed: 0, unconfirmed: 1, notJudged: 0 });
+    // A callee that is the candidate itself still confirms it with the roll-up given.
+    expect(mayEdgeVerdicts([may(3, 21)], [ran(3, [21])], around)).toEqual({ confirmed: 1, unconfirmed: 0, notJudged: 0 });
   });
 
   test("no may edges is nothing judged", () => {
@@ -624,5 +741,8 @@ describe("runtime edge recall by must edges alone and by must and may edges toge
     expect(got.after.may).toEqual({ confirmed: 1, unconfirmed: 1, notJudged: 2 });
     expect(got.after.detail).toContain("runtime edge recall, must and may edges: 1 of 1 explicit edges that map to nodes, 0 of them by the named symbol around a nested callee (1 without that roll-up)");
     expect(got.after.detail).toContain("may edges: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
+    // The same verdicts per rule: every may edge of this fixture is an override's.
+    expect(got.after.detail).toContain("may edges, rule override: 4; on lines the tests ran, 1 confirmed and 1 unconfirmed, 50.0% (1/2) confirmed; 2 on lines no test ran, not judged");
+    expect(got.after.detail.filter((line) => line.startsWith("may edges, rule "))).toHaveLength(1);
   });
 });

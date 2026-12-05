@@ -624,17 +624,52 @@ export function runtimeCalls(edges: readonly RuntimeEdge[], nodes: ReadonlyMap<s
     });
 }
 
+/** The separator Python writes in a qualified name between a function and what its body defines. */
+const LOCALS = ".<locals>.";
+
+/** The function and method nodes, the scopes whose body a runtime name marks with `<locals>`. */
+const LOCAL_SCOPES: ReadonlySet<string> = new Set([NODE_LABELS.function, NODE_LABELS.method]);
+
+/** The innermost function or method node of a file whose lines hold the node `n`, none when it is defined in no function. */
+function scopeAround(n: RuntimeNode, inFile: readonly RuntimeNode[]): RuntimeNode | undefined {
+  return inFile.filter((s) => s !== n && LOCAL_SCOPES.has(s.kind) && s.start <= n.start && s.end >= n.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+}
+
+/**
+ * The one node of a file, of one of `kinds`, that a runtime qualified name holding `<locals>` names,
+ * none when no node or several do. The graph restarts a qualified name at a function's body: a class
+ * `Foo` defined in `outer` is the type `Foo` whose innermost function around it is `outer`. So
+ * `outer.<locals>.Foo` is the node of qualified name `Foo` (the part after the last `<locals>`) whose
+ * innermost function or method around it is the node the part before names, read the same way, a
+ * name with no `<locals>` naming a node in no function: `TestAsDict.test_retain.<locals>.Coordinates`
+ * is `Coordinates` in the method `TestAsDict.test_retain`, and `deep.<locals>.mid.<locals>.Inner` is
+ * `Inner` in the function `mid` nested in `deep`.
+ */
+function localNode(qualname: string, kinds: ReadonlySet<string>, inFile: readonly RuntimeNode[]): RuntimeNode | undefined {
+  const cut = qualname.lastIndexOf(LOCALS);
+  const own = cut < 0 ? qualname : qualname.slice(cut + LOCALS.length);
+  const scope = cut < 0 ? undefined : localNode(qualname.slice(0, cut), LOCAL_SCOPES, inFile);
+  if (cut >= 0 && scope === undefined) return undefined;
+  const named = inFile.filter((n) => kinds.has(n.kind) && !n.unnamed && n.qualified === own && scopeAround(n, inFile) === scope);
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /**
  * What a runtime edge started, mapped on its own, whatever its caller maps to: the function started
  * and, for a construction, the class constructed when it maps to a node, found by its file and its
  * qualified name, else, when that file holds no type of the name, by the one type of that qualified
- * name in the repo; several are no match. `runtimeCalls` maps an edge's callee this way.
+ * name in the repo; several are no match. A class defined in a function, whose runtime name holds
+ * `<locals>`, is found in its file as `localNode` reads the name. `runtimeCalls` maps an edge's
+ * callee this way.
  */
 export function runtimeCallee(nodes: ReadonlyMap<string, readonly RuntimeNode[]>): (e: RuntimeEdge) => { started: RuntimeNode; constructed?: RuntimeNode } | { unmapped: string } {
   const types = new Map<string, RuntimeNode[]>();
   for (const list of nodes.values()) for (const n of list) if (n.kind === NODE_LABELS.type) types.set(n.qualified, [...(types.get(n.qualified) ?? []), n]);
+  const typeKinds: ReadonlySet<string> = new Set([NODE_LABELS.type]);
   const constructedClass = ([file, qualname]: [string | null, string]): RuntimeNode | undefined => {
-    const inFile = file === null ? undefined : nodes.get(file)?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
+    const fileNodes = file === null ? undefined : nodes.get(file);
+    if (fileNodes !== undefined && qualname.includes(LOCALS)) return localNode(qualname, typeKinds, fileNodes);
+    const inFile = fileNodes?.find((n) => n.kind === NODE_LABELS.type && n.qualified === qualname);
     if (inFile !== undefined) return inFile;
     const named = types.get(qualname) ?? [];
     return named.length === 1 ? named[0] : undefined;
@@ -672,19 +707,19 @@ export function graphCallSiteLinks(db: Database, nodes: ReadonlyMap<string, read
   return ownedLinks(rows, nodes).map(({ src, line, pos, dst }) => ({ src, line, pos, dst }));
 }
 
-/** A may edge of the graph as a link, owned as `graphLinks` owns a call, with the file its call is written in and its call's position. */
-export type MayLink = CallSiteLink & { file: string };
+/** A may edge of the graph as a link, owned as `graphLinks` owns a call, with the file its call is written in, its call's position and the rule that made it. */
+export type MayLink = CallSiteLink & { file: string; rule?: string };
 
 /** Every may edge of the graph (CODE_GRAPH.md, "Edges on proof"), owned as `graphLinks` owns a call, with its file. */
 export function graphMayLinks(db: Database, nodes: ReadonlyMap<string, readonly RuntimeNode[]> = runtimeNodes(db)): MayLink[] {
   const rows = db
-    .query("SELECT m.src_id AS src, m.line, m.pos, m.dst_id AS dst, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM may_edges m JOIN symbols s ON s.id = m.src_id WHERE m.layer = ? AND m.line IS NOT NULL")
+    .query("SELECT m.src_id AS src, m.line, m.pos, m.dst_id AS dst, m.rule, s.kind, s.path, s.start_line AS start, s.end_line AS end FROM may_edges m JOIN symbols s ON s.id = m.src_id WHERE m.layer = ? AND m.line IS NOT NULL")
     .all(BASE_LAYER) as OwnedRow[];
   return ownedLinks(rows, nodes);
 }
 
-/** A row of edges or may edges with its source node's kind, file and span. */
-type OwnedRow = GraphLink & { pos: number | null; kind: string; path: string; start: number | null; end: number | null };
+/** A row of edges or may edges with its source node's kind, file and span, and a may edge's rule. */
+type OwnedRow = GraphLink & { pos: number | null; rule?: string; kind: string; path: string; start: number | null; end: number | null };
 
 /** Each row as a link from the file, type, function or method that owns it (`graphLinks`), with its file. */
 function ownedLinks(rows: readonly OwnedRow[], nodes: ReadonlyMap<string, readonly RuntimeNode[]>): MayLink[] {
@@ -702,7 +737,7 @@ function ownedLinks(rows: readonly OwnedRow[], nodes: ReadonlyMap<string, readon
     around.set(r.src, id);
     return id;
   };
-  return rows.map((r) => ({ src: owner(r), line: r.line, pos: r.pos, dst: r.dst, file: r.path }));
+  return rows.map((r) => ({ src: owner(r), line: r.line, pos: r.pos, dst: r.dst, file: r.path, ...(r.rule === undefined ? {} : { rule: r.rule }) }));
 }
 
 /** A call seen at runtime as the may edge judge reads it: where it is written and the nodes it reached. */
@@ -731,16 +766,22 @@ export type MayVerdicts = { confirmed: number; unconfirmed: number; notJudged: n
  * explicit or implicit, stands on, a call that spans lines standing on each line of its span. On such
  * a line a may edge is confirmed when a call there reached its target, and unconfirmed when none did;
  * a may edge on a line no test ran is not judged. Unconfirmed is not wrong: the tests may pass no
- * value of the class that would take it.
+ * value of the class that would take it. A call reached a target when a callee of it is the target
+ * or, by `around` ({@link namedAround}, the roll-up runtime edge recall reads), a nested def or a
+ * lambda whose named symbol around it is the target, the node the graph gives such a value.
  */
-export function mayEdgeVerdicts(may: readonly MayLink[], calls: readonly RanCall[]): MayVerdicts {
+export function mayEdgeVerdicts(may: readonly MayLink[], calls: readonly RanCall[], around?: ReadonlyMap<number, number>): MayVerdicts {
   const reached = new Map<string, Set<number>>();
   for (const c of calls) {
     const [first, last] = c.lines ?? [c.line, c.line];
     for (const l of new Set([c.line, ...Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i)])) {
       const at = `${c.file}:${l}`;
       const here = reached.get(at) ?? new Set<number>();
-      for (const id of c.callees) here.add(id);
+      for (const id of c.callees) {
+        here.add(id);
+        const named = around?.get(id);
+        if (named !== undefined) here.add(named);
+      }
       reached.set(at, here);
     }
   }
@@ -1161,7 +1202,15 @@ export function scoreRuntime(
   // Recall is given twice: by must edges alone, the score of record, and by must and may edges together.
   const mayLinks = graphMayLinks(db, nodes);
   const withMay = runtimeEdgeRecall(calls, [...links, ...mayLinks.map(({ src, line, dst }) => ({ src, line, dst }))], around);
-  const may = mayEdgeVerdicts(mayLinks, ranCalls(runtime.edges, nodes));
+  const ran = ranCalls(runtime.edges, nodes);
+  const may = mayEdgeVerdicts(mayLinks, ran, around);
+  // The same verdicts per rule that made the may edges, each rule apart.
+  const mayRules = [...new Set(mayLinks.map((m) => m.rule ?? "unknown"))].sort();
+  const mayByRule = mayRules.map((rule) => {
+    const of = mayLinks.filter((m) => (m.rule ?? "unknown") === rule);
+    const v = mayEdgeVerdicts(of, ran, around);
+    return `may edges, rule ${rule}: ${of.length}; on lines the tests ran, ${v.confirmed} confirmed and ${v.unconfirmed} unconfirmed, ${format({ n: v.confirmed, of: v.confirmed + v.unconfirmed })} confirmed; ${v.notJudged} on lines no test ran, not judged`;
+  });
   // Must-edge precision against the same calls, shown only: as judged, and judged with may edges and without targets that cannot run.
   const must = mustEdgeVerdicts(links, mayLinks, calls, runtimeCalls(runtime.edges, nodes, new Set(["implicit"])), around, targetsThatCannotRun(db, texts), {
     ownConstructors: ownConstructors(db),
@@ -1179,6 +1228,7 @@ export function scoreRuntime(
     `runtime edge recall: ${recall.n} of ${recall.of} explicit edges that map to nodes, ${recall.rolledUp ?? 0} of them by the named symbol around a nested callee (${recall.n - (recall.rolledUp ?? 0)} without that roll-up), ${recall.otherLine} missed whose two nodes the graph links at another line`,
     `runtime edge recall, must and may edges: ${withMay.n} of ${withMay.of} explicit edges that map to nodes, ${withMay.rolledUp ?? 0} of them by the named symbol around a nested callee (${withMay.n - (withMay.rolledUp ?? 0)} without that roll-up)`,
     `may edges: ${mayLinks.length}; on lines the tests ran, ${may.confirmed} confirmed and ${may.unconfirmed} unconfirmed, ${format({ n: may.confirmed, of: may.confirmed + may.unconfirmed })} confirmed; ${may.notJudged} on lines no test ran, not judged`,
+    ...mayByRule,
     `runtime must-edge precision, as judged: ${must.asJudged.right} right, ${must.asJudged.contradicted} contradicted, ${format({ n: must.asJudged.right, of: must.asJudged.right + must.asJudged.contradicted })} right; ${must.asJudged.unseen} unseen, on lines where no call from their node was seen, not judged`,
     `runtime must-edge precision, judged with may edges and without targets that cannot run: ${w.right} right, ${w.rightByMay} right by a may edge, ${w.rightByConstructor} right by the class's own constructor, ${w.rightThroughWrapper} right through its decorator's wrapper (${w.throughWrapperUnsure} of them where the runtime cannot tell the target from a same-named decorated def), ${w.contradicted} still contradicted (${w.implicitConfirms} of them confirmed by an implicit call), ${format({ n: rightWithMay, of: rightWithMay + w.contradicted })} right; ${Object.values(w.notJudged).reduce((a, b) => a + b, 0)} not judged, a target that is never what runs; ${w.unseen} unseen, not judged`,
     ...(Object.keys(NOT_JUDGED_TARGETS) as NotJudgedTarget[]).map((k) => `runtime must edges not judged, ${NOT_JUDGED_TARGETS[k]}: ${w.notJudged[k]}`),
