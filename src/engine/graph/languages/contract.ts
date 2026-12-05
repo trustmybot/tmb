@@ -7,7 +7,8 @@ import type { Node, Parser, Tree } from 'web-tree-sitter';
  * The node labels, one set for every language (CODE_GRAPH.md, "Node labels"): each language
  * module maps its own syntax to them, so no kind is one language's word. A constructor and an
  * accessor are methods; an unnamed function is a function or a method marked `unnamed`. A data
- * source is the engine's own, made from the edges that reach one.
+ * source is the engine's own, made from the edges that reach one. A setting is a key of a settings
+ * file, named by its path in the file, with no value (CODE_GRAPH.md, "Settings keys").
  */
 export const NODE_LABELS = {
   file: 'file',
@@ -17,6 +18,7 @@ export const NODE_LABELS = {
   field: 'field',
   globalVariable: 'global_variable',
   dataSource: 'data_source',
+  setting: 'setting',
 } as const;
 
 export type NodeLabel = (typeof NODE_LABELS)[keyof typeof NODE_LABELS];

@@ -186,6 +186,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, Go, C, C++ and Rust. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
+| Setting | A key of a settings file, named by its path in the file, with no value ([Settings keys](#settings-keys)) | `.env` and INI files. Planned (trustmybot/tmb#155): JSON, YAML and TOML |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
 
 - **Everything is a node, and the graph judges nothing.** A member is in the graph whether or not anything uses it. Showing it costs almost nothing; deciding which members matter would cost a judgment on every one.
@@ -393,6 +394,18 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 The examples of each rule, triggers, indexes, the SQL parser and its dialects are in [Data sources: cases](#data-sources-cases).
 
 Four kinds of call give no edge, listed at the end of the same section.
+
+## Settings keys
+
+A settings file, such as `.env` or `config.ini`, is read for its keys (trustmybot/tmb#155). Each key is a node labelled `setting`, so the graph can say which keys a project has and where each one is.
+
+- **A key is named by its path in the file.** The parts are joined by a dot: `port` in the section `[server]` is `server.port`. A part that itself holds a dot or a quote is written in double quotes, so two different paths never share a name: the key `level` in the section `[log.http]` is `"log.http".level`.
+- **Its parent is the key above it.** A section holds its keys; a key with nothing above it is held by its file. A key written twice in a file is one node, at its first line.
+- **No value is ever stored.** The graph keeps the key's name and line only. A setting has no signature and no doc, and its file has no summary, because a file's leading comment may hold a value too.
+- **Which files.** A file is read by its language in GitHub Linguist's list, as code is, and the files the graph leaves out stay out ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Read so far:
+  - `.env` (Linguist's Dotenv): each name assigned at the file's top, as `KEY=value` or `export KEY=value`, read with the bash grammar. A line bash does not read as an assignment, such as `KEY = value`, is no key.
+  - INI: each section, each key in a section, and each key before any section, read as pytest reads its `pytest.ini`.
+- **Edge case.** No edge reaches a key yet: a link from the code that reads a key is Planned (trustmybot/tmb#155). A key is never the target of a call, so a key named `type` does not hide the builtin `type`.
 
 ## Concepts
 

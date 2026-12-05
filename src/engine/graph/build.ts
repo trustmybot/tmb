@@ -18,7 +18,7 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 90;
+export const EXTRACTOR_VERSION = 91;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -508,8 +508,9 @@ function applyLayer(
     statementsNotRead += plan.extraction.statementsNotRead ?? 0;
     const offset = symbolRows.length;
     for (const s of plan.extraction.symbols) {
-      // An unnamed function is no reference's target: nothing names it. Nor is a function no call names.
-      if (s.unnamed !== 1 && s.reach !== "none") {
+      // An unnamed function is no reference's target: nothing names it. Nor is a function no call names,
+      // nor a settings key, which no name of code declares: a key named `type` must not hide the builtin.
+      if (s.unnamed !== 1 && s.reach !== "none" && s.kind !== NODE_LABELS.setting) {
         const parent = s.reach === "nested" && s.parent !== undefined ? plan.extraction.symbols[s.parent] : undefined;
         candidates.push({
           id: symbolRows.length,

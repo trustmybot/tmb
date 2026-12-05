@@ -10,6 +10,7 @@ import { java } from './java/index.ts';
 import { perl } from './perl/index.ts';
 import { python } from './python/index.ts';
 import { rust } from './rust/index.ts';
+import { dotenv, ini } from './settings/index.ts';
 import { sql } from './sql/index.ts';
 import { javascript, tsx, typescript } from './typescript/index.ts';
 
@@ -26,6 +27,8 @@ export const LANGUAGES: LanguageModule[] = [
   c,
   cpp,
   rust,
+  dotenv,
+  ini,
 ];
 
 /** The language module named `name`, or null. */
