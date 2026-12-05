@@ -170,6 +170,17 @@ function mayLines(title: string, rows: SymbolCard["mayCallers"], more: number, s
   return lines;
 }
 
+/**
+ * The readers of the tables the symbol writes, each row with the table it was reached through and
+ * the lines of its reading statements: `countOrders  src/report.ts:12  table orders`.
+ */
+function tableReaderLines(rows: SymbolCard["tableReaders"], more: number): string[] {
+  if (rows.length === 0) return [];
+  const lines = ["  tables it writes are read by:", ...rows.map((r) => `    ${r.qualifiedName}  ${r.path}:${linesText(r)}  table ${r.table}`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
 /** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252). */
 function callCountsText(calls: CallCounts): string {
   const total = calls.resolved + calls.external + calls.unresolved;
@@ -195,6 +206,7 @@ export function formatCard(card: IssuedCard): string {
   if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
   if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
   lines.push(...mayLines("may be called by", card.mayCallers, card.more.mayCallers, "caller"), ...mayLines("may call", card.mayCallees, card.more.mayCallees, "callee"));
+  lines.push(...tableReaderLines(card.tableReaders, card.more.tableReaders));
   if (card.calls.resolved + card.calls.external + card.calls.unresolved > 0) lines.push(`  ${callCountsText(card.calls)}`);
   if (card.callsNote) lines.push(`  ${card.callsNote}`);
   if (card.tests.length > 0) lines.push("  tests:", ...card.tests.map((t) => `    ${t}`));

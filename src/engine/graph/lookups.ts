@@ -3,14 +3,14 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { NODE_LABELS } from "./languages/index.ts";
+import { NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
 import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;
 export const FIND_MAX = 50;
-/** The most rows of distinct callers, importers or callees a card lists; the rest are counted. */
+/** The most rows a card lists in each of its lists (callers, importers, callees, may callers, may callees and table readers); the rest are counted. */
 export const CARD_LIST_MAX = 50;
 /** The most lines one row lists; the rest are counted. */
 export const ROW_LINES_MAX = 10;
@@ -55,6 +55,9 @@ export type CalleeRow = {
  */
 export type MayEdgeRow = RefRow & { edge: string; rule: string; candidates: number; label: string };
 
+/** One symbol that reads a table the card's symbol writes, with the lines of its reading statements (trustmybot/tmb#148). */
+export type TableReaderRow = RefRow & { table: string };
+
 /** The calls written in a symbol, by state (trustmybot/tmb#252); the three add up to every call written there. */
 export type CallCounts = { resolved: number; external: number; unresolved: number };
 
@@ -70,8 +73,13 @@ export type SymbolCard = {
   mayCallers: MayEdgeRow[];
   /** Targets of may edges out of it and the unnamed functions it owns, apart from `callees` and never counted in them. */
   mayCallees: MayEdgeRow[];
+  /**
+   * Other symbols that read a table it writes, one row per reader and table, apart from `callers` and
+   * never counted in them; the store alone, a write whose table the code does not name, gives none.
+   */
+  tableReaders: TableReaderRow[];
   /** How many distinct rows of each list were left out past the cap. */
-  more: { callers: number; importers: number; callees: number; mayCallers: number; mayCallees: number };
+  more: { callers: number; importers: number; callees: number; mayCallers: number; mayCallees: number; tableReaders: number };
   /**
    * The calls written in it and in the unnamed functions inside it, by state: resolved to the repo's
    * code, external (code outside the repo: built-ins and packages), and unresolved (trustmybot/tmb#252).
@@ -343,6 +351,36 @@ function mayEdgesOutOf(db: Database, layer: string, id: number): MayEdgeRef[] {
     .all(layer, id, id) as MayEdgeRef[];
 }
 
+type TableReaderRef = { id: number; qualified_name: string; kind: string; path: string; line: number | null; table_id: number; table_name: string };
+
+/**
+ * Reads of the tables the symbol `id` and the unnamed functions it owns write, each from the nearest
+ * named symbol around the reading statement, the symbol itself left out.
+ */
+function tableReadsOf(db: Database, layer: string, id: number): TableReaderRef[] {
+  return db
+    .query(
+      `SELECT s.id, s.qualified_name, s.kind, s.path, e.line, t.id AS table_id, t.qualified_name AS table_name FROM edges e ${NAMED_SOURCE} JOIN symbols t ON t.id = e.dst_id
+        WHERE e.layer = ? AND e.kind = 'reads_data' AND s.id <> ? AND e.dst_id IN (
+          SELECT w.dst_id FROM edges w JOIN symbols wt ON wt.id = w.dst_id
+           WHERE w.layer = ? AND w.kind = 'writes_data' AND (w.src_id = ? OR w.src_id IN (SELECT id FROM symbols WHERE named_id = ?))
+             AND wt.kind = '${NODE_LABELS.dataSource}' AND wt.signature = '${SQL_DATA.table}')
+        ORDER BY t.qualified_name, s.path, s.qualified_name, e.line`,
+    )
+    .all(layer, id, layer, id, id) as TableReaderRef[];
+}
+
+/** One row per reader and table, so a row says through which table it was reached. */
+function tableReaderRows(refs: readonly TableReaderRef[]): TableReaderRow[] {
+  return grouped(refs, (r) => JSON.stringify([r.id, r.table_id]), (r) => r.line).map(({ first, lines }) => ({
+    qualifiedName: first.qualified_name,
+    kind: first.kind,
+    path: first.path,
+    ...cutLines(lines),
+    table: first.table_name,
+  }));
+}
+
 function isTestFile(db: Database, layer: string, path: string): boolean {
   return fileRow(db, layer, path)?.lane === "test";
 }
@@ -377,6 +415,8 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   // May edges are read apart and feed none of the must edge lists, counts or tests above (CODE_GRAPH.md, "Edges on proof").
   const mayCallerRows = mayEdgeRows(mayEdgesInto(db, layer, targetIds).filter((r) => !isModule || !targetIds.includes(r.id)));
   const mayCalleeRows = mayEdgeRows(mayEdgesOutOf(db, layer, row.id));
+  // Table readers are reached through a table, not a call: apart from the lists, counts and tests above.
+  const tableReaderList = tableReaderRows(tableReadsOf(db, layer, row.id));
 
   const tests = new Set<string>();
   const direct = [...callers, ...importers];
@@ -409,12 +449,14 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
     callees: callees.slice(0, CARD_LIST_MAX),
     mayCallers: mayCallerRows.slice(0, CARD_LIST_MAX),
     mayCallees: mayCalleeRows.slice(0, CARD_LIST_MAX),
+    tableReaders: tableReaderList.slice(0, CARD_LIST_MAX),
     more: {
       callers: Math.max(0, callerRows.length - CARD_LIST_MAX),
       importers: Math.max(0, importerRows.length - CARD_LIST_MAX),
       callees: Math.max(0, callees.length - CARD_LIST_MAX),
       mayCallers: Math.max(0, mayCallerRows.length - CARD_LIST_MAX),
       mayCallees: Math.max(0, mayCalleeRows.length - CARD_LIST_MAX),
+      tableReaders: Math.max(0, tableReaderList.length - CARD_LIST_MAX),
     },
     calls,
     ...(calls.unresolved > 0 ? { callsNote: callsNote(calls) } : {}),

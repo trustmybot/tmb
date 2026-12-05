@@ -378,6 +378,7 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
+- **A writer's card lists the table's readers.** The card of a symbol that writes a table lists, as `tableReaders`, each other symbol that reads that table, with the table's name and the lines of its reading statements (trustmybot/tmb#148). The list is apart from the callers and changes no count; a write to the store alone, with no table's name, gives no readers.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
