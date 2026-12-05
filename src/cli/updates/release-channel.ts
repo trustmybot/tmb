@@ -1,5 +1,9 @@
 // Finding a newer build on a channel: the order of versions, the release file for this machine,
-// how often a session start looks, and the fetch that reads a channel's releases (trustmybot/tmb#159).
+// how often a session start looks, the fetch that reads a channel's releases (trustmybot/tmb#159),
+// and the stages an update reports while it runs.
+import { createHash } from "node:crypto";
+import { closeSync, openSync, rmSync, writeSync } from "node:fs";
+import type { Channel } from "../../engine/index.ts";
 
 export { type Channel, channelOf, CHANNELS, isCompiledEntry } from "../../engine/index.ts";
 
@@ -58,4 +62,86 @@ export async function fetchText(url: string, signal?: AbortSignal): Promise<stri
   });
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return response.text();
+}
+
+/**
+ * A stage of an update as it starts, or bytes of the download as they arrive. `tmb update` prints
+ * them; the session-start check passes no hook and stays silent.
+ */
+export type UpdateProgress =
+  | { stage: "checking"; channel: Channel }
+  | { stage: "downloading"; version: string; totalBytes: number | null }
+  | { stage: "bytes"; receivedBytes: number; totalBytes: number | null }
+  | { stage: "downloaded"; version: string }
+  | { stage: "verifying" }
+  | { stage: "installing"; version: string };
+
+export type OnUpdateProgress = (progress: UpdateProgress) => void;
+
+/** The sha256 SHA256SUMS lists for `name`, in lower case; null when it lists none. */
+export function checksumOf(sums: string, name: string): string | null {
+  const line = sums
+    .split("\n")
+    .map((entry) => entry.trim().split(/\s+/))
+    .find((parts) => parts[1]?.replace(/^\*/, "") === name);
+  return line?.[0]?.toLowerCase() ?? null;
+}
+
+/**
+ * The response for the build `asset` under `base`. When `gzipListed`, its `.gz` copy is asked for
+ * first, and `gzip` says the body is that copy; a 404 there falls back to the raw asset, so a
+ * release published before the `.gz` copies keeps working. Any other failure throws.
+ */
+export async function fetchBuild(base: string, asset: string, gzipListed: boolean, signal?: AbortSignal): Promise<{ response: Response & { body: ReadableStream<Uint8Array> }; gzip: boolean }> {
+  const get = (name: string) =>
+    fetch(`${base}/${name}`, {
+      headers: { "user-agent": "tmb-updater" },
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+  const usable = (response: Response, name: string) => {
+    if (!response.ok || !response.body) throw new Error(`${base}/${name} answered ${response.status}`);
+    return response as Response & { body: ReadableStream<Uint8Array> };
+  };
+  if (gzipListed) {
+    const compressed = await get(`${asset}.gz`);
+    if (compressed.status !== 404) return { response: usable(compressed, `${asset}.gz`), gzip: true };
+    await compressed.body?.cancel();
+  }
+  return { response: usable(await get(asset), asset), gzip: false };
+}
+
+/**
+ * Writes `body` to `file` chunk by chunk while hashing it, so the whole build is never held in
+ * memory; reports the bytes received so far after each chunk. With `gunzip`, `body` is a gzip
+ * stream: the bytes reported are the compressed ones received, and the bytes written and hashed
+ * are the decompressed ones. Returns the sha256 in hex. A read or write that fails, a corrupt
+ * gzip stream among them, removes `file`.
+ */
+export async function streamToFile(body: ReadableStream<Uint8Array>, file: string, onBytes: (receivedBytes: number) => void, options: { gunzip?: boolean } = {}): Promise<string> {
+  const hash = createHash("sha256");
+  let received = 0;
+  const counted = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        onBytes(received);
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  // The DOM typings take any BufferSource in; the chunks here are all Uint8Array.
+  const source = options.gunzip ? counted.pipeThrough(new DecompressionStream("gzip") as unknown as TransformStream<Uint8Array, Uint8Array>) : counted;
+  const fd = openSync(file, "w");
+  try {
+    for await (const chunk of source) {
+      for (let written = 0; written < chunk.byteLength; ) written += writeSync(fd, chunk, written);
+      hash.update(chunk);
+    }
+  } catch (error) {
+    closeSync(fd);
+    rmSync(file, { force: true });
+    throw error;
+  }
+  closeSync(fd);
+  return hash.digest("hex");
 }

@@ -6,7 +6,7 @@ export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HostSession, mayMoveNow, projectTasks, type ProjectTasks } from "./move-rule.ts";
 export { runFront } from "./tool-front.ts";
-export { isCompiledEntry } from "./release-channel.ts";
+export { isCompiledEntry, type OnUpdateProgress, type UpdateProgress } from "./release-channel.ts";
 export { unusedBuildsLine } from "./unused-builds.ts";
 export { Updater } from "./updater.ts";
 export { type WiredProgram, wiredProgram, wiredProgramAt } from "./wired-program.ts";
