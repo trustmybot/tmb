@@ -42,6 +42,7 @@
 import path from "node:path";
 import type { PythonFacts, QualifiedClass } from "../../facts.ts";
 import { childrenOf, classBindings, FIXTURE_NODE, linearization, type ParseNode, scopeBindings, SIMPLE_ARGUMENT } from "../../syntax.ts";
+import { readIni } from "../../../settings/ini-reader.ts";
 
 /** A parameter written as a name alone, neither `*args` nor `**kwargs` (pyright's `ParamCategory.Simple`). */
 const SIMPLE_PARAMETER = 0;
@@ -136,33 +137,14 @@ function shlexSplit(value: string): string[] {
 }
 
 /**
- * The keys of one section of an ini file, as pytest's iniconfig reads it: `[name]` opens a section,
- * `key = value` or `key: value` sets a key, an indented line continues the value on a new line, and
- * a line starting with `#` or `;` is a comment. null when the file has no such section.
+ * The keys of one section of an ini file, as pytest's iniconfig reads it (the shared INI reader):
+ * null when the file has no such section.
  */
 function iniSection(text: string, section: string): Map<string, string> | null {
-  let current: string | null = null;
-  let found: Map<string, string> | null = null;
-  let last: string | null = null;
-  for (const raw of text.split(/\r?\n/)) {
-    const first = raw.trimStart()[0];
-    if (first === undefined || first === "#" || first === ";") continue;
-    const line = raw.trimEnd();
-    if (line.startsWith("[")) {
-      const head = line.split(/[#;]/)[0]!.trimEnd();
-      current = head.endsWith("]") ? head.slice(1, -1) : null;
-      if (current === section) found ??= new Map();
-      last = null;
-    } else if (/^\s/.test(line)) {
-      if (current === section && last !== null) found!.set(last, `${found!.get(last)}\n${line.trim()}`);
-    } else if (current === section) {
-      const eq = line.indexOf("=");
-      const split = eq !== -1 && !line.slice(0, eq).includes(":") ? eq : line.indexOf(":");
-      if (split === -1) continue;
-      last = line.slice(0, split).trim();
-      found!.set(last, line.slice(split + 1).trim());
-    }
-  }
+  const ini = readIni(text);
+  if (!ini.sections.some((s) => s.name === section)) return null;
+  const found = new Map<string, string>();
+  for (const k of ini.keys) if (k.section?.name === section) found.set(k.key, k.value);
   return found;
 }
 
