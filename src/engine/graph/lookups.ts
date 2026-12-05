@@ -3,22 +3,20 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { NODE_LABELS } from "./languages/index.ts";
+import { NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
 import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;
 export const FIND_MAX = 50;
-/** The most rows of distinct callers, importers or callees a card lists; the rest are counted. */
+/** The most rows a card lists in each of its lists (callers, importers, callees, may callers, may callees and table readers); the rest are counted. */
 export const CARD_LIST_MAX = 50;
 /** The most lines one row lists; the rest are counted. */
 export const ROW_LINES_MAX = 10;
 const SYMBOL_MATCHES_MAX = 10;
 const MIN_AND_HITS = 3;
 const CALL_EDGES = ["calls", "instantiates", "runs", "sources"];
-/** The kind a table's data source node holds as its signature, as the SQL module stores it (CODE_GRAPH.md, "Data sources"). */
-const TABLE_SOURCE = "table";
 
 export type FileNode = { path: string; lane: string; summary: string; lang: string | null; symbols: number };
 export type DirNode = { path: string; summary: string; fileCount: number; files?: FileNode[] };
@@ -366,7 +364,7 @@ function tableReadsOf(db: Database, layer: string, id: number): TableReaderRef[]
         WHERE e.layer = ? AND e.kind = 'reads_data' AND s.id <> ? AND e.dst_id IN (
           SELECT w.dst_id FROM edges w JOIN symbols wt ON wt.id = w.dst_id
            WHERE w.layer = ? AND w.kind = 'writes_data' AND (w.src_id = ? OR w.src_id IN (SELECT id FROM symbols WHERE named_id = ?))
-             AND wt.kind = '${NODE_LABELS.dataSource}' AND wt.signature = '${TABLE_SOURCE}')
+             AND wt.kind = '${NODE_LABELS.dataSource}' AND wt.signature = '${SQL_DATA.table}')
         ORDER BY t.qualified_name, s.path, s.qualified_name, e.line`,
     )
     .all(layer, id, layer, id, id) as TableReaderRef[];
