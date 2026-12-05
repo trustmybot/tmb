@@ -5,6 +5,7 @@
 import { basename, posix } from "node:path";
 import { type EdgeType, type ExtractedEdge, type ExtractedExport, NODE_LABELS, type NodeLabel } from "./extract.ts";
 import { fileCandidates, ImportConfig } from "./import-config.ts";
+import { settingName } from "./languages/index.ts";
 
 /**
  * A symbol an edge may end at; `id` is the caller's own index for it. `reach` marks a function
@@ -51,8 +52,13 @@ const callable = (c: Candidate): boolean => CALLABLE_KINDS.has(c.kind) || isClas
  * the name does not.
  */
 const GLOBAL_VARIABLES = new Set<NodeLabel>([NODE_LABELS.globalVariable]);
-/** Edges that name a key, not a symbol: they are never resolved. */
-export const NAME_ONLY_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>(["reads_config", "covers"]);
+/** Edges that name something no node of the graph is: they are never resolved. */
+export const NAME_ONLY_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>(["covers"]);
+/**
+ * Edges kept only on proof (CODE_GRAPH.md, "Settings keys"): one the resolver cannot tie to a node
+ * is no reference the graph could miss, so it is neither stored nor counted as unresolved.
+ */
+export const PROOF_ONLY_EDGES: ReadonlySet<EdgeType> = new Set<EdgeType>(["reads_config"]);
 
 /** A symbol's name as references use it: a method's own name, else its qualified name. */
 export function shortName(kind: NodeLabel, qualifiedName: string): string {
@@ -124,6 +130,8 @@ export class Resolver {
   /** The names each file declares at its top level. */
   private readonly topLevel = new Map<string, Set<string>>();
   private readonly followed = new Map<string, Origin | null>();
+  /** Each settings file's keys: the id of each `setting` node by its name. No call ever resolves to one. */
+  private readonly settings = new Map<string, Map<string, number>>();
 
   /** Imports that name the repo's own code (a relative path, a `paths` alias, a package of the repo) and resolve to no file. */
   unresolvedImports = 0;
@@ -136,7 +144,11 @@ export class Resolver {
   ) {
     for (const c of candidates) {
       this.byId.set(c.id, c);
-      if (c.kind === NODE_LABELS.file) {
+      if (c.kind === NODE_LABELS.setting) {
+        const keys = this.settings.get(c.path) ?? new Map<string, number>();
+        keys.set(c.qualified_name, c.id);
+        this.settings.set(c.path, keys);
+      } else if (c.kind === NODE_LABELS.file) {
         this.modules.set(c.path, c.id);
         this.fileSet.add(c.path);
         push(this.byBase, basename(c.path), c);
@@ -393,8 +405,27 @@ export class Resolver {
     return false;
   }
 
+  /**
+   * The key a read of a settings file names (ExtractedEdge.key): the file is the one its specifier
+   * names, as an import of it resolves, and the key is the path's own node there, else the node of
+   * the longest leading part of the path that is one. Undefined when the file is no settings file
+   * the graph reads or no leading part is a key of it.
+   */
+  private settingTarget(from: string, edge: ExtractedEdge): number | undefined {
+    if (!edge.hint || !edge.key) return undefined;
+    const file = edge.hint.startsWith(".") ? resolveImport(from, edge.hint, this.fileSet) : this.config.resolve(from, edge.hint, this.fileSet).file;
+    const keys = file === null ? undefined : this.settings.get(file);
+    if (keys === undefined) return undefined;
+    for (let depth = edge.key.length; depth > 0; depth--) {
+      const id = keys.get(settingName(edge.key.slice(0, depth)));
+      if (id !== undefined) return id;
+    }
+    return undefined;
+  }
+
   resolve(from: string, edge: ExtractedEdge): ResolvedTarget | null {
     if (NAME_ONLY_EDGES.has(edge.kind)) return null;
+    if (edge.kind === "reads_config") return resolvedTo(this.settingTarget(from, edge), "exact");
     if (edge.kind === "imports") {
       const target = this.importTarget(from, edge).file;
       if (!target) return null;

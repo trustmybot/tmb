@@ -186,6 +186,7 @@ The graph uses one set of node labels for every language. Each language module m
 | Field | Data stored on a type or on each of its objects | TypeScript, JavaScript, Python, Java, Go, C, C++ and Rust. Planned (trustmybot/tmb#312): the other languages, and read and write edges |
 | Global variable | A constant or variable declared outside any type or function, each name a destructuring binds included | Yes |
 | Data source | A place the code reads or writes data: a table, a bucket, a collection, a queue ([Data sources](#data-sources)) | A table, a database and a queue. Planned (trustmybot/tmb#398): a bucket and a collection |
+| Setting | A key of a settings file, named by its path in the file, with no value ([Settings keys](#settings-keys)) | `.env`, INI, JSON, JSON with Comments, YAML and TOML files |
 | Local | A variable, a parameter or a statement inside a callable; a name bound by a block, a loop or a catch at file level, when the language's scope rule hides it from the rest of the file | No |
 
 - **Everything is a node, and the graph judges nothing.** A member is in the graph whether or not anything uses it. Showing it costs almost nothing; deciding which members matter would cost a judgment on every one.
@@ -393,6 +394,29 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 The examples of each rule, triggers, indexes, the SQL parser and its dialects are in [Data sources: cases](#data-sources-cases).
 
 Four kinds of call give no edge, listed at the end of the same section.
+
+## Settings keys
+
+A settings file, such as `.env` or `config.ini`, is read for its keys (trustmybot/tmb#155). Each key is a node labelled `setting`, so the graph can say which keys a project has and where each one is.
+
+- **A key is named by its path in the file.** The parts are joined by a dot: `port` in the section `[server]` is `server.port`, and `{"server": {"port": 1}}` gives `server` and `server.port`. A part that itself holds a dot or a quote is written in double quotes, so two different paths never share a name: the key `level` in the section `[log.http]` is `"log.http".level`. A quoted key is named without its quotes, its escapes read.
+- **Its parent is the key above it.** A section or a mapping (a JSON object, a YAML mapping, a TOML table or inline table) holds its keys; a key with nothing above it is held by its file. A key written twice in a file is one node, at its first line, where the key is written.
+- **A list is one key.** A JSON array, a YAML sequence, a TOML array or array of tables (`[[x]]`) is the key that holds it, and nothing inside it is a key, not even a mapping in it. A TOML table `[x.y]` that extends the last element of `[[x]]` is inside the list too.
+- **A file whose top is not a mapping gives no keys.** Where the grammar reports a syntax error, the keys of the parts that parse are kept.
+- **No value is ever stored.** The graph keeps the key's name and line only. A setting has no signature and no doc, and its file has no summary, because a file's leading comment may hold a value too.
+- **Which files.** A file is read by its language in GitHub Linguist's list, as code is, and the files the graph leaves out stay out ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Read so far:
+  - `.env` (Linguist's Dotenv): each name assigned at the file's top, as `KEY=value` or `export KEY=value`, read with the bash grammar. A line bash does not read as an assignment, such as `KEY = value`, is no key.
+  - INI: each section, each key in a section, and each key before any section, read as pytest reads its `pytest.ini`.
+  - JSON and JSON with Comments: each key of an object. A comment is no key.
+  - YAML: each key of a mapping, in each document of the file. Keys count where they are written: a merge key (`<<`) is no key and an alias is not expanded. A scalar key is named by its text as written, so `1.0` stays `1.0`; a key that is itself a mapping, a sequence or an alias is skipped.
+  - TOML: each key of a table or an inline table. A dotted key `a.b = 1` and a table head `[a.b]` each give `a` and `a.b`.
+- **Code that reads a key links to it.** A `reads_config` edge goes from the symbol a read is written in (the file, at its top) to the key's node, made only on proof, by name-based and type-based resolution alike. A language states a read as the file it names, written as an import of that file is, and the key's path; the build resolves the file as it resolves an import, then takes the path's own key, else the deepest key above it that is a node. Built so far for TypeScript and JavaScript: a static key read on the name a default or namespace import of a JSON file binds (`import pkg from "./package.json"`, with or without `with { type: "json" }`, or `import * as pkg from …`), as `pkg.a.b` or `pkg["a"]`. The path ends at the first access that is no property name or string literal, and before a member that is called.
+  - **Example.** `export function version() { return pkg.version.split("."); }` gets one edge from `version` to the key `version` of `package.json`; `pkg.server.host.length` reaches `server.host`.
+  - **No edge, and no unresolved reference.** A parameter or a local of the same name hides the import; a computed key (`pkg[k]`) or an index into a list ends the path, so `pkg[k]` reads nothing; a bare use of the name (`return pkg`) and a use in a type (`typeof pkg.version`) read no key; a chain that an assignment, an update or a delete writes (`pkg.version = x`, `pkg.count++`, `delete pkg.a`) is a write, not a read; a file the graph does not read as settings, such as one left out by rule or one whose top is a list, and a path no leading part of which is a key, give none. A read through destructuring, a re-export, `import()`, `require()` or a path built at run time is not read yet.
+- **The card shows the links both ways.** The card of a symbol or a file lists, as `settingsRead`, the keys it reads, each with its file and line and the line where each symbol first reads it; a named symbol's list holds the reads made in the unnamed functions inside it, and a file's every read made in it. The card of a setting lists, as `settingReaders`, the symbols that read it, and the readers of each key below it with the key they read, because a change to a key changes the keys it holds; the card of a settings file lists the readers of every key in it, each with the key it reads. A read of a key is no call: it is in no card's callers, callees, may edges or call counts, and both lists are cut at the card's limit with the rest counted.
+  - **Example.** The card of `server` in `config/app.json` lists `port` in `src/server.ts` with the key `server.port`.
+  - **Edge case.** A setting's card has no callers, importers, callees or unresolved references, which cannot apply to a key; with no reader, `tmb graph symbol` says no read is proven, since a read the graph cannot prove may still exist.
+- **Edge case.** A key is never the target of a call, so a key named `type` does not hide the builtin `type`.
 
 ## Concepts
 

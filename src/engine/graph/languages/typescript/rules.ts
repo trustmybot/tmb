@@ -4,6 +4,7 @@
 import type { Node } from 'web-tree-sitter';
 import { type Bound, type CallMark, type Collector, type EdgeType, type ExtractedSymbol, type FunctionParams, type ParamInfo, type SourceFile, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, memberHint, named, normalizedHash, oneLine, signatureOf } from '../kit.ts';
+import { settingName } from '../settings/keys.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
 import { GLOBALS } from './globals.ts';
 
@@ -892,6 +893,66 @@ function fileNames(root: Node): FileNames {
   return { imports, declared };
 }
 
+// The names a default or namespace import of a JSON file binds, each with the file's specifier
+// (CODE_GRAPH.md, "Settings keys"): `import pkg from "./package.json"`, with or without
+// `with { type: "json" }`, and `import * as pkg from …`. The value of such a name is the file's
+// data, so a static key read on it reads a key of that file.
+function jsonImports(root: Node): Map<string, string> {
+  const bound = new Map<string, string>();
+  for (const stmt of named(root).filter((c) => c.type === 'import_statement')) {
+    const source = stmt.childForFieldName('source');
+    const spec = source ? literalText(source) : null;
+    if (spec === null || !spec.endsWith('.json')) continue;
+    const clause = named(stmt).find((c) => c.type === 'import_clause');
+    for (const c of clause ? named(clause) : []) {
+      const name = c.type === 'identifier' ? c : c.type === 'namespace_import' ? named(c).find((n) => n.type === 'identifier') : undefined;
+      if (name) bound.set(name.text, spec);
+    }
+  }
+  return bound;
+}
+
+// The key path a use of a name reads by static access on it: `x.a.b` and `x["a"]` read `a.b` and
+// `a`. The path ends at the first access that is no property name or string literal, such as a
+// computed key or an index into a list, and before a member that is called, which names a method
+// of the value, no key. Null for a use in a type (`typeof x.a`), which reads nothing.
+function staticKeyPath(name: Node): string[] | null {
+  const path: string[] = [];
+  let at = name;
+  for (let up = at.parent; up !== null && up.childForFieldName('object')?.id === at.id; at = up, up = up.parent) {
+    let part: string | null = null;
+    if (up.type === 'member_expression') {
+      const property = up.childForFieldName('property');
+      const called = up.parent?.type === 'call_expression' && up.parent.childForFieldName('function')?.id === up.id;
+      part = property?.type === 'property_identifier' && !called ? property.text : null;
+    } else if (up.type === 'subscript_expression') {
+      const index = up.childForFieldName('index');
+      part = index?.type === 'string' ? stringValue(index) : null;
+    }
+    if (part === null) break;
+    path.push(part);
+  }
+  for (let up = at.parent; up !== null && up.type === 'member_expression'; up = up.parent) at = up;
+  if (at.parent?.type === 'type_query') return null;
+  return writtenChain(name) ? null : path;
+}
+
+// A chain on a name that an assignment, an update or a delete writes, `x.a = 1`, `x.a += 1`, `x.a++`,
+// `delete x.a`: a write, which reads no key.
+function writtenChain(name: Node): boolean {
+  let top = name;
+  for (let up = top.parent; up !== null && CHAIN_LINKS.has(up.type) && up.childForFieldName('object')?.id === top.id; up = up.parent) top = up;
+  if (top.id === name.id) return false;
+  const up = top.parent;
+  if (up === null) return false;
+  if (up.type === 'assignment_expression' || up.type === 'augmented_assignment_expression') return up.childForFieldName('left')?.id === top.id;
+  if (up.type === 'update_expression') return up.childForFieldName('argument')?.id === top.id;
+  return up.type === 'unary_expression' && up.childForFieldName('operator')?.type === 'delete' && up.childForFieldName('argument')?.id === top.id;
+}
+
+/** The grammar's expressions that go one link down a chain: `x.a` and `x["a"]`. */
+const CHAIN_LINKS = new Set(['member_expression', 'subscript_expression']);
+
 // `import("m")` written in a type, as in `let d: import("m").T`, names the types of a module and
 // runs nothing: the TypeScript handbook's import types. The grammar writes it as a call, so it
 // is told apart by where it stands: past the member accesses on it, a type holds it, or it is the
@@ -956,6 +1017,20 @@ export function extractTs(file: SourceFile, out: Collector): void {
   // there by `A`, never through the file's other imports of an `A` (trustmybot/tmb#242).
   const aliasSource = (name: string): string | undefined => (bindings.aliases.has(name) ? imported.get(name)?.source : undefined);
   const referenced = new Set<string>();
+  const settingsData = jsonImports(root);
+  // A static key read on a JSON import's name, where the file's scope rules prove the name is that
+  // import: one edge for each key a scope reads, at its first read.
+  const keyRead = (scope: number, at: Node): void => {
+    const file = settingsData.get(at.text);
+    if (file === undefined || localBinding(at, at.text) !== null) return;
+    const path = staticKeyPath(at);
+    if (path === null || path.length === 0) return;
+    const name = settingName(path);
+    const key = `${scope}\u0000reads_config\u0000${file}\u0000${name}`;
+    if (referenced.has(key)) return;
+    referenced.add(key);
+    out.settingRead(scope, file, path, name, at.startPosition.row + 1, at.startIndex);
+  };
   // A bare name as the language looks it up (trustmybot/tmb#246): a binding around the
   // reference first, else the file's own names and imports, an import alias by its original name.
   const reference = (scope: number, kind: EdgeType, name: string, at: Node): void => {
@@ -1210,6 +1285,7 @@ export function extractTs(file: SourceFile, out: Collector): void {
       }
     } else if (t === 'identifier' || t === 'shorthand_property_identifier') {
       if (inValuePosition(node) && boundValue(node, node.text)) reference(scope, 'calls', node.text, node);
+      if (t === 'identifier') keyRead(scope, node);
     } else if (t === 'extends_clause') {
       const base = node.childForFieldName('value');
       if (base?.type === 'identifier') reference(scope, 'instantiates', base.text, base);

@@ -7,7 +7,8 @@ import type { Node, Parser, Tree } from 'web-tree-sitter';
  * The node labels, one set for every language (CODE_GRAPH.md, "Node labels"): each language
  * module maps its own syntax to them, so no kind is one language's word. A constructor and an
  * accessor are methods; an unnamed function is a function or a method marked `unnamed`. A data
- * source is the engine's own, made from the edges that reach one.
+ * source is the engine's own, made from the edges that reach one. A setting is a key of a settings
+ * file, named by its path in the file, with no value (CODE_GRAPH.md, "Settings keys").
  */
 export const NODE_LABELS = {
   file: 'file',
@@ -17,6 +18,7 @@ export const NODE_LABELS = {
   field: 'field',
   globalVariable: 'global_variable',
   dataSource: 'data_source',
+  setting: 'setting',
 } as const;
 
 export type NodeLabel = (typeof NODE_LABELS)[keyof typeof NODE_LABELS];
@@ -145,6 +147,11 @@ export interface ExtractedEdge {
   // whether it is a call, and one it does not answer as a call is dropped; with no tool to ask, it
   // is a call that is unresolved, and no edge is made from it.
   inMacro?: 1;
+  // On a 'reads_config' edge (CODE_GRAPH.md, "Settings keys"): the path of the key the code reads,
+  // outermost part first, in the settings file `hint` names as an import of that file writes it.
+  // dst_name is the path's name as a setting is named. The build resolves it to that key of the
+  // file, else the deepest key above it that is one; with neither, no edge is made.
+  key?: string[];
 }
 
 // Where a call's lookup ends outside the file's own definitions (trustmybot/tmb#252):
@@ -252,6 +259,12 @@ export class Collector {
     });
   }
 
+  // A read of the key `key` of the settings file the specifier `file` names (ExtractedEdge.key);
+  // `name` is the key's name as a setting is named, `at` where the read is written.
+  settingRead(src: number, file: string, key: readonly string[], name: string, line: number, at: number): void {
+    this.edges.push({ src, kind: 'reads_config', dst_name: name, line, hint: file, pos: at, key: [...key] });
+  }
+
   export(e: ExtractedExport): void {
     this.exports.push(e);
   }
@@ -295,6 +308,9 @@ export interface LanguageModule {
   // from, which keeps every line and column of the file's own text.
   parse?(parser: Parser, src: string): { tree: Tree; src: string } | null;
   extract(file: SourceFile, out: Collector): void;
+  // 1 on a settings format, whose files hold keys and no code (CODE_GRAPH.md, "Settings keys"): no
+  // call of its files waits on a tool, so no note names it a language with no tool.
+  keysOnly?: 1;
   // The language's own tool, which makes the edges of its calls when a repo asks for it (type-based resolution,
   // trustmybot/tmb#311); absent for a language with no tool, whose edges are always made by
   // name-based resolution. Languages that share one tool name the same object, so one program reads them all.

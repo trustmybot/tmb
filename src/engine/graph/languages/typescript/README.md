@@ -45,6 +45,10 @@ A call is external only on the same proof an edge needs. Its name, or the name i
 
 [globals.ts](globals.ts) holds those globals. [globals.gen.ts](globals.gen.ts) writes it from the TypeScript compiler at the version tmb pins for type-based resolution, a development dependency of tmb; run it after the pin moves. A test fails when the two differ. A method called on any other value, a parameter say, is unresolved: the graph does not guess a receiver's type.
 
+## Which settings key a read names
+
+A static key read on the name a default or namespace import of a `.json` file binds, `pkg.a.b` or `pkg["a"]`, states a read of the key `a.b` of that file, when the scope rules above prove the name is that import; the build links it to the key ([CODE_GRAPH.md, "Settings keys"](../../../../../docs/architecture/CODE_GRAPH.md#settings-keys)). [settings-reads.test.ts](../../../../../tests/unit/engine/graph/settings-reads.test.ts) holds its cases.
+
 ## Its tests
 
 [functions.test.ts](../../../../../tests/unit/engine/graph/typescript/functions.test.ts) checks the rules on fixtures and on tmb's own repo. [coverage.ts](coverage.ts) compares them against the TypeScript compiler, a second and independent parser: every function the compiler finds must be one node of the graph, and the graph must hold no other. [fields.test.ts](../../../../../tests/unit/engine/graph/typescript/fields.test.ts) checks the fields the same way, against the compiler's class property declarations and parameter properties.

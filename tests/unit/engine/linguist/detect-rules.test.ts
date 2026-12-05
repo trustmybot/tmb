@@ -41,7 +41,7 @@ describe("files no module reads get their Linguist language", () => {
   test.each([
     ["idl/meter.thrift", "Thrift"],
     ["idl/meter.proto", "Protocol Buffer"],
-    ["config/meter.toml", "TOML"],
+    ["styles/meter.scss", "SCSS"],
     ["api/meter.graphql", "GraphQL"],
   ])("%s is %s", (file, name) => {
     expect(fileLanguages(file, () => "")).toEqual([name]);
