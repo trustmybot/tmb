@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BuildStats } from "../../../../src/engine/graph/build.ts";
 import { CREATING_WRITE } from "../../../../src/engine/graph/languages/contract.ts";
+import { readSql } from "../../../../src/engine/graph/languages/sql/parser.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
@@ -825,5 +826,22 @@ describe("what makes a statement a routine: its head alone", () => {
     expect(linksFrom("clear_trays")).toEqual([`clear_trays writes_data ${TABLE}crates`, `clear_trays writes_data ${TABLE}trays`]);
     expect(linksFrom("db/proc.sql")).toEqual([`db/proc.sql writes_data ${TABLE}bin_log`]);
     expect(linksFrom("db/procedure.sql")).toEqual([`db/procedure.sql writes_data ${TABLE}tray_log`]);
+  });
+});
+
+describe("where each statement is in the text: its start and end offset, in UTF-16 code units, without its separator", () => {
+  const spans = (text: string) => readSql(text, "").map((s) => text.slice(s.from, s.to));
+
+  test("several statements on one line", () => {
+    expect(spans("SELECT 1 FROM a;  DELETE FROM b ;UPDATE c SET x = 1")).toEqual(["SELECT 1 FROM a", "DELETE FROM b", "UPDATE c SET x = 1"]);
+  });
+
+  test("a non-ASCII character, in the basic plane or past it, before a statement", () => {
+    expect(spans("SELECT 'é' FROM a; SELECT '😀' FROM b;\nSELECT * FROM c")).toEqual(["SELECT 'é' FROM a", "SELECT '😀' FROM b", "SELECT * FROM c"]);
+  });
+
+  test("statements over several lines and a routine whose body holds `;`", () => {
+    const text = "CREATE TRIGGER t AFTER UPDATE ON a\nBEGIN\n  DELETE FROM b;\nEND;\nSELECT * FROM c;";
+    expect(spans(text)).toEqual(["CREATE TRIGGER t AFTER UPDATE ON a\nBEGIN\n  DELETE FROM b;\nEND", "SELECT * FROM c"]);
   });
 });

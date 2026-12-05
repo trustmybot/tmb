@@ -412,9 +412,12 @@ fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(T
     answer.map(|t| (t, parsed, general))
 }
 
+/// One statement of a text: the bytes the dialects parse, from `start` to `end` (with the `;` that
+/// ends it), the end of its last token before that `;` (`text_end`), and its first and last line.
 struct Piece {
     start: usize,
     end: usize,
+    text_end: usize,
     line: u64,
     end_line: u64,
 }
@@ -501,7 +504,7 @@ fn split(text: &str) -> Vec<Piece> {
         Ok(tokens) => tokens,
         Err(_) => {
             let line = text.lines().position(|l| !l.trim().is_empty()).unwrap_or(0) as u64 + 1;
-            return vec![Piece { start: 0, end: text.len(), line, end_line: text.lines().count().max(1) as u64 }];
+            return vec![Piece { start: 0, end: text.len(), text_end: text.len(), line, end_line: text.lines().count().max(1) as u64 }];
         }
     };
     let tokens: Vec<&TokenWithSpan> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF)).collect();
@@ -543,8 +546,9 @@ fn split(text: &str) -> Vec<Piece> {
         if current.is_none() && head_at(&plain[i..]).is_some() {
             routine = true;
         }
-        let piece = current.get_or_insert(Piece { start: at, end: to, line: t.span.start.line, end_line: t.span.end.line });
+        let piece = current.get_or_insert(Piece { start: at, end: to, text_end: to, line: t.span.start.line, end_line: t.span.end.line });
         piece.end = to;
+        piece.text_end = to;
         piece.end_line = t.span.end.line;
         match t.token {
             Token::LParen => parens += 1,
@@ -736,7 +740,24 @@ fn json_routine(out: &mut String, routine: &Routine) {
     out.push('}');
 }
 
-/// The statements of `text` as JSON: each one's first and last line, whether it was read, how many
+/// Converts byte offsets of a text, given in increasing order, to offsets in UTF-16 code units, the
+/// unit a JavaScript string counts in, walking the text once.
+struct Utf16Offsets<'a> {
+    text: &'a str,
+    byte: usize,
+    unit: usize,
+}
+
+impl Utf16Offsets<'_> {
+    fn at(&mut self, byte: usize) -> usize {
+        self.unit += self.text[self.byte..byte].encode_utf16().count();
+        self.byte = byte;
+        self.unit
+    }
+}
+
+/// The statements of `text` as JSON: each one's first and last line, where its text starts and ends
+/// (`from` and `to`, offsets in UTF-16 code units, without the `;` that ends it), whether it was read, how many
 /// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
 /// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
 /// A statement not read whose head creates such code has it as `head`, with no tables.
@@ -745,13 +766,23 @@ pub fn analyze(text: &str, hole: &str) -> String {
     let dialects = dialects();
     let mut out = String::from("[");
     let mut first = true;
+    let mut offsets = Utf16Offsets { text, byte: 0, unit: 0 };
     for piece in split(text) {
         let tables = agreed(&text[piece.start..piece.end], &names, &dialects);
         if !first {
             out.push(',');
         }
         first = false;
-        out.push_str(&format!("{{\"line\":{},\"end\":{},\"read\":{},\"of\":{}", piece.line, piece.end_line, tables.is_some(), dialects.len()));
+        let (from, to) = (offsets.at(piece.start), offsets.at(piece.text_end));
+        out.push_str(&format!(
+            "{{\"line\":{},\"end\":{},\"from\":{},\"to\":{},\"read\":{},\"of\":{}",
+            piece.line,
+            piece.end_line,
+            from,
+            to,
+            tables.is_some(),
+            dialects.len()
+        ));
         if let Some((t, parsed, general)) = tables {
             out.push_str(&format!(",\"parsed\":{},\"general\":{}", parsed, general));
             out.push_str(",\"refs\":");

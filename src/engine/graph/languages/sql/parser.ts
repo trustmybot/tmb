@@ -22,10 +22,15 @@ export type SqlRef = { op: "read" | "write"; creates?: true; at: SqlPlace };
  */
 export type SqlRoutine = { kind: "trigger" | "function" | "procedure"; name: string; on: SqlPlace | null; refs: SqlRef[] };
 
-/** One statement of a text, its lines counted from the text's first line as 1. */
+/**
+ * One statement of a text, its lines counted from the text's first line as 1, and where its text is:
+ * `text.slice(from, to)`, offsets in UTF-16 code units, without the `;` that ends it.
+ */
 export type SqlStatement = {
   line: number;
   end: number;
+  from: number;
+  to: number;
   /** False when no dialect parses it, or two that parse it name different tables. */
   read: boolean;
   /** How many dialects the parser tried. */
@@ -100,6 +105,6 @@ export function readSql(text: string, hole: string): SqlStatement[] {
     return JSON.parse(json) as SqlStatement[];
   } catch {
     sqlParser.reset();
-    return [{ line: 1, end: text.split("\n").length, read: false, of: 0 }];
+    return [{ line: 1, end: text.split("\n").length, from: 0, to: text.length, read: false, of: 0 }];
   }
 }

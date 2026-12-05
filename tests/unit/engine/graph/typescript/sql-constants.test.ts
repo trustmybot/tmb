@@ -101,6 +101,26 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A constant of more statements than the hole it fills, then a statement a constant breaks, on one line.
+  "src/spread.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const MULTI = 'DELETE FROM y1; DELETE FROM z1';",
+    "const ORDER = 'name DESC LIMIT';",
+    "export function spread() {",
+    "  return db.exec(`DELETE FROM x1; ${MULTI}; SELECT * FROM bb2 ORDER BY ${ORDER}`);",
+    "}",
+    "",
+  ].join("\n"),
+  // A constant that ends one statement and starts another, then a statement a constant breaks.
+  "src/crossed.ts": [
+    "declare const db: { query(s: string): unknown };",
+    "const X = '1; SELECT * FROM cc';",
+    "const ORDER = 'name DESC LIMIT';",
+    "export function crossed() {",
+    "  return db.query(`SELECT * FROM aa WHERE id = ${X}; SELECT * FROM bb ORDER BY ${ORDER};`);",
+    "}",
+    "",
+  ].join("\n"),
   // A constant at the length cap is its value; one character more and it stays a hole.
   "src/capped.ts": [
     `const UNDER = \`${capped("under_t", CONSTANT_LENGTH_MAX)}\`;`,
@@ -203,6 +223,15 @@ describe("an interpolated same-file constant of a string is read as its value", 
 
   test("a statement the constant leaves unreadable is read with its hole, and the others keep their constants", () => {
     expect(edgesFrom("ordered")).toEqual(["ordered reads_data aa -", "ordered reads_data bb -"]);
+  });
+
+  test("a constant of more statements than its hole costs the statement after the hole none of its edges", () => {
+    expect(edgesFrom("spread")).toEqual(["spread reads_data bb2 -", "spread writes_data x1 -", "spread writes_data y1 -", "spread writes_data z1 -"]);
+    expect(linesFrom("spread")).toEqual(["spread reads_data bb2 5", "spread writes_data x1 5", "spread writes_data y1 5", "spread writes_data z1 5"]);
+  });
+
+  test("a constant that holds the start of another statement belongs to the statement its hole is written in", () => {
+    expect(edgesFrom("crossed")).toEqual(["crossed reads_data aa -", "crossed reads_data bb -", "crossed reads_data cc -"]);
   });
 
   test("a constant built from another ten times over, seven levels deep, is read in time and stays a hole past the length cap", async () => {
