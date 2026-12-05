@@ -4,7 +4,7 @@
 //   version; the command or tool that failed; the error and tmb's own stack; the kinds of the
 //   last few events in the record, not their content; a sentence on what was being done.
 //   Never: source code, file contents, prompts, an agent's messages, environment variables.
-import type { BugForm, FeedbackRepo, KnownField } from "./form.ts";
+import { type BugForm, type FeedbackRepo, type FormAnswers, formIssueBody, type IssueFormField, type KnownField } from "./form.ts";
 
 /** What the person or the planner says about the failure. */
 export type ReportInput = {
@@ -121,32 +121,24 @@ export function formMarker(form: BugForm): string {
   return `<!-- tmb-feedback form=${form.file} -->`;
 }
 
-/** A fence longer than any run of backticks in `text`. */
-function fenceFor(text: string): string {
-  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
-  return "`".repeat(longest + 1);
-}
-
 /**
  * The issue body for the GitHub CLI route: each field of the form under its label, as GitHub
  * writes a submitted form, with `_No response_` for one tmb does not know; then the hidden line.
  * The required checkboxes are ticked: the Human's yes to the whole report is that check.
  */
 export function issueBody(form: BugForm, values: Partial<Record<KnownField, string>>): string {
-  const known = values as Record<string, string>;
-  const sections = form.fields.map((field) => {
-    if (field.type === "checkboxes") {
-      return `### ${field.label}\n\n${field.boxes.map((box) => `- [${box.required ? "x" : " "}] ${box.label}`).join("\n")}`;
-    }
-    const value = Object.hasOwn(known, field.id) ? known[field.id]!.trim() : "";
-    if (value === "") return `### ${field.label}\n\n_No response_`;
-    if (field.render !== null) {
-      const fence = fenceFor(value);
-      return `### ${field.label}\n\n${fence}${field.render}\n${value}\n${fence}`;
-    }
-    return `### ${field.label}\n\n${value}`;
+  const known = values as Record<string, string | undefined>;
+  const answers: FormAnswers = {};
+  const fields: IssueFormField[] = form.fields.map((field) => {
+    const value = Object.hasOwn(known, field.id) ? known[field.id] : undefined;
+    if (field.type === "checkboxes") answers[field.id] = field.boxes.filter((box) => box.required).map((box) => box.label);
+    else if (value !== undefined) answers[field.id] = value;
+    // The bug form keeps no dropdown options, so a value tmb knows for a dropdown is taken as one.
+    const options = field.type === "checkboxes" ? field.boxes : field.type === "dropdown" && value !== undefined ? [value.trim()] : [];
+    return { id: field.id, type: field.type, label: field.label, description: null, required: field.required, options, render: field.render };
   });
-  return `${sections.join("\n\n")}\n\n${formMarker(form)}\n`;
+  const { body } = formIssueBody({ name: null, description: null, title: form.title, labels: form.labels, fields }, answers);
+  return `${body}\n\n${formMarker(form)}\n`;
 }
 
 /** GitHub's new-issue links stop working somewhere past this many characters; VS Code keeps under it. */

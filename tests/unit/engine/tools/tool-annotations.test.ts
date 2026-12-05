@@ -14,6 +14,7 @@ const READ_ONLY = [
   "issue_get",
   "issue_search",
   "issue_history",
+  "issue_form_list",
   "feature_list",
   "feature_brief",
   "task_brief",

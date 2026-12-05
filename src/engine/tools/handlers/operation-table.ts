@@ -26,6 +26,7 @@ import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
+import * as issueForms from "./issue-forms.ts";
 
 /**
  * MCP's hints about a tool (modelcontextprotocol.io, Tools), sent in tools/list: readOnlyHint, the
@@ -38,6 +39,12 @@ type OperationBody = {
   description: string;
   inputSchema: InputSchema;
   annotations: ToolAnnotations;
+  /**
+   * Load this tool's full definition at session start on a host that defers tools, which sends only
+   * the others' names until a tool search (docs/architecture/MEMORY.md §4). Kept for the planner's
+   * most-called tools; at most five, as tests/lint/tool-budget.test.ts holds.
+   */
+  alwaysLoad?: true;
   /** Returns the result, or a promise of it for an operation that waits, such as running checks. */
   run(store: Store, actor: Actor, input: unknown, context: task.OperationContext): unknown;
 };
@@ -55,10 +62,20 @@ const DEFINITIONS = {
   issue_create: {
     permission: "issue.create",
     description:
-      "Record an issue when the Human asks to note, file or track work, or you find work not to lose.",
+      "Record an issue when the Human asks to note, file or track work, or you find work not to lose. " +
+      "To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  issue_form_list: {
+    permission: "record.read",
+    description:
+      "List the GitHub issue forms on the base branch: name, title prefix, labels and fields. " +
+      "Use it before drafting an issue with issue_create, to fill in the project's form.",
+    inputSchema: issueForms.issueFormListSchema,
+    run: issueForms.issueFormList,
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   issue_list: {
     permission: "record.read",
@@ -75,6 +92,7 @@ const DEFINITIONS = {
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
+    alwaysLoad: true,
   },
   issue_update: {
     permission: "issue.update",
@@ -91,6 +109,7 @@ const DEFINITIONS = {
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
+    alwaysLoad: true,
   },
   issue_search: {
     permission: "record.read",
@@ -132,6 +151,7 @@ const DEFINITIONS = {
     inputSchema: featureInputs.featureUpdateSchema,
     run: feature.featureUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   feature_abandon: {
     permission: "feature.abandon",
@@ -181,6 +201,7 @@ const DEFINITIONS = {
     inputSchema: reviewInputs.featurePrSchema,
     run: review.featurePr,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   task_start: {
     permission: "task.start",
@@ -189,6 +210,7 @@ const DEFINITIONS = {
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
+    alwaysLoad: true,
   },
   task_brief: {
     permission: "record.read",

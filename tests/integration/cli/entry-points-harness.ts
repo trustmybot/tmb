@@ -23,6 +23,7 @@ export const TOOLS = [
   "issue_note",
   "issue_search",
   "issue_history",
+  "issue_form_list",
   "doc",
   "settings_get",
   "settings_set",
