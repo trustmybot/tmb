@@ -160,7 +160,7 @@ In the chart, `<channel>` is the program's own channel (stable, rc or dev), `<ve
 flowchart TD
     A["Checking the &lt;channel&gt; channel…"] --> B{"Newer build on the channel?"}
     B -- no --> X1["Already the newest, or channel unreachable"]
-    B -- yes --> C["Downloading &lt;version&gt;: byte bar, streamed to disk"]
+    B -- yes --> C["Downloading &lt;version&gt;: compressed, with a fallback to the raw build; byte bar, streamed to disk"]
     C --> D{"Verifying…"}
     D -- bad --> X2["Checksum mismatch: dropped, exits 1"]
     D -- ok --> E{"Called with --check?"}

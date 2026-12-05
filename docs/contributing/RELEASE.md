@@ -62,7 +62,7 @@ flowchart TD
 |---|---|
 | Name the version | Dev: the name in section 2. Tag: the tag without its `v`. |
 | Build | A macOS runner builds `darwin-arm64` and `darwin-x64` and signs them ad hoc. A Linux runner builds `linux-x64`, `linux-arm64` and `windows-x64`. On a tag run each runs `bun test` first, so the suite runs on macOS and on Linux; a failing test stops the publish. |
-| Publish | Uploads the five programs, `install.sh`, `install.ps1`, a `VERSION` file and `SHA256SUMS`. Dev deletes and recreates its one release. |
+| Publish | Uploads the five programs, a `<program>.gz` copy of each, `install.sh`, `install.ps1`, a `VERSION` file and `SHA256SUMS`, which lists the programs and their `.gz` copies. Dev deletes and recreates its one release. |
 | Install test | Tag run only. Installs the published release with the real installer on macOS, Linux and Windows. |
 | Update test | Tag run only. Checks an install updating itself on the same three systems. |
 | Package managers | Fills the Homebrew cask, the Scoop manifest and the winget manifests from `SHA256SUMS`, only when the release is the newest on its channel. |
@@ -70,7 +70,8 @@ flowchart TD
 - **Example 1.** The tag `v1.2.0-rc.1` is pushed. The run names the version `1.2.0-rc.1`, builds five programs, publishes them and tests the install and the update on three systems.
 - **Example 2.** A tag is neither `vX.Y.Z` nor `vX.Y.Z-rc.N`. The run fails.
 - **Example 3.** The same tag is pushed again. The run fails: a tag's release is never replaced.
-- **Edge case.** The Homebrew tap, the Scoop bucket or their token is missing. The package-manager step skips cleanly, and the winget manifests are kept with the run.
+- **Edge case 1.** The `.gz` copies exist because a build is about 105 MB and compresses well: `tmb update` downloads the `.gz` first and checks the decompressed bytes against the raw program's line in `SHA256SUMS`. The raw programs stay published, because `install.sh`, `install.ps1`, the package managers and older tmb builds fetch them, and a release without a `.gz` falls back to them.
+- **Edge case 2.** The Homebrew tap, the Scoop bucket or their token is missing. The package-manager step skips cleanly, and the winget manifests are kept with the run.
 
 Why the installer script is the only route on macOS, and the package-manager routes, are in [1_INSTALL.md](../flows/1_INSTALL.md). Planned (trustmybot/tmb#91): signing the macOS programs with a Developer ID and notarizing them.
 
