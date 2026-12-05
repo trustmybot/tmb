@@ -53,6 +53,9 @@ describe("tool server", () => {
       expect(noTask.content[0]?.text).toContain(issue.id);
       const commit = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: project, env, timeout: 10_000 });
       expect(commit.status).toBe(0);
+      const noForms = await callJson<any>(client, "issue_form_list", {});
+      expect(noForms.forms).toEqual([]);
+      expect(noForms.note).toContain("the project has no issue forms");
       const dryRun = await callJson(client, "check_dry_run", { commands: ["true"] });
       expect(dryRun.passed).toBe(true);
       expect(dryRun.results.at(-1)).toMatchObject({ command: "true", status: "passed", exitCode: 0 });
