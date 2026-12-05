@@ -4,8 +4,9 @@
 // name the code does not state resolves to the store alone. Code that runs in the store (a trigger,
 // a function, a procedure) is a function node where it is written. A statement of an .sql file the
 // parser cannot read gives no edge and is counted; when its head creates such code, the node is
-// made from the head alone, with no edge.
-import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
+// made from the head alone, with no edge. The write of a statement that creates its table is marked
+// on the edge (CREATING_WRITE), so the graph says where a table is defined.
+import { type Collector, CREATING_WRITE, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
 import { readSql, type SqlRef, type SqlRoutine, type SqlStatement } from './parser.ts';
 
@@ -48,10 +49,12 @@ export function startsLikeStatement(text: string): boolean {
   return first !== undefined && STATEMENT_STARTS.has(first.toUpperCase());
 }
 
+/** A ref's edge; a creating write stores CREATING_WRITE as the edge's hint. */
 function addEdge(out: Collector, src: number, ref: SqlRef, line: number): void {
   const kind = ref.op === 'read' ? 'reads_data' : 'writes_data';
-  if (ref.at.to === 'table') out.dataLink(src, kind, SQL_DATA.table, ref.at.name, line);
-  else out.dataLink(src, kind, SQL_DATA.store, '', line);
+  const hint = ref.op === 'write' && ref.creates === true ? CREATING_WRITE : null;
+  if (ref.at.to === 'table') out.dataLink(src, kind, SQL_DATA.table, ref.at.name, line, hint);
+  else out.dataLink(src, kind, SQL_DATA.store, '', line, hint);
 }
 
 /**
@@ -104,6 +107,110 @@ export function sqlInCode(text: string, owner: number, first: number, last: numb
   if (!startsLikeStatement(text)) return;
   const lineOf = (line: number) => Math.min(last, first + line - 1);
   for (const statement of readSql(text, SQL_HOLE)) if (statement.read) addStatement(out, owner, statement, lineOf, SQL_LANGUAGE);
+}
+
+/**
+ * A piece of a string of code: its text as written, SQL_HOLE for an interpolation, the text a
+ * language fills in for it (the same for a literal, a constant's value for a hole it proves one),
+ * and the line of the file, counted from 0, its first character is on. A literal piece is at most
+ * one line of the string.
+ */
+export interface StringPiece {
+  written: string;
+  filled: string;
+  row: number;
+}
+
+/** A string's text from one side of its pieces, and the line of the file each of its lines starts on. */
+function codeString(pieces: readonly StringPiece[], side: 'written' | 'filled'): { text: string; lineOf: (line: number) => number } {
+  const starts: number[] = [];
+  let lineStarts = true;
+  for (const piece of pieces) {
+    const text = piece[side];
+    if (text === '') continue;
+    if (lineStarts) starts.push(piece.row);
+    lineStarts = text.endsWith('\n');
+    const inside = text.split('\n').length - 1 - (lineStarts ? 1 : 0);
+    for (let k = 0; k < inside; k++) starts.push(piece.row);
+  }
+  return { text: pieces.map((p) => p[side]).join(''), lineOf: (line) => (starts[Math.min(line, starts.length) - 1] ?? 0) + 1 };
+}
+
+/**
+ * The pieces of one statement of the written text, `from` to `to`: a piece wholly inside it as it
+ * is, with what fills it, and the part inside it of a piece it cuts. The parser cuts only between
+ * tokens, and a hole is one, so a piece it cuts is a literal.
+ */
+function statementPieces(pieces: readonly StringPiece[], from: number, to: number): StringPiece[] {
+  const own: StringPiece[] = [];
+  let end = 0;
+  for (const piece of pieces) {
+    const start = end;
+    end += piece.written.length;
+    if (end <= from || start >= to) continue;
+    if (start >= from && end <= to) own.push(piece);
+    else {
+      const part = piece.written.slice(Math.max(0, from - start), to - start);
+      own.push({ written: part, filled: part, row: piece.row });
+    }
+  }
+  return own;
+}
+
+/** Whether a statement was read and gives an edge or a node. */
+const gives = (statement: SqlStatement): boolean => statement.read && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
+
+/** A ref's kind and target: the same for a table read from a string with its holes and filled in. */
+const refKey = (ref: SqlRef): string => `${ref.op}\u0000${ref.at.to === 'table' ? ref.at.name : ''}`;
+
+/** The refs of `holed` that name their table, not the store alone, and that `refs` lacks. */
+function lacking(refs: readonly SqlRef[], holed: readonly SqlRef[]): SqlRef[] {
+  const keys = new Set(refs.map(refKey));
+  return holed.filter((ref) => ref.at.to === 'table' && !keys.has(refKey(ref)));
+}
+
+/**
+ * The tables of a string of code whose constants a language filled in, with edges from `owner`, as
+ * sqlInCode reads one. The string as written is cut into its statements where the parser says each
+ * starts and ends, and each is filled in with its constants and read on its own, the way the whole
+ * string reads (separated by GO or `/` lines or not): the statements its filled-in text gives,
+ * however many a hole's value holds, belong to it. To them it adds every edge and node its reading
+ * with holes names that they lack, by source, kind and table, on the lines of that reading, so a
+ * constant costs no statement an edge it gave before its constants were read. An edge to the store
+ * alone stands for a hole where a table's name would be, and is kept only when the filled-in text
+ * gives nothing. Each side is read only when its whole text starts like a statement.
+ */
+export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, out: Collector): void {
+  const written = codeString(pieces, 'written');
+  const writtenReadable = startsLikeStatement(written.text);
+  const filledReadable = startsLikeStatement(pieces.map((p) => p.filled).join(''));
+  for (const statement of readSql(written.text, SQL_HOLE)) {
+    const own = statementPieces(pieces, statement.from, statement.to);
+    const filled = codeString(own, 'filled');
+    const unchanged = filled.text === codeString(own, 'written').text;
+    const read = !filledReadable ? [] : unchanged ? [statement] : readSql(filled.text, SQL_HOLE, statement.separated);
+    const given = read.filter(gives);
+    const holed = writtenReadable && statement.read ? statement : undefined;
+    if (given.length === 0) {
+      if (holed !== undefined) addStatement(out, owner, holed, written.lineOf, SQL_LANGUAGE);
+      continue;
+    }
+    const unmatched = [...(holed?.routines ?? [])];
+    for (const s of given) {
+      const routines = (s.routines ?? []).map((routine) => {
+        const at = unmatched.findIndex((h) => h.kind === routine.kind && h.name === routine.name);
+        const h = at < 0 ? undefined : unmatched.splice(at, 1)[0];
+        if (h === undefined) return routine;
+        return { ...routine, on: routine.on?.to === 'table' ? routine.on : h.on, refs: [...routine.refs, ...lacking(routine.refs, h.refs)] };
+      });
+      addStatement(out, owner, { ...s, routines }, unchanged ? written.lineOf : filled.lineOf, SQL_LANGUAGE);
+    }
+    if (holed === undefined) continue;
+    const refs = lacking(given.flatMap((s) => s.refs ?? []), holed.refs ?? []);
+    // A routine whose name holds a hole names none: the filled-in reading gives it by its name.
+    const routines = unmatched.filter((h) => !h.name.toLowerCase().includes(SQL_HOLE)).map((h) => ({ ...h, refs: lacking([], h.refs) }));
+    addStatement(out, owner, { ...holed, refs, routines }, written.lineOf, SQL_LANGUAGE);
+  }
 }
 
 export const sql: LanguageModule = {

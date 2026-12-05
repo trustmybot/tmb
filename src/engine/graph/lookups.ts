@@ -3,7 +3,7 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { NODE_LABELS, SQL_DATA } from "./languages/index.ts";
+import { CREATING_WRITE, NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
 import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
@@ -688,7 +688,42 @@ export function nearestNames(db: Database, layer: string, query: string, filter:
 
 // --- scope ---
 
-/** The files in scope for a task: seeded by the objective's search and by named anchors, widened by their callers, importers and tests. */
+/** The reason a scope gives a file that holds a table's creating write: `defines:<table>`. */
+export const DEFINES_REASON = "defines";
+/** The most files one table brings into a scope through its creating writes, the first by path; a table created in many migration files brings in no more. */
+export const TABLE_DEFINERS_MAX = 5;
+
+/**
+ * For the tables the seeds read or write, the files that hold each table's creating write, by table
+ * then path. A named seed's edges are its own and those of the unnamed functions it owns; a file's
+ * are those of all the code in it. An edge to the store alone names no table, so it gives none.
+ * Two queries, whatever the number of seeds or tables.
+ */
+function tableDefinersOf(db: Database, layer: string, seeds: readonly SymbolRow[]): { table: string; path: string }[] {
+  if (seeds.length === 0) return [];
+  const named = seeds.filter((row) => row.kind !== NODE_LABELS.file).map((row) => row.id);
+  const files = seeds.filter((row) => row.kind === NODE_LABELS.file).map((row) => row.path);
+  const tables = db
+    .query(
+      `SELECT DISTINCT t.id FROM edges e JOIN symbols src ON src.id = e.src_id JOIN symbols t ON t.id = e.dst_id
+        WHERE e.layer = ? AND e.kind IN ('reads_data', 'writes_data') AND t.kind = '${NODE_LABELS.dataSource}' AND t.signature = '${SQL_DATA.table}'
+          AND (COALESCE(src.named_id, src.id) IN (SELECT value FROM json_each(?)) OR src.path IN (SELECT value FROM json_each(?)))`,
+    )
+    .all(layer, JSON.stringify(named), JSON.stringify(files)) as { id: number }[];
+  if (tables.length === 0) return [];
+  return db
+    .query(
+      `SELECT DISTINCT t.qualified_name AS "table", src.path FROM edges e JOIN symbols src ON src.id = e.src_id JOIN symbols t ON t.id = e.dst_id
+        WHERE e.layer = ? AND e.kind = 'writes_data' AND e.hint = ? AND e.dst_id IN (SELECT value FROM json_each(?))
+        ORDER BY t.qualified_name, src.path`,
+    )
+    .all(layer, CREATING_WRITE, JSON.stringify(tables.map((t) => t.id))) as { table: string; path: string }[];
+}
+
+/**
+ * The files in scope for a task: seeded by the objective's search and by named anchors, widened by
+ * their callers, importers and tests, and by the files that define the tables they read or write.
+ */
 export function scope(db: Database, layer: string, input: { objective: string; anchors: string[]; k?: number; filter?: PathFilter | null }): ScopeResult {
   const filter = input.filter ?? null;
   const k = input.k ?? 8;
@@ -698,7 +733,9 @@ export function scope(db: Database, layer: string, input: { objective: string; a
     set.add(via);
     byPath.set(path, set);
   };
+  const seeds: SymbolRow[] = [];
   const widen = (row: SymbolRow) => {
+    seeds.push(row);
     const card = symbolCard(db, layer, row);
     const label = row.kind === NODE_LABELS.file ? row.path : row.qualified_name;
     for (const ref of card.callers) add(ref.path, `caller:${label}`);
@@ -742,6 +779,17 @@ export function scope(db: Database, layer: string, input: { objective: string; a
         }
       }
     }
+  }
+
+  // A table brings in its defining files after the area filter, so the bound counts only files kept;
+  // they are not widened again, so a defining file's own tables are not followed.
+  const definersPerTable = new Map<string, number>();
+  for (const { table, path } of tableDefinersOf(db, layer, seeds)) {
+    if (filter !== null && !filter(path) && !byPath.get(path)?.has("anchor")) continue;
+    const count = definersPerTable.get(table) ?? 0;
+    if (count >= TABLE_DEFINERS_MAX) continue;
+    definersPerTable.set(table, count + 1);
+    add(path, `${DEFINES_REASON}:${table}`);
   }
 
   // Anchors are named on purpose and stay; the files they bring in are kept to the asked areas.

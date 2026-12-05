@@ -5,7 +5,7 @@ import type { Node } from 'web-tree-sitter';
 import { type Bound, type CallMark, type Collector, type EdgeType, type ExtractedSymbol, type FunctionParams, type ParamInfo, type SourceFile, NODE_LABELS, type NodeLabel } from '../contract.ts';
 import { clip, DOC_MAX, docOf, memberHint, named, normalizedHash, oneLine, signatureOf } from '../kit.ts';
 import { settingName } from '../settings/keys.ts';
-import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
+import { SQL_HOLE, sqlInFilledCode, type StringPiece, startsLikeStatement } from '../sql/index.ts';
 import { GLOBALS } from './globals.ts';
 
 const STRING_PARTS = new Set(['string_fragment', 'escape_sequence']);
@@ -23,21 +23,152 @@ function unescaped(sequence: string): string {
 
 const isPlus = (node: Node | null): boolean => node?.type === 'binary_expression' && node.childForFieldName('operator')?.text === '+';
 
-// A string's value as SQL reads it (CODE_GRAPH.md, "Data sources"): each escape as what it stands
-// for, each interpolated value as SQL_HOLE, joined across `+` with any operand that is no string
-// literal as SQL_HOLE. Null when no part is a string literal.
+/** How many constants deep a string's value follows a constant inside a constant. */
+const CONSTANT_DEPTH_MAX = 8;
+
+/**
+ * How long a value built from constants may grow, in characters. A schema of a few hundred tables
+ * is well under it, while a constant that uses another many times over, level after level, grows
+ * tenfold or more at each level and would take minutes to build and read; past it a hole stays a hole.
+ */
+export const CONSTANT_LENGTH_MAX = 64 * 1024;
+
+/** The value a name read at an identifier is proven to hold: a same-file constant's string node, else null. */
+type ConstantOf = (identifier: Node) => Node | null;
+
+/** The value an interpolated name or a `+` operand that is a name is filled in with, else null for a hole. */
+type Fill = (identifier: Node) => string | null;
+
+const HOLES: Fill = () => null;
+
+// A string's value as SQL reads it (CODE_GRAPH.md, "Data sources"), in pieces, each on the line of the
+// file its first character is written on: each escape as what it stands for, each interpolated value as
+// SQL_HOLE, joined across `+` with any operand that is no string literal as SQL_HOLE. Null when no part
+// is a string literal. An interpolated name, or a name joined by `+`, that `fill` gives a value is filled
+// with that value, one piece on the line of its hole, so a statement written after it keeps its own line
+// however many lines the value spans. Null too when a value would make the filled text pass
+// CONSTANT_LENGTH_MAX: such a text is not built.
+function stringPieces(node: Node, fill: Fill): StringPiece[] | null {
+  const pieces: StringPiece[] = [];
+  let length = 0;
+  let tooLong = false;
+  const push = (written: string, filled: string, row: number): void => {
+    if (written === '') return;
+    pieces.push({ written, filled, row });
+    length += filled.length;
+  };
+  const literal = (text: string, row: number): void => push(text, text, row);
+  const filled = (operand: Node | null | undefined, at: Node): boolean => {
+    const value = operand?.type === 'identifier' && !tooLong ? fill(operand) : null;
+    tooLong ||= value !== null && length + value.length > CONSTANT_LENGTH_MAX;
+    push(SQL_HOLE, value !== null && !tooLong ? value : SQL_HOLE, at.startPosition.row);
+    return value !== null;
+  };
+  const walk = (n: Node): boolean => {
+    if (n.type === 'string' || n.type === 'template_string') {
+      for (const c of named(n)) {
+        if (c.type === 'escape_sequence') literal(unescaped(c.text), c.startPosition.row);
+        else if (c.type === 'template_substitution') filled(c.namedChildren[0], c);
+        else c.text.split(/(?<=\n)/).forEach((line, i) => literal(line, c.startPosition.row + i));
+      }
+      return true;
+    }
+    if (!isPlus(n)) return false;
+    const mark = pieces.length;
+    const before = length;
+    let read = false;
+    for (const operand of [n.childForFieldName('left'), n.childForFieldName('right')]) {
+      const literal = operand !== null && walk(operand);
+      read = (literal || filled(operand, operand ?? n)) || read;
+    }
+    if (!read) {
+      pieces.length = mark;
+      length = before;
+    }
+    return read;
+  };
+  return walk(node) && !tooLong ? pieces : null;
+}
+
+/** A string's value as SQL reads it, with each interpolated value as SQL_HOLE ({@link stringPieces}). */
 function stringValue(node: Node): string | null {
-  if (node.type === 'string' || node.type === 'template_string') {
-    return named(node)
-      .map((c) => (c.type === 'escape_sequence' ? unescaped(c.text) : c.type === 'template_substitution' ? SQL_HOLE : c.text))
-      .join('');
+  return stringPieces(node, HOLES)?.map((p) => p.written).join('') ?? null;
+}
+
+/**
+ * The file's constants as a Fill: a name `constantOf` proves a same-file constant of a string is that
+ * constant's value, read by the same rule. Each value is built once for the file. A constant stays a
+ * hole when its value is longer than CONSTANT_LENGTH_MAX, needs more than CONSTANT_DEPTH_MAX
+ * constants one inside another, or reaches itself again while it is being built.
+ */
+function constantValues(constantOf: ConstantOf): Fill {
+  const values = new Map<number, { text: string; depth: number } | null>();
+  const building = new Set<number>();
+  const valueOf = (identifier: Node): { text: string; depth: number } | null => {
+    const node = constantOf(identifier);
+    if (node === null || building.has(node.id)) return null;
+    const known = values.get(node.id);
+    if (known !== undefined) return known;
+    building.add(node.id);
+    let depth = 1;
+    const pieces = stringPieces(node, (inner) => {
+      const value = valueOf(inner);
+      if (value === null || value.depth >= CONSTANT_DEPTH_MAX) return null;
+      depth = Math.max(depth, value.depth + 1);
+      return value.text;
+    });
+    building.delete(node.id);
+    const text = pieces?.map((p) => p.filled).join('') ?? null;
+    const value = text !== null && text.length <= CONSTANT_LENGTH_MAX ? { text, depth } : null;
+    values.set(node.id, value);
+    return value;
+  };
+  return (identifier) => valueOf(identifier)?.text ?? null;
+}
+
+/** Whether stringValue reads the node's value: a string, a template string or a `+` join. */
+const holdsString = (node: Node): boolean => node.type === 'string' || node.type === 'template_string' || isPlus(node);
+
+// Each name the file binds exactly once, by a `const` of the file itself, to a string, a template
+// string or a `+` join, with that value. A name the file binds anywhere else at its top, imports, or
+// declares with a file-wide `var` is left out. A binding nearer the reference is the caller's to rule
+// out, by the scope rules of localBinding.
+function fileStringConstants(root: Node, imports: ReadonlyMap<string, string>): Map<string, Node> {
+  const count = new Map<string, number>();
+  const values = new Map<string, Node>();
+  const bind = (name: string): void => {
+    count.set(name, (count.get(name) ?? 0) + 1);
+  };
+  for (const top of named(root)) {
+    const decl = top.type === 'export_statement' ? (top.childForFieldName('declaration') ?? top) : top;
+    if (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration') {
+      const isConst = decl.type === 'lexical_declaration' && decl.childForFieldName('kind')?.text === 'const';
+      for (const d of named(decl)) {
+        if (d.type !== 'variable_declarator') continue;
+        const bound = new Set<string>();
+        patternNames(d.childForFieldName('name'), bound);
+        for (const name of bound) bind(name);
+        const n = d.childForFieldName('name');
+        const value = unwrapped(d.childForFieldName('value'));
+        if (isConst && n?.type === 'identifier' && value !== null && holdsString(value)) values.set(n.text, value);
+      }
+    } else if (DECLARATIONS.has(decl.type)) {
+      const n = decl.childForFieldName('name');
+      if (n) bind(n.text);
+    }
   }
-  if (!isPlus(node)) return null;
-  const left = node.childForFieldName('left');
-  const right = node.childForFieldName('right');
-  const l = left ? stringValue(left) : null;
-  const r = right ? stringValue(right) : null;
-  return l === null && r === null ? null : `${l ?? SQL_HOLE}${r ?? SQL_HOLE}`;
+  // A file-wide `var` in a block or a loop's head; one written at the top is counted above.
+  for (const d of root.descendantsOfType('variable_declarator')) {
+    const stmt = d?.parent;
+    const holder = stmt?.parent?.type === 'export_statement' ? stmt.parent.parent : stmt?.parent;
+    if (stmt && fileVar(stmt) && holder?.type !== 'program') {
+      const bound = new Set<string>();
+      patternNames(d.childForFieldName('name'), bound);
+      for (const name of bound) bind(name);
+    }
+  }
+  for (const name of [...values.keys()]) if (count.get(name) !== 1 || imports.has(name)) values.delete(name);
+  return values;
 }
 
 // The text of a `description:` value built from string literals, joined
@@ -996,6 +1127,10 @@ export function extractTs(file: SourceFile, out: Collector): void {
   const typeOf = receiverTypes(root);
   const bindings = moduleBindings(root);
   const names = fileNames(root);
+  const stringConstants = fileStringConstants(root, names.imports);
+  // A name read at `identifier` is a same-file constant of a string when no scope nearer than the
+  // file binds it (trustmybot/tmb#309).
+  const constants = constantValues((identifier) => (localBinding(identifier, identifier.text) === null ? (stringConstants.get(identifier.text) ?? null) : null));
   // Where a call's lookup ends past the functions, blocks and declarations of the file
   // (trustmybot/tmb#252): an import, with its module, or a global of the compiler's library.
   // `member` is the name called on the object, which the global must declare as callable.
@@ -1293,9 +1428,12 @@ export function extractTs(file: SourceFile, out: Collector): void {
       const tag = node.childForFieldName('name');
       if (tag?.type === 'identifier' && /^[A-Z]/.test(tag.text)) reference(scope, 'instantiates', tag.text, tag);
     } else if ((t === 'string' || t === 'template_string' || isPlus(node)) && !isPlus(node.parent)) {
-      // SQL in a string, read whole across the `+` that joins it.
-      const text = stringValue(node);
-      if (text !== null) sqlInCode(text, scope, node.startPosition.row + 1, node.endPosition.row + 1, out);
+      // SQL in a string, read whole across the `+` that joins it. A `+` of no string literal is one
+      // hole as written. The constants are filled in only when the string starts like a statement or
+      // with a hole a constant may fill; a string they would make too long is read with its holes.
+      const holed = stringPieces(node, HOLES) ?? [{ written: SQL_HOLE, filled: SQL_HOLE, row: node.startPosition.row }];
+      const written = holed.map((p) => p.written).join('');
+      if (startsLikeStatement(written) || written.trimStart().startsWith(SQL_HOLE)) sqlInFilledCode(stringPieces(node, constants) ?? holed, scope, out);
     }
     if (FUNCTION_NODES.has(t)) around.set(node.id, { scope, cls, container, owner });
     // A decorator runs when the thing it decorates is defined, so its call belongs to what

@@ -8,6 +8,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BuildStats } from "../../../../src/engine/graph/build.ts";
+import { CREATING_WRITE } from "../../../../src/engine/graph/languages/contract.ts";
+import { readSql } from "../../../../src/engine/graph/languages/sql/parser.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
@@ -304,12 +306,43 @@ const FILES: Record<string, string> = {
     'declare const db: { run(s: string): unknown };\nexport function installTidy(name: string) {\n  db.run("CREATE OR REPLACE PROCEDURE tidy_moves() LANGUAGE plpgsql AS $$ BEGIN DELETE FROM crate_moves; END $$");\n  return db.run(`CREATE OR REPLACE PROCEDURE ${name}() LANGUAGE plpgsql AS $$ BEGIN NULL; END $$`);\n}\n',
   "src/routines.ts":
     'declare const db: { run(s: string): unknown };\ndeclare function clear_moves(): void;\nexport function installClear() {\n  clear_moves();\n  return db.run("CREATE PROCEDURE clear_moves() LANGUAGE SQL BEGIN ATOMIC DELETE FROM crate_moves; END");\n}\n',
+  // Statements that create the relation they name: a creating write. A CREATE ... AS SELECT reads its source.
+  "db/racks.sql": [
+    "CREATE TABLE IF NOT EXISTS racks (id INTEGER);",
+    "CREATE TEMP TABLE scratch_racks (id INTEGER);",
+    "CREATE TABLE rack_copy AS SELECT * FROM rack_source;",
+    "CREATE MATERIALIZED VIEW rack_totals AS SELECT id FROM rack_facts;",
+    "",
+  ].join("\n"),
+  // Statements that change a table they do not create: plain writes.
+  "db/rack-changes.sql": [
+    "INSERT INTO racks (id) VALUES (1);",
+    "UPDATE racks SET id = 2;",
+    "DELETE FROM racks;",
+    "ALTER TABLE racks ADD COLUMN size INTEGER;",
+    "CREATE INDEX racks_by_id ON racks (id);",
+    "DROP TABLE scratch_racks;",
+    "",
+  ].join("\n"),
+  // The same creating statements in strings of code.
+  "src/racks.py": [
+    "def make_racks(cur):",
+    '    cur.execute("CREATE TABLE rack_log (id INTEGER)")',
+    '    cur.execute("CREATE TABLE rack_snap AS SELECT * FROM rack_log")',
+    '    cur.execute("CREATE VIEW rack_view AS SELECT id FROM rack_log")',
+    '    cur.execute("CREATE MATERIALIZED VIEW rack_mv AS SELECT id FROM rack_log")',
+    '    cur.execute("CREATE VIRTUAL TABLE rack_text USING fts5(label)")',
+    '    cur.execute("INSERT INTO rack_log (id) VALUES (1)")',
+    "",
+  ].join("\n"),
 };
 
 let project: string;
 let store: Store;
 let stats: BuildStats;
 let links: string[];
+/** Every stored edge to a data source: `src kind name hint`, `-` for no hint. */
+let dataEdges: string[];
 let nodes: string[];
 let triggers: string[];
 let triggerLangs: Record<string, string>;
@@ -341,6 +374,15 @@ beforeAll(async () => {
       )
       .all(view.layer) as { src: string; kind: string; name: string; dkind: string | null; dsig: string; dname: string | null }[];
     links = rows.map((r) => `${r.src} ${r.kind} ${r.dkind === null ? `(unlinked ${r.name})` : `${r.dkind}:${r.dsig}:${r.dname}`}`).sort();
+    // every edge to a data source as stored, with the detail it carries: `src kind name hint`.
+    const dataRows = view.db
+      .query(
+        `SELECT s.qualified_name AS src, e.kind AS kind, e.dst_name AS name, e.hint AS hint
+           FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
+          WHERE e.layer = ? AND d.kind = 'data_source'`,
+      )
+      .all(view.layer) as { src: string; kind: string; name: string; hint: string | null }[];
+    dataEdges = dataRows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.hint ?? "-"}`).sort();
     const symbols = view.db
       .query(
         `SELECT s.kind, s.signature AS sig, s.qualified_name AS name, s.path, p.qualified_name AS parent
@@ -502,6 +544,72 @@ describe("SQL in a string", () => {
   test("dialects that parse the statement and name different tables give no edge", () => {
     expect(linksFrom("vaultBoxes")).toEqual([]);
     expect(nodeNames().some((n) => n.includes("boxes"))).toBe(false);
+  });
+});
+
+describe("a creating write: the write of a statement that creates the relation it names", () => {
+  const C = CREATING_WRITE;
+  const edgesFrom = (src: string) => dataEdges.filter((e) => e.startsWith(`${src} `));
+
+  test("CREATE TABLE, with IF NOT EXISTS, TEMP or AS SELECT, and CREATE MATERIALIZED VIEW mark the write; the query's tables stay reads", () => {
+    expect(edgesFrom("db/racks.sql")).toEqual([
+      "db/racks.sql reads_data rack_facts -",
+      "db/racks.sql reads_data rack_source -",
+      `db/racks.sql writes_data rack_copy ${C}`,
+      `db/racks.sql writes_data rack_totals ${C}`,
+      `db/racks.sql writes_data racks ${C}`,
+      `db/racks.sql writes_data scratch_racks ${C}`,
+    ]);
+  });
+
+  test("CREATE VIEW marks the view, not the table its query reads", () => {
+    expect(edgesFrom("db/views.sql")).toEqual(["db/views.sql reads_data crates -", `db/views.sql writes_data heavy_crates ${C}`]);
+  });
+
+  test("CREATE VIRTUAL TABLE marks the write", () => {
+    expect(edgesFrom("db/search.sql")).toEqual([`db/search.sql writes_data crate_text ${C}`]);
+  });
+
+  test("CREATE INDEX is a plain write to its table, beside the CREATE TABLE that creates it", () => {
+    expect(edgesFrom("db/schema.sql")).toEqual(["db/schema.sql writes_data crates -", `db/schema.sql writes_data crates ${C}`]);
+  });
+
+  test("INSERT, UPDATE, DELETE, ALTER TABLE, CREATE INDEX and DROP are plain writes", () => {
+    expect(edgesFrom("db/rack-changes.sql")).toEqual([
+      "db/rack-changes.sql writes_data racks -",
+      "db/rack-changes.sql writes_data racks -",
+      "db/rack-changes.sql writes_data racks -",
+      "db/rack-changes.sql writes_data racks -",
+      "db/rack-changes.sql writes_data racks -",
+      "db/rack-changes.sql writes_data scratch_racks -",
+    ]);
+  });
+
+  test("a foreign key's referenced table gives no edge, so no mark; the table the statement creates has it", () => {
+    expect(edgesFrom("db/pallets.sql")).toEqual([`db/pallets.sql writes_data pallets ${C}`]);
+  });
+
+  test("a trigger's ON table and its body's writes carry no mark", () => {
+    expect(edgesFrom("crate_moved")).toEqual(["crate_moved triggers_on crates -", "crate_moved writes_data crate_moves -", "crate_moved writes_data pallets -"]);
+  });
+
+  test("SQL in a string of code: each creating form marks its write; the tables read and an INSERT carry no mark", () => {
+    expect(edgesFrom("make_racks")).toEqual([
+      "make_racks reads_data rack_log -",
+      "make_racks reads_data rack_log -",
+      "make_racks reads_data rack_log -",
+      "make_racks writes_data rack_log -",
+      `make_racks writes_data rack_log ${C}`,
+      `make_racks writes_data rack_mv ${C}`,
+      `make_racks writes_data rack_snap ${C}`,
+      `make_racks writes_data rack_text ${C}`,
+      `make_racks writes_data rack_view ${C}`,
+    ]);
+  });
+
+  test("the mark is on a write alone, and no edge kind is new", () => {
+    expect(dataEdges.filter((e) => e.endsWith(` ${C}`) && !e.includes(" writes_data "))).toEqual([]);
+    expect([...new Set(dataEdges.map((e) => e.split(" ")[1]))].sort()).toEqual(["reads_data", "triggers_on", "writes_data"]);
   });
 });
 
@@ -718,5 +826,55 @@ describe("what makes a statement a routine: its head alone", () => {
     expect(linksFrom("clear_trays")).toEqual([`clear_trays writes_data ${TABLE}crates`, `clear_trays writes_data ${TABLE}trays`]);
     expect(linksFrom("db/proc.sql")).toEqual([`db/proc.sql writes_data ${TABLE}bin_log`]);
     expect(linksFrom("db/procedure.sql")).toEqual([`db/procedure.sql writes_data ${TABLE}tray_log`]);
+  });
+});
+
+describe("where each statement is in the text: its start and end offset, in UTF-16 code units, without its separator", () => {
+  const spans = (text: string) => readSql(text, "").map((s) => text.slice(s.from, s.to));
+
+  test("several statements on one line", () => {
+    expect(spans("SELECT 1 FROM a;  DELETE FROM b ;UPDATE c SET x = 1")).toEqual(["SELECT 1 FROM a", "DELETE FROM b", "UPDATE c SET x = 1"]);
+  });
+
+  test("a non-ASCII character, in the basic plane or past it, before a statement", () => {
+    expect(spans("SELECT 'é' FROM a; SELECT '😀' FROM b;\nSELECT * FROM c")).toEqual(["SELECT 'é' FROM a", "SELECT '😀' FROM b", "SELECT * FROM c"]);
+  });
+
+  test("statements over several lines and a routine whose body holds `;`", () => {
+    const text = "CREATE TRIGGER t AFTER UPDATE ON a\nBEGIN\n  DELETE FROM b;\nEND;\nSELECT * FROM c;";
+    expect(spans(text)).toEqual(["CREATE TRIGGER t AFTER UPDATE ON a\nBEGIN\n  DELETE FROM b;\nEND", "SELECT * FROM c"]);
+  });
+});
+
+describe("whether a text is separated by GO or `/` lines: worked out from the text, or as the caller says", () => {
+  const body = "CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7);\n  DELETE FROM cc;";
+  const read = (text: string, separated?: boolean) => readSql(text, "", separated).map((s) => [text.slice(s.from, s.to), s.separated]);
+
+  test("left out, it is worked out from the text: a GO line runs a procedure to it, its `;` end nothing", () => {
+    expect(read(`${body}\nGO\nSELECT * FROM dd\nGO\n`)).toEqual([
+      [body, true],
+      ["SELECT * FROM dd", true],
+    ]);
+    expect(read(body)).toEqual([
+      ["CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7)", false],
+      ["DELETE FROM cc", false],
+    ]);
+  });
+
+  test("given, it holds for a statement cut out of a separated text, which has no GO line left", () => {
+    const [statement] = readSql(body, "", true);
+    expect(statement?.separated).toBe(true);
+    expect(statement?.routines).toEqual([
+      {
+        kind: "procedure",
+        name: "p",
+        on: null,
+        refs: [
+          { op: "write", at: { to: "table", name: "bb" } },
+          { op: "write", at: { to: "table", name: "cc" } },
+        ],
+      },
+    ]);
+    expect(read(`${body}\nGO\n`, false).map(([text]) => text)).toEqual(["CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7)", "DELETE FROM cc"]);
   });
 });

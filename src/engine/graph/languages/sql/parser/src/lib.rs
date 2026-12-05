@@ -5,9 +5,15 @@
 //! - A text is split into statements at each `;` outside the `BEGIN ... END` body of code that runs
 //!   in the store (a trigger, a function or a procedure; the body ends at the `END ;` that closes
 //!   its `BEGIN`, as SQLite's sqlite3_complete reads a trigger), by the general dialect's tokenizer.
+//!   Each statement is reported with where its text starts and ends in the text, as offsets in
+//!   UTF-16 code units (a JavaScript string's), without the `;` that ends it.
 //! - Each statement is parsed by the general dialect, then by every other dialect the crate has.
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.
+//! - A write is a creating one (`"creates":true`) when the parsed statement's created object is the
+//!   relation it names: `CREATE TABLE` (with `AS SELECT` too), `CREATE VIEW`, `CREATE MATERIALIZED
+//!   VIEW`, `CREATE VIRTUAL TABLE`. The tables its query reads stay reads. The mark is part of what
+//!   the dialects must agree on.
 //! - Code that runs in the store (a trigger, a function, a procedure) is returned apart, with the
 //!   tables its body reads and writes. A body given as a string is read as a text of its own, by
 //!   the same rule; it counts only when every statement in it is read.
@@ -43,6 +49,9 @@ enum To {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Ref {
     write: bool,
+    /// A write whose statement creates the relation it names (`CREATE TABLE`, `CREATE VIEW`, ...),
+    /// as the parsed statement says: the write that defines the table.
+    creates: bool,
     to: To,
 }
 
@@ -144,7 +153,7 @@ impl Visitor for Reads<'_, '_> {
                 }
             }
             if let Some(to) = self.names.last(name) {
-                self.out.insert(Ref { write: false, to });
+                self.out.insert(Ref { write: false, creates: false, to });
             }
         }
         ControlFlow::Continue(())
@@ -227,9 +236,11 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
                 skip.push(&merge.table);
             }
         }
-        Statement::CreateTable(create) => write(&mut tables, names.last(&create.name)),
-        Statement::CreateView(create) => write(&mut tables, names.last(&create.name)),
-        Statement::CreateVirtualTable { name, .. } => write(&mut tables, names.last(name)),
+        // A statement whose created object is the relation it names: its write is a creating one. A
+        // CREATE ... AS SELECT's query is read below, as any statement's.
+        Statement::CreateTable(create) => create_write(&mut tables, names.last(&create.name)),
+        Statement::CreateView(create) => create_write(&mut tables, names.last(&create.name)),
+        Statement::CreateVirtualTable { name, .. } => create_write(&mut tables, names.last(name)),
         Statement::CreateIndex(index) => write(&mut tables, names.last(&index.table_name)),
         Statement::AlterTable(alter) => write(&mut tables, names.last(&alter.name)),
         Statement::AlterView(alter) => write(&mut tables, names.last(&alter.name)),
@@ -258,7 +269,7 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
         Statement::Copy { source, to, .. } => {
             if let CopySource::Table { table_name, .. } = source {
                 if let Some(t) = names.last(table_name) {
-                    tables.refs.insert(Ref { write: !*to, to: t });
+                    tables.refs.insert(Ref { write: !*to, creates: false, to: t });
                 }
             }
         }
@@ -266,7 +277,7 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
             CopyIntoSnowflakeKind::Table => write(&mut tables, names.last(into)),
             CopyIntoSnowflakeKind::Location => {
                 if let Some(t) = from_obj.as_ref().and_then(|n| names.last(n)) {
-                    tables.refs.insert(Ref { write: false, to: t });
+                    tables.refs.insert(Ref { write: false, creates: false, to: t });
                 }
             }
         },
@@ -347,7 +358,7 @@ fn function_refs(body: &CreateFunctionBody, names: &Names) -> BTreeSet<Ref> {
 fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
     let dialects = dialects();
     let mut refs = BTreeSet::new();
-    for piece in split(text) {
+    for piece in split(text, None).0 {
         match agreed(&text[piece.start..piece.end], names, &dialects) {
             Some((tables, _, _)) => refs.extend(tables.refs),
             None => return BTreeSet::new(),
@@ -358,7 +369,14 @@ fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
 
 fn write(tables: &mut Tables, to: Option<To>) {
     if let Some(to) = to {
-        tables.refs.insert(Ref { write: true, to });
+        tables.refs.insert(Ref { write: true, creates: false, to });
+    }
+}
+
+/// A write that creates the relation `to` names.
+fn create_write(tables: &mut Tables, to: Option<To>) {
+    if let Some(to) = to {
+        tables.refs.insert(Ref { write: true, creates: true, to });
     }
 }
 
@@ -396,9 +414,12 @@ fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(T
     answer.map(|t| (t, parsed, general))
 }
 
+/// One statement of a text: the bytes the dialects parse, from `start` to `end` (with the `;` that
+/// ends it), the end of its last token before that `;` (`text_end`), and its first and last line.
 struct Piece {
     start: usize,
     end: usize,
+    text_end: usize,
     line: u64,
     end_line: u64,
 }
@@ -478,22 +499,24 @@ fn separates(tokens: &[&TokenWithSpan], i: usize) -> bool {
     alone && (t.token == Token::Div || is_text(Some(&t.token), &["GO"]))
 }
 
-/// The text's statements, split at each `;` that ends one and at each separator line.
-fn split(text: &str) -> Vec<Piece> {
+/// The text's statements, split at each `;` that ends one and at each separator line, and whether
+/// the text is separated by such lines: `separated` when the caller gives it, else from the text.
+fn split(text: &str, separated: Option<bool>) -> (Vec<Piece>, bool) {
     let dialect = GenericDialect {};
     let tokens: Vec<TokenWithSpan> = match Tokenizer::new(&dialect, text).tokenize_with_location() {
         Ok(tokens) => tokens,
         Err(_) => {
             let line = text.lines().position(|l| !l.trim().is_empty()).unwrap_or(0) as u64 + 1;
-            return vec![Piece { start: 0, end: text.len(), line, end_line: text.lines().count().max(1) as u64 }];
+            return (vec![Piece { start: 0, end: text.len(), text_end: text.len(), line, end_line: text.lines().count().max(1) as u64 }], separated.unwrap_or(false));
         }
     };
     let tokens: Vec<&TokenWithSpan> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF)).collect();
     let plain: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
     let starts = line_starts(text);
     // A text with separator lines runs each piece of code that runs in the store to the next one, as
-    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing.
-    let separated = (0..tokens.len()).any(|i| separates(&tokens, i));
+    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing. A statement cut out of
+    // such a text has no separator line left, so its caller says how the whole text reads.
+    let separated = separated.unwrap_or_else(|| (0..tokens.len()).any(|i| separates(&tokens, i)));
     let mut pieces = Vec::new();
     let mut current: Option<Piece> = None;
     // Inside code that runs in the store: whether its body has begun, how many blocks are open, how
@@ -527,8 +550,9 @@ fn split(text: &str) -> Vec<Piece> {
         if current.is_none() && head_at(&plain[i..]).is_some() {
             routine = true;
         }
-        let piece = current.get_or_insert(Piece { start: at, end: to, line: t.span.start.line, end_line: t.span.end.line });
+        let piece = current.get_or_insert(Piece { start: at, end: to, text_end: to, line: t.span.start.line, end_line: t.span.end.line });
         piece.end = to;
+        piece.text_end = to;
         piece.end_line = t.span.end.line;
         match t.token {
             Token::LParen => parens += 1,
@@ -562,7 +586,7 @@ fn split(text: &str) -> Vec<Piece> {
     if let Some(piece) = current.take() {
         pieces.push(piece);
     }
-    pieces
+    (pieces, separated)
 }
 
 /// The words that may stand between `CREATE` and the kind of code a statement creates, as the
@@ -696,7 +720,11 @@ fn json_refs(out: &mut String, refs: &BTreeSet<Ref>) {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(if r.write { "{\"op\":\"write\",\"at\":" } else { "{\"op\":\"read\",\"at\":" });
+        out.push_str(if r.write { "{\"op\":\"write\"," } else { "{\"op\":\"read\"," });
+        if r.creates {
+            out.push_str("\"creates\":true,");
+        }
+        out.push_str("\"at\":");
         json_to(out, &r.to);
         out.push('}');
     }
@@ -716,22 +744,53 @@ fn json_routine(out: &mut String, routine: &Routine) {
     out.push('}');
 }
 
-/// The statements of `text` as JSON: each one's first and last line, whether it was read, how many
+/// Converts byte offsets of a text, given in increasing order, to offsets in UTF-16 code units, the
+/// unit a JavaScript string counts in, walking the text once.
+struct Utf16Offsets<'a> {
+    text: &'a str,
+    byte: usize,
+    unit: usize,
+}
+
+impl Utf16Offsets<'_> {
+    fn at(&mut self, byte: usize) -> usize {
+        self.unit += self.text[self.byte..byte].encode_utf16().count();
+        self.byte = byte;
+        self.unit
+    }
+}
+
+/// The statements of `text` as JSON: each one's first and last line, where its text starts and ends
+/// (`from` and `to`, offsets in UTF-16 code units, without the `;` that ends it), whether it was read, how many
 /// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
 /// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
-/// A statement not read whose head creates such code has it as `head`, with no tables.
-pub fn analyze(text: &str, hole: &str) -> String {
+/// A statement not read whose head creates such code has it as `head`, with no tables. Each says
+/// whether its text is `separated` by GO or `/` lines: as `separated` says, or worked out from the
+/// text when it is `None`.
+pub fn analyze(text: &str, hole: &str, separated: Option<bool>) -> String {
     let names = Names { hole };
     let dialects = dialects();
     let mut out = String::from("[");
     let mut first = true;
-    for piece in split(text) {
+    let mut offsets = Utf16Offsets { text, byte: 0, unit: 0 };
+    let (pieces, separated) = split(text, separated);
+    for piece in pieces {
         let tables = agreed(&text[piece.start..piece.end], &names, &dialects);
         if !first {
             out.push(',');
         }
         first = false;
-        out.push_str(&format!("{{\"line\":{},\"end\":{},\"read\":{},\"of\":{}", piece.line, piece.end_line, tables.is_some(), dialects.len()));
+        let (from, to) = (offsets.at(piece.start), offsets.at(piece.text_end));
+        out.push_str(&format!(
+            "{{\"line\":{},\"end\":{},\"from\":{},\"to\":{},\"separated\":{},\"read\":{},\"of\":{}",
+            piece.line,
+            piece.end_line,
+            from,
+            to,
+            separated,
+            tables.is_some(),
+            dialects.len()
+        ));
         if let Some((t, parsed, general)) = tables {
             out.push_str(&format!(",\"parsed\":{},\"general\":{}", parsed, general));
             out.push_str(",\"refs\":");
@@ -774,12 +833,18 @@ pub unsafe extern "C" fn block_free(ptr: *mut u8, len: usize) {
 }
 
 /// # Safety
-/// Each pointer and length is a block `block_alloc` returned, holding UTF-8.
+/// Each pointer and length is a block `block_alloc` returned, holding UTF-8. `separated` is 1 or 0
+/// to say whether the text is separated by GO or `/` lines, and any other value to work it out.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn analyze_json(text: *const u8, text_len: usize, hole: *const u8, hole_len: usize) -> *mut u8 {
+pub unsafe extern "C" fn analyze_json(text: *const u8, text_len: usize, hole: *const u8, hole_len: usize, separated: i32) -> *mut u8 {
     let text = unsafe { std::str::from_utf8(std::slice::from_raw_parts(text, text_len)).unwrap_or("") };
     let hole = unsafe { std::str::from_utf8(std::slice::from_raw_parts(hole, hole_len)).unwrap_or("") };
-    let answer = analyze(text, &hole.to_lowercase());
+    let separated = match separated {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    let answer = analyze(text, &hole.to_lowercase(), separated);
     let mut block = Vec::with_capacity(answer.len() + 4);
     block.extend_from_slice(&(answer.len() as u32).to_le_bytes());
     block.extend_from_slice(answer.as_bytes());

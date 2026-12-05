@@ -18,7 +18,7 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 100;
+export const EXTRACTOR_VERSION = 105;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -603,8 +603,9 @@ function applyLayer(
     }
     written++;
     if (edge.data !== undefined) {
-      // An edge to a data source ends at the layer's one node of its kind and name.
-      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, null, null, NAME_BASED);
+      // An edge to a data source ends at the layer's one node of its kind and name; its hint is its
+      // detail, such as CREATING_WRITE.
+      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, edge.hint, null, NAME_BASED);
       return;
     }
     // A call its language's tool answered takes the tool's answer, and nothing else (trustmybot/tmb#311).
