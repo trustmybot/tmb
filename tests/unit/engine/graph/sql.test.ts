@@ -845,3 +845,36 @@ describe("where each statement is in the text: its start and end offset, in UTF-
     expect(spans(text)).toEqual(["CREATE TRIGGER t AFTER UPDATE ON a\nBEGIN\n  DELETE FROM b;\nEND", "SELECT * FROM c"]);
   });
 });
+
+describe("whether a text is separated by GO or `/` lines: worked out from the text, or as the caller says", () => {
+  const body = "CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7);\n  DELETE FROM cc;";
+  const read = (text: string, separated?: boolean) => readSql(text, "", separated).map((s) => [text.slice(s.from, s.to), s.separated]);
+
+  test("left out, it is worked out from the text: a GO line runs a procedure to it, its `;` end nothing", () => {
+    expect(read(`${body}\nGO\nSELECT * FROM dd\nGO\n`)).toEqual([
+      [body, true],
+      ["SELECT * FROM dd", true],
+    ]);
+    expect(read(body)).toEqual([
+      ["CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7)", false],
+      ["DELETE FROM cc", false],
+    ]);
+  });
+
+  test("given, it holds for a statement cut out of a separated text, which has no GO line left", () => {
+    const [statement] = readSql(body, "", true);
+    expect(statement?.separated).toBe(true);
+    expect(statement?.routines).toEqual([
+      {
+        kind: "procedure",
+        name: "p",
+        on: null,
+        refs: [
+          { op: "write", at: { to: "table", name: "bb" } },
+          { op: "write", at: { to: "table", name: "cc" } },
+        ],
+      },
+    ]);
+    expect(read(`${body}\nGO\n`, false).map(([text]) => text)).toEqual(["CREATE PROCEDURE p AS\n  INSERT INTO bb VALUES(7)", "DELETE FROM cc"]);
+  });
+});

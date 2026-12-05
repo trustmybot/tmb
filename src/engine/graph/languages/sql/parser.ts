@@ -31,6 +31,11 @@ export type SqlStatement = {
   end: number;
   from: number;
   to: number;
+  /**
+   * Whether its text is separated by GO or `/` lines, as the caller said or as worked out from the
+   * text: then a routine runs to the next such line, and its body's `;` end nothing.
+   */
+  separated: boolean;
   /** False when no dialect parses it, or two that parse it name different tables. */
   read: boolean;
   /** How many dialects the parser tried. */
@@ -53,7 +58,7 @@ type Exports = {
   memory: WebAssembly.Memory;
   block_alloc(len: number): number;
   block_free(ptr: number, len: number): void;
-  analyze_json(text: number, textLen: number, hole: number, holeLen: number): number;
+  analyze_json(text: number, textLen: number, hole: number, holeLen: number, separated: number): number;
 };
 
 /** The parser's WebAssembly instance, loaded on first use and dropped after a trap. */
@@ -83,10 +88,12 @@ function put(wasm: Exports, bytes: Uint8Array): number {
 
 /**
  * The statements of `text` and the tables each reads and writes. `hole` is the word a caller put
- * where code interpolates a value: a name holding it is not stated. A text the parser stops on
- * (a trap) is one statement not read, and the parser is loaded anew for the next text.
+ * where code interpolates a value: a name holding it is not stated. `separated` says whether the
+ * text is separated by GO or `/` lines, for a statement cut out of a text that is; left out, it is
+ * worked out from the text. A text the parser stops on (a trap) is one statement not read, and the
+ * parser is loaded anew for the next text.
  */
-export function readSql(text: string, hole: string): SqlStatement[] {
+export function readSql(text: string, hole: string, separated?: boolean): SqlStatement[] {
   const wasm = sqlParser.get();
   const encoder = new TextEncoder();
   const textBytes = encoder.encode(text);
@@ -96,7 +103,7 @@ export function readSql(text: string, hole: string): SqlStatement[] {
   try {
     textAt = put(wasm, textBytes);
     holeAt = put(wasm, holeBytes);
-    const answer = wasm.analyze_json(textAt, textBytes.length, holeAt, holeBytes.length);
+    const answer = wasm.analyze_json(textAt, textBytes.length, holeAt, holeBytes.length, separated === undefined ? -1 : Number(separated));
     const length = new DataView(wasm.memory.buffer).getUint32(answer, true);
     const json = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, answer + 4, length));
     wasm.block_free(answer, length + 4);
@@ -105,6 +112,6 @@ export function readSql(text: string, hole: string): SqlStatement[] {
     return JSON.parse(json) as SqlStatement[];
   } catch {
     sqlParser.reset();
-    return [{ line: 1, end: text.split("\n").length, from: 0, to: text.length, read: false, of: 0 }];
+    return [{ line: 1, end: text.split("\n").length, from: 0, to: text.length, separated: separated ?? false, read: false, of: 0 }];
   }
 }

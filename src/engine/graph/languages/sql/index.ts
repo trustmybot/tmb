@@ -160,14 +160,25 @@ function statementPieces(pieces: readonly StringPiece[], from: number, to: numbe
 /** Whether a statement was read and gives an edge or a node. */
 const gives = (statement: SqlStatement): boolean => statement.read && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
 
+/** A ref's kind and target: the same for a table read from a string with its holes and filled in. */
+const refKey = (ref: SqlRef): string => `${ref.op}\u0000${ref.at.to === 'table' ? ref.at.name : ''}`;
+
+/** The refs of `holed` that name their table, not the store alone, and that `refs` lacks. */
+function lacking(refs: readonly SqlRef[], holed: readonly SqlRef[]): SqlRef[] {
+  const keys = new Set(refs.map(refKey));
+  return holed.filter((ref) => ref.at.to === 'table' && !keys.has(refKey(ref)));
+}
+
 /**
  * The tables of a string of code whose constants a language filled in, with edges from `owner`, as
  * sqlInCode reads one. The string as written is cut into its statements where the parser says each
- * starts and ends, and each is filled in with its constants and read on its own: the statements its
- * filled-in text gives, however many a hole's value holds, belong to it and give their edges and
- * nodes. One whose filled-in text gives none is read with its holes, as before its constants were
- * read, so a constant that breaks one statement costs no other its edges. Each side is read only
- * when its whole text starts like a statement.
+ * starts and ends, and each is filled in with its constants and read on its own, the way the whole
+ * string reads (separated by GO or `/` lines or not): the statements its filled-in text gives,
+ * however many a hole's value holds, belong to it. To them it adds every edge and node its reading
+ * with holes names that they lack, by source, kind and table, on the lines of that reading, so a
+ * constant costs no statement an edge it gave before its constants were read. An edge to the store
+ * alone stands for a hole where a table's name would be, and is kept only when the filled-in text
+ * gives nothing. Each side is read only when its whole text starts like a statement.
  */
 export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, out: Collector): void {
   const written = codeString(pieces, 'written');
@@ -177,10 +188,27 @@ export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, o
     const own = statementPieces(pieces, statement.from, statement.to);
     const filled = codeString(own, 'filled');
     const unchanged = filled.text === codeString(own, 'written').text;
-    const read = !filledReadable ? [] : unchanged ? [statement] : readSql(filled.text, SQL_HOLE);
+    const read = !filledReadable ? [] : unchanged ? [statement] : readSql(filled.text, SQL_HOLE, statement.separated);
     const given = read.filter(gives);
-    for (const s of given) addStatement(out, owner, s, unchanged ? written.lineOf : filled.lineOf, SQL_LANGUAGE);
-    if (given.length === 0 && writtenReadable && statement.read) addStatement(out, owner, statement, written.lineOf, SQL_LANGUAGE);
+    const holed = writtenReadable && statement.read ? statement : undefined;
+    if (given.length === 0) {
+      if (holed !== undefined) addStatement(out, owner, holed, written.lineOf, SQL_LANGUAGE);
+      continue;
+    }
+    const unmatched = [...(holed?.routines ?? [])];
+    for (const s of given) {
+      const routines = (s.routines ?? []).map((routine) => {
+        const at = unmatched.findIndex((h) => h.kind === routine.kind && h.name === routine.name);
+        const h = at < 0 ? undefined : unmatched.splice(at, 1)[0];
+        if (h === undefined) return routine;
+        return { ...routine, on: routine.on?.to === 'table' ? routine.on : h.on, refs: [...routine.refs, ...lacking(routine.refs, h.refs)] };
+      });
+      addStatement(out, owner, { ...s, routines }, unchanged ? written.lineOf : filled.lineOf, SQL_LANGUAGE);
+    }
+    if (holed === undefined) continue;
+    const refs = lacking(given.flatMap((s) => s.refs ?? []), holed.refs ?? []);
+    const routines = unmatched.map((h) => ({ ...h, refs: lacking([], h.refs) }));
+    addStatement(out, owner, { ...holed, refs, routines }, written.lineOf, SQL_LANGUAGE);
   }
 }
 

@@ -358,7 +358,7 @@ fn function_refs(body: &CreateFunctionBody, names: &Names) -> BTreeSet<Ref> {
 fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
     let dialects = dialects();
     let mut refs = BTreeSet::new();
-    for piece in split(text) {
+    for piece in split(text, None).0 {
         match agreed(&text[piece.start..piece.end], names, &dialects) {
             Some((tables, _, _)) => refs.extend(tables.refs),
             None => return BTreeSet::new(),
@@ -499,22 +499,24 @@ fn separates(tokens: &[&TokenWithSpan], i: usize) -> bool {
     alone && (t.token == Token::Div || is_text(Some(&t.token), &["GO"]))
 }
 
-/// The text's statements, split at each `;` that ends one and at each separator line.
-fn split(text: &str) -> Vec<Piece> {
+/// The text's statements, split at each `;` that ends one and at each separator line, and whether
+/// the text is separated by such lines: `separated` when the caller gives it, else from the text.
+fn split(text: &str, separated: Option<bool>) -> (Vec<Piece>, bool) {
     let dialect = GenericDialect {};
     let tokens: Vec<TokenWithSpan> = match Tokenizer::new(&dialect, text).tokenize_with_location() {
         Ok(tokens) => tokens,
         Err(_) => {
             let line = text.lines().position(|l| !l.trim().is_empty()).unwrap_or(0) as u64 + 1;
-            return vec![Piece { start: 0, end: text.len(), text_end: text.len(), line, end_line: text.lines().count().max(1) as u64 }];
+            return (vec![Piece { start: 0, end: text.len(), text_end: text.len(), line, end_line: text.lines().count().max(1) as u64 }], separated.unwrap_or(false));
         }
     };
     let tokens: Vec<&TokenWithSpan> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF)).collect();
     let plain: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
     let starts = line_starts(text);
     // A text with separator lines runs each piece of code that runs in the store to the next one, as
-    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing.
-    let separated = (0..tokens.len()).any(|i| separates(&tokens, i));
+    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing. A statement cut out of
+    // such a text has no separator line left, so its caller says how the whole text reads.
+    let separated = separated.unwrap_or_else(|| (0..tokens.len()).any(|i| separates(&tokens, i)));
     let mut pieces = Vec::new();
     let mut current: Option<Piece> = None;
     // Inside code that runs in the store: whether its body has begun, how many blocks are open, how
@@ -584,7 +586,7 @@ fn split(text: &str) -> Vec<Piece> {
     if let Some(piece) = current.take() {
         pieces.push(piece);
     }
-    pieces
+    (pieces, separated)
 }
 
 /// The words that may stand between `CREATE` and the kind of code a statement creates, as the
@@ -762,14 +764,17 @@ impl Utf16Offsets<'_> {
 /// (`from` and `to`, offsets in UTF-16 code units, without the `;` that ends it), whether it was read, how many
 /// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
 /// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
-/// A statement not read whose head creates such code has it as `head`, with no tables.
-pub fn analyze(text: &str, hole: &str) -> String {
+/// A statement not read whose head creates such code has it as `head`, with no tables. Each says
+/// whether its text is `separated` by GO or `/` lines: as `separated` says, or worked out from the
+/// text when it is `None`.
+pub fn analyze(text: &str, hole: &str, separated: Option<bool>) -> String {
     let names = Names { hole };
     let dialects = dialects();
     let mut out = String::from("[");
     let mut first = true;
     let mut offsets = Utf16Offsets { text, byte: 0, unit: 0 };
-    for piece in split(text) {
+    let (pieces, separated) = split(text, separated);
+    for piece in pieces {
         let tables = agreed(&text[piece.start..piece.end], &names, &dialects);
         if !first {
             out.push(',');
@@ -777,11 +782,12 @@ pub fn analyze(text: &str, hole: &str) -> String {
         first = false;
         let (from, to) = (offsets.at(piece.start), offsets.at(piece.text_end));
         out.push_str(&format!(
-            "{{\"line\":{},\"end\":{},\"from\":{},\"to\":{},\"read\":{},\"of\":{}",
+            "{{\"line\":{},\"end\":{},\"from\":{},\"to\":{},\"separated\":{},\"read\":{},\"of\":{}",
             piece.line,
             piece.end_line,
             from,
             to,
+            separated,
             tables.is_some(),
             dialects.len()
         ));
@@ -827,12 +833,18 @@ pub unsafe extern "C" fn block_free(ptr: *mut u8, len: usize) {
 }
 
 /// # Safety
-/// Each pointer and length is a block `block_alloc` returned, holding UTF-8.
+/// Each pointer and length is a block `block_alloc` returned, holding UTF-8. `separated` is 1 or 0
+/// to say whether the text is separated by GO or `/` lines, and any other value to work it out.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn analyze_json(text: *const u8, text_len: usize, hole: *const u8, hole_len: usize) -> *mut u8 {
+pub unsafe extern "C" fn analyze_json(text: *const u8, text_len: usize, hole: *const u8, hole_len: usize, separated: i32) -> *mut u8 {
     let text = unsafe { std::str::from_utf8(std::slice::from_raw_parts(text, text_len)).unwrap_or("") };
     let hole = unsafe { std::str::from_utf8(std::slice::from_raw_parts(hole, hole_len)).unwrap_or("") };
-    let answer = analyze(text, &hole.to_lowercase());
+    let separated = match separated {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    let answer = analyze(text, &hole.to_lowercase(), separated);
     let mut block = Vec::with_capacity(answer.len() + 4);
     block.extend_from_slice(&(answer.len() as u32).to_le_bytes());
     block.extend_from_slice(answer.as_bytes());
