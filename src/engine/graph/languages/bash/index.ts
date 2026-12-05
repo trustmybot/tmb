@@ -5,6 +5,7 @@ import type { Node } from 'web-tree-sitter';
 import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { docOf, named, normalizedHash, spliced, syntaxTree } from '../kit.ts';
 import { SQL_HOLE, sqlInCode } from '../sql/index.ts';
+import { parseRepaired, repairedHeads } from './repair.ts';
 
 // What the shell puts in a string or a here-document when it runs (Bash Reference Manual, "Shell
 // Expansions"): each is a value the code does not state.
@@ -28,25 +29,35 @@ function stripQuotes(s: string): string {
   return s.replace(/^["']|["']$/g, '');
 }
 
+// bash has one flat function namespace: a function defined anywhere, even inside another, is a
+// function of the whole shell once its definition runs (Bash Reference Manual, "Shell Functions"),
+// so every function's parent is its file. The edges written in its body are its own.
 function extractBash(root: Node, out: Collector, moduleSymbol: number): void {
+  const heads = new Map(repairedHeads(root));
+  const fn = (name: string, startLine: number, node: Node): number =>
+    out.symbol({
+      kind: NODE_LABELS.function,
+      qualified_name: name,
+      signature: `${name}()`,
+      doc: docOf(node),
+      start_line: startLine,
+      end_line: node.endPosition.row + 1,
+      body_hash: normalizedHash(node),
+      exported: 1,
+      parent: moduleSymbol,
+    });
   const visit = (node: Node, scope: number): void => {
     let inner = scope;
     const t = node.type;
+    const head = t === 'program' ? undefined : heads.get(node.startIndex);
+    if (head) {
+      // The body of a function whose head the repair left out: its outermost node.
+      heads.delete(node.startIndex);
+      inner = fn(head.name, head.start.row + 1, node);
+    }
     if (t === 'function_definition') {
       const n = node.childForFieldName('name')?.text;
-      if (n) {
-        inner = out.symbol({
-          kind: NODE_LABELS.function,
-          qualified_name: n,
-          signature: `${n}()`,
-          doc: docOf(node),
-          start_line: node.startPosition.row + 1,
-          end_line: node.endPosition.row + 1,
-          body_hash: normalizedHash(node),
-          exported: 1,
-          parent: scope,
-        });
-      }
+      if (n) inner = fn(n, node.startPosition.row + 1, node);
     } else if (t === 'command') {
       const nameNode = node.childForFieldName('name');
       const name = nameNode?.text;
@@ -77,5 +88,6 @@ export const bash: LanguageModule = {
   endings: ['.sh', '.bash'],
   grammar: bashWasm,
   comment: 'hash',
+  parse: parseRepaired,
   extract: (file, out) => extractBash(syntaxTree(file), out, file.module),
 };
