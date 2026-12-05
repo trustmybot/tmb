@@ -7,16 +7,18 @@
 // state folder and lock; the rest of updating lives beside it in updates/.
 
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 import { type KeptBuild, keptBuilds } from "./builds.ts";
-import { assetName, CHECK_INTERVAL_MS, compareVersions, DOWNLOAD_TIMEOUT_MS, fetchText, parseVersion, RC_TAG, type Release } from "./release-channel.ts";
+import { assetName, CHECK_INTERVAL_MS, compareVersions, DOWNLOAD_TIMEOUT_MS, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, openProjectStore, type Program, projectHasOpenTask, runningProgramOf } from "../../engine/index.ts";
 
 export class Updater {
   readonly program: Program;
+  /** The kept build this process downloaded and verified itself, which `apply` need not hash again. */
+  private verifiedHere: { file: string; sha256: string } | null = null;
 
   constructor(readonly options: UpdaterOptions) {
     this.program = options.program ?? runningProgramOf(options.target, options.version);
@@ -129,13 +131,14 @@ export class Updater {
    * Looks for a newer build on the channel and, when there is one, downloads it, checks it
    * against the release's checksums and keeps it for the next swap. Unless `force`, does
    * nothing when the last look was less than an hour ago. Never throws: with no network,
-   * tmb runs the version it has.
+   * tmb runs the version it has. `onProgress` hears each stage as it starts and the bytes as
+   * they arrive.
    */
-  async check(options: { force?: boolean; signal?: AbortSignal } = {}): Promise<{ outcome: "off" | "skipped" | "current" | "staged" | "failed"; version?: string; error?: string }> {
+  async check(options: { force?: boolean; signal?: AbortSignal; onProgress?: OnUpdateProgress } = {}): Promise<{ outcome: "off" | "skipped" | "current" | "staged" | "failed"; version?: string; error?: string }> {
     if (!this.active) return { outcome: "off" };
     const last = readJson<{ at: string }>(this.file("check.json"));
     if (!options.force && last && Date.now() - Date.parse(last.at) < CHECK_INTERVAL_MS) return { outcome: "skipped" };
-    const result = await this.look(options.signal);
+    const result = await this.look(options.signal, options.onProgress);
     // The outcome of the last look, for `tmb update` and for anyone finding out why nothing was kept.
     try {
       writeJson(this.file("last-check.json"), { at: new Date().toISOString(), version: this.options.version, ...result });
@@ -145,20 +148,20 @@ export class Updater {
     return result;
   }
 
-  private async look(signal?: AbortSignal): Promise<{ outcome: "current" | "staged" | "failed"; version?: string; error?: string }> {
-    const options = { signal };
+  private async look(signal?: AbortSignal, onProgress?: OnUpdateProgress): Promise<{ outcome: "current" | "staged" | "failed"; version?: string; error?: string }> {
     try {
-      const release = await this.latest(options.signal);
+      onProgress?.({ stage: "checking", channel: this.channel });
+      const release = await this.latest(signal);
       const kept = this.staged();
       let outcome: { outcome: "current" | "staged"; version: string };
       if (!this.replaces(release.version)) {
         // Nothing on the channel replaces this tmb, so no kept build should either.
         this.withLock(() => this.discardStaged());
         outcome = { outcome: "current", version: release.version };
-      } else if (kept && kept.version === release.version && sha256Of(kept.file) === kept.sha256) {
+      } else if (kept && kept.version === release.version && this.keptStillMatches(kept, onProgress)) {
         outcome = { outcome: "staged", version: kept.version };
       } else {
-        await this.download(release, options.signal);
+        await this.download(release, signal, onProgress);
         outcome = { outcome: "staged", version: release.version };
       }
       // Only a finished look counts toward the hour: one cut short by a session's end is tried again.
@@ -169,7 +172,14 @@ export class Updater {
     }
   }
 
-  private async download(release: Release, signal?: AbortSignal): Promise<void> {
+  /** True when the kept build still matches its checksum, said as already downloaded, then verified. */
+  private keptStillMatches(kept: Staged, onProgress?: OnUpdateProgress): boolean {
+    onProgress?.({ stage: "downloaded", version: kept.version });
+    onProgress?.({ stage: "verifying" });
+    return sha256Of(kept.file) === kept.sha256;
+  }
+
+  private async download(release: Release, signal?: AbortSignal, onProgress?: OnUpdateProgress): Promise<void> {
     const asset = assetName();
     const sums = await fetchText(`${release.base}/SHA256SUMS`, signal);
     const expected = sums
@@ -182,23 +192,34 @@ export class Updater {
       headers: { "user-agent": "tmb-updater" },
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`${release.base}/${asset} answered ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const actual = createHash("sha256").update(bytes).digest("hex");
-    if (actual !== expected) throw new Error(`checksum mismatch for ${asset} ${release.version}: expected ${expected}, got ${actual}`);
+    if (!response.ok || !response.body) throw new Error(`${release.base}/${asset} answered ${response.status}`);
+    const length = Number.parseInt(response.headers.get("content-length") ?? "", 10);
+    const totalBytes = Number.isInteger(length) && length >= 0 ? length : null;
+    onProgress?.({ stage: "downloading", version: release.version, totalBytes });
+    mkdirSync(this.options.stateDir, { recursive: true });
+    // Streamed under a name of this process's own and renamed, so a cut-short write is never taken for the build.
+    const part = this.file(`${asset}.${process.pid}.part`);
+    const actual = await streamToFile(response.body, part, (receivedBytes) => onProgress?.({ stage: "bytes", receivedBytes, totalBytes }));
+    onProgress?.({ stage: "verifying" });
+    if (actual !== expected) {
+      rmSync(part, { force: true });
+      throw new Error(`checksum mismatch for ${asset} ${release.version}: expected ${expected}, got ${actual}`);
+    }
     const kept = this.withLock(() => {
       this.discardStaged();
       const dir = this.file("staged");
       mkdirSync(dir, { recursive: true });
       const file = path.join(dir, asset);
-      // Written under another name and renamed, so a cut-short write is never taken for the build.
-      writeFileSync(`${file}.part`, bytes);
-      if (!IS_WINDOWS) chmodSync(`${file}.part`, 0o755);
-      renameSync(`${file}.part`, file);
+      if (!IS_WINDOWS) chmodSync(part, 0o755);
+      renameSync(part, file);
       writeJson(this.file("staged.json"), { version: release.version, channel: this.channel, from: this.options.version, file, sha256: actual } satisfies Staged);
-      return true;
+      return file;
     });
-    if (kept === null) throw new Error("another tmb is updating; trying again later");
+    if (kept === null) {
+      rmSync(part, { force: true });
+      throw new Error("another tmb is updating; trying again later");
+    }
+    this.verifiedHere = { file: kept, sha256: actual };
   }
 
   // --- sessions, projects and kept builds ---------------------------------------------
@@ -317,20 +338,24 @@ export class Updater {
   /**
    * Swaps the kept build in for the installed file at once, whatever is running. A session still
    * running this build keeps it: the installed file is first copied aside under its version, and
-   * the swap is a rename, so a process still running the old file keeps it until it ends.
+   * the swap is a rename, so a process still running the old file keeps it until it ends. A build
+   * this process downloaded and verified is not hashed again; one kept by an earlier run is.
    */
-  apply(except: number = process.pid): { outcome: "off" | "none" | "waiting" | "applied" | "failed"; version?: string; reason?: string } {
+  apply(options: { except?: number; onProgress?: OnUpdateProgress } = {}): { outcome: "off" | "none" | "waiting" | "applied" | "failed"; version?: string; reason?: string } {
     if (!this.active) return { outcome: "off" };
     const staged = this.staged();
     if (!staged) return { outcome: "none" };
     const target = this.options.target!;
+    const except = options.except ?? process.pid;
+    const verified = this.verifiedHere !== null && this.verifiedHere.file === staged.file && this.verifiedHere.sha256 === staged.sha256;
+    options.onProgress?.({ stage: "installing", version: staged.version });
     const swapped = this.withLock(() => {
-      // Copied next to the target first, under a name of this process's own, and checked there,
-      // so the last step is a rename within one folder of exactly the verified bytes.
+      // Copied next to the target first, under a name of this process's own, and checked there
+      // unless this process just verified it, so the last step is a rename within one folder.
       const next = `${target}.${process.pid}.new`;
       try {
         copyFileSync(staged.file, next);
-        if (sha256Of(next) !== staged.sha256) {
+        if (!verified && sha256Of(next) !== staged.sha256) {
           this.discardStaged();
           throw new Error("the kept build no longer matches its checksum; it is dropped and downloaded again");
         }
@@ -351,6 +376,7 @@ export class Updater {
           throw error;
         }
         this.discardStaged();
+        this.verifiedHere = null;
         return { outcome: "applied" as const, version: staged.version };
       } catch (error) {
         return { outcome: "failed" as const, version: staged.version, reason: error instanceof Error ? error.message : String(error) };

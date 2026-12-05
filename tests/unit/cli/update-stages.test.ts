@@ -104,7 +104,7 @@ async function runUpdate(program: string, args: string[], options: { tty: boolea
   const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), TMB_RELEASES_URL: releasesUrl, TMB_RELEASES_API: releasesApi, PATH: process.env.PATH };
   let stdout = "";
   let stderr = "";
-  let requestsAtFirstLine: number | null = null;
+  let requestsAtFirstLine = null as number | null;
   const out = { write: (text: string) => ((stdout += text), true), isTTY: options.tty };
   const err = {
     write: (text: string) => {

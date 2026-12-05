@@ -1,6 +1,6 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build. */
@@ -39,7 +39,9 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       return 0;
     }
     updater.tidy();
-    const checked = await updater.check({ force: true });
+    const stages = new StageLines(this.runtime.ports.stderr);
+    const checked = await updater.check({ force: true, onProgress: stages.onProgress });
+    stages.end();
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
       return 1;
@@ -53,7 +55,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       out(`${name} ${staged.version} is ready on the ${updater.channel} channel; this is ${version}.`);
       return 0;
     }
-    const applied = updater.apply();
+    const applied = updater.apply({ onProgress: stages.onProgress });
     if (applied.outcome === "applied") {
       out(`Updated ${name} from ${version} to ${applied.version}.`);
       for (const line of waitingLines(updater.waiting(applied.version!))) out(line);
@@ -77,6 +79,62 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     if (updater.options.enabled) return `tmb ${version} runs from source and does not update itself.`;
     return `Updates are turned off (TMB_NO_UPDATE=1); this is ${name} ${version}.`;
   }
+}
+
+/** The width of the download's bar, in characters between its brackets. */
+const BAR_WIDTH = 30;
+const MEGABYTE = 1024 * 1024;
+
+/**
+ * Prints each stage of an update to stderr as it starts. On a terminal, with the size known, the
+ * download is a byte bar redrawn in place on one line; otherwise every line is plain.
+ */
+class StageLines {
+  /** The bar as last drawn, while its line is still open. */
+  private bar: string | null = null;
+
+  constructor(private readonly stderr: { write(text: string): unknown; isTTY?: boolean }) {}
+
+  readonly onProgress: OnUpdateProgress = (progress) => {
+    if (progress.stage !== "bytes") {
+      this.end();
+      this.stderr.write(`${stageLine(progress)}\n`);
+      return;
+    }
+    if (this.stderr.isTTY !== true || progress.totalBytes === null || progress.totalBytes === 0) return;
+    const drawn = byteBar(progress.receivedBytes, progress.totalBytes);
+    if (drawn === this.bar) return;
+    this.stderr.write(`\r${drawn}`);
+    this.bar = drawn;
+  };
+
+  /** Ends the bar's line, so whatever prints next starts on its own. */
+  end(): void {
+    if (this.bar === null) return;
+    this.stderr.write("\n");
+    this.bar = null;
+  }
+}
+
+function stageLine(progress: Exclude<UpdateProgress, { stage: "bytes" }>): string {
+  switch (progress.stage) {
+    case "checking":
+      return `Checking the ${progress.channel} channel…`;
+    case "downloading":
+      return `Downloading ${progress.version}${progress.totalBytes === null ? "" : ` (${formatBytes(progress.totalBytes)})`}`;
+    case "downloaded":
+      return `${progress.version} is already downloaded`;
+    case "verifying":
+      return "Verifying…";
+    case "installing":
+      return "Installing…";
+  }
+}
+
+/** `[#####-----] 12.3 / 105.0 MB`. */
+function byteBar(received: number, total: number): string {
+  const filled = Math.min(BAR_WIDTH, Math.floor((received / total) * BAR_WIDTH));
+  return `[${"#".repeat(filled)}${"-".repeat(BAR_WIDTH - filled)}] ${(received / MEGABYTE).toFixed(1)} / ${(total / MEGABYTE).toFixed(1)} MB`;
 }
 
 type Waiting = ReturnType<Updater["waiting"]>[number];
