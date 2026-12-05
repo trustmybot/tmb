@@ -9,6 +9,7 @@ The code graph's rules for SQL, in `.sql` files and in strings of code. SQL is r
 - A query's tables are reads; an insert, update, delete, merge, truncate, `ALTER`, `DROP`, `CREATE TABLE`, `CREATE VIEW`, `CREATE INDEX` and `COPY` into a table write theirs, as `reads_data` and `writes_data` edges. An index is no node. A foreign key is no edge. An address a `COPY` names is not read.
 - A trigger is code that runs in the store: a `function` node where it is written, in its file or in the function that holds its string, with an edge to the table it fires on (`triggers_on`); the tables its body reads and writes have edges from it. The store runs it, so no call names it: a call of its name in code never resolves to it.
 - A table name the code does not state, such as one interpolated from a variable, resolves to the store alone: a `data_source` node of kind `database` with no name.
+- A symbol's card lists the readers of each table it writes, with the table's name and the lines of their reading statements ([CODE_GRAPH.md, "Data sources"](../../../../../docs/architecture/CODE_GRAPH.md#data-sources)). The store alone gives no readers.
 
 ## SQL in strings
 
