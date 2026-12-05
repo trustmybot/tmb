@@ -109,6 +109,61 @@ export function sqlInCode(text: string, owner: number, first: number, last: numb
   for (const statement of readSql(text, SQL_HOLE)) if (statement.read) addStatement(out, owner, statement, lineOf, SQL_LANGUAGE);
 }
 
+/** A string of code as SQL reads it: its value, and the line of the file each line of the value starts on. */
+export interface CodeString {
+  text: string;
+  lineOf: (line: number) => number;
+}
+
+/** Whether a statement was read and gives an edge or a node. */
+const gives = (statement: SqlStatement): boolean => statement.read && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
+
+/**
+ * Where each statement is in the file: its first line, then its order among the statements that
+ * start on that line, so two statements are apart even on one line.
+ */
+function placed(statements: readonly SqlStatement[], lineOf: (line: number) => number): [number, number][] {
+  let line = 0;
+  let order = 0;
+  return statements.map((s) => {
+    const at = lineOf(s.line);
+    order = at === line ? order + 1 : 0;
+    line = at;
+    return [at, order];
+  });
+}
+
+const atOrBefore = (a: readonly [number, number], b: readonly [number, number]): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
+
+/**
+ * The tables of a string of code whose constants a language filled in, with edges from `owner`, as
+ * sqlInCode reads one: `filled` is the string with its constants' values, `holed` the same string
+ * with every interpolation SQL_HOLE, each with the file lines its value's lines start on. Each
+ * statement of `filled` that gives an edge or a node gives it. A statement of the string as written,
+ * one of `holed`, to which no such statement belongs is read from `holed`, as before its constants
+ * were read, so a constant that breaks one statement costs no other its edges. A statement of
+ * `filled` belongs to the last statement of `holed` placed at or before it, so the statements a hole
+ * holds belong to the statement the hole is written in.
+ */
+export function sqlInFilledCode(filled: CodeString, holed: CodeString, owner: number, out: Collector): void {
+  const statementsOf = (s: CodeString): SqlStatement[] => (startsLikeStatement(s.text) ? readSql(s.text, SQL_HOLE) : []);
+  const read = statementsOf(filled);
+  const written = holed.text === filled.text ? read : statementsOf(holed);
+  const writtenAt = placed(written, holed.lineOf);
+  const kept = new Set<number>();
+  let w = 0;
+  for (const [i, at] of placed(read, filled.lineOf).entries()) {
+    const statement = read[i]!;
+    if (!gives(statement)) continue;
+    addStatement(out, owner, statement, filled.lineOf, SQL_LANGUAGE);
+    while (w + 1 < writtenAt.length && atOrBefore(writtenAt[w + 1]!, at)) w++;
+    kept.add(w);
+  }
+  written.forEach((statement, i) => {
+    if (statement.read && !kept.has(i)) addStatement(out, owner, statement, holed.lineOf, SQL_LANGUAGE);
+  });
+}
+
 export const sql: LanguageModule = {
   name: SQL_LANGUAGE,
   linguist: ['SQL'],

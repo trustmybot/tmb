@@ -5,7 +5,7 @@
 // a `let`, a parameter, a call, an imported name, a name a nearer scope binds again, a const bound to
 // no string, a name bound twice. The edges are read from the stored graph, and on tmb's own repo a
 // scope anchored on code that reads a table lists the file whose schema constant creates it.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { buildLayer } from "../../../../../src/engine/graph/build.ts";
 import { BASE_LAYER, openGraphDb } from "../../../../../src/engine/graph/database/db.ts";
 import { resolveCommit } from "../../../../../src/engine/graph/git-source.ts";
 import { CREATING_WRITE } from "../../../../../src/engine/graph/languages/contract.ts";
+import { CONSTANT_LENGTH_MAX } from "../../../../../src/engine/graph/languages/typescript/rules.ts";
 import { scope } from "../../../../../src/engine/graph/lookups.ts";
 import { REPO_ROOT } from "../../../../lib/paths.ts";
 import { gitRepo } from "../../../../lib/project.ts";
@@ -24,6 +25,15 @@ setDefaultTimeout(30_000);
 const REPO_TIMEOUT = 180_000;
 
 const C = CREATING_WRITE;
+
+/** A statement reading `table`, padded with a comment of short lines to exactly `length` characters. */
+function capped(table: string, length: number): string {
+  const head = `SELECT * FROM ${table} /*\n`;
+  const tail = "*/";
+  const fill = length - head.length - tail.length;
+  const line = `${"x".repeat(63)}\n`;
+  return `${head}${line.repeat(Math.floor(fill / line.length))}${"x".repeat(fill % line.length)}${tail}`;
+}
 
 const FILES: Record<string, string> = {
   // A schema built from a constant of whole statements, then its own statements after it.
@@ -67,6 +77,36 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A constant of several lines filled into a string of several statements: each keeps its own line.
+  "src/multiline.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const COLS = `id,",
+    " name,",
+    " age`;",
+    "export function shift() {",
+    "  return db.exec(`SELECT ${COLS} FROM people;",
+    "INSERT INTO logs (id) VALUES (1);",
+    "DELETE FROM trash;`);",
+    "}",
+    "",
+  ].join("\n"),
+  // A constant that breaks one statement of the string and not the other.
+  "src/ordered.ts": [
+    "declare const db: { query(s: string): unknown };",
+    "const ORDER = 'name DESC LIMIT';",
+    "export function ordered() {",
+    "  return db.query(`SELECT * FROM aa ORDER BY ${ORDER}; SELECT * FROM bb;`);",
+    "}",
+    "",
+  ].join("\n"),
+  // A constant at the length cap is its value; one character more and it stays a hole.
+  "src/capped.ts": [
+    `const UNDER = \`${capped("under_t", CONSTANT_LENGTH_MAX)}\`;`,
+    `const OVER = \`${capped("over_t", CONSTANT_LENGTH_MAX + 1)}\`;`,
+    "export const READ_UNDER = `${UNDER}`;",
+    "export const READ_OVER = `${OVER}`;",
+    "",
+  ].join("\n"),
   // Two constants that name each other: the cycle stops, and each stays what it reads alone.
   "src/cycle.ts": ["const LOOP_A = `${LOOP_B}\nCREATE TABLE IF NOT EXISTS loop_a (id INTEGER);`;", "const LOOP_B = `${LOOP_A}`;", ""].join("\n"),
   "src/shared.ts": 'export const SHARED = "CREATE TABLE IF NOT EXISTS shared_t (id INTEGER);";\n',
@@ -106,37 +146,44 @@ const FILES: Record<string, string> = {
   ].join("\n"),
 };
 
-let fixture: string;
-/** Every edge to a data source, as `src kind name hint`. */
+/** The edges to a data source of a repo of `files`, as `src kind name hint` and as `src kind name line`. */
+async function dataEdgesOf(files: Record<string, string>): Promise<{ edges: string[]; lines: string[] }> {
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-sql-constants-")));
+  try {
+    gitRepo(repo, files);
+    const db = openGraphDb(path.join(repo, "scratch"));
+    try {
+      await buildLayer(db, repo, resolveCommit(repo, "HEAD")!, BASE_LAYER, { force: true });
+      const rows = db
+        .query(
+          `SELECT s.qualified_name AS src, e.kind AS kind, d.qualified_name AS name, e.hint AS hint, e.line AS line
+             FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
+            WHERE e.layer = ? AND d.kind = 'data_source'`,
+        )
+        .all(BASE_LAYER) as { src: string; kind: string; name: string; hint: string | null; line: number }[];
+      return {
+        edges: rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.hint ?? "-"}`).sort(),
+        lines: rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.line}`).sort(),
+      };
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+/** Every edge to a data source in FILES, as `src kind name hint`. */
 let dataEdges: string[];
-/** Every edge to a data source, as `src kind name line`. */
+/** Every edge to a data source in FILES, as `src kind name line`. */
 let dataLines: string[];
 
 beforeAll(async () => {
-  fixture = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-sql-constants-")));
-  gitRepo(fixture, FILES);
-  const db = openGraphDb(path.join(fixture, "scratch"));
-  try {
-    await buildLayer(db, fixture, resolveCommit(fixture, "HEAD")!, BASE_LAYER, { force: true });
-    const rows = db
-      .query(
-        `SELECT s.qualified_name AS src, e.kind AS kind, d.qualified_name AS name, e.hint AS hint, e.line AS line
-           FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND d.kind = 'data_source'`,
-      )
-      .all(BASE_LAYER) as { src: string; kind: string; name: string; hint: string | null; line: number }[];
-    dataEdges = rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.hint ?? "-"}`).sort();
-    dataLines = rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.line}`).sort();
-  } finally {
-    db.close();
-  }
-});
-
-afterAll(() => {
-  if (fixture) rmSync(fixture, { recursive: true, force: true });
+  ({ edges: dataEdges, lines: dataLines } = await dataEdgesOf(FILES));
 });
 
 const edgesFrom = (src: string) => dataEdges.filter((e) => e.startsWith(`${src} `));
+const linesFrom = (src: string) => dataLines.filter((e) => e.startsWith(`${src} `));
 
 describe("an interpolated same-file constant of a string is read as its value", () => {
   test("a template string that starts with a constant of whole statements gives the creating writes of the constant and of its own statements", () => {
@@ -144,12 +191,35 @@ describe("an interpolated same-file constant of a string is read as its value", 
     expect(edgesFrom("LEDGER_TABLE")).toEqual([`LEDGER_TABLE writes_data ledgers ${C}`]);
   });
 
-  test("the edges keep the lines of the string handed over", () => {
-    for (const line of dataLines.filter((e) => e.startsWith("STATEMENTS "))) {
-      const at = Number(line.split(" ")[3]);
-      expect(at).toBeGreaterThanOrEqual(5);
-      expect(at).toBeLessThanOrEqual(9);
-    }
+  test("each statement keeps the line it is written on, and one from inside a constant the line of its hole", () => {
+    expect(linesFrom("STATEMENTS")).toEqual(["STATEMENTS writes_data bins 8", "STATEMENTS writes_data ledgers 6", "STATEMENTS writes_data shelves 7"]);
+  });
+
+  test("a constant of several lines shifts no statement written after its hole", () => {
+    expect(linesFrom("shift")).toEqual(["shift reads_data people 6", "shift writes_data logs 7", "shift writes_data trash 8"]);
+  });
+
+  test("a statement the constant leaves unreadable is read with its hole, and the others keep their constants", () => {
+    expect(edgesFrom("ordered")).toEqual(["ordered reads_data aa -", "ordered reads_data bb -"]);
+  });
+
+  test("a constant built from another ten times over, seven levels deep, is read in time and stays a hole past the length cap", async () => {
+    // Each constant uses the one before it ten times: its value grows tenfold at each level.
+    const grown = [
+      "declare const db: { query(s: string): unknown };",
+      'const A0 = "c";',
+      ...Array.from({ length: 7 }, (_, i) => `const A${i + 1} = \`${Array.from({ length: 10 }, () => `\${A${i}}`).join(", ")}\`;`),
+      "export function grown() {",
+      "  return db.query(`SELECT ${A7} FROM grown_t`);",
+      "}",
+      "",
+    ].join("\n");
+    expect((await dataEdgesOf({ "src/grown.ts": grown })).edges).toEqual(["grown reads_data grown_t -"]);
+  });
+
+  test("a constant of exactly the length cap is its value, and one character longer stays a hole", () => {
+    expect(edgesFrom("READ_UNDER")).toEqual(["READ_UNDER reads_data under_t -"]);
+    expect(edgesFrom("READ_OVER")).toEqual([]);
   });
 
   test("a constant inside a constant resolves too", () => {
