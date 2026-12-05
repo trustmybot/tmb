@@ -12,13 +12,13 @@ import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.
 import { LANGUAGES, type LanguageTool, languageNamed, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
-import { type Candidate, callState, NAME_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
+import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
 import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 92;
+export const EXTRACTOR_VERSION = 93;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -509,9 +509,10 @@ function applyLayer(
     statementsNotRead += plan.extraction.statementsNotRead ?? 0;
     const offset = symbolRows.length;
     for (const s of plan.extraction.symbols) {
-      // An unnamed function is no reference's target: nothing names it. Nor is a function no call names,
-      // nor a settings key, which no name of code declares: a key named `type` must not hide the builtin.
-      if (s.unnamed !== 1 && s.reach !== "none" && s.kind !== NODE_LABELS.setting) {
+      // An unnamed function is no reference's target: nothing names it. Nor is a function no call names.
+      // A settings key goes to the resolver only as a read's target, never a call's: a key named `type`
+      // must not hide the builtin.
+      if (s.unnamed !== 1 && s.reach !== "none") {
         const parent = s.reach === "nested" && s.parent !== undefined ? plan.extraction.symbols[s.parent] : undefined;
         candidates.push({
           id: symbolRows.length,
@@ -590,6 +591,14 @@ function applyLayer(
   let written = 0;
   pending.forEach(({ file, symbolIndex, edge }, index) => {
     if (dropped(edge, index)) return;
+    if (PROOF_ONLY_EDGES.has(edge.kind)) {
+      // Made by the resolver alone, and only on proof: a read it cannot tie to a node is no edge.
+      const proof = resolver.resolve(file, edge);
+      if (proof === null) return;
+      written++;
+      insertEdge.run(layer, ids[symbolIndex]!, ids[proof.dst]!, edge.dst_name, edge.kind, proof.how, edge.line, edge.pos ?? null, edge.hint, null, NAME_BASED);
+      return;
+    }
     written++;
     if (edge.data !== undefined) {
       // An edge to a data source ends at the layer's one node of its kind and name.

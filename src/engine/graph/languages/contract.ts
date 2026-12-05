@@ -147,6 +147,11 @@ export interface ExtractedEdge {
   // whether it is a call, and one it does not answer as a call is dropped; with no tool to ask, it
   // is a call that is unresolved, and no edge is made from it.
   inMacro?: 1;
+  // On a 'reads_config' edge (CODE_GRAPH.md, "Settings keys"): the path of the key the code reads,
+  // outermost part first, in the settings file `hint` names as an import of that file writes it.
+  // dst_name is the path's name as a setting is named. The build resolves it to that key of the
+  // file, else the deepest key above it that is one; with neither, no edge is made.
+  key?: string[];
 }
 
 // Where a call's lookup ends outside the file's own definitions (trustmybot/tmb#252):
@@ -252,6 +257,12 @@ export class Collector {
           ? { pos: at }
           : {}),
     });
+  }
+
+  // A read of the key `key` of the settings file the specifier `file` names (ExtractedEdge.key);
+  // `name` is the key's name as a setting is named, `at` where the read is written.
+  settingRead(src: number, file: string, key: readonly string[], name: string, line: number, at: number): void {
+    this.edges.push({ src, kind: 'reads_config', dst_name: name, line, hint: file, pos: at, key: [...key] });
   }
 
   export(e: ExtractedExport): void {
