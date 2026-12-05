@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -159,7 +159,10 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const layer = db.query("SELECT commit_sha, extractor, files FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);
-      const unparsed = (db.query("SELECT path FROM files WHERE layer = ? AND parse_error IS NOT NULL AND parse_error != ? ORDER BY path").all(BASE_LAYER, MINIFIED) as { path: string }[]).map((row) => row.path);
+      // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
+      const unparsed = (
+        db.query("SELECT path FROM files WHERE layer = ? AND parse_error IS NOT NULL AND parse_error NOT IN (?, ?) ORDER BY path").all(BASE_LAYER, MINIFIED, TOO_LARGE) as { path: string }[]
+      ).map((row) => row.path);
       const problems: string[] = [];
       if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");

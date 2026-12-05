@@ -1,6 +1,6 @@
 // The entry point to the code graph. Other engine folders import this folder only through this file.
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./knowledge/index.ts";
-export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith } from "./build.ts";
+export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith, TOO_LARGE } from "./build.ts";
 export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
 export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
