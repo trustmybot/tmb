@@ -29,9 +29,9 @@ export function baseLanguages(db: Database): string[] {
   return rows.map((row) => row.lang);
 }
 
-/** Each language's tool and the copy found for it now, in the order of the languages given. */
+/** Each language's tool and the copy found for it now, in the order of the languages given. A settings format, whose files hold keys and no code, waits on no tool and has no row. */
 export function toolRows(languages: readonly string[], places: CopyPlaces = machinePlaces()): ToolRow[] {
-  return languages.map((language): ToolRow => {
+  return languages.filter((language) => languageNamed(language)?.keysOnly !== 1).map((language): ToolRow => {
     const tool = languageNamed(language)?.tool;
     if (tool === undefined) return { language, tool: null, whose: null, version: null, path: null, note: null };
     const found = findCopy(tool.copy, places);

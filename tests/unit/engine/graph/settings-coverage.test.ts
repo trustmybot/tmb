@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 let parsers: Parsers;
 let dir: string;
 beforeAll(async () => {
-  parsers = await loadParsers(["dotenv"]);
+  parsers = await loadParsers(["dotenv", "json", "yaml", "toml"]);
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-settings-coverage-")));
 });
 afterAll(() => {
@@ -172,6 +172,232 @@ describe("INI against Python's configparser", () => {
       '"server.http"': 19,
       '"server.http".port': 20,
       'harbour."log.level"': 17,
+    });
+  });
+});
+
+// JSON, YAML and TOML against Bun's own readers, which report no lines: each value the reader gives
+// is walked by the graph's list rule, a key of an object is a key and an array is one key with
+// nothing in it a key, and the lines are pinned apart. Where a reader and the graph's rule part, the
+// cases are pinned in settings-keys.test.ts: a YAML merge key, an alias, a key that is no plain text.
+
+/** The names of every key of a reader's result, by the list rule: an object's keys are keys, an array holds none. */
+function walkedNames(value: unknown, above: readonly string[] = []): string[] {
+  if (Object.prototype.toString.call(value) !== "[object Object]") return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, inner]) => {
+    const path = [...above, key];
+    return [settingName(path), ...walkedNames(inner, path)];
+  });
+}
+
+const sortedNames = (value: unknown): string[] => walkedNames(value).sort();
+
+describe("JSON against Bun's JSON.parse", () => {
+  const JSON_TEXT = lines(
+    "{",
+    '  "name": "harbour",',
+    '  "server": {',
+    '    "port": 8080,',
+    '    "http": { "timeout": 30, "retry": { "count": 3 } },',
+    '    "hosts": ["north", { "inside": "not a key" }, [{ "deeper": 1 }]]',
+    "  },",
+    '  "log.level": "info",',
+    '  "quoted \\"key\\"": true,',
+    '  "tab\\tand\\u00e9": null,',
+    '  "": "empty key",',
+    '  "empty": {},',
+    '  "list": [],',
+    '  "unicode_é": 1,',
+    '  "name": "second write",',
+    '  "nested": { "a.b": { "c": false } }',
+    "}",
+  );
+
+  test("every key JSON.parse reads is one node, one to one by name", () => {
+    const graph = graphKeys("harbour.json", "json", JSON_TEXT);
+    const reference = sortedNames(JSON.parse(JSON_TEXT));
+    expect(reference.length).toBe(18);
+    expect(graph.names).toEqual(reference);
+  });
+
+  test("each key is at the line it is first written on", () => {
+    const { lines: at } = graphKeys("harbour.json", "json", JSON_TEXT);
+    expect(Object.fromEntries(["name", "server", "server.port", "server.http.retry.count", "server.hosts", '"log.level"', "nested.\"a.b\".c"].map((k) => [k, at.get(k)]))).toEqual({
+      name: 2,
+      server: 3,
+      "server.port": 4,
+      "server.http.retry.count": 5,
+      "server.hosts": 6,
+      '"log.level"': 8,
+      'nested."a.b".c': 16,
+    });
+  });
+});
+
+describe("JSON with Comments against Bun's JSONC reader", () => {
+  const JSONC = lines(
+    "// Compiler settings, with a key commented out: \"oldTarget\": \"es5\"",
+    "{",
+    '  "compilerOptions": {',
+    "    /* the target */",
+    '    "target": "es2022",',
+    '    "paths": { "@/*": ["src/*"] }, // a trailing note',
+    '    "strict": true,',
+    "  },",
+    '  "include": ["src"],',
+    "}",
+  );
+
+  test("every key Bun's JSONC reader reads is one node, one to one by name, a trailing comma kept as the grammar's error", () => {
+    const graph = graphKeys("tsconfig.json", "json", JSONC);
+    const reference = sortedNames(Bun.JSONC.parse(JSONC));
+    expect(reference.length).toBe(6);
+    expect(graph.names).toEqual(reference);
+  });
+
+  test("each key is at the line it is first written on", () => {
+    const { lines: at } = graphKeys("tsconfig.json", "json", JSONC);
+    expect(Object.fromEntries(["compilerOptions", "compilerOptions.target", "compilerOptions.paths.@/*", "include"].map((k) => [k, at.get(k)]))).toEqual({
+      compilerOptions: 3,
+      "compilerOptions.target": 5,
+      "compilerOptions.paths.@/*": 6,
+      include: 9,
+    });
+  });
+});
+
+describe("YAML against Bun's YAML reader", () => {
+  const YAML_TEXT = lines(
+    "# Harbour settings, with a key commented out: old_berth: retired",
+    "name: harbour",
+    "server:",
+    "  port: 8080",
+    "  http: {timeout: 30, retry: {count: 3}}",
+    "  hosts:",
+    "    - north",
+    "    - inside: not a key",
+    "      also: not a key",
+    "    - [deeper, {x: 1}]",
+    '"quoted key": 1',
+    "'it''s': 2",
+    '"tab\\tkey": 3',
+    "plain key with spaces: 4",
+    "unicode_é: 5",
+    "anchored: &shared",
+    "  inner: 6",
+    "tagged: !!map",
+    "  tagged_inner: 7",
+    "? explicit",
+    ": 8",
+    "flow: {lone, pair: 9}",
+    "empty_value:",
+    "empty_map: {}",
+    "block: |",
+    "  not: a key",
+    "folded: >",
+    "  neither: this",
+    "name: second write",
+    "1: numeric",
+    "true: boolean",
+    "---",
+    "second_document:",
+    "  key: 10",
+  );
+
+  /** Every key of each document Bun's reader reads; a file of several documents reads as the list of them. */
+  const bunNames = (text: string): string[] => (Bun.YAML.parse(text) as unknown[]).flatMap((document) => walkedNames(document)).sort();
+
+  test("every key Bun's reader reads, in each document, is one node, one to one by name", () => {
+    const graph = graphKeys("harbour.yaml", "yaml", YAML_TEXT);
+    const reference = bunNames(YAML_TEXT);
+    expect(reference.length).toBe(29);
+    expect(graph.names).toEqual(reference);
+  });
+
+  test("each key is at the line it is first written on", () => {
+    const { lines: at } = graphKeys("harbour.yaml", "yaml", YAML_TEXT);
+    expect(
+      Object.fromEntries(["name", "server.port", "server.http.retry.count", "server.hosts", "it's", "anchored.inner", "explicit", "flow.lone", "second_document", "second_document.key"].map((k) => [k, at.get(k)])),
+    ).toEqual({
+      name: 2,
+      "server.port": 4,
+      "server.http.retry.count": 5,
+      "server.hosts": 6,
+      "it's": 12,
+      "anchored.inner": 17,
+      explicit: 20,
+      "flow.lone": 22,
+      second_document: 33,
+      "second_document.key": 34,
+    });
+  });
+});
+
+describe("TOML against Bun's TOML reader", () => {
+  const TOML_TEXT = lines(
+    "# Harbour settings, with a key commented out: old_berth = \"retired\"",
+    'name = "harbour"',
+    "server.port = 8080",
+    'server.http = { timeout = 30, retry = { count = 3 }, hosts = ["a", { inside = 1 }] }',
+    '"quoted.key" = 1',
+    '"tab\\tkey" = 2',
+    "'literal key' = 3",
+    "1234 = 4",
+    "dashed-key = 5",
+    "launched = 1979-05-27T07:32:00Z",
+    'multi = """',
+    "not = a key",
+    '"""',
+    "list = [1, 2, [3]]",
+    "",
+    "[owner]",
+    'name = "port authority"',
+    "address.city = \"north\"",
+    "",
+    "[a.b.c]",
+    "d = 1",
+    "",
+    '[ "dock.one" . \'crane\' ]',
+    "height = 30",
+    "",
+    "[[fruit]]",
+    'name = "apple"',
+    "",
+    "[fruit.physical]",
+    'color = "red"',
+    "",
+    "[[fruit.variety]]",
+    'name = "red delicious"',
+    "",
+    "[[fruit]]",
+    'name = "banana"',
+    "",
+    "[a]",
+    "e = 2",
+  );
+
+  test("every key Bun's reader reads is one node, one to one by name", () => {
+    const graph = graphKeys("harbour.toml", "toml", TOML_TEXT);
+    const reference = sortedNames(Bun.TOML.parse(TOML_TEXT));
+    expect(reference.length).toBe(29);
+    expect(graph.names).toEqual(reference);
+  });
+
+  test("each key is at the line it is first written on", () => {
+    const { lines: at } = graphKeys("harbour.toml", "toml", TOML_TEXT);
+    expect(
+      Object.fromEntries(["name", "server", "server.http.retry.count", "list", "owner.address.city", "a", "a.b.c.d", "a.e", '"dock.one".crane.height', "fruit"].map((k) => [k, at.get(k)])),
+    ).toEqual({
+      name: 2,
+      server: 3,
+      "server.http.retry.count": 4,
+      list: 14,
+      "owner.address.city": 18,
+      a: 20,
+      "a.b.c.d": 21,
+      "a.e": 39,
+      '"dock.one".crane.height': 24,
+      fruit: 26,
     });
   });
 });

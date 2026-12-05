@@ -56,6 +56,8 @@ const LEFT_OUT: readonly { rule: string; kind: LeftOutKind; re: RegExp }[] = [
   { rule: 'minified (.min.js)', kind: 'vendored', re: /\.min\.js$/ },
   { rule: 'lockfiles', kind: 'generated', re: /(^|\/)package-lock\.json$/ },
   { rule: 'lockfiles', kind: 'generated', re: /\.lock(b)?$/ },
+  // Linguist's generated list names pnpm's lockfile (`pnpm_lock?`, lib/linguist/generated.rb, v9.7.0).
+  { rule: 'lockfiles', kind: 'generated', re: /(^|\/)pnpm-lock\.yaml$/ },
 ];
 /** The rule name of a path a `.gitattributes` file marks with the attribute. */
 const ATTRIBUTE_RULE: Readonly<Record<LeftOutKind, string>> = { vendored: 'linguist-vendored', generated: 'linguist-generated' };
