@@ -933,8 +933,25 @@ function staticKeyPath(name: Node): string[] | null {
     path.push(part);
   }
   for (let up = at.parent; up !== null && up.type === 'member_expression'; up = up.parent) at = up;
-  return at.parent?.type === 'type_query' ? null : path;
+  if (at.parent?.type === 'type_query') return null;
+  return writtenChain(name) ? null : path;
 }
+
+// A chain on a name that an assignment, an update or a delete writes, `x.a = 1`, `x.a += 1`, `x.a++`,
+// `delete x.a`: a write, which reads no key.
+function writtenChain(name: Node): boolean {
+  let top = name;
+  for (let up = top.parent; up !== null && CHAIN_LINKS.has(up.type) && up.childForFieldName('object')?.id === top.id; up = up.parent) top = up;
+  if (top.id === name.id) return false;
+  const up = top.parent;
+  if (up === null) return false;
+  if (up.type === 'assignment_expression' || up.type === 'augmented_assignment_expression') return up.childForFieldName('left')?.id === top.id;
+  if (up.type === 'update_expression') return up.childForFieldName('argument')?.id === top.id;
+  return up.type === 'unary_expression' && up.childForFieldName('operator')?.type === 'delete' && up.childForFieldName('argument')?.id === top.id;
+}
+
+/** The grammar's expressions that go one link down a chain: `x.a` and `x["a"]`. */
+const CHAIN_LINKS = new Set(['member_expression', 'subscript_expression']);
 
 // `import("m")` written in a type, as in `let d: import("m").T`, names the types of a module and
 // runs nothing: the TypeScript handbook's import types. The grammar writes it as a call, so it

@@ -169,4 +169,34 @@ describe("TypeScript reads of a JSON file's keys", () => {
     expect(stats.unresolved).toBe(0);
     db.close();
   });
+
+  test("a chain an assignment, an update or a delete writes is no read; a read beside it, or on its right side, still is", async () => {
+    const { reads, db } = await built({
+      "config/app.json": CONFIG,
+      "src/write.ts": lines(
+        'import app from "../config/app.json";',
+        'import * as conf from "../config/app.json";',
+        "export function writes(): void {",
+        '  app.version = "2";',
+        '  app["server"]["host"] = "x";',
+        "  app.server.port += 1;",
+        "  app.server.port++;",
+        "  --conf.server.port;",
+        "  delete app.files;",
+        '  app.files[0] = "b";',
+        "}",
+        "export function copies(): void {",
+        "  conf.version = app.server.host;",
+        "}",
+        "export function compares(): boolean {",
+        "  return app.server.port === 1;",
+        "}",
+      ),
+    });
+    expect(reads.map((r) => [r.src, r.dst])).toEqual([
+      ["compares", "server.port"],
+      ["copies", "server.host"],
+    ]);
+    db.close();
+  });
 });
