@@ -9,7 +9,7 @@ import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
-import { LANGUAGES, type LanguageTool, languageNamed, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
+import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
@@ -235,10 +235,49 @@ export const NAME_BASED_FALLBACK = ", so name-based resolution";
 
 /**
  * The tools' answers for the calls of a commit, by the call's place in the layer's list of edges;
- * why a language had none; and what the tools were built with (BuiltWithRecord, as JSON), null
- * when no tool was asked.
+ * why a language had none; what the tools were built with (BuiltWithRecord, as JSON), null
+ * when no tool was asked; and the files' plans with the nodes the tools made (MadeNode), absent when
+ * they made none.
  */
-type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null };
+type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null; plans?: FilePlan[] };
+
+/** A node a tool made in a file, beside the parser's (MadeNode). */
+export type AddedNode = Extract<MadeNode, { path: string }>;
+
+/**
+ * A file's extraction with the nodes its tool made (CODE_GRAPH.md, "Type-based resolution per
+ * language"): each renamed symbol, by its index, takes its new name and kind on its own lines; each
+ * added node is a new symbol after the file's own, in the file, so no symbol of the parser moves.
+ */
+export function madeExtraction(extraction: Extraction, renames: ReadonlyMap<number, { name: string; kind: "function" | "method" }>, added: readonly AddedNode[]): Extraction {
+  const symbols = extraction.symbols.map((s, i) => {
+    const rename = renames.get(i);
+    return rename === undefined ? s : { ...s, qualified_name: rename.name, kind: rename.kind };
+  });
+  const file = extraction.symbols.findIndex((s) => s.kind === NODE_LABELS.file);
+  for (const node of added) {
+    symbols.push({
+      kind: node.kind,
+      qualified_name: node.name,
+      signature: node.signature,
+      doc: "",
+      start_line: node.start,
+      end_line: node.end,
+      body_hash: "",
+      exported: 0,
+      ...(file >= 0 ? { parent: file } : {}),
+    });
+  }
+  return { ...extraction, symbols };
+}
+
+/** An answer with each node it names, by its row in the layer's list of symbols, moved to its new row. */
+function movedAnswer(answer: ToolAnswer, row: (old: number) => number): ToolAnswer {
+  if ("call" in answer) return answer;
+  const move = ([first, ...more]: readonly [number, ...number[]]) => [row(first), ...more.map(row)] as [number, ...number[]];
+  const may = answer.may === undefined ? {} : { may: answer.may.map((g) => ({ rule: g.rule, nodes: move(g.nodes) })) };
+  return "nodes" in answer ? { nodes: move(answer.nodes), ...may } : { state: answer.state, ...may };
+}
 
 const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, builtWith: null };
 
@@ -342,6 +381,9 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
   if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}`);
   const answers = new Map<number, ToolAnswer>();
   const builtWith: BuiltWithRecord = {};
+  // The nodes the tools made, by the plan of their file: renames by the symbol's index, and added nodes.
+  const renames = new Map<FilePlan, Map<number, { name: string; kind: "function" | "method" }>>();
+  const added = new Map<string, AddedNode[]>();
   for (const [tool, langs] of tools) {
     if (!langs.some((lang) => present.has(lang))) continue;
     // The copy of the tool, in the one find order; the layer records whose it was.
@@ -384,6 +426,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     }
     const nodes: ToolNode[] = [];
     const nodeRows: number[] = [];
+    const nodeRefs: { plan: FilePlan; symbol: number }[] = [];
     const calls: ToolCall[] = [];
     const callRows: number[] = [];
     for (const { plan, extraction, symbolOffset, edgeOffset } of layerRows(plans)) {
@@ -393,6 +436,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         if (!isToolNode(s)) return;
         nodes.push({ path: file, name: ownName(s.qualified_name), start: s.start_line, end: s.end_line });
         nodeRows.push(symbolOffset + i);
+        nodeRefs.push({ plan, symbol: i });
       });
       extraction.edges.forEach((edge, i) => {
         if (edge.call !== 1 || edge.pos === undefined) return;
@@ -407,6 +451,14 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         { files, configs: toolConfigs, read, nodes, calls },
         (text) => notes.push(`${langs.join(", ")}: ${tool.name}: ${text}`),
         (more) => places.push(...more),
+        (nodes) => {
+          for (const node of nodes) {
+            if ("node" in node) {
+              const ref = nodeRefs[node.node]!;
+              renames.set(ref.plan, (renames.get(ref.plan) ?? new Map()).set(ref.symbol, { name: node.name, kind: node.kind }));
+            } else added.set(node.path, [...(added.get(node.path) ?? []), node]);
+          }
+        },
       );
     } catch (error) {
       notes.push(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${NAME_BASED_FALLBACK}`);
@@ -431,7 +483,23 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       else answers.set(callRows[i]!, answer);
     });
   }
-  return { answers, note: notes.length === 0 ? null : notes.join("; "), builtWith: recordText(builtWith) };
+  const note = notes.length === 0 ? null : notes.join("; ");
+  if (renames.size === 0 && added.size === 0) return { answers, note, builtWith: recordText(builtWith) };
+  // Each added node follows its file's own symbols, so a later file's symbols move down by the nodes added before them.
+  const moves: { from: number; by: number }[] = [];
+  let by = 0;
+  const made = plans.map((plan) => plan);
+  for (const { plan, symbolOffset } of layerRows(plans)) {
+    moves.push({ from: symbolOffset, by });
+    const mine = added.get(plan.entry.path) ?? [];
+    const renamed = renames.get(plan);
+    if (mine.length === 0 && renamed === undefined) continue;
+    made[plans.indexOf(plan)] = { ...plan, extraction: madeExtraction(plan.extraction!, renamed ?? new Map(), mine) };
+    by += mine.length;
+  }
+  const row = (old: number): number => old + moves.findLast((m) => m.from <= old)!.by;
+  for (const [edge, answer] of answers) answers.set(edge, movedAnswer(answer, row));
+  return { answers, note, builtWith: recordText(builtWith), plans: made };
 }
 
 function ancestorsOf(dir: string): string[] {
@@ -739,7 +807,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           builtWith: current.built_with,
         };
       }
-      const applied = applyLayer(db, layer, commit, plans, readmeByDir, configs, leftOut, strategy, byTool);
+      const applied = applyLayer(db, layer, commit, byTool.plans ?? plans, readmeByDir, configs, leftOut, strategy, byTool);
       if (layer === BASE_LAYER) {
         recheckConcepts(db, { repoDir, commit });
         recheckAreas(db, commit);

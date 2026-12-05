@@ -15,6 +15,7 @@ export {
   type FunctionParams,
   type LanguageModule,
   type LanguageTool,
+  type MadeNode,
   type MayEdgeGroup,
   type MayEdgeRule,
   mayCandidates,
