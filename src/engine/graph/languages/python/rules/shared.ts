@@ -484,9 +484,10 @@ export const valueCandidates = (ctx: RuleContext, file: string, uri: Uri, value:
  * union, the def Python's attribute lookup finds for `__call__` on its instance (attributeDef),
  * one def of a class body that is a named symbol. The value comes with it: a call of the value
  * runs it with the instance first (receiverOffset). A construction `C(...)`, a name or an attribute
- * typed as an instance and a call whose return type pyright knows all read so.
+ * typed as an instance and a call whose return type pyright knows all read so. The instance rule
+ * reads a call's callee so, as the value the call runs it by.
  */
-const instanceCalls = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode): MayCandidate[] => {
+export const instanceCalls = (ctx: RuleContext, file: string, uri: Uri, value: ParseNode): MayCandidate[] => {
   const found: MayCandidate[] = [];
   for (const cls of ctx.facts.calledInstanceClasses(value)) {
     const call = ctx.facts.attributeDef(cls, "__call__");
@@ -563,8 +564,9 @@ const boundArgument = (ctx: RuleContext, { call: site, construction, namedBy, na
  * How many of F's first parameters a call fills before its written arguments: for a plain function
  * or a `staticmethod`, as storedFunctionOffset reads it; one for a construction, a `classmethod`, or
  * a method called through an instance, `super()` included; one for `__call__` run by calling an
- * instance, `obj(x)`, `C()(x)` or a bare decorator `@obj`, which the caller lists only when its must
- * edge goes to `__call__`; none for a method called through its class, as `C.m(obj, x)`, or
+ * instance, `obj(x)`, `r.x(save)` with `r.x` typed as an instance whatever `r` is, `C()(x)` or a
+ * bare decorator `@obj`, which the caller lists only when its must edge, or a candidate's value,
+ * goes to `__call__`; none for a method called through its class, as `C.m(obj, x)`, or
  * `__new__` called by its name. Null when it cannot be told: a method called by a bare name that is
  * no instance, or through a receiver of no known type. `file` is F's own file, where its decorators
  * are written; `calleeFile` the one `callee` is written in.
@@ -574,7 +576,8 @@ const receiverOffset = (ctx: RuleContext, file: string, callee: ParseNode, calle
   if (construction) return 1;
   if (fn.d.name.d.value === "__new__") return 0;
   if (takesClass(ctx, file, fn)) return 1;
-  if (callee.nodeType !== NODE.MemberAccess) return fn.d.name.d.value === "__call__" && calledInstance(ctx, callee) ? 1 : null;
+  if (fn.d.name.d.value === "__call__" && calledInstance(ctx, callee)) return 1;
+  if (callee.nodeType !== NODE.MemberAccess) return null;
   const receiver = callee.d.leftExpr as ParseNode;
   if (isSuperCall(receiver)) return 1;
   const type = ctx.facts.typeOf(receiver);

@@ -144,7 +144,7 @@ describe("a may edge rule's name is the module's own", () => {
   const named = (name: string): MayEdgeRule => ({ name, pass: "every call", candidates: () => [] });
 
   test("a module's rule with a name of its own joins the core rules after them", () => {
-    expect(mayEdgeRules([named("framework-x")]).map((r) => r.name)).toEqual(["override", "parameter", "attribute", "framework-x"]);
+    expect(mayEdgeRules([named("framework-x")]).map((r) => r.name)).toEqual(["override", "parameter", "attribute", "instance", "framework-x"]);
   });
 
   test("an empty name, a name two module rules share and a core rule's name are refused", () => {
@@ -158,6 +158,6 @@ describe("a may edge rule's name is the module's own", () => {
     const facts = { show: () => {}, tree: () => undefined } as unknown as PythonFacts;
     const { mayEdgeRules: rules } = pytest.contribute({ files: new Map(), facts, configs: new Map() });
     expect(rules.map((r) => [r.name, r.pass])).toEqual([["parametrize", "every call"]]);
-    expect(mayEdgeRules(rules).map((r) => r.name)).toEqual(["override", "parameter", "attribute", "parametrize"]);
+    expect(mayEdgeRules(rules).map((r) => r.name)).toEqual(["override", "parameter", "attribute", "instance", "parametrize"]);
   });
 });

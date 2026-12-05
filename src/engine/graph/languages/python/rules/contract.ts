@@ -97,6 +97,13 @@ export type MustEdgeRule = {
  * call's `soFar` holds the same may edges every round, the answer before the pass, and neither the
  * order of the rules nor what a round adds changes what their guard sees. A rule placed before them,
  * or a module's rule, that reads `soFar`'s may edges would have to show the same.
+ * The instance rule, after both, reads `soFar`'s may edges too, which then hold what the parameter
+ * or the attribute rule named for the call in the same round, and those may grow in a later round.
+ * It keeps the fixed point all the same: its candidates depend on the call alone, never on
+ * `answered`, and the tool keeps every may edge and called value a round named. Since the two
+ * rules before it name no fewer candidates each round, the round it sees none of theirs is the
+ * first or none; so whether it names its candidates is decided by the answers before the pass,
+ * whatever the order of `answered`, and no later round takes them away or adds others.
  * The tool adds the candidates to the answer's may edges, labelled with the rule's name.
  */
 export type MayEdgeRule = {

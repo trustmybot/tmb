@@ -10,6 +10,7 @@ import { constructionInitRule } from "./construction-init.ts";
 import type { MayEdgeRule, MustEdgeRule, RuleContext, ToolContext } from "./contract.ts";
 import { definitionRule } from "./definition.ts";
 import { heldByVariableRule } from "./held-by-variable.ts";
+import { instanceRule } from "./instance.ts";
 import { lookupOrderRule } from "./lookup-order.ts";
 import { overrideRule } from "./override.ts";
 import { parameterRule } from "./parameter.ts";
@@ -62,12 +63,14 @@ export function mustEdgeRules(moduleRules: readonly MustEdgeRule[]): readonly Mu
  * once every call has its answer, since its candidates are what the callers of the parameter's def
  * pass, and a caller is a call with a must edge, or an override's may edge, to that def; then a
  * call of an attribute, on the same pass, since a stored parameter's candidates are read the same
- * way. The modules' may edge rules come after these, each run on its own pass. Each rule's name is the label
+ * way; then a call of a value typed as an instance, on the same pass, after both, so a call
+ * either names candidates for keeps them and gets no `__call__` of the type besides. The modules'
+ * may edge rules come after these, each run on its own pass. Each rule's name is the label
  * its may edges carry, so it must say which rule made them: a name that is empty, or that two rules
  * share, is refused before any call is asked.
  */
 export function mayEdgeRules(moduleRules: readonly MayEdgeRule[]): readonly MayEdgeRule[] {
-  const rules = [overrideRule, parameterRule, attributeRule, ...moduleRules];
+  const rules = [overrideRule, parameterRule, attributeRule, instanceRule, ...moduleRules];
   const seen = new Set<string>();
   for (const { name } of rules) {
     if (name.trim() === "") throw new Error("a may edge rule's name is empty: give each may edge rule the name its may edges carry");
