@@ -32,6 +32,11 @@ export type SqlStatement = {
   refs?: SqlRef[];
   /** The code that runs in the store the statement creates, when it was read. */
   routines?: SqlRoutine[];
+  /**
+   * When it was not read: the code that runs in the store its head says it creates (`CREATE`, the
+   * kind, the name), with no tables, since its body is unknown.
+   */
+  head?: SqlRoutine;
 };
 
 type Exports = {

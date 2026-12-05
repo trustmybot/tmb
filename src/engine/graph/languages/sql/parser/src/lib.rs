@@ -13,6 +13,12 @@
 //!   the same rule; it counts only when every statement in it is read.
 //! - A name is its last part. A name holding the hole marker, which a caller puts where code
 //!   interpolates a value, is not stated: the edge goes to the store alone.
+//! - A statement no dialect parses still says, in its head, what code it creates: `CREATE`, the
+//!   words a dialect puts before the kind (`OR REPLACE`, `DEFINER = user`, ...), `FUNCTION`,
+//!   `PROCEDURE` or `TRIGGER`, `IF NOT EXISTS`, the name. That head, read from the tokenizer, is
+//!   returned with the unread statement, with no tables, for the caller to make the node.
+//! - A line holding only `/` (Oracle's) or `GO` (SQL Server's batch separator) ends a statement and
+//!   is none itself; in a text that has such lines, code that runs in the store runs to the next one.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
@@ -443,7 +449,32 @@ fn closes_uncounted(tokens: &[&TokenWithSpan], i: usize) -> bool {
     closer && (ends(i + 2) || (matches!(at(i + 2), Some(Token::Word(_))) && ends(i + 3)))
 }
 
-/// The text's statements, split at each `;` that ends one.
+/// The words after an `IS` or `AS` in a routine's head that start no declaration: a body of one
+/// statement (SQL Server's `AS SELECT ...`), a body in another language, `EXECUTE AS`'s principal,
+/// and an `IS NULL` test.
+const NO_DECLARATION: [&str; 26] = [
+    "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "VALUES", "TABLE", "RETURN", "RETURNS", "SET", "EXEC", "EXECUTE",
+    "IF", "WHILE", "DECLARE", "TRUNCATE", "CALL", "PRINT", "RAISERROR", "THROW", "LANGUAGE", "EXTERNAL", "CALLER", "OWNER", "NOT",
+];
+
+/// Whether the `IS` or `AS` before `i` opens a declaration section, as Oracle's PL/SQL writes a
+/// routine (`IS v NUMBER; BEGIN ... END;`): a name and a type, two words, whose first starts no
+/// statement. Its `;` ends no statement; the `BEGIN` after it continues the same block.
+fn opens_declarations(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let at = |j: usize| tokens.get(j).map(|t| &t.token);
+    let named = matches!(at(i), Some(Token::Word(w)) if w.quote_style.is_none() && w.keyword != Keyword::BEGIN && w.keyword != Keyword::NULL);
+    named && !is_text(at(i), &NO_DECLARATION) && matches!(at(i + 1), Some(Token::Word(_)))
+}
+
+/// Whether the token at `i` is a line of its own that separates statements: Oracle's `/` or SQL
+/// Server's `GO`.
+fn separates(tokens: &[&TokenWithSpan], i: usize) -> bool {
+    let t = tokens[i];
+    let alone = (i == 0 || tokens[i - 1].span.end.line < t.span.start.line) && tokens.get(i + 1).is_none_or(|n| n.span.start.line > t.span.end.line);
+    alone && (t.token == Token::Div || is_text(Some(&t.token), &["GO"]))
+}
+
+/// The text's statements, split at each `;` that ends one and at each separator line.
 fn split(text: &str) -> Vec<Piece> {
     let dialect = GenericDialect {};
     let tokens: Vec<TokenWithSpan> = match Tokenizer::new(&dialect, text).tokenize_with_location() {
@@ -454,32 +485,52 @@ fn split(text: &str) -> Vec<Piece> {
         }
     };
     let tokens: Vec<&TokenWithSpan> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_) | Token::EOF)).collect();
+    let plain: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
     let starts = line_starts(text);
+    // A text with separator lines runs each piece of code that runs in the store to the next one, as
+    // SQL*Plus and SQL Server's tools read it: its body's `;` end nothing.
+    let separated = (0..tokens.len()).any(|i| separates(&tokens, i));
     let mut pieces = Vec::new();
     let mut current: Option<Piece> = None;
     let mut words: Vec<Keyword> = Vec::new();
-    // Inside code that runs in the store: whether its body has begun, and how many blocks are open.
+    // Inside code that runs in the store: whether its body has begun, how many blocks are open, how
+    // many parentheses, and whether a declaration section waits for its `BEGIN`.
     let mut routine = false;
     let mut body = false;
     let mut depth = 0usize;
+    let mut parens = 0usize;
+    let mut declaring = false;
     for (i, t) in tokens.iter().enumerate() {
         let at = offset(text, &starts, t.span.start.line, t.span.start.column);
         let to = offset(text, &starts, t.span.end.line, t.span.end.column);
-        if t.token == Token::SemiColon && (!routine || !body || depth == 0) {
+        let separator = separates(&tokens, i);
+        if separator || (t.token == Token::SemiColon && (!routine || (!separated && (!body || depth == 0)))) {
             if let Some(mut piece) = current.take() {
-                piece.end = to;
-                piece.end_line = t.span.end.line;
+                if !separator {
+                    piece.end = to;
+                    piece.end_line = t.span.end.line;
+                }
                 pieces.push(piece);
             }
             words.clear();
             routine = false;
             body = false;
             depth = 0;
+            parens = 0;
+            declaring = false;
             continue;
+        }
+        if current.is_none() && head_at(&plain[i..]).is_some() {
+            routine = true;
         }
         let piece = current.get_or_insert(Piece { start: at, end: to, line: t.span.start.line, end_line: t.span.end.line });
         piece.end = to;
         piece.end_line = t.span.end.line;
+        match t.token {
+            Token::LParen => parens += 1,
+            Token::RParen => parens = parens.saturating_sub(1),
+            _ => {}
+        }
         let Some(k) = word(&t.token) else { continue };
         if words.len() < 5 {
             words.push(k);
@@ -493,7 +544,16 @@ fn split(text: &str) -> Vec<Piece> {
             match k {
                 Keyword::BEGIN if !is_word(next, &TRANSACTION_WORDS) => {
                     body = true;
-                    depth += 1;
+                    if declaring {
+                        declaring = false;
+                    } else {
+                        depth += 1;
+                    }
+                }
+                Keyword::IS | Keyword::AS if !body && parens == 0 && opens_declarations(&tokens, i + 1) => {
+                    body = true;
+                    depth = 1;
+                    declaring = true;
                 }
                 // `END CASE` closes a CASE statement; its CASE opens nothing.
                 Keyword::CASE if !after_end => depth += 1,
@@ -506,6 +566,106 @@ fn split(text: &str) -> Vec<Piece> {
         pieces.push(piece);
     }
     pieces
+}
+
+/// The words that may stand between `CREATE` and the kind of code a statement creates, as the
+/// dialects write them: `OR REPLACE`, `OR ALTER`, `TEMP`, `TEMPORARY`, Oracle's `EDITIONABLE` and
+/// `NONEDITIONABLE`. MySQL's `DEFINER = user` is read apart.
+const HEAD_MODIFIERS: [&str; 7] = ["OR", "REPLACE", "ALTER", "TEMP", "TEMPORARY", "EDITIONABLE", "NONEDITIONABLE"];
+
+/// Whether a token is an unquoted word written as one of `words`, in any letter case.
+fn is_text(token: Option<&Token>, words: &[&str]) -> bool {
+    matches!(token, Some(Token::Word(w)) if w.quote_style.is_none() && words.iter().any(|x| w.value.eq_ignore_ascii_case(x)))
+}
+
+fn kind_of(token: &Token) -> Option<Kind> {
+    match word(token)? {
+        Keyword::TRIGGER => Some(Kind::Trigger),
+        Keyword::FUNCTION => Some(Kind::Function),
+        Keyword::PROCEDURE => Some(Kind::Procedure),
+        _ => None,
+    }
+}
+
+/// Where a `DEFINER = user` clause that starts at `i` ends: the user is a word or a string, with
+/// `@` and a host after it, or `CURRENT_USER` with or without `()`.
+fn definer_end(tokens: &[&Token], i: usize) -> Option<usize> {
+    let value = |j: usize| matches!(tokens.get(j), Some(Token::Word(_) | Token::SingleQuotedString(_) | Token::DoubleQuotedString(_)));
+    if tokens.get(i + 1) != Some(&&Token::Eq) || !value(i + 2) {
+        return None;
+    }
+    let mut end = i + 3;
+    if tokens.get(end) == Some(&&Token::AtSign) && value(end + 1) {
+        end += 2;
+    }
+    if tokens.get(end) == Some(&&Token::LParen) && tokens.get(end + 1) == Some(&&Token::RParen) {
+        end += 2;
+    }
+    Some(end)
+}
+
+/// The kind of code a statement's head says it creates, and where its name starts: `CREATE`, the
+/// words a dialect puts before the kind, the kind, and `IF NOT EXISTS`.
+fn head_at(tokens: &[&Token]) -> Option<(Kind, usize)> {
+    if tokens.first().and_then(|t| word(t)) != Some(Keyword::CREATE) {
+        return None;
+    }
+    let mut i = 1;
+    let kind = loop {
+        let token = *tokens.get(i)?;
+        if let Some(kind) = kind_of(token) {
+            break kind;
+        }
+        if is_text(Some(token), &["DEFINER"]) {
+            i = definer_end(tokens, i)?;
+        } else if is_text(Some(token), &HEAD_MODIFIERS) {
+            i += 1;
+        } else {
+            return None;
+        }
+    };
+    i += 1;
+    let at = |j: usize| tokens.get(j).copied();
+    if is_word(at(i), &[Keyword::IF]) && is_word(at(i + 1), &[Keyword::NOT]) && is_word(at(i + 2), &[Keyword::EXISTS]) {
+        i += 3;
+    }
+    Some((kind, i))
+}
+
+/// The last part of the name that starts at `i`, as written: parts are words, quoted or not, or a
+/// word in `[ ]`, joined by `.`.
+fn head_name(tokens: &[&Token], mut i: usize) -> Option<String> {
+    loop {
+        let part = match (tokens.get(i), tokens.get(i + 1), tokens.get(i + 2)) {
+            (Some(Token::Word(w)), _, _) => {
+                i += 1;
+                w.value.clone()
+            }
+            (Some(Token::LBracket), Some(Token::Word(w)), Some(Token::RBracket)) => {
+                i += 3;
+                w.value.clone()
+            }
+            _ => return None,
+        };
+        if tokens.get(i) == Some(&&Token::Period) {
+            i += 1;
+        } else {
+            return Some(part);
+        }
+    }
+}
+
+/// The code that runs in the store a statement creates, from its head alone: its kind and name, no
+/// table. None for a statement whose head creates no such code, and for a name holding the hole.
+fn head(text: &str, names: &Names) -> Option<Routine> {
+    let tokens = Tokenizer::new(&GenericDialect {}, text).tokenize().ok()?;
+    let tokens: Vec<&Token> = tokens.iter().filter(|t| !matches!(t, Token::Whitespace(_) | Token::EOF)).collect();
+    let (kind, at) = head_at(&tokens)?;
+    let name = head_name(&tokens, at)?;
+    if !names.hole.is_empty() && name.to_lowercase().contains(names.hole) {
+        return None;
+    }
+    Some(Routine { kind, name, on: None, refs: BTreeSet::new() })
 }
 
 fn json_string(out: &mut String, s: &str) {
@@ -545,9 +705,23 @@ fn json_refs(out: &mut String, refs: &BTreeSet<Ref>) {
     out.push(']');
 }
 
+fn json_routine(out: &mut String, routine: &Routine) {
+    out.push_str(&format!("{{\"kind\":\"{}\",\"name\":", routine.kind.word()));
+    json_string(out, &routine.name);
+    out.push_str(",\"on\":");
+    match &routine.on {
+        Some(on) => json_to(out, on),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"refs\":");
+    json_refs(out, &routine.refs);
+    out.push('}');
+}
+
 /// The statements of `text` as JSON: each one's first and last line, whether it was read, how many
 /// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
 /// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
+/// A statement not read whose head creates such code has it as `head`, with no tables.
 pub fn analyze(text: &str, hole: &str) -> String {
     let names = Names { hole };
     let dialects = dialects();
@@ -569,18 +743,12 @@ pub fn analyze(text: &str, hole: &str) -> String {
                 if i > 0 {
                     out.push(',');
                 }
-                out.push_str(&format!("{{\"kind\":\"{}\",\"name\":", routine.kind.word()));
-                json_string(&mut out, &routine.name);
-                out.push_str(",\"on\":");
-                match &routine.on {
-                    Some(on) => json_to(&mut out, on),
-                    None => out.push_str("null"),
-                }
-                out.push_str(",\"refs\":");
-                json_refs(&mut out, &routine.refs);
-                out.push('}');
+                json_routine(&mut out, routine);
             }
             out.push(']');
+        } else if let Some(routine) = head(&text[piece.start..piece.end], &names) {
+            out.push_str(",\"head\":");
+            json_routine(&mut out, &routine);
         }
         out.push('}');
     }

@@ -3,7 +3,8 @@
 // to sqlInCode. Whatever a statement names as a table is a table, by the last part of its name; a
 // name the code does not state resolves to the store alone. Code that runs in the store (a trigger,
 // a function, a procedure) is a function node where it is written. A statement of an .sql file the
-// parser cannot read gives no edge and is counted.
+// parser cannot read gives no edge and is counted; when its head creates such code, the node is
+// made from the head alone, with no edge.
 import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
 import { readSql, type SqlRef, type SqlRoutine, type SqlStatement } from './parser.ts';
@@ -115,7 +116,11 @@ export const sql: LanguageModule = {
   extract: (file, out) => {
     for (const statement of readSql(file.src, '')) {
       if (statement.read) addStatement(out, file.module, statement, (line) => line);
-      else out.statementsNotRead++;
+      else {
+        out.statementsNotRead++;
+        // Only in an .sql file: a string of code that merely starts with CREATE may be a label.
+        if (statement.head !== undefined) addRoutine(out, file.module, statement.head, statement.line, statement.end);
+      }
     }
   },
 };

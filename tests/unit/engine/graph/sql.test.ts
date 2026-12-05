@@ -136,8 +136,8 @@ const FILES: Record<string, string> = {
     'CREATE TEMP FUNCTION js_add(x FLOAT64) RETURNS FLOAT64 LANGUAGE js AS "return x + 1;";',
     "",
   ].join("\n"),
-  // MySQL's `BEGIN ... END` body with nested blocks, which sqlparser does not read in any dialect: one
-  // statement not read, no node, and the statement after it still read.
+  // MySQL's `BEGIN ... END` bodies with nested blocks, which sqlparser does not read in any dialect:
+  // each one statement not read, a node from its head, and the statement after it still read.
   "db/mysql.sql": [
     "CREATE PROCEDURE move_crate(IN cid INT)",
     "BEGIN",
@@ -147,7 +147,75 @@ const FILES: Record<string, string> = {
     "  END IF;",
     "  CASE WHEN cid = 1 THEN SELECT 1; ELSE SELECT 2; END CASE;",
     "END;",
+    "CREATE DEFINER=`dock`@`localhost` FUNCTION crate_total(n INT) RETURNS INT DETERMINISTIC",
+    "BEGIN",
+    "  DECLARE t INT;",
+    "  SELECT count(*) INTO t FROM crates WHERE size > n;",
+    "  RETURN t;",
+    "END;",
+    "CREATE DEFINER=CURRENT_USER PROCEDURE `dock`.`weigh`() BEGIN SELECT 1; END;",
     "INSERT INTO pallets (id) VALUES (7);",
+    "",
+  ].join("\n"),
+  // PostgreSQL forms sqlparser reads in no dialect: OR REPLACE PROCEDURE, a procedure whose body is a
+  // PL/pgSQL string, and IF NOT EXISTS on a function, with quoted and qualified names.
+  "db/heads.sql": [
+    "CREATE OR REPLACE PROCEDURE dock.tidy(n integer) LANGUAGE plpgsql AS $$",
+    "BEGIN",
+    "  DELETE FROM crate_moves WHERE crate_id = n;",
+    "END;",
+    "$$;",
+    'CREATE PROCEDURE "Dock"."Refill"() LANGUAGE plpgsql AS $$ BEGIN INSERT INTO crates (size) VALUES (1); END $$;',
+    "CREATE FUNCTION IF NOT EXISTS shelf_total() RETURNS bigint AS $$ SELECT count(*) FROM shelves $$ LANGUAGE sql;",
+    "CREATE TEMPORARY PROCEDURE scratch() LANGUAGE plpgsql AS $$ BEGIN NULL; END $$;",
+    "UPDATE shelves SET size = 1;",
+    "",
+  ].join("\n"),
+  // Oracle's PL/SQL, ended by `/` lines: a declaration section with `;` before BEGIN, a closing
+  // `END name;`, a function with RETURN in its header.
+  "db/oracle.sql": [
+    "CREATE OR REPLACE EDITIONABLE PROCEDURE dock.purge_old IS",
+    "  v_count NUMBER;",
+    "  CURSOR c_old IS SELECT id FROM crates;",
+    "BEGIN",
+    "  SELECT count(*) INTO v_count FROM crates;",
+    "  IF v_count > 0 THEN",
+    "    DELETE FROM crates;",
+    "  END IF;",
+    "END purge_old;",
+    "/",
+    "CREATE OR REPLACE NONEDITIONABLE FUNCTION crate_mass RETURN NUMBER AS",
+    "  t NUMBER := 0;",
+    "BEGIN",
+    "  RETURN t;",
+    "END;",
+    "/",
+    "DELETE FROM pallets;",
+    "",
+  ].join("\n"),
+  // Oracle's PL/SQL with no `/` line: the declaration section's `;` still ends no statement.
+  "db/plsql.sql": [
+    "CREATE PROCEDURE count_crates (n IN NUMBER) AS",
+    "  v NUMBER;",
+    "BEGIN",
+    "  SELECT count(*) INTO v FROM crates;",
+    "END;",
+    "CREATE FUNCTION crate_name (n NUMBER) RETURN VARCHAR2 IS BEGIN RETURN 'x'; END;",
+    "SELECT id FROM shelves;",
+    "",
+  ].join("\n"),
+  // SQL Server batches ended by GO: parameters without parentheses, a body of several statements, a
+  // batch with no `;` at all.
+  "db/batches.sql": [
+    "CREATE PROCEDURE [dbo].[move_out] @id INT, @to INT AS",
+    "SET NOCOUNT ON;",
+    "UPDATE crates SET size = @to WHERE id = @id;",
+    "GO",
+    "CREATE OR ALTER PROCEDURE dbo.list_pallets @min INT AS",
+    "SELECT * FROM pallets WHERE size > @min",
+    "GO",
+    "INSERT INTO crate_log (crate_id) VALUES (2)",
+    "GO",
     "",
   ].join("\n"),
   // What is not a routine node: an aggregate, a macro, a type, an operator and an anonymous DO block (both not
@@ -160,6 +228,8 @@ const FILES: Record<string, string> = {
     "DO $$ BEGIN PERFORM 1; END $$;",
     "SELECT crate_count(3) FROM shelves;",
     "DROP FUNCTION crate_count;",
+    "ALTER FUNCTION crate_count(int) OWNER TO dock;",
+    "CALL restock(3);",
     "",
   ].join("\n"),
   // Routines in strings of code live in the function that holds the string. A call of a routine's
@@ -169,6 +239,9 @@ const FILES: Record<string, string> = {
     '    cur.execute("CREATE FUNCTION shelf_count() RETURNS bigint AS $$ SELECT count(*) FROM shelves $$ LANGUAGE sql")',
     "",
   ].join("\n"),
+  // A routine in a string that no dialect parses gives nothing: no node from its head, nothing counted.
+  "src/unparsed.ts":
+    'declare const db: { run(s: string): unknown };\nexport function installTidy(name: string) {\n  db.run("CREATE OR REPLACE PROCEDURE tidy_moves() LANGUAGE plpgsql AS $$ BEGIN DELETE FROM crate_moves; END $$");\n  return db.run(`CREATE OR REPLACE PROCEDURE ${name}() LANGUAGE plpgsql AS $$ BEGIN NULL; END $$`);\n}\n',
   "src/routines.ts":
     'declare const db: { run(s: string): unknown };\ndeclare function clear_moves(): void;\nexport function installClear() {\n  clear_moves();\n  return db.run("CREATE PROCEDURE clear_moves() LANGUAGE SQL BEGIN ATOMIC DELETE FROM crate_moves; END");\n}\n',
 };
@@ -376,14 +449,16 @@ describe("what the parser cannot read", () => {
   test("a statement of an .sql file gives no edge and is counted; a string is not", () => {
     expect(linksFrom("db/legacy.sql")).toEqual([]);
     expect(nodeNames().some((n) => /crate_gone|crate_notes|ledger_lines/.test(n))).toBe(false);
-    // db/legacy.sql's two, db/mysql.sql's procedure, and db/not-routines.sql's operator and DO block.
-    expect(stats.notRead.statements).toBe(5);
+    // db/legacy.sql's two, db/not-routines.sql's operator and DO block, and the routines read from
+    // their heads alone: db/mysql.sql's three, db/heads.sql's four, db/oracle.sql's, db/plsql.sql's and
+    // db/batches.sql's two each.
+    expect(stats.notRead.statements).toBe(17);
   });
 
   test("the answer's freshness says how many statements were not read", async () => {
     const view = await openView(project, store);
     try {
-      expect(view.freshness.statementsNotRead).toBe(5);
+      expect(view.freshness.statementsNotRead).toBe(17);
     } finally {
       view.db.close();
     }
@@ -439,15 +514,11 @@ describe("routines: CREATE FUNCTION and CREATE PROCEDURE", () => {
     expect(linksFrom("js_add")).toEqual([]);
   });
 
-  test("MySQL's BEGIN ... END, which the parser does not read, stays one statement: no node, and the statement after it is read", () => {
-    expect(routinesIn("db/mysql.sql")).toEqual([]);
-    expect(linksFrom("db/mysql.sql")).toEqual([`db/mysql.sql writes_data ${TABLE}pallets`]);
-  });
-
-  test("an aggregate, a macro, a type, an operator, a DO block, a call and a DROP are no routine node", () => {
+  test("an aggregate, a macro, a type, an operator, a DO block, a call, a DROP and an ALTER of a function are no routine node", () => {
     expect(routinesIn("db/not-routines.sql")).toEqual([]);
     expect(linksFrom("db/not-routines.sql")).toEqual([`db/not-routines.sql reads_data ${TABLE}shelves`]);
   });
+
 
   test("a routine in a string of code is a function node in the function that holds the string, naming SQL as its language", () => {
     expect(routinesIn("src/routines.py")).toEqual(["function:function shelf_count @src/routines.py:2-2 in install_counts [sql]"]);
@@ -474,5 +545,68 @@ describe("routines: CREATE FUNCTION and CREATE PROCEDURE", () => {
 
   test("triggers and routines share one shape: a trigger's node is signed with its kind like a routine's", () => {
     expect(routinesIn("db/triggers.sql")).toEqual(["function:trigger crate_moved @db/triggers.sql:1-5 in db/triggers.sql []"]);
+  });
+});
+
+describe("routines no dialect parses: a node from the statement's head", () => {
+  const routinesIn = (file: string) => routines.filter((r) => r.includes(` @${file}:`));
+  const noEdges = (...names: string[]) => names.flatMap((n) => linksFrom(n));
+
+  test("MySQL: BEGIN ... END bodies, with DEFINER = user and a quoted, qualified name; the statement after them is read", () => {
+    expect(routinesIn("db/mysql.sql")).toEqual([
+      "function:function crate_total @db/mysql.sql:9-14 in db/mysql.sql []",
+      "function:procedure move_crate @db/mysql.sql:1-8 in db/mysql.sql []",
+      "function:procedure weigh @db/mysql.sql:15-15 in db/mysql.sql []",
+    ]);
+    expect(noEdges("move_crate", "crate_total", "weigh")).toEqual([]);
+    expect(linksFrom("db/mysql.sql")).toEqual([`db/mysql.sql writes_data ${TABLE}pallets`]);
+  });
+
+  test("PostgreSQL: OR REPLACE PROCEDURE, a procedure's PL/pgSQL string body, IF NOT EXISTS, TEMPORARY; named by the last part as written", () => {
+    expect(routinesIn("db/heads.sql")).toEqual([
+      "function:function shelf_total @db/heads.sql:7-7 in db/heads.sql []",
+      "function:procedure Refill @db/heads.sql:6-6 in db/heads.sql []",
+      "function:procedure scratch @db/heads.sql:8-8 in db/heads.sql []",
+      "function:procedure tidy @db/heads.sql:1-5 in db/heads.sql []",
+    ]);
+    // The head gives no table: not the body's, though IF NOT EXISTS's body would read shelves.
+    expect(noEdges("tidy", "Refill", "shelf_total", "scratch")).toEqual([]);
+    expect(linksFrom("db/heads.sql")).toEqual([`db/heads.sql writes_data ${TABLE}shelves`]);
+  });
+
+  test("Oracle with `/` lines: OR REPLACE EDITIONABLE, a declaration section, END name, RETURN type; the `/` is no statement", () => {
+    expect(routinesIn("db/oracle.sql")).toEqual([
+      "function:function crate_mass @db/oracle.sql:11-15 in db/oracle.sql []",
+      "function:procedure purge_old @db/oracle.sql:1-9 in db/oracle.sql []",
+    ]);
+    expect(noEdges("purge_old", "crate_mass")).toEqual([]);
+    expect(linksFrom("db/oracle.sql")).toEqual([`db/oracle.sql writes_data ${TABLE}pallets`]);
+  });
+
+  test("Oracle with no `/` line: the declaration section's `;` ends no statement, and the statement after is read", () => {
+    expect(routinesIn("db/plsql.sql")).toEqual([
+      "function:function crate_name @db/plsql.sql:6-6 in db/plsql.sql []",
+      "function:procedure count_crates @db/plsql.sql:1-5 in db/plsql.sql []",
+    ]);
+    expect(linksFrom("db/plsql.sql")).toEqual([`db/plsql.sql reads_data ${TABLE}shelves`]);
+  });
+
+  test("SQL Server: parameters without parentheses, a bracketed name, batches ended by GO with and without `;`", () => {
+    expect(routinesIn("db/batches.sql")).toEqual([
+      "function:procedure list_pallets @db/batches.sql:5-6 in db/batches.sql []",
+      "function:procedure move_out @db/batches.sql:1-3 in db/batches.sql []",
+    ]);
+    // The body's statements are not the file's: only the batch after them is.
+    expect(linksFrom("db/batches.sql")).toEqual([`db/batches.sql writes_data ${TABLE}crate_log`]);
+  });
+
+  test("a trigger's head gives a node the same way, with no table it fires on", () => {
+    expect(routinesIn("db/legacy.sql")).toEqual(["function:trigger crate_gone @db/legacy.sql:1-4 in db/legacy.sql []"]);
+    expect(linksFrom("crate_gone")).toEqual([]);
+  });
+
+  test("a routine in a string of code that no dialect parses gives nothing, with a name or a placeholder", () => {
+    expect(routinesIn("src/unparsed.ts")).toEqual([]);
+    expect(linksFrom("installTidy")).toEqual([]);
   });
 });
