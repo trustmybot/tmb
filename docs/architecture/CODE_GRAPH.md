@@ -210,7 +210,7 @@ Each language is a module of its own. Every module answers the same questions fo
 | Go | Yes | Yes |
 | Java | Yes | Yes |
 | Rust | Yes | Yes |
-| C, C++ | Yes, except a function that only a macro's expansion defines: name-based resolution expands no macro (Planned, trustmybot/tmb#431: clangd supplies these) | Yes |
+| C, C++ | Yes; a function that only a macro's expansion defines only under type-based resolution, from clangd's document symbols, since name-based resolution expands no macro ([Type-based resolution per language](#type-based-resolution-per-language)) | Yes |
 | bash | Yes, each named function as its name, held by its file wherever it is written, proven one to one against shfmt ([bash](../../src/engine/graph/languages/bash/README.md)) | No |
 | SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` as its name's last part, held by its file or by the function that holds its string; in an `.sql` file one the parser reads in no dialect is named from its head alone, with no table edge; proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
 | Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
@@ -802,6 +802,18 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
   - **Example.** A Rust repo on a machine with no rust-analyzer. The graph is built by name-based resolution, and the freshness line names the missing tool.
   - **Edge case 1.** C and C++ without the project's compile database. The tool guesses and gives wrong edges, so type-based resolution does not run. The database is found where clangd looks for it. A database that cannot be read, or that names a file not on disk, counts as none.
   - **Edge case 2.** The database names some files and not others, such as the files for another platform. The tool answers for the files it names and for the headers they include. A call in any other file is unresolved.
+- **C and C++: a function that only a macro's expansion defines is a node of type-based resolution** (trustmybot/tmb#431). The parser expands no macro, so clangd's document symbols supply these. clangd lists a macro call as a symbol named after the macro, holding what the expansion declares. The rule reads only kinds, tags, nesting and ranges, and names no macro.
+  - **Rule 1.** A function, method or constructor directly under a macro call, which clangd tags a definition, is a node. It takes clangd's name, qualified as clangd gives it with `.` between the parts, and clangd's lines.
+    - **Example.** A generator macro over three lines defines nine functions, such as `uv__signal_tree_s_RB_INSERT`. Each is a node over those three lines.
+  - **Rule 2.** A member of a class under the macro call is no node. The class is no node of the parser either, and its members are the expansion's boilerplate.
+    - **Example.** `TEST_F(DBTest, Empty) { … }` defines a class `DBTest_Empty_Test` on its head line, with constructors, operators and a declared `TestBody`. None is a node. Beside the class, `DBTest_Empty_Test::TestBody` is defined over the call and its body: it is the node `DBTest_Empty_Test.TestBody`.
+  - **Rule 3.** A symbol clangd tags only a declaration is no node: a macro of prototypes defines nothing.
+  - **Rule 4.** A parser node of the same name that starts on the function's first line is the function already. Nothing is added: the macro only wraps a written function.
+  - **Rule 5.** A parser node over exactly the function's lines under another name is the macro call read as a function named after the macro. It takes clangd's name, and no second node is made.
+    - **Example.** The parser reads `TEST_F(DBTest, Empty) { … }` as a function `TEST_F`. Under type-based resolution that node is `DBTest_Empty_Test.TestBody`, on the same lines.
+  - **Rule 6.** A clangd that tags no symbol adds no node: a declaration cannot be told from a definition. The layer's note says so. Apple's clangd 17 sends no tags; the pinned clangd does.
+  - **Edge case.** Name-based resolution is unchanged, and so is a file clangd does not open. A call to a macro-made function is not linked yet.
+  - **Known cost.** The constructors and operators a test macro defines are not nodes.
 - **Type-based resolution runs no code of the repo and downloads nothing.** It runs the language's tool and nothing the repo ships: no build script, macro program, annotation processor or build tool. What the tool cannot know without them is unresolved.
   - **Example.** A Go repo whose modules are not on disk. The calls inside the repo are resolved; a call into a missing module is unresolved.
 - **An answer given on an error is no answer.** When the tool reports an error at a call, such as an argument whose type is missing, the call is unresolved, even if the tool names a target.
@@ -1638,7 +1650,6 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
-| A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
 | tmb's build holds no language: the code graph is a launcher, and each language's module is downloaded for the languages a repo holds ([The launcher and language modules](#the-launcher-and-language-modules)) | A local issue, not on GitHub yet |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
