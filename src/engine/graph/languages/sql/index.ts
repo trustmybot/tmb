@@ -4,8 +4,9 @@
 // name the code does not state resolves to the store alone. Code that runs in the store (a trigger,
 // a function, a procedure) is a function node where it is written. A statement of an .sql file the
 // parser cannot read gives no edge and is counted; when its head creates such code, the node is
-// made from the head alone, with no edge.
-import { type Collector, type LanguageModule, NODE_LABELS } from '../contract.ts';
+// made from the head alone, with no edge. The write of a statement that creates its table is marked
+// on the edge (CREATING_WRITE), so the graph says where a table is defined.
+import { type Collector, CREATING_WRITE, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
 import { readSql, type SqlRef, type SqlRoutine, type SqlStatement } from './parser.ts';
 
@@ -48,10 +49,12 @@ export function startsLikeStatement(text: string): boolean {
   return first !== undefined && STATEMENT_STARTS.has(first.toUpperCase());
 }
 
+/** A ref's edge; a creating write stores CREATING_WRITE as the edge's hint. */
 function addEdge(out: Collector, src: number, ref: SqlRef, line: number): void {
   const kind = ref.op === 'read' ? 'reads_data' : 'writes_data';
-  if (ref.at.to === 'table') out.dataLink(src, kind, SQL_DATA.table, ref.at.name, line);
-  else out.dataLink(src, kind, SQL_DATA.store, '', line);
+  const hint = ref.op === 'write' && ref.creates === true ? CREATING_WRITE : null;
+  if (ref.at.to === 'table') out.dataLink(src, kind, SQL_DATA.table, ref.at.name, line, hint);
+  else out.dataLink(src, kind, SQL_DATA.store, '', line, hint);
 }
 
 /**

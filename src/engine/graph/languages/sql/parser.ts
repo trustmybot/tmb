@@ -8,7 +8,12 @@ import wasmFile from "./sql-tables.wasm" with { type: "file" };
 /** Where a statement reads or writes: a table by name, or the store alone. */
 export type SqlPlace = { to: "table"; name: string } | { to: "store" };
 
-export type SqlRef = { op: "read" | "write"; at: SqlPlace };
+/**
+ * One table a statement reads or writes. `creates` is on a write whose statement creates the table it
+ * names (`CREATE TABLE`, `CREATE VIEW`, `CREATE MATERIALIZED VIEW`, `CREATE VIRTUAL TABLE`), as the
+ * parsed statement says.
+ */
+export type SqlRef = { op: "read" | "write"; creates?: true; at: SqlPlace };
 
 /**
  * Code that runs in the store, as a statement creates it: a trigger, a function or a procedure, by

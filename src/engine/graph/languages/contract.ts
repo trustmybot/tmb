@@ -106,9 +106,16 @@ export interface FunctionParams {
   returns: string | null;
 }
 
+/**
+ * The hint of a 'writes_data' edge whose statement creates the data source it writes, such as SQL's
+ * `CREATE TABLE` or `CREATE VIEW`: the write that defines the table, apart from those that change it.
+ */
+export const CREATING_WRITE = 'creates';
+
 // src indexes Extraction.symbols. hint is the import specifier of an
 // 'imports' edge, or the receiver of a member call: its class when the file
-// types it (`C` for `obj: C` in obj.fn()), else its text (`obj`).
+// types it (`C` for `obj: C` in obj.fn()), else its text (`obj`); on a
+// 'writes_data' edge, CREATING_WRITE when the write creates its data source.
 export interface ExtractedEdge {
   src: number;
   kind: EdgeType;
@@ -230,9 +237,10 @@ export class Collector {
     return this.symbols.length - 1;
   }
 
-  // An edge to a data source of this kind and name ('' when the code does not state it).
-  dataLink(src: number, kind: EdgeType, data: string, name: string, line: number): void {
-    this.edges.push({ src, kind, dst_name: name, line, hint: null, data });
+  // An edge to a data source of this kind and name ('' when the code does not state it). `hint` is
+  // the edge's detail: CREATING_WRITE on a write whose statement creates the data source.
+  dataLink(src: number, kind: EdgeType, data: string, name: string, line: number, hint: string | null = null): void {
+    this.edges.push({ src, kind, dst_name: name, line, hint, data });
   }
 
   // `at` is where a use that is no call writes its name; a call's place is in `call`.

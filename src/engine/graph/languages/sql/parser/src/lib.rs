@@ -8,6 +8,10 @@
 //! - Each statement is parsed by the general dialect, then by every other dialect the crate has.
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.
+//! - A write is a creating one (`"creates":true`) when the parsed statement's created object is the
+//!   relation it names: `CREATE TABLE` (with `AS SELECT` too), `CREATE VIEW`, `CREATE MATERIALIZED
+//!   VIEW`, `CREATE VIRTUAL TABLE`. The tables its query reads stay reads. The mark is part of what
+//!   the dialects must agree on.
 //! - Code that runs in the store (a trigger, a function, a procedure) is returned apart, with the
 //!   tables its body reads and writes. A body given as a string is read as a text of its own, by
 //!   the same rule; it counts only when every statement in it is read.
@@ -43,6 +47,9 @@ enum To {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Ref {
     write: bool,
+    /// A write whose statement creates the relation it names (`CREATE TABLE`, `CREATE VIEW`, ...),
+    /// as the parsed statement says: the write that defines the table.
+    creates: bool,
     to: To,
 }
 
@@ -144,7 +151,7 @@ impl Visitor for Reads<'_, '_> {
                 }
             }
             if let Some(to) = self.names.last(name) {
-                self.out.insert(Ref { write: false, to });
+                self.out.insert(Ref { write: false, creates: false, to });
             }
         }
         ControlFlow::Continue(())
@@ -227,9 +234,11 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
                 skip.push(&merge.table);
             }
         }
-        Statement::CreateTable(create) => write(&mut tables, names.last(&create.name)),
-        Statement::CreateView(create) => write(&mut tables, names.last(&create.name)),
-        Statement::CreateVirtualTable { name, .. } => write(&mut tables, names.last(name)),
+        // A statement whose created object is the relation it names: its write is a creating one. A
+        // CREATE ... AS SELECT's query is read below, as any statement's.
+        Statement::CreateTable(create) => create_write(&mut tables, names.last(&create.name)),
+        Statement::CreateView(create) => create_write(&mut tables, names.last(&create.name)),
+        Statement::CreateVirtualTable { name, .. } => create_write(&mut tables, names.last(name)),
         Statement::CreateIndex(index) => write(&mut tables, names.last(&index.table_name)),
         Statement::AlterTable(alter) => write(&mut tables, names.last(&alter.name)),
         Statement::AlterView(alter) => write(&mut tables, names.last(&alter.name)),
@@ -258,7 +267,7 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
         Statement::Copy { source, to, .. } => {
             if let CopySource::Table { table_name, .. } = source {
                 if let Some(t) = names.last(table_name) {
-                    tables.refs.insert(Ref { write: !*to, to: t });
+                    tables.refs.insert(Ref { write: !*to, creates: false, to: t });
                 }
             }
         }
@@ -266,7 +275,7 @@ fn tables_of(statement: &Statement, names: &Names) -> Option<Tables> {
             CopyIntoSnowflakeKind::Table => write(&mut tables, names.last(into)),
             CopyIntoSnowflakeKind::Location => {
                 if let Some(t) = from_obj.as_ref().and_then(|n| names.last(n)) {
-                    tables.refs.insert(Ref { write: false, to: t });
+                    tables.refs.insert(Ref { write: false, creates: false, to: t });
                 }
             }
         },
@@ -358,7 +367,14 @@ fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
 
 fn write(tables: &mut Tables, to: Option<To>) {
     if let Some(to) = to {
-        tables.refs.insert(Ref { write: true, to });
+        tables.refs.insert(Ref { write: true, creates: false, to });
+    }
+}
+
+/// A write that creates the relation `to` names.
+fn create_write(tables: &mut Tables, to: Option<To>) {
+    if let Some(to) = to {
+        tables.refs.insert(Ref { write: true, creates: true, to });
     }
 }
 
@@ -696,7 +712,11 @@ fn json_refs(out: &mut String, refs: &BTreeSet<Ref>) {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(if r.write { "{\"op\":\"write\",\"at\":" } else { "{\"op\":\"read\",\"at\":" });
+        out.push_str(if r.write { "{\"op\":\"write\"," } else { "{\"op\":\"read\"," });
+        if r.creates {
+            out.push_str("\"creates\":true,");
+        }
+        out.push_str("\"at\":");
         json_to(out, &r.to);
         out.push('}');
     }
