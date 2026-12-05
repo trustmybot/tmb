@@ -215,6 +215,8 @@ Each language is a module of its own. Every module answers the same questions fo
 | SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` as its name's last part, held by its file or by the function that holds its string; in an `.sql` file one the parser reads in no dialect is named from its head alone, with no table edge; proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
 | Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
 
+**Planned: tmb's build holds no language.** Today every module in this table is built into the compiled tmb. The plan is that the code graph in tmb's build is a launcher, and each module ships as a language extension that tmb fetches for the languages a repo holds ([The launcher and language extensions](#the-launcher-and-language-extensions)).
+
 ## Edges on proof
 
 An edge is made on proof, and what is not proven is said so. The two errors do not cost the same. A wrong edge is checked when the agent reads the code it points to. A missed edge is rarely checked again, because the agent does not know it is missing. So a call the graph cannot resolve is reported as unresolved, never dropped in silence. Finding every real edge is the aim, not a promise: no static analysis finds every call a dynamic language makes ([References](#references)). Static analysis names the two kinds must and may; code-navigation tools show the same split as precise and search-based results ([References](#references)).
@@ -345,6 +347,8 @@ tmb builds two ways to resolve names, side by side, and the benchmark compares t
 ### Where a language's tool comes from
 
 The tmb program carries no language tool. The TypeScript compiler and pyright are installed like the others, so a developer who writes neither language carries neither tool.
+
+The same is planned for the rest of a language, its grammar and its rules: [The launcher and language extensions](#the-launcher-and-language-extensions).
 
 **A tool is found or installed once per machine, and only for a language a repo uses.** tmb is installed once per machine, and so is each tool. Installing tmb installs no tool.
 
@@ -937,6 +941,69 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **The snapshot records** the user's `go` and the helper: its source and the `go` that built it, also when the build failed. `tmb tools` lists the helper with Go.
   - **Edge case 7.** The user sets Go to build for another operating system. The helper is still built for this machine.
   - **Edge case 8.** The helper cannot check a package at all, such as a repo or one of its dependencies that needs a newer Go than the user's. That is an error and name-based resolution is used; it is never taken as "no call is known". The helper tells these cases by Go's own signals, never by the text of a message. An ordinary type error in a file is not this case: its calls are unresolved, and counted.
+
+### The launcher and language extensions
+
+Planned (a local issue, not on GitHub yet). Until it is built, every language module is part of the compiled tmb, and the rest of this page describes that build: where it says tmb carries a grammar, a parser, a helper or an adapter, the language's extension will carry it.
+
+**The code graph in tmb's build is a launcher: it holds no language.** A language extension holds everything that reads one language, and tmb fetches it for the languages Linguist finds in the repo. A developer who writes only Python fetches only what reads Python.
+
+A language extension is not what a project adds to its team, which the flows also call an extension ([4_EXTENDING.md](../flows/4_EXTENDING.md)). It comes from tmb's own release, and a project cannot write one.
+
+```mermaid
+flowchart LR
+    X["An index starts"] --> L["Linguist names each file's language"]
+    L --> H{"The language's extension on the machine, at tmb's version?"}
+    H -->|"yes"| R["Read the language"]
+    H -->|"no"| F{"Fetch allowed, and a network?"}
+    F -->|"yes"| V{"Checksum matches?"}
+    V -->|"yes"| R
+    V -->|"no"| U["The language's files stay unread, and the answer says why"]
+    F -->|"no"| U
+```
+
+- **What the launcher keeps.** Linguist's data, the tree-sitter runtime, the graph's storage and schema, the lookups, areas and concepts, the loader, and the questions every language module answers ([Languages](#languages)).
+  - **Why Linguist's data stays.** It is how the launcher knows a repo's languages before it holds any of them ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
+- **What one extension holds.** The language's grammar, its rules for nodes and edges, its generated tables, the source of its helper or adapter, and the pin and checksum of its type-based tool.
+  - **Example.** Go's extension holds the Go grammar, Go's rules and the source of Go's helper. The helper is still built with the user's `go`.
+  - **Edge case 1.** The tool itself is not in the extension. The TypeScript compiler, pyright, rust-analyzer and clangd are found or installed as [Where a language's tool comes from](#where-a-languages-tool-comes-from) says.
+  - **Edge case 2.** SQL has no type-based tool. Its extension holds its parser.
+- **One extension per language family**, the modules of [Languages](#languages):
+
+  | Extension | Reads | Also needs |
+  |---|---|---|
+  | TypeScript | TypeScript, TSX, JavaScript | SQL, for SQL in strings; settings, for the names of settings keys |
+  | Python | Python | SQL, for SQL in strings |
+  | Go | Go | Nothing |
+  | Java | Java | Nothing |
+  | Rust | Rust | Nothing |
+  | C family | C, C++ | Nothing |
+  | bash | bash | SQL, for SQL in strings |
+  | Perl | Perl | Nothing |
+  | SQL | SQL and its dialects | Nothing |
+  | Settings | JSON, TOML, YAML, `.env` | bash, whose grammar reads `.env` |
+
+  - **An extension is fetched with what it needs.** A repo with only Python fetches Python's extension and SQL's, and nothing else.
+  - **Edge case.** A repo with Python and one `.env` file fetches Python, SQL, settings and bash. It never fetches TypeScript.
+- **Published with tmb, at tmb's version.** Each release of tmb publishes its extensions beside the program. An extension is one archive for every operating system, and it is used only by the version of tmb it was published with.
+  - **Example.** tmb is updated. The next index fetches the new version's extensions for the repo's languages; the old ones are no longer used.
+- **Checked against a checksum the program carries.** tmb's build holds the SHA-256 of each of its extensions. A failed check installs nothing and leaves nothing behind, as for a tool.
+- **Stored once per machine**, in the tools folder of tmb's state folder, which each release channel keeps for itself. Every project on the machine uses the same copy.
+- **Fetched at an index, for the languages in the repo, and never by a lookup.** An index names each file's language first, then fetches the extensions it misses. It asks nothing: indexing the repo is the ask.
+  - **Example.** `tmb init` on a Go repo fetches Go's extension, then reads the repo.
+  - **Edge case 1.** A lookup needs an extension the machine no longer has. It answers from the stored graph and downloads nothing; the answer's freshness names the command that fetches it.
+  - **Edge case 2.** The machine turns installs off, or has no network. The language's files are kept as files and not read, as a language with no module is, and the answer says which extension is missing and why. The other languages are read.
+  - **Edge case 3.** A language tmb has no extension for is unread, as today.
+  - **`tmb tools install` fetches them too**, with the tools, and `tmb tools` lists each language's extension with its version, or that it is missing.
+- **What changes in the rules above.** "tmb installs nothing while it builds a graph" becomes: an index fetches the extensions of the repo's languages, which are parts of tmb itself; it still installs no dependency of the project and no tool unasked. "A read of the graph downloads nothing" stands.
+- **Tests and the benchmark load each module from source.** A check fails when tmb's build holds a language's grammar, rules or parser.
+- **The gain is the separation, not the size.** All the languages together are about an eighth of tmb's download today.
+
+Not settled yet:
+
+- The dev channel replaces its release at each push, so an older dev build would find no extension published for it.
+- How a machine that may not download gets an extension.
+- Loading an extension from disk is proven on macOS only.
 
 ### Data sources: cases
 
@@ -1566,6 +1633,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
 | A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
+| tmb's build holds no language: the code graph is a launcher, and each language is an extension fetched for the languages a repo holds ([The launcher and language extensions](#the-launcher-and-language-extensions)) | A local issue, not on GitHub yet |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |
