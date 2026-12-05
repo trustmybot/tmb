@@ -121,6 +121,31 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A procedure with no BEGIN/END body in a string separated by GO lines, a constant in its body.
+  "src/separated.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const V = '7';",
+    "export function u() {",
+    "  return db.exec(`CREATE PROCEDURE p AS",
+    "  INSERT INTO bb VALUES(${V});",
+    "  DELETE FROM cc;",
+    "GO",
+    "SELECT * FROM dd",
+    "GO",
+    "`);",
+    "}",
+    "",
+  ].join("\n"),
+  // A constant that ends the statement and starts one it breaks, which still names a table after the hole.
+  "src/united.ts": [
+    "declare const db: { query(s: string): unknown };",
+    "const X = '1; DELETE FROM qq';",
+    "const ORDER = 'name DESC LIMIT';",
+    "export function united() {",
+    "  return db.query(`SELECT * FROM aa WHERE id = ${X} UNION SELECT * FROM cc ORDER BY ${ORDER}`);",
+    "}",
+    "",
+  ].join("\n"),
   // A constant at the length cap is its value; one character more and it stays a hole.
   "src/capped.ts": [
     `const UNDER = \`${capped("under_t", CONSTANT_LENGTH_MAX)}\`;`,
@@ -168,8 +193,64 @@ const FILES: Record<string, string> = {
   ].join("\n"),
 };
 
-/** The edges to a data source of a repo of `files`, as `src kind name hint` and as `src kind name line`. */
-async function dataEdgesOf(files: Record<string, string>): Promise<{ edges: string[]; lines: string[] }> {
+/** More strings for the guarantee over a list: each a case an earlier change lost an edge on. */
+const MORE_FILES: Record<string, string> = {
+  // A constant of several lines of statements, then statements written after it.
+  "src/lines-then-statements.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const SETUP = `DELETE FROM m1;",
+    "DELETE FROM m2;`;",
+    "export function linesThenStatements() {",
+    "  return db.exec(`${SETUP}",
+    "SELECT * FROM m3;",
+    "INSERT INTO m4 VALUES (1);`);",
+    "}",
+    "",
+  ].join("\n"),
+  // A BEGIN/END procedure in a string separated by GO lines, a constant in its body.
+  "src/begin-go.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const W = '8';",
+    "export function beginGo() {",
+    "  return db.exec(`CREATE PROCEDURE bp AS",
+    "BEGIN",
+    "  INSERT INTO b1 VALUES(${W});",
+    "  DELETE FROM b2;",
+    "END",
+    "GO",
+    "SELECT * FROM b3",
+    "GO",
+    "`);",
+    "}",
+    "",
+  ].join("\n"),
+  // An Oracle trigger ended by a `/` line, a constant in its body.
+  "src/oracle-trigger.ts": [
+    "declare const db: { exec(s: string): unknown };",
+    "const STATUS = \"'done'\";",
+    "export function oracleTrigger() {",
+    "  return db.exec(`CREATE OR REPLACE TRIGGER audit_t",
+    "AFTER INSERT ON o1",
+    "FOR EACH ROW",
+    "BEGIN",
+    "  INSERT INTO o2 VALUES (${STATUS});",
+    "  DELETE FROM o3;",
+    "END;",
+    "/",
+    "SELECT * FROM o4",
+    "/",
+    "`);",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+/** `files` with each `const` turned into a `let`, so no interpolation is a constant's value. */
+const withoutConstants = (files: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(files).map(([file, text]) => [file, text.replace(/\bconst\b/g, "let")]));
+
+/** The edges to a data source of a repo of `files`, as `src kind name hint` and as `src kind name line`, and those to a named table as `path src kind name`. */
+async function dataEdgesOf(files: Record<string, string>): Promise<{ edges: string[]; lines: string[]; named: string[] }> {
   const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-sql-constants-")));
   try {
     gitRepo(repo, files);
@@ -178,14 +259,15 @@ async function dataEdgesOf(files: Record<string, string>): Promise<{ edges: stri
       await buildLayer(db, repo, resolveCommit(repo, "HEAD")!, BASE_LAYER, { force: true });
       const rows = db
         .query(
-          `SELECT s.qualified_name AS src, e.kind AS kind, d.qualified_name AS name, e.hint AS hint, e.line AS line
+          `SELECT s.path AS path, s.qualified_name AS src, e.kind AS kind, d.qualified_name AS name, e.hint AS hint, e.line AS line
              FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
             WHERE e.layer = ? AND d.kind = 'data_source'`,
         )
-        .all(BASE_LAYER) as { src: string; kind: string; name: string; hint: string | null; line: number }[];
+        .all(BASE_LAYER) as { path: string; src: string; kind: string; name: string; hint: string | null; line: number }[];
       return {
         edges: rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.hint ?? "-"}`).sort(),
         lines: rows.map((r) => `${r.src} ${r.kind} ${r.name} ${r.line}`).sort(),
+        named: [...new Set(rows.filter((r) => r.name !== "").map((r) => `${r.path} ${r.src} ${r.kind} ${r.name}`))].sort(),
       };
     } finally {
       db.close();
@@ -232,6 +314,16 @@ describe("an interpolated same-file constant of a string is read as its value", 
 
   test("a constant that holds the start of another statement belongs to the statement its hole is written in", () => {
     expect(edgesFrom("crossed")).toEqual(["crossed reads_data aa -", "crossed reads_data bb -", "crossed reads_data cc -"]);
+  });
+
+  test("a statement filled in is read the way the string as written reads it: GO lines end a procedure's body, its `;` do not", () => {
+    expect(edgesFrom("p")).toEqual(["p writes_data bb -", "p writes_data cc -"]);
+    expect(edgesFrom("u")).toEqual(["u reads_data dd -"]);
+  });
+
+  test("a statement keeps every table its reading with holes named that its filled-in reading lacks", () => {
+    expect(edgesFrom("united")).toContain("united reads_data aa -");
+    expect(edgesFrom("united")).toContain("united reads_data cc -");
   });
 
   test("a constant built from another ten times over, seven levels deep, is read in time and stays a hole past the length cap", async () => {
@@ -295,6 +387,26 @@ describe("every other interpolation stays a hole, as before", () => {
     expect(edgesFrom("SHADOWED")).toEqual([`SHADOWED writes_data outer_t ${C}`]);
     expect(edgesFrom("TWICE")).toEqual([`TWICE writes_data twice_t ${C}`]);
     expect(dataEdges.filter((e) => /after_/.test(e))).toEqual([]);
+  });
+});
+
+describe("a string with constants loses no edge it gave with holes", () => {
+  const LISTED = { ...FILES, ...MORE_FILES };
+  /** Per file, the edges to a named table with constants and with each `const` a `let`. */
+  let withConstants: string[];
+  let withHoles: string[];
+
+  beforeAll(async () => {
+    [{ named: withConstants }, { named: withHoles }] = await Promise.all([dataEdgesOf(LISTED), dataEdgesOf(withoutConstants(LISTED))]);
+  });
+
+  test.each(Object.keys(LISTED))("%s: every edge to a named table it gives with holes it gives with its constants, same source, kind and table", (file) => {
+    const ofFile = (edges: string[]) => edges.filter((e) => e.startsWith(`${file} `));
+    expect(ofFile(withHoles).filter((e) => !withConstants.includes(e))).toEqual([]);
+  });
+
+  test("the list holds at least ten strings that give an edge with holes", () => {
+    expect(new Set(withHoles.map((e) => e.split(" ")[0])).size).toBeGreaterThanOrEqual(10);
   });
 });
 
