@@ -1361,8 +1361,17 @@ export function extractTs(file: SourceFile, out: Collector): void {
       if (tag?.type === 'identifier' && /^[A-Z]/.test(tag.text)) reference(scope, 'instantiates', tag.text, tag);
     } else if ((t === 'string' || t === 'template_string' || isPlus(node)) && !isPlus(node.parent)) {
       // SQL in a string, read whole across the `+` that joins it.
+      // A constant's value that leaves the statement unreadable gives way to the string read with
+      // holes, so a string never loses the edges it gave before its constants were read.
       const text = stringValue(node, constantOf);
-      if (text !== null) sqlInCode(text, scope, node.startPosition.row + 1, node.endPosition.row + 1, out);
+      const first = node.startPosition.row + 1;
+      const last = node.endPosition.row + 1;
+      if (text !== null) {
+        const made = out.edges.length + out.symbols.length;
+        sqlInCode(text, scope, first, last, out);
+        const holed = out.edges.length + out.symbols.length === made ? stringValue(node) : null;
+        if (holed !== null && holed !== text) sqlInCode(holed, scope, first, last, out);
+      }
     }
     if (FUNCTION_NODES.has(t)) around.set(node.id, { scope, cls, container, owner });
     // A decorator runs when the thing it decorates is defined, so its call belongs to what

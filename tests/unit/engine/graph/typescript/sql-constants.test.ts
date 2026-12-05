@@ -58,6 +58,15 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
+  // A constant whose value leaves the statement unreadable beside a hole: the string's edges as before.
+  "src/listed.ts": [
+    "declare const db: { query(s: string): unknown };",
+    'const CRATES_FROM = "crates LEFT JOIN pallets ON pallets.id = crates.pallet_id";',
+    "export function listCrates(where: string) {",
+    "  return db.query(`SELECT crates.id FROM ${CRATES_FROM} ${where} ORDER BY crates.id`);",
+    "}",
+    "",
+  ].join("\n"),
   // Two constants that name each other: the cycle stops, and each stays what it reads alone.
   "src/cycle.ts": ["const LOOP_A = `${LOOP_B}\nCREATE TABLE IF NOT EXISTS loop_a (id INTEGER);`;", "const LOOP_B = `${LOOP_A}`;", ""].join("\n"),
   "src/shared.ts": 'export const SHARED = "CREATE TABLE IF NOT EXISTS shared_t (id INTEGER);";\n',
@@ -150,6 +159,10 @@ describe("an interpolated same-file constant of a string is read as its value", 
 
   test("an operand of a `+` join that is a constant, itself a join, is its value", () => {
     expect(edgesFrom("pickCrates")).toEqual(["pickCrates reads_data crates -"]);
+  });
+
+  test("a value that leaves the statement unreadable keeps the edges the string gave with the hole", () => {
+    expect(edgesFrom("listCrates")).toEqual(["listCrates reads_data  -"]);
   });
 
   test("two constants that name each other stop at the cycle and give no table", () => {
