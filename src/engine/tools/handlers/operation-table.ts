@@ -396,7 +396,7 @@ const DEFINITIONS = {
   code_graph_scope: {
     permission: "code_graph.read",
     description:
-      "Draft a task's scope from an objective and anchors: files and why, their tests, concepts anchored there, and a file list for task_start. Without task_id or feature, it reads the one open feature branch. Use it instead of reading files.",
+      "Draft a task's scope from an objective and anchors: files and why, their tests, concepts anchored there, and a file list for task_start. It widens what it finds by callers, importers and tests, and follows table reads and writes to the file that defines the table, giving defines:<table> as the why. Without task_id or feature, it reads the one open feature branch. Use it instead of reading files.",
     inputSchema: graph.graphScopeSchema,
     run: graph.graphScope,
     annotations: { readOnlyHint: true, openWorldHint: false },

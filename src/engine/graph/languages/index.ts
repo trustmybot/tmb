@@ -4,6 +4,7 @@ export {
   type Bound,
   type CallMark,
   Collector,
+  CREATING_WRITE,
   type EdgeType,
   type ExtractedEdge,
   type ExtractedExport,
