@@ -1,11 +1,11 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages"), and whenever you learn a flow or a rule that spans files. Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes the code graph's areas, the named parts of the project such as login or billing, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") or to tell its databases apart ("the shop and audit schemas are two databases"), and whenever you learn a flow or a rule that spans files. Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
 
-# The code graph's areas and concepts
+# The code graph's areas, databases and concepts
 
 An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
 
@@ -19,7 +19,7 @@ Name the project's main parts from the map and what their READMEs say they are, 
 
 ### Step 2: Write them
 Call MCP tool: `code_graph_area_set`
-Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area
+Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area. When one file holds two parts, placements (each a function's or class's path and qualified name, as `code_graph_find` prints them) puts a symbol in an area by name.
 Wait for: every file and symbol card names its areas.
 
 ### Step 3: Keep them current
@@ -30,7 +30,25 @@ Wait for: the areas, the files in no area, and each area marked broken or for re
 - An area marked broken or for review: fix its patterns (Step 2).
 - An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
-### Step 4: Record a concept
+### Step 4: Name the databases
+A database is named by where the statements creating its tables are written, and each named database gets its own entity-relationship diagram. Until one is named, one diagram holds every table.
+Call MCP tool: `code_graph_database_list`
+Parameters: none
+Wait for: the named databases with their table counts, and how many tables are in no named database.
+Decide from the map and the folders' READMEs whether those tables are one database or several:
+- No SQL tables, or one database: name nothing. One diagram of every table is already right.
+- Several, each with its own folder of creating statements, such as one folder of migrations per service: name each.
+- Stop there. A table the code only uses, with no creating statement in the repo, stays in no named database: the repo does not say where it lives.
+
+Call MCP tool: `code_graph_database_set`
+Parameters: name, purpose (one line), include (the path patterns of the files that hold its creating statements), exclude where needed; one call per database
+Wait for: the database as written.
+Call MCP tool: `code_graph_database_list`
+Parameters: none
+Wait for: no database marked as holding no creating statement; one so marked has wrong patterns, so write it again.
+A database that is gone from the project: Call MCP tool: `code_graph_database_remove`, Parameters: name.
+
+### Step 5: Record a concept
 When you learn a flow or a rule that spans files, look for one by that name first.
 Call MCP tool: `code_graph_concept_list`
 Parameters: name
@@ -59,11 +77,20 @@ User says: "why does a refund send two emails?"
 Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` finds none named "refund" → `code_graph_concept_set` anchored to the three handlers in that order.
 Result: a later session finds the refund flow without reading the files.
 
+Example 3: two databases in one repo
+User says: "the shop and audit schemas are two databases"
+Actions: `code_graph_database_list` shows 14 tables in no named database → the map shows `db/shop/migrations` and `db/audit/migrations` → `code_graph_database_set` for shop and for audit → `code_graph_database_list` shows 11 and 3 tables and none left over.
+Result: `code_graph_database_diagram` answers each database's own diagram.
+
 ## Troubleshooting
 
 Error: `these patterns match no file of the base branch: <patterns>`
 Cause: `code_graph_area_set` got a pattern that matches no file.
 Solution: correct it from `code_graph_map` and write it again.
+
+Error: `the databases <one> and <other> would both hold <file>`
+Cause: `code_graph_database_set` got patterns that match a file another database already holds; a statement belongs to one database.
+Solution: narrow the include patterns, or leave the file out of one of them with exclude, and write it again.
 
 Error: a new folder shows in no area
 Cause: nobody wrote it yet.
