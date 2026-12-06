@@ -190,8 +190,13 @@ describe("the API reads the code graph", () => {
     expect(found.hits.map((h: any) => h.qualifiedName)).toEqual(["toggleTheme"]);
   });
 
+  test("a project with no SQL table: no database named, no table in none, and an empty diagram", async () => {
+    expect(await api("graph/databases")).toMatchObject({ databases: [], tablesInNoDatabase: 0, baseBranch: "main" });
+    expect(await api("graph/database")).toMatchObject({ database: null, diagram: { tables: [], links: [] }, mermaid: "erDiagram\n" });
+  });
+
   test("answers 404 to a path or function the graph does not hold", async () => {
-    for (const route of ["graph/tree?path=nope", "graph/file?path=nope.ts", "graph/function/999999", "graph/function/abc"]) {
+    for (const route of ["graph/tree?path=nope", "graph/file?path=nope.ts", "graph/function/999999", "graph/function/abc", "graph/database?name=nope"]) {
       const res = await realFetch(new URL(`api/${route}`, base));
       expect(res.status).toBe(404);
     }

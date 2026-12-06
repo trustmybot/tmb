@@ -1,5 +1,5 @@
-// The code graph's own database file, beside the record. Everything in it but the concepts and
-// the areas is derived from git and can be rebuilt; those are written by agents and kept.
+// The code graph's own database file, beside the record. Everything in it but the concepts, the
+// areas and the named databases is derived from git and can be rebuilt; those are written by agents and kept.
 //
 // The graph is held in layers: `base` is the base branch's commit, and `task:<id>` is an
 // open task's commit laid on top, so a worker sees its change and its base together.
@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 20;
+export const GRAPH_SCHEMA_VERSION = 22;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -75,6 +75,49 @@ CREATE TABLE IF NOT EXISTS may_edges (
 );
 CREATE INDEX IF NOT EXISTS may_edges_src ON may_edges(src_id);
 CREATE INDEX IF NOT EXISTS may_edges_dst ON may_edges(dst_id);
+`;
+
+/**
+ * The tables of what statements state about a table's shape (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), apart from nodes and edges, so no lookup of the code graph counts
+ * them: a column is no symbol and a foreign key is no edge. `table_shapes` holds one row per statement
+ * that states a shape, at its file and line: `op` 'create' for a creating statement with a column
+ * list, 'alter' for one that alters a table, `reshapes` 1 on an alteration that also drops, renames or
+ * retypes. `shape_columns` holds its columns in order, and `shape_foreign_keys` its foreign keys, each
+ * list of columns as a JSON array of names. Each row names its layer, so a layer is dropped whole.
+ */
+const SHAPE_TABLES = `
+CREATE TABLE IF NOT EXISTS table_shapes (
+  id         INTEGER PRIMARY KEY,
+  layer      TEXT NOT NULL,
+  path       TEXT NOT NULL,
+  line       INTEGER NOT NULL,
+  op         TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  reshapes   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS table_shapes_table ON table_shapes(layer, table_name);
+CREATE TABLE IF NOT EXISTS shape_columns (
+  shape_id    INTEGER NOT NULL,
+  layer       TEXT NOT NULL,
+  ordinal     INTEGER NOT NULL,
+  name        TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  not_null    INTEGER NOT NULL,
+  primary_key INTEGER NOT NULL,
+  PRIMARY KEY (shape_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS shape_columns_layer ON shape_columns(layer);
+CREATE TABLE IF NOT EXISTS shape_foreign_keys (
+  shape_id       INTEGER NOT NULL,
+  layer          TEXT NOT NULL,
+  ordinal        INTEGER NOT NULL,
+  columns        TEXT NOT NULL,
+  referred_table TEXT NOT NULL,
+  referred       TEXT NOT NULL,
+  PRIMARY KEY (shape_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS shape_foreign_keys_layer ON shape_foreign_keys(layer);
 `;
 
 /** The rules that make may edges, as the language tools name them (MayEdgeRule in languages/contract.ts). */
@@ -153,6 +196,7 @@ CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_id);
 CREATE INDEX IF NOT EXISTS symbols_named ON symbols(named_id);
 ${EDGES_TABLE}
 ${MAY_EDGES_TABLE}
+${SHAPE_TABLES}
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(symbol_id UNINDEXED, layer UNINDEXED, terms, doc);
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
 CREATE VIRTUAL TABLE IF NOT EXISTS dirs_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
@@ -212,6 +256,17 @@ CREATE TABLE IF NOT EXISTS area_placements (
   qualified_name TEXT NOT NULL,
   present        INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (area_id, ordinal)
+);
+CREATE TABLE IF NOT EXISTS databases (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  purpose    TEXT NOT NULL,
+  include    TEXT NOT NULL,
+  exclude    TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS misses (
   id     INTEGER PRIMARY KEY,
@@ -421,6 +476,21 @@ const SCHEMA_17_TO_18 = ["UPDATE layers SET extractor = 0"];
  */
 const SCHEMA_18_TO_19 = ["UPDATE layers SET extractor = 0"];
 
+/**
+ * Schema 21 stores what statements state about a table's shape, in tables of their own,
+ * `table_shapes`, `shape_columns` and `shape_foreign_keys` (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), which the schema makes. A layer built before it holds none, so every
+ * layer is marked as built by an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_20_TO_21 = ["UPDATE layers SET extractor = 0"];
+
+/*
+ * Schema 22 lets the planner name a project's SQL databases and say by path patterns where each one's
+ * creating statements are written, in a table of their own, `databases` (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), which the schema makes. A graph written before it names none, and no
+ * layer needs a rebuild, so no statement runs.
+ */
+
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
  * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
@@ -488,6 +558,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 17 && !hasLanguage) for (const statement of SCHEMA_17_TO_18_COLUMNS) db.run(statement);
         if (version >= 1 && version <= 17) for (const statement of SCHEMA_17_TO_18) db.run(statement);
         if (version >= 1 && version <= 18) for (const statement of SCHEMA_18_TO_19) db.run(statement);
+        if (version >= 1 && version <= 20) for (const statement of SCHEMA_20_TO_21) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
@@ -513,6 +584,9 @@ export function ensureTestsArea(db: Database): void {
 export function dropLayer(db: Database, layer: string): void {
   db.run("DELETE FROM edges WHERE layer = ?", [layer]);
   db.run("DELETE FROM may_edges WHERE layer = ?", [layer]);
+  db.run("DELETE FROM table_shapes WHERE layer = ?", [layer]);
+  db.run("DELETE FROM shape_columns WHERE layer = ?", [layer]);
+  db.run("DELETE FROM shape_foreign_keys WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols_fts WHERE layer = ?", [layer]);
   db.run("DELETE FROM files WHERE layer = ?", [layer]);

@@ -76,6 +76,10 @@ export class DashboardRoutes {
       "/api/graph/file": this.graph.route((graph, req) => graph.file(param(req, "path") ?? "")),
       "/api/graph/function/:id": this.graph.route((graph, req) => (/^\d+$/.test(req.params.id!) ? graph.functionView(Number(req.params.id)) : null)),
       "/api/graph/search": this.graph.route((graph, req) => ({ hits: graph.search(param(req, "q") ?? "") })),
+      // The named SQL databases, and one database's entity-relationship diagram; no name, or a
+      // blank one, reads the tables in no named database.
+      "/api/graph/databases": this.graph.route((graph) => graph.databases()),
+      "/api/graph/database": this.graph.route((graph, req) => graph.diagram(param(req, "name")?.trim() || undefined)),
       "/api/issues/:id/edit": {
         POST: this.write((id, body) => update(id, pick(body, ["title", "body", "milestone"])), { fresh: true }),
       },

@@ -382,10 +382,11 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 |---|---|---|
 | Kind and name | `saveOrder` writes the table `orders` | Yes |
 | Kind only | `exportReport` writes to object storage | Yes, when the code does not state the name |
-| Inside the store | Columns, keys, lineage between tables | No |
+| Inside the store | Columns, keys, lineage between tables | No. Planned: an SQL database's columns and keys are in its own diagram, apart from the code graph |
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
+- **Planned: what is inside an SQL database is drawn in the database's own entity-relationship diagram.** The code graph says which code touches a table. The diagram says how the tables relate. A table's node is the one thing both hold ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **A `CREATE` is a write that defines the table.** `CREATE TABLE`, `CREATE VIEW`, `CREATE MATERIALIZED VIEW` and `CREATE VIRTUAL TABLE` make a write edge marked as the table's creating write ([SQL](../../src/engine/graph/languages/sql/README.md)). A data source's edges are still only reads and writes: the mark changes no lookup of writes, and only a task's scope uses it ([Consumers](#consumers)).
 - **A writer's card lists the table's readers.** The card of a symbol that writes a table lists, as `tableReaders`, each other symbol that reads that table, with the table's name and the lines of its reading statements (trustmybot/tmb#148). The list is apart from the callers and changes no count; a write to the store alone, with no table's name, gives no readers.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
@@ -1032,7 +1033,7 @@ flowchart LR
     F1["saveOrder()"] -->|writes| T["Table: orders"]
     F2["listOrders()"] -->|reads| T
     F3["exportReport()"] -->|writes| B["Object storage"]
-    T -.->|"not in the graph"| X["Columns, keys, links between tables"]
+    T -.->|"not in the code graph"| X["Columns, keys, links between tables"]
 ```
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
@@ -1046,7 +1047,7 @@ flowchart LR
   - **Example 1.** A view, a virtual table and a system table such as `sqlite_master` are each a table node.
   - **Example 2.** `CREATE TABLE orders` and `CREATE INDEX … ON orders` change `orders`, so each is a write to `orders`. The index itself is no node.
   - **Example 3.** A trigger's body reads and writes tables. Those edges start at the trigger. A function's or a procedure's body does the same, where the parser gives it as statements or a query, or as a string that reads as SQL; a body in another language, such as PL/pgSQL, gives the node and no edge.
-  - **Edge case 4.** A foreign key is a link between two tables, so it is no edge in the graph.
+  - **Edge case 4.** A foreign key is a link between two tables, so it is no edge in the code graph. Planned: it is a relationship in the database's diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
   - **Example 1.** A statement built around a table name held in a variable has an edge to the store, not to a table.
@@ -1077,6 +1078,125 @@ flowchart LR
 - A package that serves several stores, where the package alone does not say the kind.
 - A store in a language's standard library, such as Python's `sqlite3`. The sources list packages only.
 - Object storage. The sources name no object store.
+
+### A database's entity-relationship diagram
+
+Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; `diagramMermaid` renders a diagram as Mermaid `erDiagram` text; four tools write, remove, list and read them (`src/engine/tools/handlers/graph-databases.ts`, see the tools below); and the dashboard's Code page shows them in its Databases part (see the dashboard page below).
+
+**What the diagram answers, as built.** Each table with its columns in order (name, type, not null, primary key), whether the repo defines it, and its marks; and each link from a foreign key: the table that holds it, its columns, the referenced table and columns. Tables are listed by name and links by the table that holds them, so one layer gives one answer.
+
+- **A table with a creating write is defined** (`CREATE TABLE`, `CREATE VIEW` and the like). Its columns are those of its creating statement with a column list, then each column an `ALTER TABLE` adds. A created table with no column list, such as `CREATE TABLE … AS SELECT` or a view, is defined with no columns.
+- **The marks are a closed set:**
+
+  | Mark | When |
+  |---|---|
+  | `not_defined_in_repo` | No statement of the repo creates the table: the code only reads or writes it, or a foreign key names it. It is listed by name alone, with no columns and no links of its own |
+  | `reshaped` | An `ALTER TABLE` drops, renames or retypes something of it, so its columns as stated may not be its columns once the statements have run |
+  | `stated_differently` | Two creating statements state it with different columns. Its columns are those of the first by path and line |
+
+  - **Example.** `migrations/001.sql` creates `orders (id, total)` and `src/db.ts` creates it again as `orders (id)`. The diagram gives `orders` the columns `id, total`, marked `stated_differently`.
+
+**Named databases, as built.** The planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)): a name, a one-line purpose, and glob patterns to include and to leave out, by the rules areas use. They are kept across rebuilds, as areas are.
+
+- **A table is in a database when a statement that creates it is written in a file the database's patterns hold.** Only that database's statements shape its entity: its columns, its links and its marks.
+  - **Example.** `db/shop/` creates `orders (id, customer_id)` and `db/audit/` creates `orders (id, event)`. The diagram of `shop` has `orders` with `id, customer_id`, and that of `audit` has `orders` with `id, event`. The code graph still has one node `orders`.
+- **A foreign key to a table the database does not create** is drawn to that table marked `not_defined_in_repo`, even when another database creates it: the mark means "not defined by this diagram's statements".
+- **The tables in no named database are their own diagram**: those created only in files no database holds, and those the code only uses, with no creating statement anywhere. With no database written, that diagram holds every table, as before databases were named.
+- **A file belongs to one database at most**, so a statement does too. A write whose patterns would hold a file of the base branch that another database holds is refused, naming both databases and the file. A file added later that two databases hold goes to the first by name.
+- **The planner's list** gives each database with its purpose, its patterns and how many tables its statements create, marks one whose patterns hold no creating statement at the layer, and counts the tables in no named database.
+
+**The Mermaid text, as built.** `diagramMermaid` gives a diagram as `erDiagram` text, keeping to the grammar of [Mermaid's erDiagram](https://mermaid.js.org/syntax/entityRelationshipDiagram.html):
+
+| Part | How it is written |
+|---|---|
+| A table | An entity under its name in double quotes, which may hold any character but a double quote; a double quote becomes `'` and a line break a space. A table with no known columns is an entity with no body |
+| A column | `type name keys "comment"`. Keys are `PK` for a primary key column and `FK` for a column of a link from its table, `PK, FK` for both. The comment says `NOT NULL`, and the type or the name as written when either was changed |
+| A type or a column's name | Mermaid's type and name start with a letter and hold only letters, digits, `-`, `_`, parentheses and square brackets. Each run of other characters becomes `_`, and what comes before the first letter is dropped. A column with no type is `untyped`; a name with no letter left is `unnamed` |
+| A link | One relationship, many to one: `"orders" }o--\|\| "customers" : "customer_id"`, labelled with its columns |
+| A mark | A comment line before its entity: `%% "warehouses" is marked not_defined_in_repo`. Mermaid draws no comment, so a reader of the text sees the marks and the drawing does not |
+
+  - **Example.** A column `kind ENUM('a', 'b') NOT NULL` is written `ENUM(_a_b_) kind "NOT NULL; type ENUM('a', 'b')"`, and `price DOUBLE PRECISION` is written `DOUBLE_PRECISION price "type DOUBLE PRECISION"`. `VARCHAR(20)` is written as it is.
+
+**The tools, as built.** Writing takes `code_graph.write`, as the area tools do; reading takes `code_graph.read`, which every role holds.
+
+| Tool | What it does |
+|---|---|
+| `code_graph_database_set` | Names a database: a name, a one-line purpose, the patterns to include (at least one) and to leave out. An existing one of the same name is replaced. A write whose patterns would hold a file another database holds is refused, naming both databases, the file and the fix: narrow the include patterns or add an exclude pattern |
+| `code_graph_database_remove` | Removes a database by name or id; its tables go back to the diagram of the tables in no named database. An unknown name is not found, and the refusal names `code_graph_database_list` |
+| `code_graph_database_list` | The planner's list: each database with its purpose, patterns, table count and the mark for patterns that hold no creating statement, and how many tables are in no named database |
+| `code_graph_database_diagram` | One database's diagram: its tables and links, and the same as Mermaid `erDiagram` text. With no database given, the tables in no named database, which is every table while none is named. It reads a feature branch's or an open task's layer as the other lookups do. An unknown database is not found, naming the value given and `code_graph_database_list` |
+
+  - **Which code reads or writes a table** stays the code graph's answer: `code_graph_symbol` on the table's name.
+
+**The dashboard page, as built.** The Code page has two parts, the code graph and Databases, linked at its top; the Databases part is at `#/code/databases`, and its address names one database (`?db=<name>`) or the tables in no named database (`?nodb=1`), so a link opens one diagram. It reads the base branch's layer, as the rest of the Code page does, and only reads: naming a database stays the planner's tool call.
+
+| Part | What it shows |
+|---|---|
+| The list | Each named database with its purpose and table count, marked when its patterns hold no creating statement, and an entry for the tables in no named database with its count. With no database named, the one diagram of every table shows directly, with a line saying the planner can name databases |
+| A diagram | Each table an entity with its columns: name, type, `PK`, `FK` (a column of a link from its table) and not null. Each mark is written in words on its entity; a table not defined in this repo is dashed and shows by name alone. Each foreign key is a line from its table to the table it references, labelled with its columns, and listed as text below the drawing |
+| The Mermaid text | The same diagram as `erDiagram` text in a code block with a copy button. Mermaid's library is not in tmb's build; the page draws the diagram itself |
+| Empty states | No SQL table in the project; a database with no tables |
+
+- **Drawn in HTML and SVG, with no library added.** Each entity is an HTML box whose columns are a table element, so a screen reader reads it as text; the lines are SVG under the boxes. The layout (`src/dashboard/web/views/code/diagramLayout.ts`) sizes each entity from its text and packs the entities in rows, linked tables together, so no two overlap; a large diagram scrolls and zooms by buttons. The page is `src/dashboard/web/views/code/DatabasesView.tsx`, the drawing `DiagramCanvas.tsx` beside it.
+- **The routes.** `GET /api/graph/databases` answers the list; `GET /api/graph/database?name=<name>` answers one database's diagram with its Mermaid text, and with no name, or a blank one, that of the tables in no named database. A name the planner never gave is a 404 whose message names the databases there are. Each takes `repo` in a workspace and answers as the other code graph routes do (`src/dashboard/routes/routes.ts`).
+
+The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
+
+**A project has one code graph, and one entity-relationship diagram for each SQL database it defines.** The code graph answers which code touches a table. A diagram answers what a database holds and how its tables relate. Neither holds the other's facts.
+
+```mermaid
+flowchart LR
+    subgraph CG["Code graph"]
+        F1["saveOrder()"] -->|writes| T1["Table: orders"]
+        F2["listOrders()"] -->|reads| T1
+    end
+    subgraph ERD["Diagram of the database shop"]
+        O["orders"] -->|"customer_id"| C["customers"]
+    end
+    T1 -.->|"the same table"| O
+```
+
+- **Example.** tmb's own repo gives three: the code graph of its TypeScript, the diagram of `graph.db` and the diagram of `trajectory.db`.
+
+| Fact | In the code graph | In a database's diagram |
+|---|---|---|
+| A table exists | Yes, one node | Yes, one entity |
+| Which code reads or writes the table | Yes, read and write edges | No |
+| A table's columns and their types | No | Yes |
+| A primary key, a foreign key | No | Yes |
+| A link between two tables | No | Yes, from a foreign key |
+
+- **A table stays a node of the code graph.** It keeps its read and write edges from code ([Data sources](#data-sources)). It is the one thing both hold, so an answer about a table can name its diagram, and a diagram's table can name the code that touches it.
+  - **Why.** "What reads or writes table X" is hypothesis H8 and needs the table in the code graph. A diagram with no way back to the code would only repeat the schema.
+- **A diagram is built from the statements in the repo**, as the code graph is: `CREATE TABLE` gives a table's columns, types and keys, and a foreign key gives a link to the table it names. No database file is opened and no database is asked.
+  - **Example.** `CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id))` gives the entity `orders` with two columns, and a link from `orders` to `customers` by `customer_id`.
+  - **Edge case 1.** A statement in a string in code counts as one in an `.sql` file does, under the same rules ([Data sources: cases](#data-sources-cases)).
+  - **Edge case 2.** A foreign key names a table no statement creates. The link is drawn to a table marked as not defined in the repo.
+  - **Edge case 3.** Tables related only by a naming habit, such as a column `customer_id` with no foreign key, get no link. The diagram does not guess.
+- **A diagram's facts are stored apart from nodes and edges.** A column is no node and a foreign key is no edge, so no lookup of callers, writers or scope changes.
+- **A diagram holds only what the repo states, and says what it lacks.** Many repos use data whose definition is elsewhere: another team's database, a large organisation's warehouse, a service behind an API. tmb never connects to a database and never asks for access to one, so what the repo does not state is not drawn, and the answer says so. The source is the Human's question of 2026-12-06: "What if this is just an api? or a lot of dbs and tables in a big org and tmb has no permission to load the DDL?"
+
+  | What the repo holds | Code graph | Diagram |
+  |---|---|---|
+  | The creating statements | A table node, with reads and writes | The table with its columns, keys and links |
+  | Statements that use a table, and none that creates it | A table node, with reads and writes | The table by name alone, marked as not defined in this repo: no columns, no links |
+  | A statement whose table name the code does not state | The store alone ([Data sources](#data-sources)) | Nothing |
+  | A call to an API or a client package, with no SQL | An external call ([The three states of a call site](#the-three-states-of-a-call-site)) | Nothing |
+
+  - **Example 1.** A service queries `orders` and `customers` of a shared warehouse and holds no `CREATE` for either. The code graph has both tables and the functions that touch them. The diagram lists both by name, marked as not defined in this repo, and draws no link between them.
+  - **Example 2.** A service reads its orders from another team's HTTP API. There is no table and no diagram. The call is external, as any call out of the repo is.
+  - **Edge case 4.** A repo creates some tables and only uses others. The diagram draws the first in full and the second by name alone, so a reader sees which part is known.
+
+**Not settled. Each is the planner's proposal until the Human answers:**
+
+- **How tables are grouped into databases.** The code rarely proves which database a statement runs on ([Data sources](#data-sources)). Proposal, built in the engine (see named databases above): the planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)). Until it does, one diagram holds every table.
+  - **Example.** In tmb, the creating statements under the graph's database folder are `graph.db`, and those under the record's folder are `trajectory.db`.
+  - **Edge case.** Two databases each hold a table `orders`. They share one node of the code graph, and each diagram has its own entity.
+- **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
+- **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
+- **Where it shows.** Built: `code_graph_database_diagram` answers one database as Mermaid `erDiagram` text (see the tools above), and the dashboard's Code page draws it (see the dashboard page above).
+- **A schema kept outside the repo.** A team may hold an exported schema file for a database its repo only uses. Proposal: not read for now; a diagram comes from the repo alone.
+- **Stores that are not SQL.** A queue, a bucket or a collection has no diagram: it stays a leaf of the code graph.
 
 ### Areas: cases
 
@@ -1134,7 +1254,7 @@ Where an area shows:
 
 The cases of [Consumers](#consumers).
 
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
+- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Its Databases part draws each SQL database's entity-relationship diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.
@@ -1246,8 +1366,9 @@ flowchart LR
 |---|---|---|
 | Layers | `layers` | the next read or build |
 | Map | `dirs`, `files`, `symbols`, `edges`, `may_edges` | a commit in git, one copy per layer |
+| Table shapes | `table_shapes`, `shape_columns`, `shape_foreign_keys` | a commit in git, one copy per layer |
 | Parse cache | `parsed` | file contents, keyed by blob, language and extractor version |
-| Concepts and areas | `concepts`, `concept_anchors`, `areas` | nothing: agents write them, and a rebuild keeps and re-checks them |
+| Concepts, areas and databases | `concepts`, `concept_anchors`, `areas`, `area_placements`, `databases` | nothing: agents write them, and a rebuild keeps them and re-checks the concepts and areas |
 | Misses | `misses` | nothing: lookups that found nothing, or that an agent reported wrong |
 | Search | `symbols_fts`, `files_fts`, `dirs_fts` | the rows they index |
 
@@ -1343,6 +1464,32 @@ erDiagram
         INTEGER candidates "NOT NULL"
         TEXT rule "NOT NULL"
     }
+    table_shapes {
+        INTEGER id PK
+        TEXT layer "NOT NULL"
+        TEXT path "NOT NULL"
+        INTEGER line "NOT NULL"
+        TEXT op "NOT NULL"
+        TEXT table_name "NOT NULL"
+        INTEGER reshapes "NOT NULL"
+    }
+    shape_columns {
+        INTEGER shape_id PK "NOT NULL"
+        TEXT layer "NOT NULL"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT name "NOT NULL"
+        TEXT type "NOT NULL"
+        INTEGER not_null "NOT NULL"
+        INTEGER primary_key "NOT NULL"
+    }
+    shape_foreign_keys {
+        INTEGER shape_id PK "NOT NULL"
+        TEXT layer "NOT NULL"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT columns "NOT NULL"
+        TEXT referred_table "NOT NULL"
+        TEXT referred "NOT NULL"
+    }
     parsed {
         TEXT blob PK "NOT NULL"
         TEXT lang PK "NOT NULL"
@@ -1396,6 +1543,17 @@ erDiagram
         TEXT path "NOT NULL"
         TEXT qualified_name "NOT NULL"
         INTEGER present "NOT NULL"
+    }
+    databases {
+        TEXT id PK
+        TEXT name "NOT NULL; UNIQUE"
+        TEXT purpose "NOT NULL"
+        TEXT include "NOT NULL"
+        TEXT exclude "NOT NULL"
+        TEXT created_by "NOT NULL"
+        TEXT updated_by "NOT NULL"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
     }
     misses {
         INTEGER id PK
@@ -1517,6 +1675,55 @@ One row per may edge ([Edges on proof](#edges-on-proof)), from the call at `line
 | `candidates` | INTEGER | NOT NULL |  | CHECK `candidates >= 1`; the number of may edges of the call site |
 | `rule` | TEXT | NOT NULL |  | The rule that made the edge: `override` today |
 
+##### `table_shapes`
+
+One row per statement that states a table's shape ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)), at its file and line: a `CREATE TABLE` with a column list, or an `ALTER TABLE` that adds or reshapes. Apart from `symbols` and `edges`, so a column is no node and a foreign key no edge, and no lookup of the code graph counts one. A layer is rebuilt whole, so a file read again replaces its rows with the layer.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `id` | INTEGER | nullable |  | PK |
+| `layer` | TEXT | NOT NULL |  |  |
+| `path` | TEXT | NOT NULL |  | The file the statement is written in |
+| `line` | INTEGER | NOT NULL |  | The line the statement starts on |
+| `op` | TEXT | NOT NULL |  | `create` for a creating statement, `alter` for an `ALTER TABLE` |
+| `table_name` | TEXT | NOT NULL |  | The table, by the last part of its name, in lower case |
+| `reshapes` | INTEGER | NOT NULL | `0` | 1 on an `ALTER TABLE` that drops, renames or retypes |
+
+##### `shape_columns`
+
+The columns a statement of `table_shapes` states, in order: a creating statement's columns, or those an `ALTER TABLE` adds.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `shape_id` | INTEGER | NOT NULL |  | The row of `table_shapes` |
+| `layer` | TEXT | NOT NULL |  |  |
+| `ordinal` | INTEGER | NOT NULL |  | The column's place, from 0 |
+| `name` | TEXT | NOT NULL |  |  |
+| `type` | TEXT | NOT NULL |  | As written; `''` when none is |
+| `not_null` | INTEGER | NOT NULL |  | 1 when the column says `NOT NULL` |
+| `primary_key` | INTEGER | NOT NULL |  | 1 when the column is part of the primary key |
+
+Table constraints:
+
+- PRIMARY KEY `(shape_id, ordinal)`
+
+##### `shape_foreign_keys`
+
+The foreign keys a statement of `table_shapes` states, each a link of the diagram.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `shape_id` | INTEGER | NOT NULL |  | The row of `table_shapes` |
+| `layer` | TEXT | NOT NULL |  |  |
+| `ordinal` | INTEGER | NOT NULL |  | The foreign key's place, from 0 |
+| `columns` | TEXT | NOT NULL |  | Its own columns, a JSON array of names |
+| `referred_table` | TEXT | NOT NULL |  | The table it references, by the last part of its name |
+| `referred` | TEXT | NOT NULL |  | The columns it references there, a JSON array; `[]` when none are written |
+
+Table constraints:
+
+- PRIMARY KEY `(shape_id, ordinal)`
+
 ##### `parsed`
 
 | Column | Type | Null | Default | Constraints |
@@ -1600,6 +1807,22 @@ Table constraints:
 
 - PRIMARY KEY `(area_id, ordinal)`
 
+##### `databases`
+
+One row per SQL database the planner names ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)): where the statements that create its tables are written, by glob patterns as an area's ([Areas](#areas)). Not derived from git, so a rebuild keeps it. Its tables are read from `table_shapes` and the creating writes at the layer asked for, not stored.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `id` | TEXT | nullable |  | PK |
+| `name` | TEXT | NOT NULL |  | UNIQUE |
+| `purpose` | TEXT | NOT NULL |  | One line |
+| `include` | TEXT | NOT NULL |  | The patterns of the files its creating statements are written in, a JSON array |
+| `exclude` | TEXT | NOT NULL |  | The patterns it leaves out, a JSON array |
+| `created_by` | TEXT | NOT NULL |  |  |
+| `updated_by` | TEXT | NOT NULL |  |  |
+| `created_at` | TEXT | NOT NULL |  |  |
+| `updated_at` | TEXT | NOT NULL |  |  |
+
 ##### `misses`
 
 | Column | Type | Null | Default | Constraints |
@@ -1646,6 +1869,9 @@ All are FTS5 virtual tables.
 | `edges_src` | `edges` | `src_id` | no |
 | `may_edges_dst` | `may_edges` | `dst_id` | no |
 | `may_edges_src` | `may_edges` | `src_id` | no |
+| `table_shapes_table` | `table_shapes` | `layer, table_name` | no |
+| `shape_columns_layer` | `shape_columns` | `layer` | no |
+| `shape_foreign_keys_layer` | `shape_foreign_keys` | `layer` | no |
 
 ### References
 
@@ -1675,6 +1901,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
+| Each SQL database of a project has its own entity-relationship diagram, apart from the code graph ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)) | A local issue, not on GitHub yet |
 | tmb's build holds no language: the code graph is a launcher, and each language's module is downloaded for the languages a repo holds ([The launcher and language modules](#the-launcher-and-language-modules)) | A local issue, not on GitHub yet |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |

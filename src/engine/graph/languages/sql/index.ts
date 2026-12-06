@@ -5,7 +5,9 @@
 // a function, a procedure) is a function node where it is written. A statement of an .sql file the
 // parser cannot read gives no edge and is counted; when its head creates such code, the node is
 // made from the head alone, with no edge. The write of a statement that creates its table is marked
-// on the edge (CREATING_WRITE), so the graph says where a table is defined.
+// on the edge (CREATING_WRITE), so the graph says where a table is defined. The table shape a read
+// statement states (its columns and foreign keys) goes to the Collector's shapes, under the same rules
+// that decide whether the statement's tables count, for a database's entity-relationship diagram.
 import { type Collector, CREATING_WRITE, type LanguageModule, NODE_LABELS } from '../contract.ts';
 import { md5 } from '../kit.ts';
 import { readSql, type SqlRef, type SqlRoutine, type SqlStatement } from './parser.ts';
@@ -101,6 +103,8 @@ function addStatement(out: Collector, owner: number, statement: SqlStatement, li
   const end = lineOf(statement.end);
   for (const ref of statement.refs ?? []) addEdge(out, owner, ref, line);
   for (const routine of statement.routines ?? []) addRoutine(out, owner, routine, line, end, lang);
+  // The table's shape it states, kept apart from nodes and edges for a database's diagram.
+  if (statement.shape !== undefined) out.shape({ line, ...statement.shape });
 }
 
 /**
@@ -217,7 +221,9 @@ export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, o
     const refs = lacking(given.flatMap((s) => s.refs ?? []), holed.refs ?? []);
     // A routine whose name holds a hole names none: the filled-in reading gives it by its name.
     const routines = unmatched.filter((h) => !h.name.toLowerCase().includes(SQL_HOLE)).map((h) => ({ ...h, refs: lacking([], h.refs) }));
-    addStatement(out, owner, { ...holed, refs, routines }, written.lineOf, SQL_LANGUAGE);
+    // Only the edges and nodes it lacks: the filled-in reading has given the statement's shape.
+    const { shape: _given, ...unshaped } = holed;
+    addStatement(out, owner, { ...unshaped, refs, routines }, written.lineOf, SQL_LANGUAGE);
   }
 }
 

@@ -17,6 +17,7 @@ export * from "./feedback.ts";
 export * from "./graph.ts";
 export * from "./graph-areas.ts";
 export * from "./graph-concepts.ts";
+export * from "./graph-databases.ts";
 export { type GraphAnswer } from "./graph-view.ts";
 export * from "./marks.ts";
 export * from "./onboard.ts";

@@ -208,6 +208,27 @@ export type ExtractedExport =
   | { kind: 'namespace'; name: string; source: string }
   | { kind: 'all'; names: string[] | null };
 
+/**
+ * One column of a table's shape, as a statement states it (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"): its name as the language gives it, its type as written ('' when
+ * none is), whether it says NOT NULL, and whether it is part of the primary key.
+ */
+export type ShapeColumn = { name: string; type: string; notnull: boolean; primary: boolean };
+
+/** A foreign key a statement states: its own columns, the table it references and the columns it references there, [] when none are written. */
+export type ShapeForeignKey = { columns: string[]; table: string; referred: string[] };
+
+/**
+ * What one statement states about a table's shape, at `line` of its file: a creating statement's
+ * columns in order and its foreign keys, or the columns and foreign keys an alteration adds, and
+ * whether it also changes the table in a way not given (`reshapes`). It is no symbol and no edge:
+ * the build stores it apart, for the diagram of a database.
+ */
+export type ExtractedShape = { line: number } & (
+  | { op: 'create'; table: string; columns: ShapeColumn[]; foreign: ShapeForeignKey[] }
+  | { op: 'alter'; table: string; columns: ShapeColumn[]; foreign: ShapeForeignKey[]; reshapes: boolean }
+);
+
 export interface Extraction {
   symbols: ExtractedSymbol[];
   edges: ExtractedEdge[];
@@ -216,6 +237,8 @@ export interface Extraction {
   // Statements the language's parser could not read, each of which gave no edge (CODE_GRAPH.md,
   // "Data sources"); absent when there are none.
   statementsNotRead?: number;
+  // The table shapes the file's statements state, in the order they are written; absent when there are none.
+  shapes?: ExtractedShape[];
 }
 
 // Gathers one file's symbols and references as a language's rules find them.
@@ -223,6 +246,7 @@ export class Collector {
   readonly symbols: ExtractedSymbol[] = [];
   readonly edges: ExtractedEdge[] = [];
   readonly exports: ExtractedExport[] = [];
+  readonly shapes: ExtractedShape[] = [];
   statementsNotRead = 0;
   private readonly byKey = new Map<string, number>();
 
@@ -275,6 +299,11 @@ export class Collector {
 
   export(e: ExtractedExport): void {
     this.exports.push(e);
+  }
+
+  // A table's shape a statement at `line` states (ExtractedShape).
+  shape(s: ExtractedShape): void {
+    this.shapes.push(s);
   }
 }
 

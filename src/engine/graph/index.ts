@@ -5,6 +5,20 @@ export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts
 export { areasOfSymbols, type Placement, symbolAreaFilter } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
 export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
+export {
+  type DatabaseDiagram,
+  databaseDiagram,
+  type DatabaseOverview,
+  databaseOverview,
+  type DatabaseSummary,
+  type DiagramColumn,
+  type DiagramLink,
+  type DiagramMark,
+  DIAGRAM_MARKS,
+  diagramMermaid,
+  type DiagramTable,
+} from "./diagrams.ts";
+export { type DatabaseRefusal, getDatabase, listDatabases, type NamedDatabase, removeDatabase, UnknownDatabaseError, upsertDatabase } from "./knowledge/index.ts";
 export { baseCommit, hasNoCommit, resolveCommit } from "./git-source.ts";
 export { languageNamed, machinePlaces, NODE_LABELS } from "./languages/index.ts";
 export { CALL_EDGES, type CalleeRow, type CallCounts, type CallerFile, callerFilesOf, countsOf, find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type MayEdgeRow, type NearName, nearestNames, type AreaFilters, type PathFilter, projectMap, recordMiss, type RefRow, scope, type ScopeResult, type SpanSymbol, type SymbolCard, symbolCard, symbolsInFile } from "./lookups.ts";

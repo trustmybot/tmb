@@ -30,13 +30,21 @@
 //!   make the node. The same head is the one thing that makes a statement a routine for the split.
 //! - A line holding only `/` (Oracle's) or `GO` (SQL Server's batch separator) ends a statement and
 //!   is none itself; in a text that has such lines, code that runs in the store runs to the next one.
+//! - A read statement that states a table's shape says it (`shape`), from the parsed statement alone:
+//!   a `CREATE TABLE` with a column list gives the table's columns, in order, each with its type as
+//!   the dialect prints it, its NOT NULL and its part in the primary key, and its foreign keys; an
+//!   `ALTER TABLE` gives the columns and foreign keys it adds, and whether it also reshapes the table
+//!   in a way not given (drops, renames or retypes a column, drops or renames a constraint, renames
+//!   the table, adds a primary key over columns it does not add). A shape counts when every dialect
+//!   that parses the statement gives the same one; a disagreement drops the shape alone.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    CopyIntoSnowflakeKind, CopySource, CopyTarget, CreateFunctionBody, CreateProcedureBody, Expr, FromTable, ObjectName, ObjectNamePart,
-    ObjectType, Query, Statement, TableFactor, TableObject, TableWithJoins, Visit, Visitor,
+    AlterColumnOperation, AlterTableOperation, ColumnDef, ColumnOption, CopyIntoSnowflakeKind, CopySource, CopyTarget, CreateFunctionBody,
+    CreateProcedureBody, Expr, ForeignKeyConstraint, FromTable, Ident, ObjectName, ObjectNamePart, ObjectType, Query, Statement,
+    TableConstraint, TableFactor, TableObject, TableWithJoins, Visit, Visitor,
 };
 use sqlparser::dialect::{Dialect, GenericDialect};
 use sqlparser::keywords::Keyword;
@@ -119,6 +127,59 @@ impl Names<'_> {
         }
     }
 
+    /// A table's name in a shape: its last part, as a ref names it; None when the name is not stated.
+    fn table(&self, name: &ObjectName) -> Option<String> {
+        match self.last(name)? {
+            To::Table(n) => Some(n),
+            To::Store => None,
+        }
+    }
+
+    /// A column's name, in lower case as a table's is; None when it holds the hole.
+    fn column(&self, ident: &Ident) -> Option<String> {
+        self.stated(ident.value.to_lowercase())
+    }
+
+    /// `text` itself, or None when it holds the hole: the code interpolates it.
+    fn stated(&self, text: String) -> Option<String> {
+        if !self.hole.is_empty() && text.to_lowercase().contains(self.hole) { None } else { Some(text) }
+    }
+}
+
+/// One column of a table's shape: its name, its type as the dialect prints it (empty when the
+/// statement gives none), whether it says NOT NULL, and whether it is part of the primary key.
+#[derive(Clone, PartialEq, Eq)]
+struct Column {
+    name: String,
+    data_type: String,
+    notnull: bool,
+    primary: bool,
+}
+
+/// A foreign key: its own columns, the table it references (the last part of its name) and the
+/// columns it references there, empty when the statement names none.
+#[derive(Clone, PartialEq, Eq)]
+struct ForeignKey {
+    columns: Vec<String>,
+    table: String,
+    referred: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShapeOp {
+    Create,
+    Alter,
+}
+
+/// What a statement states about a table's shape: a `CREATE TABLE`'s columns and foreign keys, or
+/// those an `ALTER TABLE` adds, with whether the ALTER also reshapes the table in a way not given.
+#[derive(Clone, PartialEq, Eq)]
+struct Shape {
+    op: ShapeOp,
+    table: String,
+    columns: Vec<Column>,
+    foreign_keys: Vec<ForeignKey>,
+    reshapes: bool,
 }
 
 /// Every table a part of a statement reads: each table in a FROM, a JOIN or a subquery that no
@@ -364,7 +425,7 @@ fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
     let mut refs = BTreeSet::new();
     for piece in split(text, None).0 {
         match agreed(&text[piece.start..piece.end], names, &dialects) {
-            Some((tables, _, _, _)) => refs.extend(tables.refs),
+            Some((tables, _, _, _, _)) => refs.extend(tables.refs),
             None => return BTreeSet::new(),
         }
     }
@@ -388,6 +449,119 @@ fn reads<V: Visit>(names: &Names, node: &V, skip: Vec<*const TableFactor>) -> BT
     let mut visitor = Reads { names, skip, ctes: Vec::new(), out: BTreeSet::new() };
     let _ = node.visit(&mut visitor);
     visitor.out
+}
+
+/// What one statement states about a table's shape, from its parsed structure alone: a `CREATE
+/// TABLE` with a column list (none with `AS SELECT`, `LIKE` or `CLONE`, whose columns come from
+/// elsewhere), or an `ALTER TABLE` that adds a column or a foreign key or reshapes the table. None for
+/// every other statement, and for one that leaves a name it holds unstated (the hole).
+fn shape_of(statement: &Statement, names: &Names) -> Option<Shape> {
+    match statement {
+        Statement::CreateTable(create) => {
+            if create.columns.is_empty() || create.query.is_some() || create.like.is_some() || create.clone.is_some() {
+                return None;
+            }
+            let mut shape = Shape { op: ShapeOp::Create, table: names.table(&create.name)?, columns: Vec::new(), foreign_keys: Vec::new(), reshapes: false };
+            for def in &create.columns {
+                add_column(&mut shape, def, names)?;
+            }
+            for constraint in &create.constraints {
+                // A primary key over a column the list lacks marks nothing: the table holds no such column.
+                add_constraint(&mut shape, constraint, names)?;
+            }
+            Some(shape)
+        }
+        Statement::AlterTable(alter) => {
+            let mut shape = Shape { op: ShapeOp::Alter, table: names.table(&alter.name)?, columns: Vec::new(), foreign_keys: Vec::new(), reshapes: false };
+            for operation in &alter.operations {
+                match operation {
+                    AlterTableOperation::AddColumn { column_def, .. } => add_column(&mut shape, column_def, names)?,
+                    AlterTableOperation::AddConstraint { constraint, .. } => {
+                        // A primary key over columns this statement does not add changes columns
+                        // stated elsewhere.
+                        if !add_constraint(&mut shape, constraint, names)? {
+                            shape.reshapes = true;
+                        }
+                    }
+                    AlterTableOperation::DropColumn { .. }
+                    | AlterTableOperation::DropConstraint { .. }
+                    | AlterTableOperation::DropPrimaryKey { .. }
+                    | AlterTableOperation::DropForeignKey { .. }
+                    | AlterTableOperation::RenameColumn { .. }
+                    | AlterTableOperation::RenameConstraint { .. }
+                    | AlterTableOperation::RenameTable { .. }
+                    | AlterTableOperation::ChangeColumn { .. }
+                    | AlterTableOperation::ModifyColumn { .. } => shape.reshapes = true,
+                    AlterTableOperation::AlterColumn { op, .. } => {
+                        if matches!(op, AlterColumnOperation::SetNotNull | AlterColumnOperation::DropNotNull | AlterColumnOperation::SetDataType { .. }) {
+                            shape.reshapes = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (!shape.columns.is_empty() || !shape.foreign_keys.is_empty() || shape.reshapes).then_some(shape)
+        }
+        _ => None,
+    }
+}
+
+/// Adds a column definition to a shape, with the foreign key a `REFERENCES` on it gives. None when
+/// a name or the type holds the hole.
+fn add_column(shape: &mut Shape, def: &ColumnDef, names: &Names) -> Option<()> {
+    let name = names.column(&def.name)?;
+    let mut column = Column { name: name.clone(), data_type: names.stated(def.data_type.to_string())?, notnull: false, primary: false };
+    for option in &def.options {
+        match &option.option {
+            ColumnOption::NotNull => column.notnull = true,
+            ColumnOption::PrimaryKey(_) => column.primary = true,
+            ColumnOption::ForeignKey(key) => {
+                let key = foreign_key(key, Some(&name), names)?;
+                shape.foreign_keys.push(key);
+            }
+            _ => {}
+        }
+    }
+    shape.columns.push(column);
+    Some(())
+}
+
+/// Adds a table-level constraint to a shape: a foreign key, or a primary key that marks the shape's
+/// columns it names. Some(false) when a primary key names a column the shape does not hold, or a
+/// part that is not a column; None when a name holds the hole.
+fn add_constraint(shape: &mut Shape, constraint: &TableConstraint, names: &Names) -> Option<bool> {
+    match constraint {
+        TableConstraint::ForeignKey(key) => {
+            let key = foreign_key(key, None, names)?;
+            shape.foreign_keys.push(key);
+            Some(true)
+        }
+        TableConstraint::PrimaryKey(key) => {
+            let mut all = true;
+            for part in &key.columns {
+                let found = match &part.column.expr {
+                    Expr::Identifier(ident) => {
+                        let name = names.column(ident)?;
+                        shape.columns.iter_mut().find(|c| c.name == name).map(|c| c.primary = true).is_some()
+                    }
+                    _ => false,
+                };
+                all &= found;
+            }
+            Some(all)
+        }
+        _ => Some(true),
+    }
+}
+
+/// A foreign key as a shape gives it; a column-level one has the column it is written on as its own.
+fn foreign_key(key: &ForeignKeyConstraint, own: Option<&str>, names: &Names) -> Option<ForeignKey> {
+    let mut columns = key.columns.iter().map(|c| names.column(c)).collect::<Option<Vec<_>>>()?;
+    if columns.is_empty() {
+        columns.extend(own.map(str::to_string));
+    }
+    let referred = key.referred_columns.iter().map(|c| names.column(c)).collect::<Option<Vec<_>>>()?;
+    Some(ForeignKey { columns, table: names.table(&key.foreign_table)?, referred })
 }
 
 /// The dialects tried on a statement: the general one first, then every other the crate has.
@@ -433,12 +607,15 @@ fn copy_target<'a>(tokens: &[&'a Token]) -> Option<&'a Token> {
 }
 
 /// One statement's tables when every dialect that parses it agrees, with how many parsed it, whether
-/// the general one (the first) did, and whether it is complete: false when every dialect that parses
-/// it gives one of the incomplete shapes. None when none parses it or two disagree.
-fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(Tables, usize, bool, bool)> {
+/// the general one (the first) did, whether it is complete (false when every dialect that parses it
+/// gives one of the incomplete shapes), and the table's shape it states when every dialect that parses
+/// it gives the same one. None when none parses it or two disagree on its tables.
+fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(Tables, usize, bool, bool, Option<Shape>)> {
     let tokens = Tokenizer::new(&GenericDialect {}, text).tokenize().unwrap_or_default();
     let tokens: Vec<&Token> = tokens.iter().filter(|t| !matches!(t, Token::Whitespace(_) | Token::EOF)).collect();
     let mut answer: Option<Tables> = None;
+    let mut shape: Option<Option<Shape>> = None;
+    let mut shapes_agree = true;
     let mut parsed = 0;
     let mut general = false;
     let mut whole = false;
@@ -453,11 +630,18 @@ fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(T
             Some(known) if *known == tables => {}
             Some(_) => return None,
         }
+        let stated = shape_of(&statements[0], names);
+        match &shape {
+            None => shape = Some(stated),
+            Some(known) if *known == stated => {}
+            Some(_) => shapes_agree = false,
+        }
         parsed += 1;
         general |= i == 0;
         whole |= complete(&statements[0], &tokens);
     }
-    answer.map(|t| (t, parsed, general, whole))
+    let shape = shape.flatten().filter(|_| shapes_agree);
+    answer.map(|t| (t, parsed, general, whole, shape))
 }
 
 /// One statement of a text: the bytes the dialects parse, from `start` to `end` (with the `;` that
@@ -790,6 +974,57 @@ fn json_routine(out: &mut String, routine: &Routine) {
     out.push('}');
 }
 
+fn json_names(out: &mut String, names: &[String]) {
+    out.push('[');
+    for (i, name) in names.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        json_string(out, name);
+    }
+    out.push(']');
+}
+
+/// A shape as JSON: `op` (`create` or `alter`), `table`, `columns` (each `name`, `type`, `notnull`,
+/// `primary`), `foreign` (each foreign key's `columns`, `table` and `referred` columns), and for an
+/// ALTER, `reshapes`.
+fn json_shape(out: &mut String, shape: &Shape) {
+    out.push_str(match shape.op {
+        ShapeOp::Create => "{\"op\":\"create\",\"table\":",
+        ShapeOp::Alter => "{\"op\":\"alter\",\"table\":",
+    });
+    json_string(out, &shape.table);
+    out.push_str(",\"columns\":[");
+    for (i, column) in shape.columns.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"name\":");
+        json_string(out, &column.name);
+        out.push_str(",\"type\":");
+        json_string(out, &column.data_type);
+        out.push_str(&format!(",\"notnull\":{},\"primary\":{}}}", column.notnull, column.primary));
+    }
+    out.push_str("],\"foreign\":[");
+    for (i, key) in shape.foreign_keys.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"columns\":");
+        json_names(out, &key.columns);
+        out.push_str(",\"table\":");
+        json_string(out, &key.table);
+        out.push_str(",\"referred\":");
+        json_names(out, &key.referred);
+        out.push('}');
+    }
+    out.push(']');
+    if shape.op == ShapeOp::Alter {
+        out.push_str(&format!(",\"reshapes\":{}", shape.reshapes));
+    }
+    out.push('}');
+}
+
 /// Converts byte offsets of a text, given in increasing order, to offsets in UTF-16 code units, the
 /// unit a JavaScript string counts in, walking the text once.
 struct Utf16Offsets<'a> {
@@ -810,7 +1045,8 @@ impl Utf16Offsets<'_> {
 /// (`from` and `to`, offsets in UTF-16 code units, without the `;` that ends it), whether it was read, how many
 /// of the dialects (`of`) parsed it, whether the general one did and whether it is `complete`
 /// (false for the shapes a label may take, which a caller reading a string of code drops), its tables, and the code that
-/// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
+/// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables),
+/// and the table's `shape` it states, when it states one the dialects agree on (`json_shape`).
 /// A statement not read whose head creates such code has it as `head`, with no tables. Each says
 /// whether its text is `separated` by GO or `/` lines: as `separated` says, or worked out from the
 /// text when it is `None`.
@@ -838,7 +1074,7 @@ pub fn analyze(text: &str, hole: &str, separated: Option<bool>) -> String {
             tables.is_some(),
             dialects.len()
         ));
-        if let Some((t, parsed, general, complete)) = tables {
+        if let Some((t, parsed, general, complete, shape)) = tables {
             out.push_str(&format!(",\"parsed\":{},\"general\":{},\"complete\":{}", parsed, general, complete));
             out.push_str(",\"refs\":");
             json_refs(&mut out, &t.refs);
@@ -850,6 +1086,10 @@ pub fn analyze(text: &str, hole: &str, separated: Option<bool>) -> String {
                 json_routine(&mut out, routine);
             }
             out.push(']');
+            if let Some(shape) = &shape {
+                out.push_str(",\"shape\":");
+                json_shape(&mut out, shape);
+            }
         } else if let Some(routine) = head(&text[piece.start..piece.end], &names) {
             out.push_str(",\"head\":");
             json_routine(&mut out, &routine);

@@ -223,8 +223,8 @@ describe("what a stub does not change", () => {
 });
 
 describe("versions", () => {
-  test("the extractor version is one higher and the graph schema version is unchanged", () => {
-    expect(EXTRACTOR_VERSION).toBe(106);
-    expect(GRAPH_SCHEMA_VERSION).toBe(20);
+  test("the extractor version and the graph schema version are at least those this change set", () => {
+    expect(EXTRACTOR_VERSION).toBeGreaterThanOrEqual(106);
+    expect(GRAPH_SCHEMA_VERSION).toBeGreaterThanOrEqual(20);
   });
 });

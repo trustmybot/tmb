@@ -23,6 +23,31 @@ export type SqlRef = { op: "read" | "write"; creates?: true; at: SqlPlace };
 export type SqlRoutine = { kind: "trigger" | "function" | "procedure"; name: string; on: SqlPlace | null; refs: SqlRef[] };
 
 /**
+ * One column of a table's shape: its name in lower case, its type as the dialect prints it (empty
+ * when the statement gives none, as SQLite allows), whether it says NOT NULL, and whether it is part
+ * of the primary key, by a column option or a table-level PRIMARY KEY.
+ */
+export type SqlColumn = { name: string; type: string; notnull: boolean; primary: boolean };
+
+/**
+ * A foreign key, from a column-level REFERENCES or a table-level FOREIGN KEY: its own columns, the
+ * table it references (the last part of its name, as a ref names a table) and the columns it
+ * references there, empty when the statement names none.
+ */
+export type SqlForeignKey = { columns: string[]; table: string; referred: string[] };
+
+/**
+ * What a statement states about a table's shape. A `CREATE TABLE` with a column list gives the
+ * table's columns in order and its foreign keys. An `ALTER TABLE` gives the columns and foreign keys
+ * it adds, and `reshapes` when it also changes the table in a way not given: it drops, renames or
+ * retypes a column, drops or renames a constraint, renames the table, or adds a primary key over
+ * columns it does not add.
+ */
+export type SqlShape =
+  | { op: "create"; table: string; columns: SqlColumn[]; foreign: SqlForeignKey[] }
+  | { op: "alter"; table: string; columns: SqlColumn[]; foreign: SqlForeignKey[]; reshapes: boolean };
+
+/**
  * One statement of a text, its lines counted from the text's first line as 1, and where its text is:
  * `text.slice(from, to)`, offsets in UTF-16 code units, without the `;` that ends it.
  */
@@ -54,6 +79,13 @@ export type SqlStatement = {
   refs?: SqlRef[];
   /** The code that runs in the store the statement creates, when it was read. */
   routines?: SqlRoutine[];
+  /**
+   * When it was read: the table's shape it states, when every dialect that parses it gives the same
+   * one. Absent for a CREATE TABLE with no column list (`AS SELECT`, `LIKE`, `CLONE`), a view, an
+   * ALTER TABLE that adds and reshapes nothing, every other statement, and one whose table, column
+   * or type holds the hole.
+   */
+  shape?: SqlShape;
   /**
    * When it was not read: the code that runs in the store its head says it creates (`CREATE`, the
    * kind, the name), with no tables, since its body is unknown.
