@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
 import { CREATING_WRITE, NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
-import { areasOf, type Concept, conceptsOn } from "./knowledge/index.ts";
+import { areasOf, areasOfSymbols, type Concept, conceptsOn } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;
@@ -30,8 +30,18 @@ export type MapResult = { root: string; depth: number; dirs: DirNode[]; truncate
 
 /** Keeps a path in a search or a scope; built from the areas to look in and to leave out. */
 export type PathFilter = (path: string) => boolean;
+/** Keeps a function or a class in a search by its own areas: its placements, then its file's. */
+export type SymbolFilter = (symbol: { path: string; qualifiedName: string }) => boolean;
+/** The area filters of a search or a scope: a file-level row by its file's areas, a symbol by its own (CODE_GRAPH.md, "Areas: cases"). */
+export type AreaFilters = { path: PathFilter; symbol: SymbolFilter };
 
-/** Hits on a symbol or a file name the file's areas, its main area first. */
+/** Whether a hit stays in a search narrowed to areas; a directory is in no area, so it never does. */
+function keptByAreas(filter: AreaFilters, hit: Hit): boolean {
+  if (hit.kind === "dir") return false;
+  return hit.kind === "symbol" ? filter.symbol({ path: hit.path, qualifiedName: hit.qualifiedName }) : filter.path(hit.path);
+}
+
+/** A hit on a file names the file's areas, and one on a symbol the symbol's own, the main area first. */
 export type Hit =
   | { kind: "symbol"; name: string; qualifiedName: string; symbolKind: string; path: string; line: number | null; signature: string; doc: string; areas?: string[] }
   | { kind: "file"; path: string; summary: string; lane: string; areas?: string[] }
@@ -277,7 +287,7 @@ function settingsAfterCode(hits: readonly Hit[]): Hit[] {
 }
 
 /** Where X lives: exact names and paths first, then a full-text match over symbols, files and directory summaries; settings keys after code symbols. */
-export function find(db: Database, layer: string, query: string, k = 10, filter: PathFilter | null = null): Hit[] {
+export function find(db: Database, layer: string, query: string, k = 10, filter: AreaFilters | null = null): Hit[] {
   const limit = Math.min(Math.max(k, 1), FIND_MAX);
   // A filter drops hits after ranking, so it ranks more of them to fill the list.
   const ranked = filter === null ? limit * 2 : limit * 8;
@@ -286,8 +296,7 @@ export function find(db: Database, layer: string, query: string, k = 10, filter:
   const add = (hit: Hit) => {
     const key = hitKey(hit);
     if (seen.has(key)) return;
-    // A directory is in no area; a search narrowed to areas lists files and symbols only.
-    if (filter !== null && (hit.kind === "dir" || !filter(hit.path))) return;
+    if (filter !== null && !keptByAreas(filter, hit)) return;
     seen.add(key);
     candidates.push(hit);
   };
@@ -306,8 +315,10 @@ export function find(db: Database, layer: string, query: string, k = 10, filter:
   }
   // Ordered before the cut, so settings never crowd a code symbol out of the list.
   const hits = settingsAfterCode(candidates).slice(0, limit);
-  const areas = areasOf(db, [...new Set(hits.filter((h) => h.kind !== "dir").map((h) => h.path))]);
-  return hits.map((hit) => (hit.kind === "dir" ? hit : { ...hit, areas: areas.get(hit.path) ?? [] }));
+  const fileAreas = areasOf(db, [...new Set(hits.filter((h) => h.kind === "file").map((h) => h.path))]);
+  const symbols = hits.filter((h) => h.kind === "symbol");
+  const symbolAreas = new Map(areasOfSymbols(db, layer, symbols).map((areas, i) => [symbols[i]!, areas]));
+  return hits.map((hit) => (hit.kind === "dir" ? hit : { ...hit, areas: (hit.kind === "symbol" ? symbolAreas.get(hit) : fileAreas.get(hit.path)) ?? [] }));
 }
 
 // --- symbol card ---
@@ -563,7 +574,7 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
       sample: unresolvedRows.slice(0, CARD_LIST_MAX).map((r) => ({ qualifiedName: r.qualified_name, kind: r.kind, path: r.path, line: r.line })),
     },
     concepts: concepts.map((c: Concept) => ({ name: c.name, status: c.status })),
-    areas: areasOf(db, [row.path]).get(row.path) ?? [],
+    areas: (isModule ? areasOf(db, [row.path]).get(row.path) : areasOfSymbols(db, layer, [{ path: row.path, qualifiedName: row.qualified_name }])[0]) ?? [],
   };
 }
 
@@ -647,11 +658,11 @@ function nearKey(db: Database, layer: string, query: string): string | null {
 
 /**
  * Up to five symbols whose names are nearest `query`, from the names the layer holds; files and
- * unnamed functions left out, and with `filter`, names in paths it does not allow. A name equal
+ * unnamed functions left out, and with `filter`, symbols whose own areas it does not allow. A name equal
  * but for case comes first, then names that share a prefix with the query or differ by a small
  * edit, the closest first, ties by the shorter name.
  */
-export function nearestNames(db: Database, layer: string, query: string, filter: PathFilter | null = null): NearName[] {
+export function nearestNames(db: Database, layer: string, query: string, filter: AreaFilters | null = null): NearName[] {
   const key = nearKey(db, layer, query);
   if (key === null) return [];
   const prefix = key.slice(0, NEAR_PREFIX);
@@ -669,7 +680,7 @@ export function nearestNames(db: Database, layer: string, query: string, filter:
   // Distance 0 is the name equal but for case, so it ranks first.
   const ranked: { near: NearName; distance: number; length: number }[] = [];
   for (const row of rows) {
-    if (filter && !filter(row.path)) continue;
+    if (filter && !filter.symbol({ path: row.path, qualifiedName: row.qualified_name })) continue;
     const name = row.name.toLowerCase();
     const distance = editDistance(key, name);
     const sharesPrefix = name.startsWith(key) || key.startsWith(name);
@@ -724,7 +735,7 @@ function tableDefinersOf(db: Database, layer: string, seeds: readonly SymbolRow[
  * The files in scope for a task: seeded by the objective's search and by named anchors, widened by
  * their callers, importers and tests, and by the files that define the tables they read or write.
  */
-export function scope(db: Database, layer: string, input: { objective: string; anchors: string[]; k?: number; filter?: PathFilter | null }): ScopeResult {
+export function scope(db: Database, layer: string, input: { objective: string; anchors: string[]; k?: number; filter?: AreaFilters | null }): ScopeResult {
   const filter = input.filter ?? null;
   const k = input.k ?? 8;
   const byPath = new Map<string, Set<string>>();
@@ -785,7 +796,7 @@ export function scope(db: Database, layer: string, input: { objective: string; a
   // they are not widened again, so a defining file's own tables are not followed.
   const definersPerTable = new Map<string, number>();
   for (const { table, path } of tableDefinersOf(db, layer, seeds)) {
-    if (filter !== null && !filter(path) && !byPath.get(path)?.has("anchor")) continue;
+    if (filter !== null && !filter.path(path) && !byPath.get(path)?.has("anchor")) continue;
     const count = definersPerTable.get(table) ?? 0;
     if (count >= TABLE_DEFINERS_MAX) continue;
     definersPerTable.set(table, count + 1);
@@ -793,7 +804,7 @@ export function scope(db: Database, layer: string, input: { objective: string; a
   }
 
   // Anchors are named on purpose and stay; the files they bring in are kept to the asked areas.
-  const kept = [...byPath].filter(([path, via]) => filter === null || via.has("anchor") || filter(path));
+  const kept = [...byPath].filter(([path, via]) => filter === null || via.has("anchor") || filter.path(path));
   const areas = areasOf(db, kept.map(([path]) => path));
   const entries: ScopeFile[] = [];
   for (const [path, via] of kept) {

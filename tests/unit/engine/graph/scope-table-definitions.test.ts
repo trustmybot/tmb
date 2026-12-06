@@ -103,7 +103,10 @@ afterAll(() => {
 async function scoped(input: { objective?: string; anchors?: string[]; filter?: (path: string) => boolean }): Promise<ScopeResult> {
   const view = await openView(project, store);
   try {
-    return scope(view.db, view.layer, { objective: input.objective ?? "", anchors: input.anchors ?? [], filter: input.filter ?? null });
+    // A path filter here: a symbol is kept by its file, as the tests below need no placement.
+    const { filter } = input;
+    const filters = filter === undefined ? null : { path: filter, symbol: (symbol: { path: string }) => filter(symbol.path) };
+    return scope(view.db, view.layer, { objective: input.objective ?? "", anchors: input.anchors ?? [], filter: filters });
   } finally {
     view.db.close();
   }

@@ -37,6 +37,13 @@ const STATEMENT_STARTS: ReadonlySet<string> = new Set([
   'COPY',
 ]);
 
+/**
+ * Whether a statement of a string of code counts: read, and complete. An incomplete statement
+ * ("Delete row", "Create table manually", "Copy name to clipboard") may be a label, so a string of
+ * code drops it; an .sql file does not ask.
+ */
+const readInCode = (statement: SqlStatement): boolean => statement.read && statement.complete !== false;
+
 /** SQL's name as a language, which a node names as its own when SQL is written inside another language's string. */
 const SQL_LANGUAGE = 'sql';
 
@@ -101,12 +108,13 @@ function addStatement(out: Collector, owner: number, statement: SqlStatement, li
  * each interpolated value replaced by SQL_HOLE; `first` and `last` are the lines the string spans
  * in the file. The string does not say its dialect: every dialect is tried, and a statement counts
  * when every dialect that parses it names the same tables. One that does not gives nothing and is
- * not counted, since a string that starts like a statement may be a label.
+ * not counted, since a string that starts like a statement may be a label. So is an incomplete
+ * statement (readInCode).
  */
 export function sqlInCode(text: string, owner: number, first: number, last: number, out: Collector): void {
   if (!startsLikeStatement(text)) return;
   const lineOf = (line: number) => Math.min(last, first + line - 1);
-  for (const statement of readSql(text, SQL_HOLE)) if (statement.read) addStatement(out, owner, statement, lineOf, SQL_LANGUAGE);
+  for (const statement of readSql(text, SQL_HOLE)) if (readInCode(statement)) addStatement(out, owner, statement, lineOf, SQL_LANGUAGE);
 }
 
 /**
@@ -157,8 +165,8 @@ function statementPieces(pieces: readonly StringPiece[], from: number, to: numbe
   return own;
 }
 
-/** Whether a statement was read and gives an edge or a node. */
-const gives = (statement: SqlStatement): boolean => statement.read && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
+/** Whether a statement of a string of code counts and gives an edge or a node. */
+const gives = (statement: SqlStatement): boolean => readInCode(statement) && (statement.refs?.length ?? 0) + (statement.routines?.length ?? 0) > 0;
 
 /** A ref's kind and target: the same for a table read from a string with its holes and filled in. */
 const refKey = (ref: SqlRef): string => `${ref.op}\u0000${ref.at.to === 'table' ? ref.at.name : ''}`;
@@ -190,7 +198,7 @@ export function sqlInFilledCode(pieces: readonly StringPiece[], owner: number, o
     const unchanged = filled.text === codeString(own, 'written').text;
     const read = !filledReadable ? [] : unchanged ? [statement] : readSql(filled.text, SQL_HOLE, statement.separated);
     const given = read.filter(gives);
-    const holed = writtenReadable && statement.read ? statement : undefined;
+    const holed = writtenReadable && readInCode(statement) ? statement : undefined;
     if (given.length === 0) {
       if (holed !== undefined) addStatement(out, owner, holed, written.lineOf, SQL_LANGUAGE);
       continue;

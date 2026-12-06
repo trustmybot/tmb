@@ -559,7 +559,7 @@ describe("graph schema 19", () => {
     old.close();
     const db = openGraphDb(project, null);
     expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(GRAPH_SCHEMA_VERSION);
-    expect(GRAPH_SCHEMA_VERSION).toBe(19);
+    expect(GRAPH_SCHEMA_VERSION).toBeGreaterThanOrEqual(19);
     const columns = (db.query("SELECT name, \"notnull\" AS required FROM pragma_table_info('may_edges') ORDER BY cid").all() as { name: string; required: number }[]).map((c) => `${c.name}${c.required ? "!" : ""}`);
     expect(columns).toEqual(["layer!", "src_id!", "dst_id!", "kind!", "line", "pos", "candidates!", "rule!"]);
     expect((db.query("SELECT extractor FROM layers WHERE layer = 'base'").get() as { extractor: number }).extractor).toBe(0);

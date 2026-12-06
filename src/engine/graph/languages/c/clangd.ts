@@ -27,6 +27,10 @@
 //   call's, a declaration with no node (a function the repo declares and never defines), or an
 //   error clangd reports at the call ("An answer given on an error is no answer").
 //
+// Each file asked is also asked for its document symbols (`textDocument/documentSymbol`): the
+// functions a macro's expansion defines, which the parser cannot see, are nodes by the rule in
+// macro-functions.ts. A clangd that tags no symbol a definition adds none, and the note says so.
+//
 // clangd runs with no background index, so it writes nothing into the repo, and with no
 // `--query-driver`, so it runs no compiler of the repo's. The copy of clangd is the one the find
 // order finds (tool-copy.ts); with none, type-based resolution for C and C++ cannot run, and name-based resolution makes
@@ -37,7 +41,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { atLeast, versionNumbers } from "../tool-kit.ts";
-import type { BuiltWith, LanguageTool, OpenedTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
+import type { BuiltWith, LanguageTool, MadeNode, OpenedTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
+import { type DocumentSymbol, macroFunctions, type ParserNode } from "./macro-functions.ts";
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
@@ -405,7 +410,13 @@ async function filesToAsk(conn: Connection, root: string, database: Database, in
   return order;
 }
 
-/** Asks clangd about every call of the files it can read by the database; the rest are unresolved. */
+/** The note of a run whose clangd tags no document symbol, so no function a macro defines is a node. */
+export const UNTAGGED_NOTE = "its document symbols carry no tags, which tell a definition from a declaration, so no function a macro's expansion defines is a node";
+
+/**
+ * Asks clangd about every call of the files it can read by the database; the rest are unresolved.
+ * `made` gets the functions their macros' expansions define (macro-functions.ts).
+ */
 export async function answerCalls(
   repoDir: string,
   database: Database,
@@ -413,10 +424,13 @@ export async function answerCalls(
   note: (text: string) => void,
   readFrom: (places: readonly string[]) => void = () => {},
   program: string = CLANGD,
+  made: (nodes: readonly MadeNode[]) => void = () => {},
 ): Promise<ToolAnswer[]> {
   const root = realpathSync(repoDir);
   const nodes = new Map<string, Place[]>();
+  const parserNodes = new Map<string, ParserNode[]>();
   input.nodes.forEach((node, index) => {
+    parserNodes.set(node.path, [...(parserNodes.get(node.path) ?? []), { index, name: node.name, start: node.start, end: node.end }]);
     const here = nodes.get(node.path) ?? [];
     here.push({ index, name: node.name, start: node.start, end: node.end });
     nodes.set(node.path, here);
@@ -425,15 +439,20 @@ export async function answerCalls(
   const external = new Set<string>();
   const conn = new Connection(program, database.folder, root);
   try {
-    await conn.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: { textDocument: { publishDiagnostics: {} } } });
+    await conn.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: { textDocument: { publishDiagnostics: {}, documentSymbol: { hierarchicalDocumentSymbolSupport: true } } } });
     conn.notify("initialized", {});
     const errors = new Map<string, Diagnostic[]>();
     // Every file is opened before any is asked, so a definition in one is known to a call in another.
     const asked = await filesToAsk(conn, root, database, input, errors);
     const callsOf = new Map<string, number[]>();
     input.calls.forEach((call, i) => callsOf.set(call.path, [...(callsOf.get(call.path) ?? []), i]));
+    let untagged = false;
     for (const file of asked) {
       const uri = pathToFileURL(path.join(root, file)).href;
+      const symbols = await conn.request<DocumentSymbol[] | null>("textDocument/documentSymbol", { textDocument: { uri } });
+      const macroMade = macroFunctions(file, symbols, parserNodes.get(file) ?? []);
+      untagged ||= macroMade.untagged;
+      if (macroMade.made.length > 0) made(macroMade.made);
       const text = input.files.get(file)!;
       const fileErrors = errors.get(file) ?? [];
       await Promise.all(
@@ -450,6 +469,7 @@ export async function answerCalls(
         }),
       );
     }
+    if (untagged) note(UNTAGGED_NOTE);
     const unasked = new Set(input.calls.map((c) => c.path).filter((f) => !asked.includes(f)));
     if (unasked.size > 0) note(`${unasked.size} file${unasked.size === 1 ? "" : "s"} the compile database neither compiles nor includes, whose calls are unresolved`);
   } finally {
@@ -475,7 +495,7 @@ export const clangdTool: LanguageTool = {
   open(repoDir: string, found): OpenedTool {
     const database = findDatabase(repoDir);
     if ("unavailable" in database) return database;
-    return { answer: (input, note, readFrom) => answerCalls(repoDir, database, input, note, readFrom, found.path ?? CLANGD) };
+    return { answer: (input, note, readFrom, made) => answerCalls(repoDir, database, input, note, readFrom, found.path ?? CLANGD, made) };
   },
   // What it reads beyond the commit is the project's compile database, which a build makes and git
   // does not hold, and the headers outside the repo that its answers name (the places): whether

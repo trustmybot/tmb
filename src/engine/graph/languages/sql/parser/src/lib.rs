@@ -10,6 +10,10 @@
 //! - Each statement is parsed by the general dialect, then by every other dialect the crate has.
 //!   When every dialect that parses it names the same tables, those are its tables, with how many
 //!   dialects parsed it and whether the general one did, for the caller to weigh; else it is unread.
+//! - A read statement says whether it is complete, by its parsed shape and its tokens: a DELETE with
+//!   no FROM keyword and no WHERE, a CREATE TABLE with no body, and a COPY to or from an unquoted
+//!   file name are not, when every dialect that parses it says so. The caller drops such a statement
+//!   from a string of code, where it may be a label, and reads it as any other in an `.sql` file.
 //! - A write is a creating one (`"creates":true`) when the parsed statement's created object is the
 //!   relation it names: `CREATE TABLE` (with `AS SELECT` too), `CREATE VIEW`, `CREATE MATERIALIZED
 //!   VIEW`, `CREATE VIRTUAL TABLE`. The tables its query reads stay reads. The mark is part of what
@@ -31,7 +35,7 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    CopyIntoSnowflakeKind, CopySource, CreateFunctionBody, CreateProcedureBody, Expr, FromTable, ObjectName, ObjectNamePart,
+    CopyIntoSnowflakeKind, CopySource, CopyTarget, CreateFunctionBody, CreateProcedureBody, Expr, FromTable, ObjectName, ObjectNamePart,
     ObjectType, Query, Statement, TableFactor, TableObject, TableWithJoins, Visit, Visitor,
 };
 use sqlparser::dialect::{Dialect, GenericDialect};
@@ -360,7 +364,7 @@ fn text_refs(text: &str, names: &Names) -> BTreeSet<Ref> {
     let mut refs = BTreeSet::new();
     for piece in split(text, None).0 {
         match agreed(&text[piece.start..piece.end], names, &dialects) {
-            Some((tables, _, _)) => refs.extend(tables.refs),
+            Some((tables, _, _, _)) => refs.extend(tables.refs),
             None => return BTreeSet::new(),
         }
     }
@@ -391,12 +395,53 @@ fn dialects() -> Vec<Box<dyn Dialect>> {
     sqlparser::test_utils::all_dialects().dialects
 }
 
-/// One statement's tables when every dialect that parses it agrees, with how many parsed it and
-/// whether the general one (the first) did; None when none parses it or two disagree.
-fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(Tables, usize, bool)> {
+/// Whether a parsed statement is complete, by its shape alone: a string of code that parses as one
+/// of the incomplete shapes may be a label ("Delete row", "Create table manually", "Copy name to
+/// clipboard"). Incomplete are a DELETE with no FROM keyword and no WHERE, a CREATE TABLE with no
+/// column list (no parenthesis in its text), no query, no LIKE and no CLONE, and a COPY to or from
+/// a file whose name is not quoted. `tokens` are the statement's, by the general dialect's
+/// tokenizer, since the parsed COPY target no longer says whether its file name was quoted.
+fn complete(statement: &Statement, tokens: &[&Token]) -> bool {
+    match statement {
+        Statement::Delete(delete) => matches!(delete.from, FromTable::WithFromKeyword(_)) || delete.selection.is_some(),
+        Statement::CreateTable(create) => {
+            !create.columns.is_empty()
+                || !create.constraints.is_empty()
+                || create.query.is_some()
+                || create.like.is_some()
+                || create.clone.is_some()
+                || tokens.contains(&&Token::LParen)
+        }
+        Statement::Copy { target: CopyTarget::File { .. }, .. } => !matches!(copy_target(tokens), Some(Token::Word(w)) if w.quote_style.is_none()),
+        _ => true,
+    }
+}
+
+/// The token a COPY statement names its file, STDIN, STDOUT or PROGRAM with: the one after its first
+/// `FROM` or `TO` outside parentheses (a column list or a query).
+fn copy_target<'a>(tokens: &[&'a Token]) -> Option<&'a Token> {
+    let mut parens = 0usize;
+    for (i, token) in tokens.iter().enumerate() {
+        match token {
+            Token::LParen => parens += 1,
+            Token::RParen => parens = parens.saturating_sub(1),
+            _ if parens == 0 && is_word(Some(token), &[Keyword::FROM, Keyword::TO]) => return tokens.get(i + 1).copied(),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// One statement's tables when every dialect that parses it agrees, with how many parsed it, whether
+/// the general one (the first) did, and whether it is complete: false when every dialect that parses
+/// it gives one of the incomplete shapes. None when none parses it or two disagree.
+fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(Tables, usize, bool, bool)> {
+    let tokens = Tokenizer::new(&GenericDialect {}, text).tokenize().unwrap_or_default();
+    let tokens: Vec<&Token> = tokens.iter().filter(|t| !matches!(t, Token::Whitespace(_) | Token::EOF)).collect();
     let mut answer: Option<Tables> = None;
     let mut parsed = 0;
     let mut general = false;
+    let mut whole = false;
     for (i, dialect) in dialects.iter().enumerate() {
         let Ok(statements) = Parser::parse_sql(dialect.as_ref(), text) else { continue };
         if statements.len() != 1 {
@@ -410,8 +455,9 @@ fn agreed(text: &str, names: &Names, dialects: &[Box<dyn Dialect>]) -> Option<(T
         }
         parsed += 1;
         general |= i == 0;
+        whole |= complete(&statements[0], &tokens);
     }
-    answer.map(|t| (t, parsed, general))
+    answer.map(|t| (t, parsed, general, whole))
 }
 
 /// One statement of a text: the bytes the dialects parse, from `start` to `end` (with the `;` that
@@ -762,7 +808,8 @@ impl Utf16Offsets<'_> {
 
 /// The statements of `text` as JSON: each one's first and last line, where its text starts and ends
 /// (`from` and `to`, offsets in UTF-16 code units, without the `;` that ends it), whether it was read, how many
-/// of the dialects (`of`) parsed it and whether the general one did, its tables, and the code that
+/// of the dialects (`of`) parsed it, whether the general one did and whether it is `complete`
+/// (false for the shapes a label may take, which a caller reading a string of code drops), its tables, and the code that
 /// runs in the store it creates (`routines`: each one's kind, name, table it fires on and tables).
 /// A statement not read whose head creates such code has it as `head`, with no tables. Each says
 /// whether its text is `separated` by GO or `/` lines: as `separated` says, or worked out from the
@@ -791,8 +838,8 @@ pub fn analyze(text: &str, hole: &str, separated: Option<bool>) -> String {
             tables.is_some(),
             dialects.len()
         ));
-        if let Some((t, parsed, general)) = tables {
-            out.push_str(&format!(",\"parsed\":{},\"general\":{}", parsed, general));
+        if let Some((t, parsed, general, complete)) = tables {
+            out.push_str(&format!(",\"parsed\":{},\"general\":{},\"complete\":{}", parsed, general, complete));
             out.push_str(",\"refs\":");
             json_refs(&mut out, &t.refs);
             out.push_str(",\"routines\":[");

@@ -82,7 +82,7 @@ The high level comes first: what the graph holds, how its parts connect and why.
 | Directories and files | Each directory with a summary from its README. Each file with a short summary from its header | Git |
 | Symbols | Each file's definitions and the edges between them: calls, imports, database reads and writes, and which tests cover what. The depth is the named symbol ([Granularity](#granularity)) | Git |
 | Concepts | Flows and rules, each an ordered list of anchors to symbols or files. See [Concepts](#concepts) | Agents |
-| Areas | The project's logical parts, such as login or billing. Each is a named group of files; Planned (trustmybot/tmb#308): of functions. See [Areas](#areas) | The planner |
+| Areas | The project's logical parts, such as login or billing. Each is a named group of files, and of functions and classes placed by name (trustmybot/tmb#308). See [Areas](#areas) | The planner |
 
 Two things contain a symbol:
 
@@ -210,10 +210,12 @@ Each language is a module of its own. Every module answers the same questions fo
 | Go | Yes | Yes |
 | Java | Yes | Yes |
 | Rust | Yes | Yes |
-| C, C++ | Yes, except a function that only a macro's expansion defines: name-based resolution expands no macro (Planned, trustmybot/tmb#431: clangd supplies these) | Yes |
+| C, C++ | Yes; a function that only a macro's expansion defines only under type-based resolution, from clangd's document symbols, since name-based resolution expands no macro ([Type-based resolution per language](#type-based-resolution-per-language)) | Yes |
 | bash | Yes, each named function as its name, held by its file wherever it is written, proven one to one against shfmt ([bash](../../src/engine/graph/languages/bash/README.md)) | No |
 | SQL | Yes, each `CREATE FUNCTION` and `CREATE PROCEDURE` as its name's last part, held by its file or by the function that holds its string; in an `.sql` file one the parser reads in no dialect is named from its head alone, with no table edge; proven one to one against sqlglot ([SQL](../../src/engine/graph/languages/sql/README.md)) | No |
 | Perl | Yes, each named sub as `Package::name`, proven one to one against PPI ([Perl](../../src/engine/graph/languages/perl/README.md)) | No |
+
+**Planned: tmb's build holds no language.** Today every module in this table is built into the compiled tmb. The plan is that the code graph in tmb's build is a launcher, and each module is downloaded for the languages a repo holds ([The launcher and language modules](#the-launcher-and-language-modules)).
 
 ## Edges on proof
 
@@ -346,6 +348,8 @@ tmb builds two ways to resolve names, side by side, and the benchmark compares t
 
 The tmb program carries no language tool. The TypeScript compiler and pyright are installed like the others, so a developer who writes neither language carries neither tool.
 
+The same is planned for the rest of a language, its grammar and its rules: [The launcher and language modules](#the-launcher-and-language-modules).
+
 **A tool is found or installed once per machine, and only for a language a repo uses.** tmb is installed once per machine, and so is each tool. Installing tmb installs no tool.
 
 ```mermaid
@@ -465,14 +469,23 @@ A concept is a flow or a rule, written by an agent. It is the bridge from a desi
 
 An area is a logical part of the project, such as login or billing, with a one-line purpose. With areas the planner can say which part a piece of code belongs to, and tests are one area.
 
-**Planned: an area holds functions, not only files** (trustmybot/tmb#308). Folders match the design only in a well-kept codebase, so an area is a group of nodes at function level. A path pattern stays as the shortcut for whole files, and one file may hold functions of several areas.
+**An area holds functions, not only files** (trustmybot/tmb#308). Folders match the design only in a well-kept codebase, so an area is a group of nodes at function level. A path pattern stays as the shortcut for whole files, and one file may hold functions of several areas.
 
 - **Example.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
 - **The planner judges, tmb stores.** Which functions belong to an area is the planner's call, as naming the areas is. tmb decides no placement by rule: it stores what the planner places, checks it at each index and lists what is not placed yet.
+- **A function or a class is placed by name.** The planner names it as a concept's anchor is named: its path and its qualified name. There is no pattern on names: a pattern is for whole files.
+  - **Example.** Billing places `src/utils.ts` `formatInvoice`. Nothing else in `utils.ts` moves.
+- **A placement stores the path and the qualified name, not a row id**, so it holds across a rebuild, as an anchor does. The placements are kept beside the area's patterns, and an area may have placements and no pattern.
+- **A member follows the symbol around it.** A method with no placement of its own takes its class's, and so on outward to the nearest symbol that is placed.
+- **A placement comes before the file's areas.** A symbol's areas are the areas it is placed in, then its file's. Its main area is the first: a placement, else its file's main area.
+  - **Example.** `utils.ts` is in the area shared by a path pattern. `formatInvoice` is in billing and shared, with billing its main area. `slugify`, which nobody placed, is in shared.
+- **A file is in every area that holds one of its functions.** Its areas by pattern come first and keep their order, so a placement never changes a file's main area when a pattern names the file.
 
-Until then an area is a named group of files, as below.
+How a write is checked, what the re-check does and what counts as not placed yet are in [Areas: cases](#areas-cases).
 
-- **Defined by path patterns**, to include and to leave out. A path rule cannot tell login from billing, so the planner names the areas and tmb stores and checks them. A function takes its file's area.
+The rest holds for patterns and placements alike.
+
+- **Defined by path patterns**, to include and to leave out, **and by placements**. A path rule cannot tell login from billing, so the planner names the areas and tmb stores and checks them. A function with no placement, its own or one around it, takes its file's areas.
 - **Only the planner writes or removes an area.** It names them itself and asks nothing ([When the areas change](#when-the-areas-change)). Every role can list them, and so can the Human from the command line.
 - **"tests" is there from the start**, and holds every file the built-in test rule matches. The planner changes that rule on the area itself, with patterns to add and to leave out. It cannot be removed.
 - **One level of nesting.** An area may have a parent.
@@ -789,6 +802,18 @@ The per-language cases of [Name-based and type-based resolution](#name-based-and
   - **Example.** A Rust repo on a machine with no rust-analyzer. The graph is built by name-based resolution, and the freshness line names the missing tool.
   - **Edge case 1.** C and C++ without the project's compile database. The tool guesses and gives wrong edges, so type-based resolution does not run. The database is found where clangd looks for it. A database that cannot be read, or that names a file not on disk, counts as none.
   - **Edge case 2.** The database names some files and not others, such as the files for another platform. The tool answers for the files it names and for the headers they include. A call in any other file is unresolved.
+- **C and C++: a function that only a macro's expansion defines is a node of type-based resolution** (trustmybot/tmb#431). The parser expands no macro, so clangd's document symbols supply these. clangd lists a macro call as a symbol named after the macro, holding what the expansion declares. The rule reads only kinds, tags, nesting and ranges, and names no macro.
+  - **Rule 1.** A function, method or constructor directly under a macro call, which clangd tags a definition, is a node. It takes clangd's name, qualified as clangd gives it with `.` between the parts, and clangd's lines.
+    - **Example.** A generator macro over three lines defines nine functions, such as `uv__signal_tree_s_RB_INSERT`. Each is a node over those three lines.
+  - **Rule 2.** A member of a class under the macro call is no node. The class is no node of the parser either, and its members are the expansion's boilerplate.
+    - **Example.** `TEST_F(DBTest, Empty) { … }` defines a class `DBTest_Empty_Test` on its head line, with constructors, operators and a declared `TestBody`. None is a node. Beside the class, `DBTest_Empty_Test::TestBody` is defined over the call and its body: it is the node `DBTest_Empty_Test.TestBody`.
+  - **Rule 3.** A symbol clangd tags only a declaration is no node: a macro of prototypes defines nothing.
+  - **Rule 4.** A parser node of the same name that starts on the function's first line is the function already. Nothing is added: the macro only wraps a written function.
+  - **Rule 5.** A parser node over exactly the function's lines under another name is the macro call read as a function named after the macro. It takes clangd's name, and no second node is made.
+    - **Example.** The parser reads `TEST_F(DBTest, Empty) { … }` as a function `TEST_F`. Under type-based resolution that node is `DBTest_Empty_Test.TestBody`, on the same lines.
+  - **Rule 6.** A clangd that tags no symbol adds no node: a declaration cannot be told from a definition. The layer's note says so. Apple's clangd 17 sends no tags; the pinned clangd does.
+  - **Edge case.** Name-based resolution is unchanged, and so is a file clangd does not open. A call to a macro-made function is not linked yet.
+  - **Known cost.** The constructors and operators a test macro defines are not nodes.
 - **Type-based resolution runs no code of the repo and downloads nothing.** It runs the language's tool and nothing the repo ships: no build script, macro program, annotation processor or build tool. What the tool cannot know without them is unresolved.
   - **Example.** A Go repo whose modules are not on disk. The calls inside the repo are resolved; a call into a missing module is unresolved.
 - **An answer given on an error is no answer.** When the tool reports an error at a call, such as an argument whose type is missing, the call is unresolved, even if the tool names a target.
@@ -929,6 +954,75 @@ The cases of [Where a language's tool comes from](#where-a-languages-tool-comes-
   - **Edge case 7.** The user sets Go to build for another operating system. The helper is still built for this machine.
   - **Edge case 8.** The helper cannot check a package at all, such as a repo or one of its dependencies that needs a newer Go than the user's. That is an error and name-based resolution is used; it is never taken as "no call is known". The helper tells these cases by Go's own signals, never by the text of a message. An ordinary type error in a file is not this case: its calls are unresolved, and counted.
 
+### The launcher and language modules
+
+Planned (a local issue, not on GitHub yet). Until it is built, every language module is part of the compiled tmb, and the rest of this page describes that build: where it says tmb carries a grammar, a parser, a helper or an adapter, the language's module will carry it.
+
+The source is the Human's direction of 2026-12-05: "The CG in a plain tmb build will be a pure launcher, it downloads language extension/tool (whatever you name it) to handle detected languages by linguist", and "a Python tmb user only needs Python tools, so he doesn't need to download TS tools".
+
+**The code graph in tmb's build is a launcher: it holds no language.** A language module ([Languages](#languages)) holds everything that reads one language. It is downloaded, and only for the languages Linguist finds in the repo. A developer who writes only Python downloads only what reads Python.
+
+```mermaid
+flowchart LR
+    X["An index starts"] --> L["Linguist names each file's language"]
+    L --> H{"The language's module on the machine, the one this build names?"}
+    H -->|"yes"| R["Read the language"]
+    H -->|"no"| F{"Download allowed, and a network?"}
+    F -->|"yes"| V{"Checksum matches?"}
+    V -->|"yes"| R
+    V -->|"no"| U["The language's files stay unread, and the answer says why"]
+    F -->|"no"| U
+```
+
+- **What the launcher keeps.** Linguist's data, the tree-sitter runtime, the graph's storage and schema, the lookups, areas and concepts, the loader, and the questions every language module answers.
+  - **Why Linguist's data stays.** It is how the launcher knows a repo's languages before it holds any of them ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
+- **What one module holds.** The language's grammar, its rules for nodes and edges, its generated tables, the source of its helper or adapter, and the pin and checksum of its type-based tool.
+  - **Example.** Go's module holds the Go grammar, Go's rules and the source of Go's helper. The helper is still built with the user's `go`.
+  - **Edge case 1.** The tool itself is not in the module. The TypeScript compiler, pyright, rust-analyzer and clangd are found or installed as [Where a language's tool comes from](#where-a-languages-tool-comes-from) says.
+  - **Edge case 2.** SQL has no type-based tool. Its module holds its parser.
+- **One download per module of [Languages](#languages)**, and settings:
+
+  | Module | Reads | Also needs |
+  |---|---|---|
+  | TypeScript | TypeScript, TSX, JavaScript | SQL, for SQL in strings; settings, for the names of settings keys |
+  | Python | Python | SQL, for SQL in strings |
+  | Go | Go | Nothing |
+  | Java | Java | Nothing |
+  | Rust | Rust | Nothing |
+  | C family | C, C++ | Nothing |
+  | bash | bash | SQL, for SQL in strings |
+  | Perl | Perl | Nothing |
+  | SQL | SQL and its dialects | Nothing |
+  | Settings | JSON, TOML, YAML, `.env` | bash, whose grammar reads `.env` |
+
+  - **A module is downloaded with what it needs.** A repo with only Python downloads Python's module and SQL's, and nothing else.
+  - **Edge case.** A repo with Python and one `.env` file downloads Python, SQL, settings and bash. It never downloads TypeScript.
+- **A build names its modules by their SHA-256.** tmb's build carries the hash of each module it was built with. A module is one archive for every operating system, published under its hash, and a build uses only the modules it names.
+  - **Example 1.** tmb is updated and Python's rules changed. The new build names a new Python module; the old one is no longer used.
+  - **Example 2.** Between two builds only Python's rules changed. Go's module is the same file, and a machine that holds it downloads nothing for Go.
+  - **Checked as the build is.** The downloaded bytes must have the hash the build names. A failed check installs nothing and leaves nothing behind.
+- **Modules are published where a build of any age finds them.** The dev channel deletes and recreates its release at each push ([RELEASE.md](../contributing/RELEASE.md)), so a module published only there would be gone for an older dev build.
+  - **Planned workflow change, not made.** The release workflows publish each module under its hash to a place no later release deletes, and skip one already there. Releases are the Human's to change.
+- **Stored once per machine**, in the tools folder of tmb's state folder, which each release channel keeps for itself. Every project on the machine uses the same copy.
+- **Downloaded at an index, for the languages in the repo, and never by a lookup.** An index names each file's language first, then downloads the modules it misses. It asks nothing: indexing the repo is the ask.
+  - **Example.** `tmb init` on a Go repo downloads Go's module, then reads the repo.
+  - **Edge case 1.** A lookup needs a module the machine no longer has. It answers from the stored graph and downloads nothing; the answer's freshness names the command that downloads it.
+  - **Edge case 2.** The machine turns installs off, or has no network. The language's files are kept as files and not read, as a language with no module is, and the answer says which module is missing and why. The other languages are read.
+  - **Edge case 3.** A language tmb has no module for is unread, as today.
+  - **`tmb tools install` downloads them too**, with the tools, and `tmb tools` lists each language's module, or that it is missing.
+- **The download follows the updater's rules** ([Channels and updates](../reference/README.md#channels-and-updates)): it is silent, it never blocks a session start, and it uses the updater's time limit and lock, so two sessions never download one module twice.
+  - **`tmb update` brings the new build's modules** for the languages whose modules the machine already holds. A language the machine has not read yet waits for the index that finds it.
+  - **Edge case.** The update installed the build and a module's download failed. The next index downloads it, or reports the language unread.
+- **What changes in the rules above.** "tmb installs nothing while it builds a graph" becomes: an index downloads the modules of the repo's languages, which are parts of tmb itself; it still installs no dependency of the project and no tool unasked. "A read of the graph downloads nothing" stands.
+- **Tests and the benchmark load each module from source.** A check fails when tmb's build holds a language's grammar, rules or parser.
+- **The gain is the separation, not the size.** All the languages together are about an eighth of tmb's download today.
+
+Not settled yet:
+
+- Where the modules are published: a release of their own, or assets kept apart from the dev release.
+- How a machine that may not download gets a module.
+- Loading a module from disk is proven on macOS only.
+
 ### Data sources: cases
 
 The cases of [Data sources](#data-sources).
@@ -966,7 +1060,7 @@ flowchart LR
   - **Example 1.** `"select * from orders where id = " + id` parses, so it is a read of `orders`.
   - **Example 2.** The label `"Insert row"` starts like a statement and does not parse, so it gives nothing.
   - **Edge case 7.** The string does not say which dialect it is. The parser tries every dialect. The tables count when every dialect that parses the string names the same ones.
-  - **Edge case 8.** A label that is also a valid statement, such as `"Delete row"` or `"Select one from the list"`, gives a false table. Planned (trustmybot/tmb#350): the store the code uses names the dialect, so a label that is no statement in that dialect gives nothing.
+  - **Edge case 8.** A label can also be a valid statement. So a string in code counts only when its statement is complete, by the parsed statement's shape and no list of words (trustmybot/tmb#350). Three shapes are incomplete and give nothing from a string: a `DELETE` with no `FROM` and no `WHERE` (`"Delete row"`), a `CREATE TABLE` with no column list, query, `LIKE` or `CLONE` (`"Create table manually"`), and a `COPY` to or from a file name that is not quoted (`"Copy name to clipboard"`). A string of several statements drops only its incomplete ones. An `.sql` file reads all three as before. The cost: a real full-table `DELETE t`, with no `FROM`, in a string gives no edge. The gap: a label shaped like a full statement, such as `"Select one from the list"`, still gives a table.
 - **A pipeline's own graph is not rebuilt.** A tool that runs steps as a graph draws it itself. The functions its steps run are ordinary code nodes.
   - **Example.** A scheduled pipeline has five steps. The graph holds the five functions and what each reads and writes, not the order the pipeline runs them in.
 
@@ -988,10 +1082,23 @@ flowchart LR
 
 The cases of [Areas](#areas).
 
-- **Planned: an area holds functions, not only files** (trustmybot/tmb#308).
+- **An area holds functions, not only files** (trustmybot/tmb#308).
   - **Example 1.** `billing/` holds only billing code. One path pattern places every function in it.
   - **Example 2.** `utils.ts` holds `formatInvoice` and `hashPassword`. The first is in billing and the second in login.
   - **Example 3.** A test file tests both billing and login. Its billing tests are in billing and tests, its login tests in login and tests. The file is in all three.
+  - **Example 4.** Billing places the class `Invoice`. Its method `Invoice.total` is in billing with it. Login then places `Invoice.sign` by name, so that one method is in login and the rest of the class stays in billing.
+  - **Edge case 1.** Two overloads share one qualified name. A placement names both: the name is the key.
+  - **Edge case 2.** A function is renamed. The placement still names the old one, so the next re-check marks the area broken and the planner places the new name. tmb does not follow a rename.
+
+  | Case | What happens |
+  |---|---|
+  | A placement names a symbol the base branch does not hold | The write is refused, with the name and how to look the name up |
+  | An area is written with placements and no pattern | Allowed; an area with neither is refused |
+  | A symbol an area names is gone at a re-check | The area is marked broken, with the name, and its list marks that placement gone |
+  | A file no pattern matches holds a placed function | The file counts as placed |
+  | Not placed yet | Still a list of files; each area's answer adds how many symbols it places by name |
+  | An area's size moved by more than a quarter | Counted in files, as today; placements are not counted |
+  | A search or a scope stays inside an area | It keeps a function when any of the function's areas matches, and a file when any of the file's does |
 - **A file can be in several areas, and has one main area**, by the order in the chart.
 
 ```mermaid
@@ -1019,8 +1126,8 @@ flowchart TD
 
 Where an area shows:
 
-- **Answers.** Every file's and function's answer names its areas, main one first.
-- **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in. The anchors a caller names stay in a scope regardless.
+- **Answers.** Every file's answer names the file's areas, and every function's its own, main one first: a function placed by name shows its placements before its file's areas.
+- **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in, and for a function any of the function's own areas. The anchors a caller names stay in a scope regardless.
 - **The dashboard's Code page** draws the files of an area inside a folder in one tinted box.
 
 ### Answers and the Code page
@@ -1156,6 +1263,7 @@ erDiagram
 
     concepts ||--o{ concept_anchors : "concept_id (CASCADE)"
     areas |o--o{ areas : "parent_id (SET NULL)"
+    areas ||--o{ area_placements : "area_id (CASCADE)"
     layers {
         TEXT layer PK
         TEXT commit_sha "NOT NULL"
@@ -1281,6 +1389,13 @@ erDiagram
         TEXT updated_by "NOT NULL"
         TEXT created_at "NOT NULL"
         TEXT updated_at "NOT NULL"
+    }
+    area_placements {
+        TEXT area_id PK,FK "NOT NULL; → areas.id"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT path "NOT NULL"
+        TEXT qualified_name "NOT NULL"
+        INTEGER present "NOT NULL"
     }
     misses {
         INTEGER id PK
@@ -1469,6 +1584,22 @@ Table constraints:
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
 
+##### `area_placements`
+
+One row per function or class an area places by name ([Areas](#areas)): its path and its exact qualified name, not a row id, so a placement holds across a rebuild. `present` says whether the last re-check found the symbol in the base branch.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `area_id` | TEXT | NOT NULL |  | FK → `areas.id` ON DELETE CASCADE |
+| `ordinal` | INTEGER | NOT NULL |  |  |
+| `path` | TEXT | NOT NULL |  |  |
+| `qualified_name` | TEXT | NOT NULL |  |  |
+| `present` | INTEGER | NOT NULL | `1` |  |
+
+Table constraints:
+
+- PRIMARY KEY `(area_id, ordinal)`
+
 ##### `misses`
 
 | Column | Type | Null | Default | Constraints |
@@ -1486,6 +1617,7 @@ Table constraints:
 |---|---|---|
 | `concept_anchors.concept_id` | `concepts.id` | CASCADE |
 | `areas.parent_id` | `areas.id` | SET NULL |
+| `area_placements.area_id` | `areas.id` | CASCADE |
 
 The graph file opens with `foreign_keys = ON`.
 
@@ -1543,7 +1675,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
-| A C or C++ function that a macro's expansion defines is a node, supplied by clangd | trustmybot/tmb#431 |
+| tmb's build holds no language: the code graph is a launcher, and each language's module is downloaded for the languages a repo holds ([The launcher and language modules](#the-launcher-and-language-modules)) | A local issue, not on GitHub yet |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
 | The benchmark scores files and types found, as it scores functions | A local issue, not on GitHub yet |

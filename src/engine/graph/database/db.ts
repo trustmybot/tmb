@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 19;
+export const GRAPH_SCHEMA_VERSION = 20;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -204,6 +204,14 @@ CREATE TABLE IF NOT EXISTS areas (
   updated_by    TEXT NOT NULL,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS area_placements (
+  area_id        TEXT NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+  ordinal        INTEGER NOT NULL,
+  path           TEXT NOT NULL,
+  qualified_name TEXT NOT NULL,
+  present        INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (area_id, ordinal)
 );
 CREATE TABLE IF NOT EXISTS misses (
   id     INTEGER PRIMARY KEY,
@@ -412,6 +420,12 @@ const SCHEMA_17_TO_18 = ["UPDATE layers SET extractor = 0"];
  * an older extractor and the next read rebuilds it.
  */
 const SCHEMA_18_TO_19 = ["UPDATE layers SET extractor = 0"];
+
+/*
+ * Schema 20 lets an area place functions and classes by name, in a table of their own,
+ * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
+ * written before it places none, and no layer needs a rebuild, so no statement runs.
+ */
 
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {

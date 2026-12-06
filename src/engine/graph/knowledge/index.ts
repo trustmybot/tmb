@@ -2,6 +2,8 @@
 // and the test-path rule that places test files. Files outside knowledge/ import it only
 // through this file.
 export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, recheckAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./areas.ts";
+export { areasOfSymbols, symbolAreaFilter } from "./area-symbols.ts";
+export { type Placement } from "./area-placements.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, conceptsOn, getConcept, listConcepts, parseAnchor, recheckConcepts, upsertConcept } from "./concepts.ts";
 export { type LanguageCount, languageCounts } from "./language-counts.ts";
 export { laneOf } from "./test-paths.ts";

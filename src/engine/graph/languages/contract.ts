@@ -471,9 +471,18 @@ export type ToolRelease = { version: string; page: string; assets: Partial<Recor
  */
 export type ReleaseAsset = { url: string; archive: { format: 'gzip' } | { format: 'zip' | 'tgz'; from: string; to: string } } & ({ sha256: string } | { sha512: string });
 
+// A node a tool finds that the parser cannot (CODE_GRAPH.md, "Type-based resolution per language"):
+// a function only a macro's expansion defines. With `node`, the parser's node at that index of
+// ToolInput.nodes, the macro call read as a function, takes the tool's name and kind, on its own
+// lines; else a new node in the file `path`, over its lines from 1. Its name is qualified with `.`.
+export type MadeNode =
+  | { node: number; name: string; kind: 'function' | 'method' }
+  | { path: string; name: string; kind: 'function' | 'method'; start: number; end: number; signature: string };
+
 // A tool that runs may still tell the reader something its answers rest on, such as a setting of
 // the repo it could not follow: `note` adds it to the answer's freshness. `readFrom` names the
 // places it read the repo's installed packages from, which LanguageTool.builtWith reads again.
+// `made` gives the nodes it found that the parser cannot (MadeNode), which the type-based layer holds.
 // A tool that runs as its own program, talked to while it works, answers later: `answer` may return
 // a promise. A tool that learns only from the commit's settings that it cannot run, such as pyright
 // finding no Python environment the project's config allows, answers `unavailable` with why: it
@@ -484,6 +493,7 @@ export type OpenedTool =
         input: ToolInput,
         note: (text: string) => void,
         readFrom: (places: readonly string[]) => void,
+        made?: (nodes: readonly MadeNode[]) => void,
       ): ToolAnswer[] | { unavailable: string } | Promise<ToolAnswer[] | { unavailable: string }>;
     }
   | { unavailable: string };
