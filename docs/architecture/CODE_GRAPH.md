@@ -382,10 +382,11 @@ The graph is a code graph, not a data graph. A data source is a leaf at its edge
 |---|---|---|
 | Kind and name | `saveOrder` writes the table `orders` | Yes |
 | Kind only | `exportReport` writes to object storage | Yes, when the code does not state the name |
-| Inside the store | Columns, keys, lineage between tables | No |
+| Inside the store | Columns, keys, lineage between tables | No. Planned: an SQL database's columns and keys are in its own diagram, apart from the code graph |
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
   - **Example.** A task changes the table `orders`. The graph answers which functions read or write `orders`, so the worker reads those and not the whole repo.
+- **Planned: what is inside an SQL database is drawn in the database's own entity-relationship diagram.** The code graph says which code touches a table. The diagram says how the tables relate. A table's node is the one thing both hold ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **A `CREATE` is a write that defines the table.** `CREATE TABLE`, `CREATE VIEW`, `CREATE MATERIALIZED VIEW` and `CREATE VIRTUAL TABLE` make a write edge marked as the table's creating write ([SQL](../../src/engine/graph/languages/sql/README.md)). A data source's edges are still only reads and writes: the mark changes no lookup of writes, and only a task's scope uses it ([Consumers](#consumers)).
 - **A writer's card lists the table's readers.** The card of a symbol that writes a table lists, as `tableReaders`, each other symbol that reads that table, with the table's name and the lines of its reading statements (trustmybot/tmb#148). The list is apart from the callers and changes no count; a write to the store alone, with no table's name, gives no readers.
 - **Whatever a statement names as a table is a table node.** The graph does not judge which tables matter.
@@ -1032,7 +1033,7 @@ flowchart LR
     F1["saveOrder()"] -->|writes| T["Table: orders"]
     F2["listOrders()"] -->|reads| T
     F3["exportReport()"] -->|writes| B["Object storage"]
-    T -.->|"not in the graph"| X["Columns, keys, links between tables"]
+    T -.->|"not in the code graph"| X["Columns, keys, links between tables"]
 ```
 
 - **A data source is one node: its kind and its name.** It has no members and no edges to another data source. The edges are reads and writes, from the code that touches it.
@@ -1046,7 +1047,7 @@ flowchart LR
   - **Example 1.** A view, a virtual table and a system table such as `sqlite_master` are each a table node.
   - **Example 2.** `CREATE TABLE orders` and `CREATE INDEX … ON orders` change `orders`, so each is a write to `orders`. The index itself is no node.
   - **Example 3.** A trigger's body reads and writes tables. Those edges start at the trigger. A function's or a procedure's body does the same, where the parser gives it as statements or a query, or as a string that reads as SQL; a body in another language, such as PL/pgSQL, gives the node and no edge.
-  - **Edge case 4.** A foreign key is a link between two tables, so it is no edge in the graph.
+  - **Edge case 4.** A foreign key is a link between two tables, so it is no edge in the code graph. Planned: it is a relationship in the database's diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **A table's name is its last part.** `main.orders` and `orders` are one node. The graph does not know which database a statement runs on, so two databases that each hold an `orders` share one node.
 - **A name the code does not state gives the kind alone.** This holds for a table as for a bucket.
   - **Example 1.** A statement built around a table name held in a variable has an edge to the store, not to a table.
@@ -1077,6 +1078,55 @@ flowchart LR
 - A package that serves several stores, where the package alone does not say the kind.
 - A store in a language's standard library, such as Python's `sqlite3`. The sources list packages only.
 - Object storage. The sources name no object store.
+
+### A database's entity-relationship diagram
+
+Planned (a local issue, not on GitHub yet). Nothing here is built: today a table is a node of the code graph and nothing says how two tables relate.
+
+The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
+
+**A project has one code graph, and one entity-relationship diagram for each SQL database it defines.** The code graph answers which code touches a table. A diagram answers what a database holds and how its tables relate. Neither holds the other's facts.
+
+```mermaid
+flowchart LR
+    subgraph CG["Code graph"]
+        F1["saveOrder()"] -->|writes| T1["Table: orders"]
+        F2["listOrders()"] -->|reads| T1
+    end
+    subgraph ERD["Diagram of the database shop"]
+        O["orders"] -->|"customer_id"| C["customers"]
+    end
+    T1 -.->|"the same table"| O
+```
+
+- **Example.** tmb's own repo gives three: the code graph of its TypeScript, the diagram of `graph.db` and the diagram of `trajectory.db`.
+
+| Fact | In the code graph | In a database's diagram |
+|---|---|---|
+| A table exists | Yes, one node | Yes, one entity |
+| Which code reads or writes the table | Yes, read and write edges | No |
+| A table's columns and their types | No | Yes |
+| A primary key, a foreign key | No | Yes |
+| A link between two tables | No | Yes, from a foreign key |
+
+- **A table stays a node of the code graph.** It keeps its read and write edges from code ([Data sources](#data-sources)). It is the one thing both hold, so an answer about a table can name its diagram, and a diagram's table can name the code that touches it.
+  - **Why.** "What reads or writes table X" is hypothesis H8 and needs the table in the code graph. A diagram with no way back to the code would only repeat the schema.
+- **A diagram is built from the statements in the repo**, as the code graph is: `CREATE TABLE` gives a table's columns, types and keys, and a foreign key gives a link to the table it names. No database file is opened and no database is asked.
+  - **Example.** `CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id))` gives the entity `orders` with two columns, and a link from `orders` to `customers` by `customer_id`.
+  - **Edge case 1.** A statement in a string in code counts as one in an `.sql` file does, under the same rules ([Data sources: cases](#data-sources-cases)).
+  - **Edge case 2.** A foreign key names a table no statement creates. The link is drawn to a table marked as not defined in the repo.
+  - **Edge case 3.** Tables related only by a naming habit, such as a column `customer_id` with no foreign key, get no link. The diagram does not guess.
+- **A diagram's facts are stored apart from nodes and edges.** A column is no node and a foreign key is no edge, so no lookup of callers, writers or scope changes.
+
+**Not settled. Each is the planner's proposal until the Human answers:**
+
+- **How tables are grouped into databases.** The code rarely proves which database a statement runs on ([Data sources](#data-sources)). Proposal: the planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)). Until it does, one diagram holds every table.
+  - **Example.** In tmb, the creating statements under the graph's database folder are `graph.db`, and those under the record's folder are `trajectory.db`.
+  - **Edge case.** Two databases each hold a table `orders`. Today they share one node of the code graph. Once databases are named, each is its own table.
+- **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
+- **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
+- **Where it shows.** Proposal: a lookup that answers one database as Mermaid `erDiagram` text, and a page of the dashboard that draws it.
+- **Stores that are not SQL.** A queue, a bucket or a collection has no diagram: it stays a leaf of the code graph.
 
 ### Areas: cases
 
@@ -1675,6 +1725,7 @@ The research and tools the edge labels and the [Benchmark](#benchmark) rest on.
 | A runner checks every benchmark score and fails when one falls ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A second judge of type-based resolution's precision for TypeScript, Go, Java, Rust, C and C++ ([Benchmark detail](#benchmark-detail)) | A local issue, not on GitHub yet |
 | A call into a store package gets an edge to the store | trustmybot/tmb#378 |
+| Each SQL database of a project has its own entity-relationship diagram, apart from the code graph ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)) | A local issue, not on GitHub yet |
 | tmb's build holds no language: the code graph is a launcher, and each language's module is downloaded for the languages a repo holds ([The launcher and language modules](#the-launcher-and-language-modules)) | A local issue, not on GitHub yet |
 | The rules of the languages tree-sitter reads are written as tree-sitter queries, the form GitHub's code navigation and Neovim use; TypeScript's rules move to that form after | trustmybot/tmb#141 |
 | The planner keeps concepts and areas written: a rule for when it writes them, and a view of the code not yet placed | trustmybot/tmb#310 |
