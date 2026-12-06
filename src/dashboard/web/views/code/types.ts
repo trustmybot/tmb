@@ -63,3 +63,18 @@ export type FunctionData = Base & {
 };
 
 export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+
+/** A database the planner named: its purpose, how many tables its statements create, and whether its patterns hold no creating statement. */
+export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; tables: number; noCreatingStatement: boolean };
+export type DatabasesData = Base & { databases: DatabaseSummary[]; tablesInNoDatabase: number };
+
+/** The marks a table of a diagram may carry, as the engine names them. */
+export const DIAGRAM_MARKS = { notDefined: 'not_defined_in_repo', reshaped: 'reshaped', statedDifferently: 'stated_differently' } as const;
+export type DiagramMark = (typeof DIAGRAM_MARKS)[keyof typeof DIAGRAM_MARKS];
+export type DiagramColumn = { name: string; type: string; notNull: boolean; primaryKey: boolean };
+export type DiagramTable = { name: string; defined: boolean; columns: DiagramColumn[]; marks: DiagramMark[] };
+/** A foreign key: the table that holds it and its columns, the table it references and the columns there ([] when none are written). */
+export type DiagramLink = { from: string; columns: string[]; to: string; referred: string[] };
+export type Diagram = { tables: DiagramTable[]; links: DiagramLink[] };
+/** One database's diagram; `database` is null for the tables in no named database. */
+export type DiagramData = Base & { database: string | null; diagram: Diagram; mermaid: string };

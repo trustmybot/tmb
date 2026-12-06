@@ -3,8 +3,25 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, CALL_EDGES, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, languageCounts, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
-import type { FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import {
+  areasOf,
+  CALL_EDGES,
+  type CallCounts,
+  type CallState,
+  countsOf,
+  databaseDiagram,
+  type DatabaseOverview,
+  databaseOverview,
+  diagramMermaid,
+  FUNCTION_KINDS,
+  languageCounts,
+  listAreas,
+  NODE_LABELS,
+  symbolCard,
+  UnknownDatabaseError,
+} from "../../engine/index.ts";
+import { HttpError } from "../http/index.ts";
+import type { DiagramResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
@@ -271,5 +288,24 @@ export class CodeGraphView {
       line: r.start_line,
       unnamed: r.unnamed === 1,
     }));
+  }
+
+  /** The project's named databases with their table counts, and how many tables are in no named database. */
+  databases(): DatabaseOverview {
+    return databaseOverview(this.db, this.layer);
+  }
+
+  /**
+   * One database's entity-relationship diagram with its Mermaid text; with no name, that of the
+   * tables in no named database, which is every table while none is named. An unknown name is a 404.
+   */
+  diagram(name: string | undefined): DiagramResult {
+    try {
+      const diagram = databaseDiagram(this.db, this.layer, name);
+      return { database: name ?? null, diagram, mermaid: diagramMermaid(diagram) };
+    } catch (error) {
+      if (error instanceof UnknownDatabaseError) throw new HttpError(404, "not_found", error.message);
+      throw error;
+    }
   }
 }

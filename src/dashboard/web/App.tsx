@@ -55,20 +55,20 @@ export function App() {
         ) : tab === 'tasks' && id ? (
           <TaskView id={id} />
         ) : (
-          <TabView tab={tab} />
+          <TabView tab={tab} id={id} />
         )}
       </main>
     </>
   );
 }
 
-function TabView({ tab }: { tab: string }) {
+function TabView({ tab, id }: { tab: string; id: string | undefined }) {
   switch (tab) {
     case 'issues': return <IssuesView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
     case 'audit': return <AuditView />;
-    case 'code': return <CodeView />;
+    case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;
   }
 }

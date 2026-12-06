@@ -39,7 +39,12 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   code: {
     intro: "The project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
-    uses: ['See how the parts of the project call each other.', 'Find a function by name and see who calls it and what it calls.', 'Find the files the graph could not parse.'],
+    uses: [
+      'See how the parts of the project call each other.',
+      'Find a function by name and see who calls it and what it calls.',
+      'Find the files the graph could not parse.',
+      "See each SQL database's tables, columns and foreign keys in its own diagram, and copy it as Mermaid text.",
+    ],
   },
 };
 

@@ -1,5 +1,5 @@
 // The code graph page's data types: what each of CodeGraphView's reads returns.
-import type { CallCounts, LanguageCount, SymbolCard } from "../../engine/index.ts";
+import type { CallCounts, DatabaseDiagram, LanguageCount, SymbolCard } from "../../engine/index.ts";
 
 /**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
@@ -73,3 +73,6 @@ export type FunctionResult = {
 };
 
 export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+
+/** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
+export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };
