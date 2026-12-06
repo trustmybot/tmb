@@ -1117,6 +1117,18 @@ flowchart LR
   - **Edge case 2.** A foreign key names a table no statement creates. The link is drawn to a table marked as not defined in the repo.
   - **Edge case 3.** Tables related only by a naming habit, such as a column `customer_id` with no foreign key, get no link. The diagram does not guess.
 - **A diagram's facts are stored apart from nodes and edges.** A column is no node and a foreign key is no edge, so no lookup of callers, writers or scope changes.
+- **A diagram holds only what the repo states, and says what it lacks.** Many repos use data whose definition is elsewhere: another team's database, a large organisation's warehouse, a service behind an API. tmb never connects to a database and never asks for access to one, so what the repo does not state is not drawn, and the answer says so. The source is the Human's question of 2026-12-06: "What if this is just an api? or a lot of dbs and tables in a big org and tmb has no permission to load the DDL?"
+
+  | What the repo holds | Code graph | Diagram |
+  |---|---|---|
+  | The creating statements | A table node, with reads and writes | The table with its columns, keys and links |
+  | Statements that use a table, and none that creates it | A table node, with reads and writes | The table by name alone, marked as not defined in this repo: no columns, no links |
+  | A statement whose table name the code does not state | The store alone ([Data sources](#data-sources)) | Nothing |
+  | A call to an API or a client package, with no SQL | An external call ([The three states of a call site](#the-three-states-of-a-call-site)) | Nothing |
+
+  - **Example 1.** A service queries `orders` and `customers` of a shared warehouse and holds no `CREATE` for either. The code graph has both tables and the functions that touch them. The diagram lists both by name, marked as not defined in this repo, and draws no link between them.
+  - **Example 2.** A service reads its orders from another team's HTTP API. There is no table and no diagram. The call is external, as any call out of the repo is.
+  - **Edge case 4.** A repo creates some tables and only uses others. The diagram draws the first in full and the second by name alone, so a reader sees which part is known.
 
 **Not settled. Each is the planner's proposal until the Human answers:**
 
@@ -1126,6 +1138,7 @@ flowchart LR
 - **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
 - **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
 - **Where it shows.** Proposal: a lookup that answers one database as Mermaid `erDiagram` text, and a page of the dashboard that draws it.
+- **A schema kept outside the repo.** A team may hold an exported schema file for a database its repo only uses. Proposal: not read for now; a diagram comes from the repo alone.
 - **Stores that are not SQL.** A queue, a bucket or a collection has no diagram: it stays a leaf of the code graph.
 
 ### Areas: cases
