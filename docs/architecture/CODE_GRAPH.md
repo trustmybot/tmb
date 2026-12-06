@@ -1081,7 +1081,7 @@ flowchart LR
 
 ### A database's entity-relationship diagram
 
-Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; `diagramMermaid` renders a diagram as Mermaid `erDiagram` text; and four tools write, remove, list and read them (`src/engine/tools/handlers/graph-databases.ts`, see the tools below). Planned: a dashboard page.
+Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; `diagramMermaid` renders a diagram as Mermaid `erDiagram` text; four tools write, remove, list and read them (`src/engine/tools/handlers/graph-databases.ts`, see the tools below); and the dashboard's Code page shows them in its Databases part (see the dashboard page below).
 
 **What the diagram answers, as built.** Each table with its columns in order (name, type, not null, primary key), whether the repo defines it, and its marks; and each link from a foreign key: the table that holds it, its columns, the referenced table and columns. Tables are listed by name and links by the table that holds them, so one layer gives one answer.
 
@@ -1127,6 +1127,18 @@ Partly built (a local issue, not on GitHub yet). Built: each statement's table s
 | `code_graph_database_diagram` | One database's diagram: its tables and links, and the same as Mermaid `erDiagram` text. With no database given, the tables in no named database, which is every table while none is named. It reads a feature branch's or an open task's layer as the other lookups do. An unknown database is not found, naming the value given and `code_graph_database_list` |
 
   - **Which code reads or writes a table** stays the code graph's answer: `code_graph_symbol` on the table's name.
+
+**The dashboard page, as built.** The Code page has two parts, the code graph and Databases, linked at its top; the Databases part is at `#/code/databases`, and its address names one database (`?db=<name>`) or the tables in no named database (`?nodb=1`), so a link opens one diagram. It reads the base branch's layer, as the rest of the Code page does, and only reads: naming a database stays the planner's tool call.
+
+| Part | What it shows |
+|---|---|
+| The list | Each named database with its purpose and table count, marked when its patterns hold no creating statement, and an entry for the tables in no named database with its count. With no database named, the one diagram of every table shows directly, with a line saying the planner can name databases |
+| A diagram | Each table an entity with its columns: name, type, `PK`, `FK` (a column of a link from its table) and not null. Each mark is written in words on its entity; a table not defined in this repo is dashed and shows by name alone. Each foreign key is a line from its table to the table it references, labelled with its columns, and listed as text below the drawing |
+| The Mermaid text | The same diagram as `erDiagram` text in a code block with a copy button. Mermaid's library is not in tmb's build; the page draws the diagram itself |
+| Empty states | No SQL table in the project; a database with no tables |
+
+- **Drawn in HTML and SVG, with no library added.** Each entity is an HTML box whose columns are a table element, so a screen reader reads it as text; the lines are SVG under the boxes. The layout (`src/dashboard/web/views/code/diagramLayout.ts`) sizes each entity from its text and packs the entities in rows, linked tables together, so no two overlap; a large diagram scrolls and zooms by buttons. The page is `src/dashboard/web/views/code/DatabasesView.tsx`, the drawing `DiagramCanvas.tsx` beside it.
+- **The routes.** `GET /api/graph/databases` answers the list; `GET /api/graph/database?name=<name>` answers one database's diagram with its Mermaid text, and with no name, or a blank one, that of the tables in no named database. A name the planner never gave is a 404 whose message names the databases there are. Each takes `repo` in a workspace and answers as the other code graph routes do (`src/dashboard/routes/routes.ts`).
 
 The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
 
@@ -1182,7 +1194,7 @@ flowchart LR
   - **Edge case.** Two databases each hold a table `orders`. They share one node of the code graph, and each diagram has its own entity.
 - **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
 - **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
-- **Where it shows.** Built: `code_graph_database_diagram` answers one database as Mermaid `erDiagram` text (see the tools above). Proposal: a page of the dashboard that draws it.
+- **Where it shows.** Built: `code_graph_database_diagram` answers one database as Mermaid `erDiagram` text (see the tools above), and the dashboard's Code page draws it (see the dashboard page above).
 - **A schema kept outside the repo.** A team may hold an exported schema file for a database its repo only uses. Proposal: not read for now; a diagram comes from the repo alone.
 - **Stores that are not SQL.** A queue, a bucket or a collection has no diagram: it stays a leaf of the code graph.
 
@@ -1242,7 +1254,7 @@ Where an area shows:
 
 The cases of [Consumers](#consumers).
 
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)).
+- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Its Databases part draws each SQL database's entity-relationship diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.

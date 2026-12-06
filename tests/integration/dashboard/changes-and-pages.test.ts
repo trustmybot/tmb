@@ -204,6 +204,10 @@ describe("every page shows its data", () => {
     await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");
   });
 
+  test("code: the Databases part says when the project has no SQL table", async () => {
+    await show("#/code/databases", "Databases", "No SQL tables in this project");
+  });
+
   // Last in the file's order: the pages are done once it runs.
   test("tearing the pages down leaves no update to run after the DOM is gone", async () => {
     const errors: unknown[] = [];
