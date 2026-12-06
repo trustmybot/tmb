@@ -16,9 +16,9 @@ import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
-// No description: every subagent's prompt says to pass its role (src/engine/team/roles.ts), and
-// one on each tool would cost the listing about 2,000 characters.
-const ROLE_FIELD = { type: "string" } as const;
+// Every subagent's prompt says to pass its role (src/engine/team/roles.ts). The description is kept
+// short, since every tool carries it, but MCP asks every field to say what it is.
+const ROLE_FIELD = { type: "string", description: "Your role; left out, the session's." } as const;
 
 /** The server's instructions, sent in its initialize result; none today. tool-budget.test.ts caps them. */
 export const SERVER_INSTRUCTIONS: string | undefined = undefined;

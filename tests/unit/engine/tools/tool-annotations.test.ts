@@ -31,6 +31,8 @@ const READ_ONLY = [
   "code_graph_scope",
   "code_graph_concept_list",
   "code_graph_area_list",
+  "code_graph_database_list",
+  "code_graph_database_diagram",
   "skill_eval_report",
 ];
 

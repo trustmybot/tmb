@@ -11,6 +11,7 @@ import * as feedback from "./feedback.ts";
 import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
+import * as graphDatabases from "./graph-databases.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -437,6 +438,38 @@ const DEFINITIONS = {
       "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area. Use it before writing or redrawing an area.",
     inputSchema: graphAreas.graphAreasSchema,
     run: graphAreas.graphAreas,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  code_graph_database_set: {
+    permission: "code_graph.write",
+    description:
+      "Name an SQL database of the project, such as shop: a one-line purpose and the path patterns where the statements creating its tables are written; its diagram holds the tables those files create. A file another database already holds is refused. Use it when the project's databases are not named yet or move. Returns the database as written.",
+    inputSchema: graphDatabases.graphDatabaseUpsertSchema,
+    run: graphDatabases.graphDatabaseUpsert,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  code_graph_database_remove: {
+    permission: "code_graph.write",
+    description:
+      "Remove a named database by name or id; its tables go back to the diagram of the tables in no named database. Use it when a database is gone from the project or was named by mistake. Returns the removed name.",
+    inputSchema: graphDatabases.graphDatabaseRemoveSchema,
+    run: graphDatabases.graphDatabaseRemove,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  code_graph_database_list: {
+    permission: "code_graph.read",
+    description:
+      "List which SQL databases are named: each with its purpose, patterns and how many tables its files create, marked when its patterns hold no creating statement, and how many tables are in no named database. Use it before naming or redrawing a database; code_graph_database_diagram reads one database's tables.",
+    inputSchema: graphDatabases.graphDatabasesSchema,
+    run: graphDatabases.graphDatabases,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  code_graph_database_diagram: {
+    permission: "code_graph.read",
+    description:
+      "Read one database's entity-relationship diagram, from the repo's SQL statements: its tables with columns and marks, the links its foreign keys state, and the same as Mermaid erDiagram text. Use it to see how a database's tables relate; code_graph_database_list names the databases, and code_graph_symbol answers which code reads or writes a table.",
+    inputSchema: graphDatabases.graphDatabaseDiagramSchema,
+    run: graphDatabases.graphDatabaseDiagram,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_feedback: {

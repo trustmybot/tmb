@@ -1081,7 +1081,7 @@ flowchart LR
 
 ### A database's entity-relationship diagram
 
-Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; and `diagramMermaid` renders a diagram as Mermaid `erDiagram` text. Planned: the tools that write, list and read them, and a dashboard page.
+Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; `diagramMermaid` renders a diagram as Mermaid `erDiagram` text; and four tools write, remove, list and read them (`src/engine/tools/handlers/graph-databases.ts`, see the tools below). Planned: a dashboard page.
 
 **What the diagram answers, as built.** Each table with its columns in order (name, type, not null, primary key), whether the repo defines it, and its marks; and each link from a foreign key: the table that holds it, its columns, the referenced table and columns. Tables are listed by name and links by the table that holds them, so one layer gives one answer.
 
@@ -1116,6 +1116,17 @@ Partly built (a local issue, not on GitHub yet). Built: each statement's table s
 | A mark | A comment line before its entity: `%% "warehouses" is marked not_defined_in_repo`. Mermaid draws no comment, so a reader of the text sees the marks and the drawing does not |
 
   - **Example.** A column `kind ENUM('a', 'b') NOT NULL` is written `ENUM(_a_b_) kind "NOT NULL; type ENUM('a', 'b')"`, and `price DOUBLE PRECISION` is written `DOUBLE_PRECISION price "type DOUBLE PRECISION"`. `VARCHAR(20)` is written as it is.
+
+**The tools, as built.** Writing takes `code_graph.write`, as the area tools do; reading takes `code_graph.read`, which every role holds.
+
+| Tool | What it does |
+|---|---|
+| `code_graph_database_set` | Names a database: a name, a one-line purpose, the patterns to include (at least one) and to leave out. An existing one of the same name is replaced. A write whose patterns would hold a file another database holds is refused, naming both databases, the file and the fix: narrow the include patterns or add an exclude pattern |
+| `code_graph_database_remove` | Removes a database by name or id; its tables go back to the diagram of the tables in no named database. An unknown name is not found, and the refusal names `code_graph_database_list` |
+| `code_graph_database_list` | The planner's list: each database with its purpose, patterns, table count and the mark for patterns that hold no creating statement, and how many tables are in no named database |
+| `code_graph_database_diagram` | One database's diagram: its tables and links, and the same as Mermaid `erDiagram` text. With no database given, the tables in no named database, which is every table while none is named. It reads a feature branch's or an open task's layer as the other lookups do. An unknown database is not found, naming the value given and `code_graph_database_list` |
+
+  - **Which code reads or writes a table** stays the code graph's answer: `code_graph_symbol` on the table's name.
 
 The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
 
@@ -1171,7 +1182,7 @@ flowchart LR
   - **Edge case.** Two databases each hold a table `orders`. They share one node of the code graph, and each diagram has its own entity.
 - **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
 - **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
-- **Where it shows.** Proposal: a lookup that answers one database as Mermaid `erDiagram` text, and a page of the dashboard that draws it.
+- **Where it shows.** Built: `code_graph_database_diagram` answers one database as Mermaid `erDiagram` text (see the tools above). Proposal: a page of the dashboard that draws it.
 - **A schema kept outside the repo.** A team may hold an exported schema file for a database its repo only uses. Proposal: not read for now; a diagram comes from the repo alone.
 - **Stores that are not SQL.** A queue, a bucket or a collection has no diagram: it stays a leaf of the code graph.
 
