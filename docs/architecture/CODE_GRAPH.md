@@ -1081,7 +1081,7 @@ flowchart LR
 
 ### A database's entity-relationship diagram
 
-Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)), and `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers the one diagram that holds every table of a layer. Planned: named databases, a lookup tool and a dashboard page.
+Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)); the planner's named databases are stored in [`databases`](#databases) (`src/engine/graph/knowledge/databases.ts`); `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers one database's diagram, or that of the tables in no named database; `databaseOverview` answers the planner's list; and `diagramMermaid` renders a diagram as Mermaid `erDiagram` text. Planned: the tools that write, list and read them, and a dashboard page.
 
 **What the diagram answers, as built.** Each table with its columns in order (name, type, not null, primary key), whether the repo defines it, and its marks; and each link from a foreign key: the table that holds it, its columns, the referenced table and columns. Tables are listed by name and links by the table that holds them, so one layer gives one answer.
 
@@ -1095,6 +1095,27 @@ Partly built (a local issue, not on GitHub yet). Built: each statement's table s
   | `stated_differently` | Two creating statements state it with different columns. Its columns are those of the first by path and line |
 
   - **Example.** `migrations/001.sql` creates `orders (id, total)` and `src/db.ts` creates it again as `orders (id)`. The diagram gives `orders` the columns `id, total`, marked `stated_differently`.
+
+**Named databases, as built.** The planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)): a name, a one-line purpose, and glob patterns to include and to leave out, by the rules areas use. They are kept across rebuilds, as areas are.
+
+- **A table is in a database when a statement that creates it is written in a file the database's patterns hold.** Only that database's statements shape its entity: its columns, its links and its marks.
+  - **Example.** `db/shop/` creates `orders (id, customer_id)` and `db/audit/` creates `orders (id, event)`. The diagram of `shop` has `orders` with `id, customer_id`, and that of `audit` has `orders` with `id, event`. The code graph still has one node `orders`.
+- **A foreign key to a table the database does not create** is drawn to that table marked `not_defined_in_repo`, even when another database creates it: the mark means "not defined by this diagram's statements".
+- **The tables in no named database are their own diagram**: those created only in files no database holds, and those the code only uses, with no creating statement anywhere. With no database written, that diagram holds every table, as before databases were named.
+- **A file belongs to one database at most**, so a statement does too. A write whose patterns would hold a file of the base branch that another database holds is refused, naming both databases and the file. A file added later that two databases hold goes to the first by name.
+- **The planner's list** gives each database with its purpose, its patterns and how many tables its statements create, marks one whose patterns hold no creating statement at the layer, and counts the tables in no named database.
+
+**The Mermaid text, as built.** `diagramMermaid` gives a diagram as `erDiagram` text, keeping to the grammar of [Mermaid's erDiagram](https://mermaid.js.org/syntax/entityRelationshipDiagram.html):
+
+| Part | How it is written |
+|---|---|
+| A table | An entity under its name in double quotes, which may hold any character but a double quote; a double quote becomes `'` and a line break a space. A table with no known columns is an entity with no body |
+| A column | `type name keys "comment"`. Keys are `PK` for a primary key column and `FK` for a column of a link from its table, `PK, FK` for both. The comment says `NOT NULL`, and the type or the name as written when either was changed |
+| A type or a column's name | Mermaid's type and name start with a letter and hold only letters, digits, `-`, `_`, parentheses and square brackets. Each run of other characters becomes `_`, and what comes before the first letter is dropped. A column with no type is `untyped`; a name with no letter left is `unnamed` |
+| A link | One relationship, many to one: `"orders" }o--\|\| "customers" : "customer_id"`, labelled with its columns |
+| A mark | A comment line before its entity: `%% "warehouses" is marked not_defined_in_repo`. Mermaid draws no comment, so a reader of the text sees the marks and the drawing does not |
+
+  - **Example.** A column `kind ENUM('a', 'b') NOT NULL` is written `ENUM(_a_b_) kind "NOT NULL; type ENUM('a', 'b')"`, and `price DOUBLE PRECISION` is written `DOUBLE_PRECISION price "type DOUBLE PRECISION"`. `VARCHAR(20)` is written as it is.
 
 The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
 
@@ -1145,9 +1166,9 @@ flowchart LR
 
 **Not settled. Each is the planner's proposal until the Human answers:**
 
-- **How tables are grouped into databases.** The code rarely proves which database a statement runs on ([Data sources](#data-sources)). Proposal: the planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)). Until it does, one diagram holds every table.
+- **How tables are grouped into databases.** The code rarely proves which database a statement runs on ([Data sources](#data-sources)). Proposal, built in the engine (see named databases above): the planner names each database and says where its creating statements are written, as it writes an area's patterns ([Areas](#areas)). Until it does, one diagram holds every table.
   - **Example.** In tmb, the creating statements under the graph's database folder are `graph.db`, and those under the record's folder are `trajectory.db`.
-  - **Edge case.** Two databases each hold a table `orders`. Today they share one node of the code graph. Once databases are named, each is its own table.
+  - **Edge case.** Two databases each hold a table `orders`. They share one node of the code graph, and each diagram has its own entity.
 - **A schema changed by later statements.** `ALTER TABLE … ADD COLUMN` adds to the table it names. A statement that drops or renames depends on the order the statements run in, which the code does not always prove. Proposal: the diagram applies the additions and marks a table that a drop or a rename also touches.
 - **How far a diagram goes.** Proposal: tables, columns with their types, primary keys and foreign keys. Indexes, triggers and views' queries stay out.
 - **Where it shows.** Proposal: a lookup that answers one database as Mermaid `erDiagram` text, and a page of the dashboard that draws it.
@@ -1324,7 +1345,7 @@ flowchart LR
 | Map | `dirs`, `files`, `symbols`, `edges`, `may_edges` | a commit in git, one copy per layer |
 | Table shapes | `table_shapes`, `shape_columns`, `shape_foreign_keys` | a commit in git, one copy per layer |
 | Parse cache | `parsed` | file contents, keyed by blob, language and extractor version |
-| Concepts and areas | `concepts`, `concept_anchors`, `areas` | nothing: agents write them, and a rebuild keeps and re-checks them |
+| Concepts, areas and databases | `concepts`, `concept_anchors`, `areas`, `area_placements`, `databases` | nothing: agents write them, and a rebuild keeps them and re-checks the concepts and areas |
 | Misses | `misses` | nothing: lookups that found nothing, or that an agent reported wrong |
 | Search | `symbols_fts`, `files_fts`, `dirs_fts` | the rows they index |
 
@@ -1499,6 +1520,17 @@ erDiagram
         TEXT path "NOT NULL"
         TEXT qualified_name "NOT NULL"
         INTEGER present "NOT NULL"
+    }
+    databases {
+        TEXT id PK
+        TEXT name "NOT NULL; UNIQUE"
+        TEXT purpose "NOT NULL"
+        TEXT include "NOT NULL"
+        TEXT exclude "NOT NULL"
+        TEXT created_by "NOT NULL"
+        TEXT updated_by "NOT NULL"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
     }
     misses {
         INTEGER id PK
@@ -1751,6 +1783,22 @@ One row per function or class an area places by name ([Areas](#areas)): its path
 Table constraints:
 
 - PRIMARY KEY `(area_id, ordinal)`
+
+##### `databases`
+
+One row per SQL database the planner names ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)): where the statements that create its tables are written, by glob patterns as an area's ([Areas](#areas)). Not derived from git, so a rebuild keeps it. Its tables are read from `table_shapes` and the creating writes at the layer asked for, not stored.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `id` | TEXT | nullable |  | PK |
+| `name` | TEXT | NOT NULL |  | UNIQUE |
+| `purpose` | TEXT | NOT NULL |  | One line |
+| `include` | TEXT | NOT NULL |  | The patterns of the files its creating statements are written in, a JSON array |
+| `exclude` | TEXT | NOT NULL |  | The patterns it leaves out, a JSON array |
+| `created_by` | TEXT | NOT NULL |  |  |
+| `updated_by` | TEXT | NOT NULL |  |  |
+| `created_at` | TEXT | NOT NULL |  |  |
+| `updated_at` | TEXT | NOT NULL |  |  |
 
 ##### `misses`
 
