@@ -1,5 +1,5 @@
-// The code graph's own database file, beside the record. Everything in it but the concepts and
-// the areas is derived from git and can be rebuilt; those are written by agents and kept.
+// The code graph's own database file, beside the record. Everything in it but the concepts, the
+// areas and the named databases is derived from git and can be rebuilt; those are written by agents and kept.
 //
 // The graph is held in layers: `base` is the base branch's commit, and `task:<id>` is an
 // open task's commit laid on top, so a worker sees its change and its base together.
@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 21;
+export const GRAPH_SCHEMA_VERSION = 22;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -257,6 +257,17 @@ CREATE TABLE IF NOT EXISTS area_placements (
   present        INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (area_id, ordinal)
 );
+CREATE TABLE IF NOT EXISTS databases (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  purpose    TEXT NOT NULL,
+  include    TEXT NOT NULL,
+  exclude    TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS misses (
   id     INTEGER PRIMARY KEY,
   at     TEXT NOT NULL,
@@ -472,6 +483,13 @@ const SCHEMA_18_TO_19 = ["UPDATE layers SET extractor = 0"];
  * layer is marked as built by an older extractor and the next read rebuilds it.
  */
 const SCHEMA_20_TO_21 = ["UPDATE layers SET extractor = 0"];
+
+/*
+ * Schema 22 lets the planner name a project's SQL databases and say by path patterns where each one's
+ * creating statements are written, in a table of their own, `databases` (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), which the schema makes. A graph written before it names none, and no
+ * layer needs a rebuild, so no statement runs.
+ */
 
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
