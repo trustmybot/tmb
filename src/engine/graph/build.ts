@@ -18,7 +18,7 @@ import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 106;
+export const EXTRACTOR_VERSION = 107;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -107,9 +107,15 @@ function cachedParse(db: Database, blob: string, lang: string): { extraction: Ex
 
 function parseOne(parsers: Parsers, entry: TreeEntry, lang: SourceLanguage, text: string): { extraction: Extraction | null; error: string | null } {
   try {
-    const { symbols, edges, exports, statementsNotRead } = extractFile(parsers, entry.path, lang, text);
+    const { symbols, edges, exports, statementsNotRead, shapes } = extractFile(parsers, entry.path, lang, text);
     return {
-      extraction: { symbols, edges, ...(exports && exports.length > 0 ? { exports } : {}), ...(statementsNotRead ? { statementsNotRead } : {}) },
+      extraction: {
+        symbols,
+        edges,
+        ...(exports && exports.length > 0 ? { exports } : {}),
+        ...(statementsNotRead ? { statementsNotRead } : {}),
+        ...(shapes && shapes.length > 0 ? { shapes } : {}),
+      },
       error: null,
     };
   } catch (error) {
@@ -531,6 +537,25 @@ function writeDataSources(db: Database, layer: string, edges: readonly Extractio
   return ids;
 }
 
+/**
+ * The table shapes the layer's statements state (CODE_GRAPH.md, "A database's entity-relationship
+ * diagram"), each with its file and line, in tables of their own: a column is no symbol and a
+ * foreign key is no edge, so no lookup of nodes and edges counts them.
+ */
+function writeShapes(db: Database, layer: string, plans: readonly FilePlan[]): void {
+  const insertShape = db.prepare("INSERT INTO table_shapes (layer, path, line, op, table_name, reshapes) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertColumn = db.prepare("INSERT INTO shape_columns (shape_id, layer, ordinal, name, type, not_null, primary_key) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insertForeign = db.prepare("INSERT INTO shape_foreign_keys (shape_id, layer, ordinal, columns, referred_table, referred) VALUES (?, ?, ?, ?, ?, ?)");
+  for (const plan of plans) {
+    for (const shape of plan.extraction?.shapes ?? []) {
+      const reshapes = shape.op === "alter" && shape.reshapes ? 1 : 0;
+      const id = Number(insertShape.run(layer, plan.entry.path, shape.line, shape.op, shape.table, reshapes).lastInsertRowid);
+      shape.columns.forEach((c, i) => insertColumn.run(id, layer, i, c.name, c.type, c.notnull ? 1 : 0, c.primary ? 1 : 0));
+      shape.foreign.forEach((f, i) => insertForeign.run(id, layer, i, JSON.stringify(f.columns), f.table, JSON.stringify(f.referred)));
+    }
+  }
+}
+
 /** Writes one whole layer, replacing what it held. */
 function applyLayer(
   db: Database,
@@ -637,6 +662,7 @@ function applyLayer(
     ids.push(id);
   }
   const sources = writeDataSources(db, layer, pending.map((p) => p.edge));
+  writeShapes(db, layer, plans);
   const notParsed = plans.filter((plan) => plan.lang !== null && plan.extraction === null).length;
 
   // A name written as a call in a macro's input that its language's tool does not answer as a call is

@@ -1081,7 +1081,20 @@ flowchart LR
 
 ### A database's entity-relationship diagram
 
-Planned (a local issue, not on GitHub yet). Nothing here is built: today a table is a node of the code graph and nothing says how two tables relate.
+Partly built (a local issue, not on GitHub yet). Built: each statement's table shape is stored at index time in tables of its own ([`table_shapes`](#table_shapes), [`shape_columns`](#shape_columns), [`shape_foreign_keys`](#shape_foreign_keys)), and `databaseDiagram` (`src/engine/graph/diagrams.ts`) answers the one diagram that holds every table of a layer. Planned: named databases, a lookup tool and a dashboard page.
+
+**What the diagram answers, as built.** Each table with its columns in order (name, type, not null, primary key), whether the repo defines it, and its marks; and each link from a foreign key: the table that holds it, its columns, the referenced table and columns. Tables are listed by name and links by the table that holds them, so one layer gives one answer.
+
+- **A table with a creating write is defined** (`CREATE TABLE`, `CREATE VIEW` and the like). Its columns are those of its creating statement with a column list, then each column an `ALTER TABLE` adds. A created table with no column list, such as `CREATE TABLE … AS SELECT` or a view, is defined with no columns.
+- **The marks are a closed set:**
+
+  | Mark | When |
+  |---|---|
+  | `not_defined_in_repo` | No statement of the repo creates the table: the code only reads or writes it, or a foreign key names it. It is listed by name alone, with no columns and no links of its own |
+  | `reshaped` | An `ALTER TABLE` drops, renames or retypes something of it, so its columns as stated may not be its columns once the statements have run |
+  | `stated_differently` | Two creating statements state it with different columns. Its columns are those of the first by path and line |
+
+  - **Example.** `migrations/001.sql` creates `orders (id, total)` and `src/db.ts` creates it again as `orders (id)`. The diagram gives `orders` the columns `id, total`, marked `stated_differently`.
 
 The source is the Human's direction of 2026-12-06: "The storage level in the graph is just an icon to state there is external data api, db, or etc. The ERD is the one for sql itself", and "our tmb codebase should have at least three graphs, one is the TS (since we have TS codebase); the other two are the graph.db, the trajectory.db to state the table relationship".
 
@@ -1309,6 +1322,7 @@ flowchart LR
 |---|---|---|
 | Layers | `layers` | the next read or build |
 | Map | `dirs`, `files`, `symbols`, `edges`, `may_edges` | a commit in git, one copy per layer |
+| Table shapes | `table_shapes`, `shape_columns`, `shape_foreign_keys` | a commit in git, one copy per layer |
 | Parse cache | `parsed` | file contents, keyed by blob, language and extractor version |
 | Concepts and areas | `concepts`, `concept_anchors`, `areas` | nothing: agents write them, and a rebuild keeps and re-checks them |
 | Misses | `misses` | nothing: lookups that found nothing, or that an agent reported wrong |
@@ -1405,6 +1419,32 @@ erDiagram
         INTEGER pos
         INTEGER candidates "NOT NULL"
         TEXT rule "NOT NULL"
+    }
+    table_shapes {
+        INTEGER id PK
+        TEXT layer "NOT NULL"
+        TEXT path "NOT NULL"
+        INTEGER line "NOT NULL"
+        TEXT op "NOT NULL"
+        TEXT table_name "NOT NULL"
+        INTEGER reshapes "NOT NULL"
+    }
+    shape_columns {
+        INTEGER shape_id PK "NOT NULL"
+        TEXT layer "NOT NULL"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT name "NOT NULL"
+        TEXT type "NOT NULL"
+        INTEGER not_null "NOT NULL"
+        INTEGER primary_key "NOT NULL"
+    }
+    shape_foreign_keys {
+        INTEGER shape_id PK "NOT NULL"
+        TEXT layer "NOT NULL"
+        INTEGER ordinal PK "NOT NULL"
+        TEXT columns "NOT NULL"
+        TEXT referred_table "NOT NULL"
+        TEXT referred "NOT NULL"
     }
     parsed {
         TEXT blob PK "NOT NULL"
@@ -1580,6 +1620,55 @@ One row per may edge ([Edges on proof](#edges-on-proof)), from the call at `line
 | `candidates` | INTEGER | NOT NULL |  | CHECK `candidates >= 1`; the number of may edges of the call site |
 | `rule` | TEXT | NOT NULL |  | The rule that made the edge: `override` today |
 
+##### `table_shapes`
+
+One row per statement that states a table's shape ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)), at its file and line: a `CREATE TABLE` with a column list, or an `ALTER TABLE` that adds or reshapes. Apart from `symbols` and `edges`, so a column is no node and a foreign key no edge, and no lookup of the code graph counts one. A layer is rebuilt whole, so a file read again replaces its rows with the layer.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `id` | INTEGER | nullable |  | PK |
+| `layer` | TEXT | NOT NULL |  |  |
+| `path` | TEXT | NOT NULL |  | The file the statement is written in |
+| `line` | INTEGER | NOT NULL |  | The line the statement starts on |
+| `op` | TEXT | NOT NULL |  | `create` for a creating statement, `alter` for an `ALTER TABLE` |
+| `table_name` | TEXT | NOT NULL |  | The table, by the last part of its name, in lower case |
+| `reshapes` | INTEGER | NOT NULL | `0` | 1 on an `ALTER TABLE` that drops, renames or retypes |
+
+##### `shape_columns`
+
+The columns a statement of `table_shapes` states, in order: a creating statement's columns, or those an `ALTER TABLE` adds.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `shape_id` | INTEGER | NOT NULL |  | The row of `table_shapes` |
+| `layer` | TEXT | NOT NULL |  |  |
+| `ordinal` | INTEGER | NOT NULL |  | The column's place, from 0 |
+| `name` | TEXT | NOT NULL |  |  |
+| `type` | TEXT | NOT NULL |  | As written; `''` when none is |
+| `not_null` | INTEGER | NOT NULL |  | 1 when the column says `NOT NULL` |
+| `primary_key` | INTEGER | NOT NULL |  | 1 when the column is part of the primary key |
+
+Table constraints:
+
+- PRIMARY KEY `(shape_id, ordinal)`
+
+##### `shape_foreign_keys`
+
+The foreign keys a statement of `table_shapes` states, each a link of the diagram.
+
+| Column | Type | Null | Default | Constraints |
+|---|---|---|---|---|
+| `shape_id` | INTEGER | NOT NULL |  | The row of `table_shapes` |
+| `layer` | TEXT | NOT NULL |  |  |
+| `ordinal` | INTEGER | NOT NULL |  | The foreign key's place, from 0 |
+| `columns` | TEXT | NOT NULL |  | Its own columns, a JSON array of names |
+| `referred_table` | TEXT | NOT NULL |  | The table it references, by the last part of its name |
+| `referred` | TEXT | NOT NULL |  | The columns it references there, a JSON array; `[]` when none are written |
+
+Table constraints:
+
+- PRIMARY KEY `(shape_id, ordinal)`
+
 ##### `parsed`
 
 | Column | Type | Null | Default | Constraints |
@@ -1709,6 +1798,9 @@ All are FTS5 virtual tables.
 | `edges_src` | `edges` | `src_id` | no |
 | `may_edges_dst` | `may_edges` | `dst_id` | no |
 | `may_edges_src` | `may_edges` | `src_id` | no |
+| `table_shapes_table` | `table_shapes` | `layer, table_name` | no |
+| `shape_columns_layer` | `shape_columns` | `layer` | no |
+| `shape_foreign_keys_layer` | `shape_foreign_keys` | `layer` | no |
 
 ### References
 
