@@ -62,14 +62,14 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ## The session listener follows the host's session
 
-**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events while a session is open ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. A hook's event carries what to do and the lease. The engine keeps no hook list and no lease of its own.
+**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events while a session is open ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. `tmb hook` looks the hook's name up in the adapter's lists and passes on its lease. The engine keeps no hook list and no lease of its own.
 
 | Host | Starts | Renews | Stops | Lease |
 |---|---|---|---|---|
 | Claude Code | SessionStart | UserPromptSubmit, PreToolUse, SubagentStop | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter: Claude Code has no session timeout setting a hook can read |
 
 - **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
-- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session.
+- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
 - **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
 - **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
 
