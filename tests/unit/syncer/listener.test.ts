@@ -3,9 +3,10 @@
 // the open pull requests of tmb's own work through `gh event listen`. Every process is a stand-in:
 // no real gh, no detached process and no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { type Actor, emptySyncRow, type Store, type SyncRow, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, emptySyncRow, projectDbPath, SCHEMA_VERSION, type Store, type SyncRow, writeSetting } from "../../../src/engine/index.ts";
 import {
   type Answer,
   type GhListen,
@@ -392,6 +393,35 @@ describe("runListener", () => {
     expect(listener.gh.running()).toEqual([PR(3)]);
     listener.stop.abort();
     await listener.run;
+  });
+
+  test("a listener of an older build whose record a newer build upgraded exits at its next check; the next renew starts one", async () => {
+    // A pinned session's listener keeps its kept build after the pin ends (trustmybot/tmb#159).
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    const listener = listen();
+    expect(listener.gh.running()).toEqual([PR(2)]);
+    const setSchema = (version: number): void => {
+      const db = new Database(projectDbPath(dir));
+      try {
+        db.run(`PRAGMA user_version = ${version}`);
+      } finally {
+        db.close();
+      }
+    };
+    setSchema(SCHEMA_VERSION + 1);
+    // An event's fold cannot open the record and asks nothing; the check that follows ends the run.
+    listener.gh.children[0]!.on.event("{}");
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "no_record" });
+    expect(listener.timer.stopped()).toBe(true);
+    expect(listener.gh.running()).toEqual([]);
+    // The record it cannot open keeps its claim, but its process is gone: the newer build's renew starts the current build.
+    setSchema(SCHEMA_VERSION);
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, lastError: null });
+    const spawn = fakeSpawn(5000);
+    expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, alive: () => false, spawn: spawn.spawn, command: ["/new/tmb"] })).toEqual({ started: true, pid: 5000 });
+    expect(spawn.spawned.map((each) => each.command)).toEqual([["/new/tmb", "sync", "listen"]]);
   });
 
   test("a missing gh leaves its reason in last_error, and with no child able to run it exits and clears its claim", async () => {
