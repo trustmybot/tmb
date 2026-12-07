@@ -1,8 +1,11 @@
 // The page's refetches: a change to the record refetches the record's reads and never the graph
 // reads, which are refetched only when the graph's commit, or the base branch it follows, moves.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient } from "@tanstack/react-query";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null };
 type Client = {

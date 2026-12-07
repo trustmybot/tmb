@@ -1,10 +1,13 @@
 // The dependency graph's lists: a file's weight stays beside its name however long the name is,
 // the name cut short and the weight never shrunk away.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 // Loaded by a non-literal path, as render-page.ts loads the page, which keeps the pages, checked by
 // the dashboard's own tsconfig, out of the root typecheck.
