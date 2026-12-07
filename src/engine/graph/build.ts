@@ -14,7 +14,7 @@ import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
-import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
+import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
@@ -591,13 +591,15 @@ function applyLayer(
   const symbolRows: { file: string; s: Extraction["symbols"][number]; offset: number }[] = [];
   const exports = new Map<string, ExtractedExport[]>();
   let statementsNotRead = 0;
+  // A file's lane is the "tests" area's answer, its patterns included, so every layer agrees with the area.
+  const testFiles = testFilesOf(db, plans.map((plan) => plan.entry.path));
   for (const plan of plans) {
     const file = plan.entry.path;
     const source = plan.summary === "" ? "none" : plan.extraction ? "header" : "heading";
     // A file Linguist's rules leave as one of several languages has none: it is never guessed.
     const language = plan.languages.length === 1 ? (plan.languages[0] as string) : null;
     const languageType = language === null ? null : (linguist().languages.get(language)?.type ?? null);
-    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, laneOf(file), plan.summary, source, plan.error, language, languageType);
+    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, testFiles.has(file) ? "test" : "product", plan.summary, source, plan.error, language, languageType);
     insertFileFts.run(layer, file, `${splitWords(file)} ${splitWords(basename(file))}`, plan.summary);
     if (!plan.extraction) continue;
     if (plan.extraction.exports) exports.set(file, plan.extraction.exports);

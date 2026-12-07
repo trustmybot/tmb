@@ -1,7 +1,7 @@
 // Areas: the logical parts of a project, such as login, billing or the dashboard
 // (trustmybot/tmb#146). An area is a named group of files, by path patterns to include and to
 // leave out, and of functions and classes placed by name (area-placements.ts); only the planner writes one. "tests" exists from the start and holds every file the
-// test rule matches. Like concepts, areas are not derived from git: a rebuild keeps them and
+// test rule matches; its files, the rule with its patterns, are what the graph calls test files (testFilesOf). Like concepts, areas are not derived from git: a rebuild keeps them and
 // re-checks each one. An area that matches no file is marked broken; one whose size moved by more
 // than a quarter since it was written is marked for the planner to look at.
 import type { Database } from "bun:sqlite";
@@ -10,7 +10,7 @@ import type { Actor } from "../../record/index.ts";
 import { BASE_LAYER, ensureTestsArea, TESTS_AREA } from "../database/index.ts";
 import { areaIdsPlacingIn, distinctPlacements, filesPlacedIn, missingPlacements, type Placement, placementsOf, recheckPlacements, writePlacements } from "./area-placements.ts";
 import { globMatcher } from "./glob.ts";
-import { isTestPath } from "./test-paths.ts";
+import { isTestPath, type Lane } from "./test-paths.ts";
 
 export { globMatcher, TESTS_AREA };
 
@@ -83,6 +83,28 @@ function layerFiles(db: Database, layer: string): string[] {
   return (db.query("SELECT path FROM files WHERE layer = ? ORDER BY path").all(layer) as { path: string }[]).map((row) => row.path);
 }
 
+/**
+ * The paths that are test files by the "tests" area: the test rule plus its include patterns, less
+ * its exclude patterns. Its placements never make a file a test file: a file holding a placed test
+ * function stays production code. The one rule for a file's lane, at build and after "tests" is written.
+ */
+export function testFilesOf(db: Database, paths: readonly string[]): Set<string> {
+  const row = db.query("SELECT include, exclude FROM areas WHERE builtin = 1 AND name = ?").get(TESTS_AREA) as { include: string; exclude: string } | null;
+  const tests = { include: JSON.parse(row?.include ?? "[]") as string[], exclude: JSON.parse(row?.exclude ?? "[]") as string[], builtin: true };
+  return new Set(membersOf(tests, paths));
+}
+
+/** Rewrites the lane of every file of every layer from the "tests" area, so a new pattern on it holds without a rebuild. */
+function writeLanes(db: Database): void {
+  const paths = (db.query("SELECT DISTINCT path FROM files").all() as { path: string }[]).map((row) => row.path);
+  const tests = testFilesOf(db, paths);
+  const update = db.prepare("UPDATE files SET lane = ? WHERE path = ? AND lane <> ?");
+  for (const path of paths) {
+    const lane: Lane = tests.has(path) ? "test" : "product";
+    update.run(lane, path, lane);
+  }
+}
+
 function rows(db: Database): AreaRow[] {
   return db.query("SELECT * FROM areas ORDER BY builtin DESC, name").all() as AreaRow[];
 }
@@ -152,6 +174,7 @@ export function upsertArea(
     );
   }
   writePlacements(db, id, placements);
+  if (builtin) writeLanes(db);
   return { area: getArea(db, input.name)! };
 }
 

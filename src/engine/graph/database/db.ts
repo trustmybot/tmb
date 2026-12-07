@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 22;
+export const GRAPH_SCHEMA_VERSION = 23;
 const BUSY_TIMEOUT_MS = 30_000;
 
 export const BASE_LAYER = "base";
@@ -492,6 +492,13 @@ const SCHEMA_20_TO_21 = ["UPDATE layers SET extractor = 0"];
  */
 
 /*
+ * Schema 23 writes each file's lane from the "tests" area, its patterns included, not from the test
+ * rule alone. A layer built before it holds a stale lane only when "tests" has patterns of its own,
+ * so then every layer is marked as built by an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_22_TO_23 = ["UPDATE layers SET extractor = 0 WHERE EXISTS (SELECT 1 FROM areas WHERE builtin = 1 AND (include <> '[]' OR exclude <> '[]'))"];
+
+/*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
  * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
  * written before it places none, and no layer needs a rebuild, so no statement runs.
@@ -559,6 +566,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 17) for (const statement of SCHEMA_17_TO_18) db.run(statement);
         if (version >= 1 && version <= 18) for (const statement of SCHEMA_18_TO_19) db.run(statement);
         if (version >= 1 && version <= 20) for (const statement of SCHEMA_20_TO_21) db.run(statement);
+        if (version >= 1 && version <= 22) for (const statement of SCHEMA_22_TO_23) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

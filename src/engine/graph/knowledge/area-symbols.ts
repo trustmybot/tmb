@@ -1,10 +1,12 @@
 // The areas of a function or a class (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308): the areas
 // that place it by name first; else, for a member, those of the nearest symbol around it that is
 // placed; then its file's areas by pattern. Its main area is the first. A placement on one
-// function of a file never puts the file's other functions in that area.
+// function of a file never puts the file's other functions in that area. A symbol is test code
+// when "tests" is among its areas.
 import type { Database } from "bun:sqlite";
 import type { Placement } from "./area-placements.ts";
-import { areasByPattern, listAreas, placingAreas, UnknownAreaError } from "./areas.ts";
+import { areasByPattern, listAreas, placingAreas, TESTS_AREA, UnknownAreaError } from "./areas.ts";
+import type { Lane } from "./test-paths.ts";
 
 type SymbolRow = { parent_id: number | null };
 type ParentRow = { path: string; qualified_name: string; parent_id: number | null };
@@ -46,6 +48,16 @@ export function areasOfSymbols(db: Database, layer: string, symbols: readonly Pl
     const byFile = areasByPattern(areas, [symbol.path]).get(symbol.path) ?? [];
     return [...new Set([...placed, ...byFile])];
   });
+}
+
+/** A symbol's lane from its areas as areasOfSymbols answers them: test code when "tests" is among them. */
+export function laneOfSymbolAreas(areas: readonly string[]): Lane {
+  return areas.includes(TESTS_AREA) ? "test" : "product";
+}
+
+/** The lane of each symbol, in the order given: test code when "tests" is among its areas. */
+export function lanesOfSymbols(db: Database, layer: string, symbols: readonly Placement[]): Lane[] {
+  return areasOfSymbols(db, layer, symbols).map(laneOfSymbolAreas);
 }
 
 /**
