@@ -52,7 +52,7 @@ export type ListenerControlOptions = {
   now?: () => Date;
   /** How the listener process is started; detached, through the OS, unless a test stands in. */
   spawn?: SpawnListener;
-  /** The tmb command the hooks use; this process's own command unless the caller names it. */
+  /** The command of the build running the hook, never the installed file under hand-over; this process's own command unless the caller names it. */
   command?: readonly string[];
   /** Whether a process on this machine is alive; the OS's answer unless a test stands in. */
   alive?: (pid: number) => boolean;
@@ -166,8 +166,8 @@ const listenerRowOf = (store: Store, remote: string): SyncRow | undefined => sto
 
 /**
  * Starts the project's listener when none is running: when the row shows a live listener, only
- * its lease moves. Otherwise `tmb sync listen` is spawned detached, with the tmb command the hooks
- * use, and the row names its pid, its lease and when it started. Nothing starts while issue sync
+ * its lease moves. Otherwise `tmb sync listen` is spawned detached, with the command of the build
+ * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while issue sync
  * is off or origin is not on GitHub. Never throws.
  */
 export function startListener(projectDir: string, options: ListenerControlOptions): ListenerStart {

@@ -99,7 +99,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     const output = adapter.answerHook(event, stdinText, run);
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
     if (output !== "") this.runtime.out(output);
-    followSession(adapter, event, stdinText, this.runtime.tmbCommand(), this.listenerSeams);
+    // The listener runs this build, not the installed file the wiring names (tmbCommand): under
+    // hand-over that is the session's kept build, so the listener never moves the record past the
+    // build its sessions are pinned to (trustmybot/tmb#159). It inherits TMB_HANDED_OVER=1 and so
+    // never hands over again: the spawned process is the listener, whose pid the start's claim names.
+    followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     return 0;
   }
 
@@ -152,8 +156,8 @@ export class HookCommand extends ParsedCommand<HookOptions> {
  * (ADAPTERS.md "The session listener follows the host's session"): a start hook starts the
  * listener; a renew hook renews it, only from a session the record holds as open; a stop hook stops
  * it once no other session of the project is open, after this session's end is recorded. An
- * adapter without the part never runs a listener. `command` is the tmb command the hooks run, so
- * the listener runs the same tmb. Never throws: the hook's answer is already given.
+ * adapter without the part never runs a listener. `command` is the command of the build running
+ * the hook, so the listener runs the same build. Never throws: the hook's answer is already given.
  */
 export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}): void {
   try {

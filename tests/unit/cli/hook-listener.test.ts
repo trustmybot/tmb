@@ -78,10 +78,10 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
 const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
 /** Runs `tmb hook <event>` for Claude Code in this process; returns its exit code and stdout. */
-async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams) {
+async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams, env: Record<string, string | undefined> = { TMB_HANDED_OVER: undefined }) {
   let out = "";
   const ports = {
-    env: { ...process.env, TMB_HANDED_OVER: undefined },
+    env: { ...process.env, ...env },
     stdin: { isTTY: false },
     stdout: { write: (text: string) => ((out += text), true), isTTY: false },
     stderr: { write: () => true, isTTY: false },
@@ -240,6 +240,36 @@ function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides
     ...overrides,
   };
 }
+
+describe("a pinned session's hook spawns the listener with its own build (trustmybot/tmb#159)", () => {
+  // Under hand-over the hook runs in the kept build; the installed file is newer and would upgrade the record under the pinned sessions.
+  const handedOver = { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/usr/local/bin/tmb" };
+
+  test("a session start under hand-over spawns the running build's command, not the installed file", async () => {
+    const fake = standIns();
+    await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s1" }, fake.seams, handedOver);
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+    expect(listenerRow()!.claimedBy).toBe(listenerId(4242));
+  });
+
+  test("a renew under hand-over that restarts a gone listener spawns the running build's command", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = standIns();
+    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams, handedOver);
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+  });
+
+  test("a renew from a newer build only moves the lease of a live listener an older build started", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(fake.killed).toHaveLength(0);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
+  });
+});
 
 describe("the adapter alone names the listener's hooks", () => {
   test("an adapter with no sessionListener never starts, renews or stops a listener, whatever the event", () => {
