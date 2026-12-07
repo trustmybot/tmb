@@ -71,7 +71,7 @@ describe("folding the remote into the record", () => {
     expect(eventCount()).toBe(before);
   });
 
-  test("an item whose remote time alone moved keeps that time with no event, so the next poll asks for no details of it", () => {
+  test("an item whose remote time alone moved keeps that time by one event carrying only it, so the next poll asks for no details of it", () => {
     withStore((store) => new Folder(store, ".").fold(changes()));
     const later = changes();
     const at = "2026-11-28T00:00:00Z";
@@ -83,14 +83,21 @@ describe("folding the remote into the record", () => {
     const before = eventCount();
     const count = withStore((store) => new Folder(store, ".").fold(later));
     expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
-    expect(eventCount()).toBe(before);
+    expect(eventCount()).toBe(before + 3);
     withStore((store) => {
-      expect(store.mirror.findMirrored("issue", "I1")!.remote_updated_at).toBe(at);
-      expect(store.mirror.findMirrored("pull_request", "P2")!.remote_updated_at).toBe(at);
-      expect(store.mirror.findMirrored("milestone", "M1")!.remote_updated_at).toBe(at);
-      // A second poll with the same list time asks for nothing.
+      for (const [kind, remoteId] of [["issue", "I1"], ["pull_request", "P2"], ["milestone", "M1"]] as const) {
+        const row = store.mirror.findMirrored(kind, remoteId)!;
+        expect(row.remote_updated_at).toBe(at);
+        const [last, ...earlier] = store.history(row.id).reverse();
+        expect(last).toMatchObject({ type: "updated", actor: { kind: "tmb", source: "syncer" }, data: { remote_updated_at: at } });
+        expect(Object.keys(last!.data)).toEqual(["remote_updated_at"]);
+        expect(earlier.every((event) => event.data.remote_updated_at !== at)).toBe(true);
+      }
+      // A second poll with the same list time asks for nothing, and folding it again writes nothing.
       expect(new Folder(store, ".").wanted(later)).toEqual({ beforeFold: [], afterFold: [] });
     });
+    withStore((store) => new Folder(store, ".").fold(later));
+    expect(eventCount()).toBe(before + 3);
   });
 
   test("in open-only mode, a held open issue that comes back closed under a new id gets a new row linked to the old as duplicate_of", () => {

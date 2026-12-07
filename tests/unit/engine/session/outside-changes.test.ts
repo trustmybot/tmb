@@ -117,6 +117,20 @@ describe("what the planner is told", () => {
     expect(lines[1]).toContain(`${id} "Synced": gone from the remote, by the remote, through tmb's syncer at`);
   });
 
+  test("an event that only keeps the remote's newer time is not listed, and a change beside it still is", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    const comment = store.mirror.createMirrored(SYNCER, "comment", { issue_id: id, kind: "comment", body: "first", remote: "github.com/o/r", remote_id: "C1" });
+    takeOutsideChanges(store);
+    store.mirror.keepRemoteTime(SYNCER, "issue", id, "2026-12-01T00:00:00Z");
+    store.mirror.keepRemoteTime(SYNCER, "comment", comment, "2026-12-01T00:00:00Z");
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.keepRemoteTime(SYNCER, "issue", id, "2026-12-02T00:00:00Z");
+    store.mirror.updateMirrored(SYNCER, "issue", id, { labels: ["bug"], remote_updated_at: "2026-12-03T00:00:00Z" });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${id} "Synced": labels changed, by the remote`);
+  });
+
   test("a long list is cut, and the rest is counted as told", () => {
     const id = store.createIssue(PLANNER, { title: "Busy" });
     takeOutsideChanges(store);
