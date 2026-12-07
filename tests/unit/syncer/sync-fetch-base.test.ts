@@ -1,8 +1,9 @@
 // After a poll that records a merge into the base branch, the syncer fetches that branch from
 // origin once, so the code graph follows the remote (trustmybot/tmb#70). Git is stood in for: no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { runGit, writeSetting } from "../../../src/engine/index.ts";
-import { FETCH_ROW, syncProject } from "../../../src/syncer/index.ts";
+import { spawnSync } from "node:child_process";
+import { writeSetting } from "../../../src/engine/index.ts";
+import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
 import { dir, everyList, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -12,9 +13,9 @@ setUpEachTest();
 type GitCall = { cwd: string; args: readonly string[] };
 
 /** A git that records each call and answers with `ok`, never running git. */
-function standInGit(ok = true, said = ""): { git: typeof runGit; calls: GitCall[] } {
+function standInGit(ok = true, said = ""): { git: FetchGit; calls: GitCall[] } {
   const calls: GitCall[] = [];
-  const git: typeof runGit = (cwd, args) => {
+  const git: FetchGit = async (cwd, args) => {
     calls.push({ cwd, args });
     return { ok, stdout: "", stderr: said, status: ok ? 0 : 128 };
   };
@@ -34,7 +35,7 @@ describe("fetching the base branch after a poll that records a merge", () => {
   test("a poll that records a merge into the base branch fetches it from origin exactly once", async () => {
     setBase("dev");
     const { git, calls } = standInGit();
-    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: git });
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true });
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "PR_kwDOVzoTK88AAAABQ3OThw")).toMatchObject({ state: "merged" }));
     expect(calls).toEqual([{ cwd: dir, args: ["fetch", "origin", "dev"] }]);
@@ -44,7 +45,7 @@ describe("fetching the base branch after a poll that records a merge", () => {
   test("a poll with no merge runs no git", async () => {
     setBase("dev");
     const { git, calls } = standInGit();
-    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(everyList()).ask, force: true, runGit: git });
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(everyList()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true });
     expect(calls).toEqual([]);
   });
@@ -52,18 +53,18 @@ describe("fetching the base branch after a poll that records a merge", () => {
   test("a merge already in the record is not fetched for again", async () => {
     setBase("dev");
     const first = standInGit();
-    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: first.git });
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: first.git });
     expect(first.calls).toHaveLength(1);
     const again = standInGit();
     const later = new Date(Date.now() + 60 * 60_000);
-    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: again.git, now: () => later });
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: again.git, now: () => later });
     expect(again.calls).toEqual([]);
   });
 
   test("a merge into another branch than the base runs no git", async () => {
     setBase("main");
     const { git, calls } = standInGit();
-    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: git });
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true });
     expect(calls).toEqual([]);
   });
@@ -71,7 +72,7 @@ describe("fetching the base branch after a poll that records a merge", () => {
   test("a failing fetch is recorded, and the poll still completes with its fold written", async () => {
     setBase("dev");
     const { git, calls } = standInGit(false, "fatal: unable to access 'https://github.com/trustmybot/tmb.git/': Could not resolve host");
-    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: git });
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true, remote: REMOTE });
     expect(calls).toHaveLength(1);
     withStore((store) => {
@@ -79,13 +80,13 @@ describe("fetching the base branch after a poll that records a merge", () => {
       const lists = store.mirror.syncRows(REMOTE).filter((row) => row.list !== FETCH_ROW);
       expect(lists.every((row) => row.syncedAt !== null && row.claimedBy === null && row.lastError === null)).toBe(true);
     });
-    expect(fetchRow()?.lastError).toStartWith("fetch_failed: git fetch origin dev: fatal: unable to access");
+    expect(fetchRow()?.lastError).toMatch(/^fetch_failed at \d{4}-\d\d-\d\dT[\d:.]+Z: git fetch origin dev: fatal: unable to access/);
     expect(fetchRow()).toMatchObject({ claimedBy: null, claimUntil: null, waitUntil: null });
   });
 
   test("a later fetch that works clears the error a failed one kept", async () => {
     setBase("dev");
-    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: standInGit(false, "no network").git });
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: standInGit(false, "no network").git });
     expect(fetchRow()?.lastError).toContain("no network");
     // A newer merge comes in: the record's pull request is put back open so the next poll records the merge again.
     withStore((store) => {
@@ -94,8 +95,101 @@ describe("fetching the base branch after a poll that records a merge", () => {
     });
     const { git, calls } = standInGit();
     const later = new Date(Date.now() + 60 * 60_000);
-    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, runGit: git, now: () => later });
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git, now: () => later });
     expect(calls).toHaveLength(1);
     expect(fetchRow()?.lastError).toBeNull();
+  });
+
+  test("a fetch that never answers is given up after the timeout, the event loop runs meanwhile, and the failure is kept with its time", async () => {
+    setBase("dev");
+    let signalled: AbortSignal | null = null;
+    const never: FetchGit = (_cwd, _args, signal) => ((signalled = signal), new Promise(() => {}));
+    let ticks = 0;
+    const ticker = setInterval(() => ticks++, 10);
+    const startedAt = Date.now();
+    try {
+      const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: never, fetchTimeoutMs: 200 });
+      expect(outcome).toMatchObject({ ok: true });
+    } finally {
+      clearInterval(ticker);
+    }
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(200);
+    expect(ticks).toBeGreaterThan(0);
+    expect(signalled!.aborted).toBe(true);
+    expect(fetchRow()?.lastError).toMatch(/^fetch_failed at \d{4}-\d\d-\d\dT[\d:.]+Z: git fetch origin dev: timed out after 200 ms, so git was stopped$/);
+  });
+
+  test("a real git fetch that hangs is stopped at the timeout, without blocking the event loop", async () => {
+    setBase("dev");
+    // origin's URL is rewritten to a command that waits 5s, standing in for a slow network: no network is used.
+    spawnSync("git", ["-C", dir, "config", "protocol.ext.allow", "always"]);
+    spawnSync("git", ["-C", dir, "config", "url.ext::sh -c sleep% 5;: .insteadOf", "https://github.com/"]);
+    let ticks = 0;
+    const ticker = setInterval(() => ticks++, 10);
+    const startedAt = Date.now();
+    try {
+      const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchTimeoutMs: 300 });
+      expect(outcome).toMatchObject({ ok: true });
+    } finally {
+      clearInterval(ticker);
+    }
+    expect(Date.now() - startedAt).toBeLessThan(4_000);
+    expect(ticks).toBeGreaterThan(0);
+    expect(fetchRow()?.lastError).toContain("git fetch origin dev: timed out after 300 ms");
+  });
+
+  test("a runner that throws is kept as a failed fetch with its time", async () => {
+    setBase("dev");
+    const broken: FetchGit = async () => {
+      throw new Error("spawn git ENOENT");
+    };
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: broken });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(fetchRow()?.lastError).toMatch(/^fetch_failed at \S+Z: git fetch origin dev: spawn git ENOENT$/);
+  });
+});
+
+describe("the fetch after a merge on a fork whose issue_remote names another repository", () => {
+  const UPSTREAM = "github.com/upstream-org/tmb";
+  const rowOf = (remote: string) => withStore((store) => store.mirror.syncRows(remote).find((row) => row.list === FETCH_ROW));
+
+  test("issue_remote naming the upstream by remote: the merge is recorded, but no fetch runs and no fetch row is written", async () => {
+    setBase("dev");
+    spawnSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/upstream-org/tmb.git"]);
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    const { git, calls } = standInGit(false, "would fail");
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
+    expect(outcome).toMatchObject({ ok: true, remote: UPSTREAM });
+    withStore((store) => expect(store.mirror.findMirrored("pull_request", "PR_kwDOVzoTK88AAAABQ3OThw")).toMatchObject({ state: "merged" }));
+    expect(calls).toEqual([]);
+    expect(rowOf(UPSTREAM)).toBeUndefined();
+    expect(rowOf(REMOTE)).toBeUndefined();
+  });
+
+  test("issue_remote naming another owner/name: no fetch runs", async () => {
+    setBase("dev");
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream-org/tmb"));
+    const { git, calls } = standInGit();
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
+    expect(outcome).toMatchObject({ ok: true, remote: UPSTREAM });
+    expect(calls).toEqual([]);
+    expect(rowOf(UPSTREAM)).toBeUndefined();
+  });
+
+  test("issue_remote naming origin's own repository, in another case: the fetch runs as before", async () => {
+    setBase("dev");
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "TrustMyBot/TMB"));
+    const { git, calls } = standInGit();
+    const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(calls).toEqual([{ cwd: dir, args: ["fetch", "origin", "dev"] }]);
+  });
+
+  test("issue_remote naming origin itself: the fetch runs as before", async () => {
+    setBase("dev");
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "origin"));
+    const { git, calls } = standInGit();
+    await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
+    expect(calls).toEqual([{ cwd: dir, args: ["fetch", "origin", "dev"] }]);
   });
 });

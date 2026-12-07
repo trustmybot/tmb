@@ -2,10 +2,12 @@
 // origin is on GitHub, take the short claim, read what changed since the kept tags, fold it in as
 // events, and keep where the read stopped. It fails soft: no gh, no GitHub origin, no network or a
 // rate limit leaves the record as it is, and the reason is kept for tmb doctor, never thrown.
+import { execFile } from "node:child_process";
 import os from "node:os";
 import {
   detectBaseBranch,
   emptySyncRow,
+  githubRepoOf,
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
@@ -42,6 +44,23 @@ const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milest
  * list, but where a failed fetch's error is kept, so tmb doctor shows it.
  */
 export const FETCH_ROW = "fetch";
+/** How long the fetch after a merge may run before git is stopped: short, so a session start or a trigger never waits long on it. */
+export const FETCH_TIMEOUT_MS = 15_000;
+
+type GitResult = ReturnType<typeof runGit>;
+
+/** Runs one git command without blocking the event loop; `signal` stops git when it aborts. */
+export type FetchGit = (cwd: string, args: readonly string[], signal: AbortSignal) => Promise<GitResult>;
+
+/** The git on this machine, run asynchronously: the engine's runGit is spawnSync and would hold the event loop through the fetch. */
+export const fetchThroughGit: FetchGit = (cwd, args, signal) =>
+  new Promise((resolve) => {
+    execFile("git", [...args], { cwd, signal, encoding: "utf8" }, (error, stdout, stderr) => {
+      const status = error === null ? 0 : typeof error.code === "number" ? error.code : null;
+      // A git that never ran or was stopped says nothing on stderr; the error then says why.
+      resolve({ ok: error === null, stdout: stdout.trim(), stderr: stderr.trim() || (error?.message ?? ""), status });
+    });
+  });
 
 export type SyncOptions = {
   /** Skips the floor between reads, never a live claim or the remote's own wait. */
@@ -53,7 +72,9 @@ export type SyncOptions = {
   /** Who holds the claim while the poll runs. */
   by?: string;
   /** How git runs for the fetch after a poll that records a merge; the git on this machine unless a test stands in. */
-  runGit?: typeof runGit;
+  fetchGit?: FetchGit;
+  /** How long that fetch may run before it is stopped and kept as failed; FETCH_TIMEOUT_MS unless a test shortens it. */
+  fetchTimeoutMs?: number;
 };
 
 /** What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names. */
@@ -157,22 +178,57 @@ function mergesIn(store: Store, answer: Extract<ReadAnswer, { ok: true }>): Set<
 
 /**
  * After a poll that recorded a merge into the base branch, fetches that branch from origin once,
- * so the code graph, which reads origin's copy when it is ahead, follows the remote. A failed
- * fetch is kept on its own sync_state row and never fails the poll; a good one clears that error.
+ * so the code graph, which reads origin's copy when it is ahead, follows the remote. The fetch runs
+ * asynchronously and is stopped after `timeoutMs`. A failed or timed-out fetch is kept on its own
+ * sync_state row, with when it failed, and never fails the poll; a good one clears that error.
  */
-function fetchBase(store: Store, remote: string, dir: string, base: string, git: typeof runGit): void {
+async function fetchBase(store: Store, remote: string, dir: string, base: string, git: FetchGit, timeoutMs: number, clock: () => Date): Promise<void> {
+  const args = ["fetch", "origin", base];
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<GitResult>((resolve) => {
+    timer = setTimeout(() => {
+      // Answered before the abort, whose own answer from the runner would otherwise win the race.
+      resolve({ ok: false, stdout: "", stderr: `timed out after ${timeoutMs} ms, so git was stopped`, status: null });
+      controller.abort();
+    }, timeoutMs);
+  });
+  let result: GitResult;
+  try {
+    result = await Promise.race([git(dir, args, controller.signal), timedOut]);
+  } catch (error) {
+    result = { ok: false, stdout: "", stderr: error instanceof Error ? error.message : String(error), status: null };
+  } finally {
+    clearTimeout(timer);
+  }
+  const lastError = result.ok ? null : fetchFailure(clock(), `git ${args.join(" ")}: ${gitFailure(result)}`);
   const row = store.mirror.syncRows(remote).find((each) => each.list === FETCH_ROW);
-  const result = git(dir, ["fetch", "origin", base]);
-  const lastError = result.ok ? null : `fetch_failed: git fetch origin ${base}: ${gitFailure(result)}`.slice(0, 1000);
   if (row === undefined && lastError === null) return;
   store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, FETCH_ROW)), claimedBy: null, claimUntil: null, waitUntil: null, lastError });
+}
+
+/** The fetch row's error, with when the fetch failed, so tmb doctor's warning shows how old it is. */
+function fetchFailure(at: Date, why: string): string {
+  return `fetch_failed at ${iso(at)}: ${why}`.slice(0, 1000);
+}
+
+/** Whether `repo` is the repository the checkout's origin names. */
+function isOwnRepo(dir: string, repo: Repo): boolean {
+  const own = githubRepoOf(dir);
+  return own !== null && sameRepo(own, repo);
+}
+
+/** Whether two GitHub repositories are the same one; GitHub ignores case in hosts, owners and names. */
+function sameRepo(a: Repo, b: Repo): boolean {
+  return a.host.toLowerCase() === b.host.toLowerCase() && a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase();
 }
 
 /**
  * `openOnly`: the Human chose only the open issues, so closed ones never held are not copied in.
  * `baseBranch` names the repo's base branch, asked only after a poll that records a merge.
  * `issueRemote`: the repo's issue_remote; one that names no GitHub repository leaves the repo unread, never origin's.
- * The fetch after a merge still targets the repo's own git dir and origin's base branch, which issue_remote does not change.
+ * The fetch after a merge targets origin's base branch, so it runs only when the issue repo is origin's own:
+ * on a fork whose issue_remote names the upstream, the upstream's merges never moved origin's base, so no fetch runs.
  */
 async function syncRepo(store: Store, path: string, dir: string, options: SyncOptions, openOnly: boolean, baseBranch: () => string | null, issueRemote: string | null): Promise<SyncOutcome> {
   const clock = options.now ?? (() => new Date());
@@ -241,10 +297,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (merged.size > 0) {
     try {
       const base = baseBranch();
-      if (base !== null && merged.has(base)) fetchBase(store, remote, dir, base, options.runGit ?? runGit);
+      const ownRepo = issueRemote === null || isOwnRepo(dir, repo);
+      if (base !== null && merged.has(base) && ownRepo) await fetchBase(store, remote, dir, base, options.fetchGit ?? fetchThroughGit, options.fetchTimeoutMs ?? FETCH_TIMEOUT_MS, clock);
     } catch (error) {
       const row = store.mirror.syncRows(remote).find((each) => each.list === FETCH_ROW) ?? emptySyncRow(remote, FETCH_ROW);
-      store.mirror.putSyncRow({ ...row, lastError: `fetch_failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 1000) });
+      store.mirror.putSyncRow({ ...row, lastError: fetchFailure(clock(), error instanceof Error ? error.message : String(error)) });
     }
   }
 
