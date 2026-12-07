@@ -386,7 +386,13 @@ async function askAfterFold(
   const missedFirst = new Set(first.missed);
   // A missed item asked again before the fold keeps its earlier close, so the merge is named.
   const asking = [...wanted.beforeFold, ...later, ...missedBefore];
-  const pending = mergeWanted(asking.filter((entry) => missedFirst.has(entry.remoteId) || !askedFirst.has(entry.remoteId)));
+  // What the row holds that this run does not ask for stays, with its close, as keepDetails keeps
+  // it after the ask, so a listener's fold never wipes what a poll missed. The items are merged in
+  // rather than passed as missedBefore, so a listener never asks the remote for them; a poll passes
+  // every item the row holds as missedBefore, so for it this adds nothing.
+  const askingIds = new Set(asking.map((entry) => entry.remoteId));
+  const heldBefore = missedOf(detailsRow).filter((entry) => !askingIds.has(entry.remoteId));
+  const pending = mergeWanted([...heldBefore, ...asking.filter((entry) => missedFirst.has(entry.remoteId) || !askedFirst.has(entry.remoteId))]);
   if (later.length > 0) store.mirror.putSyncRow({ ...(detailsRow ?? emptySyncRow(remote, DETAILS_ROW)), resume: JSON.stringify(pending), claimedBy: null, claimUntil: null });
   const laterIds = later.map((entry) => entry.remoteId);
   const second = first.failure !== null ? notAsked(laterIds, null) : await askFor(laterIds);
