@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
 import { CREATING_WRITE, NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
-import { areasOf, areasOfSymbols, type Concept, conceptsOn } from "./knowledge/index.ts";
+import { areasOf, areasOfSymbols, type Concept, conceptsOn, type Lane, laneOfSymbolAreas, lanesOfSymbols, placementText } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;
@@ -41,9 +41,12 @@ function keptByAreas(filter: AreaFilters, hit: Hit): boolean {
   return hit.kind === "symbol" ? filter.symbol({ path: hit.path, qualifiedName: hit.qualifiedName }) : filter.path(hit.path);
 }
 
-/** A hit on a file names the file's areas, and one on a symbol the symbol's own, the main area first. */
+/**
+ * A hit on a file names the file's areas, and one on a symbol the symbol's own, the main area first.
+ * Each says whether it is test code or production code: a file by its lane, a symbol by its own areas.
+ */
 export type Hit =
-  | { kind: "symbol"; name: string; qualifiedName: string; symbolKind: string; path: string; line: number | null; signature: string; doc: string; areas?: string[] }
+  | { kind: "symbol"; name: string; qualifiedName: string; symbolKind: string; path: string; line: number | null; signature: string; doc: string; areas?: string[]; lane?: Lane }
   | { kind: "file"; path: string; summary: string; lane: string; areas?: string[] }
   | { kind: "dir"; path: string; summary: string };
 
@@ -122,13 +125,18 @@ export type SymbolCard = {
   calls: CallCounts;
   /** One line when some of its calls are unresolved, so the reader searches its body for the rest. */
   callsNote?: string;
-  /** Test files that reach it through a proven reference, directly or through one caller. */
+  /**
+   * Test files that reach it through a proven reference, directly or through one caller, by path; and a
+   * test function or class inside a production file that refers to it directly, as `path#QualifiedName`.
+   */
   tests: string[];
   /** References that name it but could not be proven to mean it: possible callers, not facts. */
   unresolved: { count: number; sample: SymbolRef[] };
   concepts: { name: string; status: string }[];
-  /** The areas of its file, the main one first; a symbol takes its file's areas. */
+  /** Its areas, the main one first: a file's by pattern and placement, a symbol's own as areasOfSymbols answers them. */
   areas: string[];
+  /** Test code or production code: a file's lane, or for a function or class, "test" when "tests" is among its areas. */
+  lane: Lane;
 };
 
 export type ScopeFile = { path: string; lane: string; summary: string; via: string[]; areas: string[] };
@@ -318,7 +326,12 @@ export function find(db: Database, layer: string, query: string, k = 10, filter:
   const fileAreas = areasOf(db, [...new Set(hits.filter((h) => h.kind === "file").map((h) => h.path))]);
   const symbols = hits.filter((h) => h.kind === "symbol");
   const symbolAreas = new Map(areasOfSymbols(db, layer, symbols).map((areas, i) => [symbols[i]!, areas]));
-  return hits.map((hit) => (hit.kind === "dir" ? hit : { ...hit, areas: (hit.kind === "symbol" ? symbolAreas.get(hit) : fileAreas.get(hit.path)) ?? [] }));
+  return hits.map((hit) => {
+    if (hit.kind === "dir") return hit;
+    if (hit.kind === "file") return { ...hit, areas: fileAreas.get(hit.path) ?? [] };
+    const areas = symbolAreas.get(hit) ?? [];
+    return { ...hit, areas, lane: laneOfSymbolAreas(areas) };
+  });
 }
 
 // --- symbol card ---
@@ -523,8 +536,14 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
 
   const tests = new Set<string>();
   const direct = [...callers, ...importers];
-  for (const ref of direct) if (isTestFile(db, layer, ref.path)) tests.add(ref.path);
-  const productCallers = direct.filter((ref) => !isTestFile(db, layer, ref.path) && ref.kind !== NODE_LABELS.file).map((ref) => ref.id);
+  // A test function or class placed inside a production file is test code: listed by name, and its own callers not followed.
+  const directLanes = lanesOfSymbols(db, layer, direct);
+  const productCallers: number[] = [];
+  direct.forEach((ref, i) => {
+    if (isTestFile(db, layer, ref.path)) tests.add(ref.path);
+    else if (directLanes[i] === "test" && ref.kind !== NODE_LABELS.file) tests.add(placementText(ref));
+    else if (ref.kind !== NODE_LABELS.file) productCallers.push(ref.id);
+  });
   for (const ref of refsInto(db, productCallers, [...CALL_EDGES, "imports"])) if (isTestFile(db, layer, ref.path)) tests.add(ref.path);
 
   // A key is never a reference's target (CODE_GRAPH.md, "Settings keys"), so no unresolved name may mean it.
@@ -536,6 +555,8 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
             WHERE e.layer = ? AND e.dst_name = ? AND e.resolution = 'unresolved' AND e.kind <> 'imports' ORDER BY s.path, e.line`,
         )
         .all(layer, row.name) as { qualified_name: string; kind: string; path: string; line: number | null }[]);
+  const areas = (isModule ? areasOf(db, [row.path]).get(row.path) : areasOfSymbols(db, layer, [{ path: row.path, qualifiedName: row.qualified_name }])[0]) ?? [];
+  const lane: Lane = isModule ? (isTestFile(db, layer, row.path) ? "test" : "product") : laneOfSymbolAreas(areas);
   const concepts = conceptsOn(db, [row.path]).filter((c) => isModule || c.anchors.some((a) => a.path === row.path && (a.qualifiedName === "" || a.qualifiedName === row.qualified_name)));
   return {
     symbol: {
@@ -574,7 +595,8 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
       sample: unresolvedRows.slice(0, CARD_LIST_MAX).map((r) => ({ qualifiedName: r.qualified_name, kind: r.kind, path: r.path, line: r.line })),
     },
     concepts: concepts.map((c: Concept) => ({ name: c.name, status: c.status })),
-    areas: (isModule ? areasOf(db, [row.path]).get(row.path) : areasOfSymbols(db, layer, [{ path: row.path, qualifiedName: row.qualified_name }])[0]) ?? [],
+    areas,
+    lane,
   };
 }
 

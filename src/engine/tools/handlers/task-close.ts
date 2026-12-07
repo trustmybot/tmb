@@ -3,9 +3,8 @@
 import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
-import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf } from "../../workspace/index.ts";
+import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import { languageOf } from "../../linguist/index.ts";
-import { laneOf } from "../../graph/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
@@ -22,6 +21,8 @@ import {
   type StaleDoc,
   staleDocs,
   type SymbolCallers,
+  type TestGraph,
+  testFilesAtClose,
 } from "./close-reports.ts";
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
@@ -146,11 +147,11 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
 }
 
 /**
- * The test files, by the code graph's test-path convention, that existed at the base and lost or
+ * The test files, by the code graph's "tests" area, that existed at the base and lost or
  * changed a line by the head, relative to the project; empty unless the same change also touches a
  * path that is not a test. Lines only added to tests, new test files and binary files are not counted.
  */
-function existingTestsChanged(task: Task, base: string, head: string, repoDir: string): string[] {
+function existingTestsChanged(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): string[] {
   const prefix = projectPrefix(repoDir);
   // With -z and no renames, each record is "added<TAB>deleted<TAB>path"; a binary file shows "-" for both counts.
   const records = gitIn(task.worktree!, ["diff", "--numstat", "--no-renames", "-z", base, head]).split("\0").filter((record) => record !== "");
@@ -159,7 +160,8 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
     const file = rest.join("\t");
     return { file: prefix === "" ? file : path.posix.relative(prefix, file), deleted };
   });
-  const isTest = (file: string) => laneOf(file) === "test";
+  const tests = testFilesAtClose(graph, changes.map((change) => change.file));
+  const isTest = (file: string) => tests.has(file);
   if (!changes.some((change) => !isTest(change.file))) return [];
   return changes.filter((change) => isTest(change.file) && change.deleted !== "-" && Number(change.deleted) > 0).map((change) => change.file);
 }
@@ -174,8 +176,9 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
  */
 export async function closeFindings(store: Store, task: Task, head: string, repoDir: string, projectDir: string): Promise<CloseFindings> {
   const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, repoDir);
-  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, repoDir);
-  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir);
+  const graph: TestGraph = { projectDir, repo: repoOfRow(store, projectDir, task).name };
+  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, repoDir, graph);
+  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir, graph);
   const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);
   const callers =
     task.baseCommit === null
