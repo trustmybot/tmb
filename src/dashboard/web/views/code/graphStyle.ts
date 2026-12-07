@@ -43,6 +43,14 @@ const CHEAD = 22;
 const CGAP = 12;
 export const TOP = 16;
 
+/**
+ * The focus card's top, level with the first group of either column, and the height on the card
+ * its edges meet: near its name, so the card and its edges stay in the first screen however many
+ * callers the columns hold, as the plugin's DepGraph keeps its focus card in view.
+ */
+export const FOCUS_TOP = TOP;
+export const FOCUS_ANCHOR = TOP + CHEAD;
+
 /** One column laid out: its file groups with their nodes, the "+N more" box, and its height. */
 export type Column = {
   groups: { path: string; y: number; h: number; nodes: { ref: NodeRef; y: number }[] }[];

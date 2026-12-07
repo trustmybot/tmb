@@ -1,8 +1,9 @@
 // The function level of the Code page, in the dependency graph's style: its callers in a column on
 // the left and what it calls on the right, each grouped by file, around the function's own card,
-// with its details in a side panel. Clicking a caller or a callee opens its page.
+// with its details in a side panel. The card sits level with the first groups, not centred on the
+// tallest column, so it stays in the first screen however many callers there are. Clicking a caller or a callee opens its page.
 import { useMemo } from 'react';
-import { BORDER, BORDER2, CPAD, curve, EDGE, FAINT, FOCUS_CARD, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
+import { BORDER, BORDER2, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { Breadcrumb, callsText, hasCalls, LINK, lines, placeHref, plural, refPlace, type Place } from './navigation.tsx';
 import type { FunctionData, NodeRef } from './types.ts';
 
@@ -25,7 +26,6 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
   const callers = useMemo(() => layoutColumn(dedupe(data.callers), data.more.callers), [data]);
   const callees = useMemo(() => layoutColumn(dedupe(data.callees), data.more.callees), [data]);
   const height = Math.max(MIN_H, callers.height, callees.height);
-  const mid = height / 2;
   const callerCount = callers.groups.reduce((n, g) => n + g.nodes.length, 0);
   const calleeCount = callees.groups.reduce((n, g) => n + g.nodes.length, 0);
   const parent: Place | null = data.parent === null ? null : data.parentName === null ? { fn: data.parent } : { file: s.path, fn: data.parentName };
@@ -42,15 +42,15 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
             <div className="relative" style={{ width: WIDTH, height }}>
               <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: WIDTH, height }}>
                 {callers.groups.flatMap((g) =>
-                  g.nodes.map((n) => <path key={`l:${g.path}:${n.y}`} d={curve(LEFT_X + COL_W - CPAD, n.y + NH / 2, MID_X, mid)} fill="none" strokeWidth="1.3" className={EDGE} />),
+                  g.nodes.map((n) => <path key={`l:${g.path}:${n.y}`} d={curve(LEFT_X + COL_W - CPAD, n.y + NH / 2, MID_X, FOCUS_ANCHOR)} fill="none" strokeWidth="1.3" className={EDGE} />),
                 )}
                 {callees.groups.flatMap((g) =>
-                  g.nodes.map((n) => <path key={`r:${g.path}:${n.y}`} d={curve(MID_X + MID_W, mid, RIGHT_X + CPAD, n.y + NH / 2)} fill="none" strokeWidth="1.3" className={EDGE} />),
+                  g.nodes.map((n) => <path key={`r:${g.path}:${n.y}`} d={curve(MID_X + MID_W, FOCUS_ANCHOR, RIGHT_X + CPAD, n.y + NH / 2)} fill="none" strokeWidth="1.3" className={EDGE} />),
                 )}
               </svg>
               <ColumnView label="Callers" x={LEFT_X} column={callers} side="caller" />
               <ColumnView label="Calls" x={RIGHT_X} column={callees} side="callee" />
-              <div data-focus className={FOCUS_CARD} style={{ left: MID_X, width: MID_W, top: mid, transform: 'translateY(-50%)' }}>
+              <div data-focus className={FOCUS_CARD} style={{ left: MID_X, width: MID_W, top: FOCUS_TOP }}>
                 <div className="flex items-center gap-1.5">
                   <span className={`rounded-[3px] px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
                   <span className={`flex-1 truncate font-mono text-[13px] font-semibold text-(--fgColor-accent) ${data.unnamed ? 'italic' : ''}`} title={s.qualifiedName}>

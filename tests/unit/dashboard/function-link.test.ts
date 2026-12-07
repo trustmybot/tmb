@@ -12,9 +12,11 @@ import { openView } from "../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { functionAddress, functionPlace, functionRead, placeParams, refPlace } from "../../../src/dashboard/web/views/code/address.ts";
-import { layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
+import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
 import { git } from "../../lib/git.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -192,5 +194,38 @@ describe("the function page's columns", () => {
     expect(refPlace(ref("Cart.total", "src/cart.ts"))).toEqual({ file: "src/cart.ts", fn: "Cart.total" });
     expect(refPlace(ref("callback of `map`", "src/cart.ts", null))).toEqual({ file: "src/cart.ts" });
     expect(refPlace(ref("src/main.ts", "src/main.ts", null, "file"))).toEqual({ file: "src/main.ts" });
+  });
+
+  test("with many callers the focus card sits level with the first groups, its edges meeting it there", async () => {
+    // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+    const { FunctionLevel } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "FunctionLevel.tsx"));
+    const callers = Array.from({ length: 31 }, (_, i) => ({ ...ref(`caller${i}`, `src/c${i}.ts`), id: i + 10 }));
+    const data = {
+      commit: "c",
+      baseBranch: "main",
+      id: 1,
+      name: "decide",
+      unnamed: false,
+      parent: null,
+      parentName: null,
+      card: { symbol: { kind: "function", qualifiedName: "decide", path: "src/decide.ts", startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { internal: 0, external: 0 } },
+      callers,
+      callees: [ref("helper", "src/h.ts", 2)],
+      more: { callers: 0, callees: 0 },
+      unresolved: 0,
+    };
+    const html = renderToStaticMarkup(createElement(FunctionLevel, { data }));
+    const focusStyle = /data-focus="true"[^>]*style="([^"]*)"/.exec(html)?.[1];
+    expect(focusStyle).toBeDefined();
+    const top = Number(/top:\s*(\d+(?:\.\d+)?)px/.exec(focusStyle!)?.[1]);
+    const columnHeight = layoutColumn(callers, 0).height;
+    // Within the first groups, far above the middle of the 31-caller column it used to be centred on.
+    expect(top).toBeLessThanOrEqual(layoutColumn([callers[0]!], 0).height);
+    expect(top).toBeLessThan(columnHeight / 4);
+    expect(focusStyle).not.toContain("translate");
+    // Every caller's and callee's edge still ends on the card.
+    const edges = [...html.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]!);
+    expect(edges).toHaveLength(32);
+    for (const d of edges) expect(d).toMatch(new RegExp(`(^M[\\d.]+,${FOCUS_ANCHOR} |,${FOCUS_ANCHOR}$)`));
   });
 });
