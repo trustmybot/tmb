@@ -39,19 +39,7 @@ const HUES = [
   '--bgColor-neutral-emphasis',
 ];
 
-const MUTED = 'text-fg-muted';
-const FAINT = 'text-(--fgColor-disabled)';
-const SURFACE = 'bg-canvas';
-const SURFACE2 = 'bg-(--bgColor-neutral-muted)';
-const BORDER = 'border-(--borderColor-muted)';
-const BORDER2 = 'border-(--borderColor-default)';
-const HOVER = 'hover:bg-(--control-transparent-bgColor-hover) hover:text-fg';
-const HOVER_BORDER = 'hover:border-(--borderColor-emphasis)';
-const ACCENT_BORDER = 'border-(--borderColor-accent-emphasis)';
-const EDGE = 'stroke-(--borderColor-default)';
-const EDGE_HI = 'stroke-(--borderColor-accent-emphasis)';
-const SEG = `inline-flex overflow-hidden rounded-md border ${BORDER2}`;
-const SEG_BTN = `cursor-pointer border-0 bg-transparent ${MUTED} aria-pressed:bg-(--control-transparent-bgColor-selected) aria-pressed:font-semibold aria-pressed:text-fg`;
+import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_HI, FAINT, HOVER, HOVER_BORDER, MUTED, SEG, SEG_BTN, SURFACE, SURFACE2 } from './graphStyle.ts';
 
 interface FileNode {
   i: number;

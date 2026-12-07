@@ -5,7 +5,7 @@ import { DatabasesView } from './DatabasesView.tsx';
 import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
 import { FunctionLevel } from './FunctionLevel.tsx';
-import { graphQuery, plural, Search } from './navigation.tsx';
+import { functionAddress, functionRead, graphQuery, plural, Search } from './navigation.tsx';
 import type { Base, FileData, FunctionData, TreeData } from './types.ts';
 
 /** The Code page's parts: the code graph, and the databases' diagrams under `#/code/databases`. */
@@ -39,7 +39,7 @@ export function CodeView({ part }: { part?: string }) {
                   <Subhead>Code Graph</Subhead>
                   <Search key={repo} repo={repo} />
                 </div>
-                {fn !== null ? <FunctionPage id={fn} repo={repo} /> : file !== null ? <FilePage path={file} repo={repo} /> : <FolderPage path={dir ?? '.'} repo={repo} />}
+                {fn !== null ? <FunctionPage file={file} fn={fn} repo={repo} /> : file !== null ? <FilePage path={file} repo={repo} /> : <FolderPage path={dir ?? '.'} repo={repo} />}
               </>
             )
           )
@@ -112,7 +112,9 @@ function FilePage({ path, repo }: { path: string; repo: string | null }) {
   return <Loading q={q}>{(data) => <><FileLevel data={data} /><Footer data={data} /></>}</Loading>;
 }
 
-function FunctionPage({ id, repo }: { id: string; repo: string | null }) {
-  const q = useApi<FunctionData>(`graph/function/${encodeURIComponent(id)}?${graphQuery({}, repo)}`);
+function FunctionPage({ file, fn, repo }: { file: string | null; fn: string; repo: string | null }) {
+  const address = functionAddress(file, fn);
+  const q = useApi<FunctionData>(address === null ? '' : functionRead(address, repo), { enabled: address !== null });
+  if (address === null) return <p className="text-sm text-fg-muted">This address names no function.</p>;
   return <Loading q={q}>{(data) => <><FunctionLevel data={data} /><Footer data={data} /></>}</Loading>;
 }

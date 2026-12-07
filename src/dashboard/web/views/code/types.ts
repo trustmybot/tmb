@@ -58,6 +58,8 @@ export type FunctionData = Base & {
   name: string;
   unnamed: boolean;
   parent: number | null;
+  /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
+  parentName: string | null;
   card: {
     symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string };
     calls: CallCounts;

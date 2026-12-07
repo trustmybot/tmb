@@ -70,6 +70,8 @@ export type FunctionResult = {
   name: string;
   unnamed: boolean;
   parent: number | null;
+  /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
+  parentName: string | null;
   card: SymbolCard;
   /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
   callers: NodeRef[];

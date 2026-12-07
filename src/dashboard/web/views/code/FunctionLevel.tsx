@@ -1,90 +1,165 @@
-// The function level of the Code page: one function with its callers and callees.
+// The function level of the Code page, in the dependency graph's style: its callers in a column on
+// the left and what it calls on the right, each grouped by file, around the function's own card,
+// with its details in a side panel. Clicking a caller or a callee opens its page.
 import { useMemo } from 'react';
-import type { ElementDefinition } from 'cytoscape';
-import { GraphCanvas } from './GraphCanvas.tsx';
-import { PRESET } from './layout.ts';
-import { Breadcrumb, callsText, hasCalls, LINK, lines, open, placeHref, plural } from './navigation.tsx';
+import { BORDER, BORDER2, CPAD, curve, EDGE, FAINT, FOCUS_CARD, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
+import { Breadcrumb, callsText, hasCalls, LINK, lines, placeHref, plural, refPlace, type Place } from './navigation.tsx';
 import type { FunctionData, NodeRef } from './types.ts';
+
+const COL_W = 280;
+const SPAN = 110;
+const MID_W = 320;
+const MIN_H = 260;
+const LEFT_X = 0;
+const MID_X = COL_W + SPAN;
+const RIGHT_X = MID_X + MID_W + SPAN;
+const WIDTH = RIGHT_X + COL_W;
 
 /** A row's lines, `12, 15, 20 (+30 more)`, or '' when none is known. */
 function linesText(ref: NodeRef) {
   return ref.lines.length === 0 ? '' : `${ref.lines.join(', ')}${ref.moreLines > 0 ? ` (+${ref.moreLines} more)` : ''}`;
 }
 
-/** A node's label: a caller's lines are in its own file; a callee's are where it is called. */
-function refLabel(ref: NodeRef, side: string) {
-  const name = ref.kind === 'file' ? ref.path : ref.qualifiedName;
-  const file = ref.path.slice(ref.path.lastIndexOf('/') + 1);
-  const at = linesText(ref);
-  if (side === 'callee') return `${name}\n${file}${at === '' ? '' : `\ncalled at ${ref.lines.length + ref.moreLines > 1 ? 'lines' : 'line'} ${at}`}`;
-  return `${name}\n${file}${at === '' ? '' : `:${at}`}`;
-}
-
 export function FunctionLevel({ data }: { data: FunctionData }) {
   const s = data.card.symbol;
-  const callers = useMemo(() => dedupe(data.callers), [data]);
-  const callees = useMemo(() => dedupe(data.callees), [data]);
-  const elements = useMemo<ElementDefinition[]>(() => {
-    const column = (refs: NodeRef[], x: number, side: string) =>
-      refs.map((r, i) => ({
-        data: { id: `${side}:${i}`, kind: r.kind === 'file' ? 'file' : 'function', label: refLabel(r, side) },
-        position: { x, y: (i - (refs.length - 1) / 2) * 56 },
-      }));
-    return [
-      {
-        data: { id: 'center', kind: s.kind, center: true, unnamed: data.unnamed, label: `${data.name}${data.unresolved > 0 ? `\n${data.unresolved} unresolved` : ''}` },
-        position: { x: 0, y: 0 },
-      },
-      ...column(callers, -340, 'caller'),
-      ...column(callees, 340, 'callee'),
-      ...callers.map((_, i) => ({ data: { id: `e:caller:${i}`, source: `caller:${i}`, target: 'center', kind: 'calls', width: 1.5 } })),
-      ...callees.map((_, i) => ({ data: { id: `e:callee:${i}`, source: 'center', target: `callee:${i}`, kind: 'calls', width: 1.5 } })),
-    ];
-  }, [data, callers, callees, s.kind]);
-  const goTo = (id: string) => {
-    const [side, index] = id.split(':');
-    const ref = (side === 'caller' ? callers : side === 'callee' ? callees : [])[Number(index)];
-    if (!ref) return;
-    if (ref.id !== null) open({ fn: ref.id });
-    else open({ file: ref.path });
-  };
+  const callers = useMemo(() => layoutColumn(dedupe(data.callers), data.more.callers), [data]);
+  const callees = useMemo(() => layoutColumn(dedupe(data.callees), data.more.callees), [data]);
+  const height = Math.max(MIN_H, callers.height, callees.height);
+  const mid = height / 2;
+  const callerCount = callers.groups.reduce((n, g) => n + g.nodes.length, 0);
+  const calleeCount = callees.groups.reduce((n, g) => n + g.nodes.length, 0);
+  const parent: Place | null = data.parent === null ? null : data.parentName === null ? { fn: data.parent } : { file: s.path, fn: data.parentName };
   return (
     <>
       <Breadcrumb path={s.path} last={data.name} />
-      <div className="space-y-1 text-sm">
-        <p className="text-fg-muted">
-          {s.kind} in{' '}
-          <a className={LINK} href={placeHref({ file: s.path })}>
-            {s.path}
-          </a>
-          , {lines(s.startLine, s.endLine)}
-          {data.parent !== null && (
-            <>
-              {' · inside '}
-              <a className={LINK} href={placeHref({ fn: data.parent })}>
-                its container
+      <section aria-label={`Callers and callees of ${data.name}`} className={`min-w-0 overflow-hidden rounded-md border ${BORDER2} text-[13px] leading-[1.45]`}>
+        <header className={`flex flex-wrap items-center gap-x-5 gap-y-1 border-b bg-canvas-muted px-4 py-3 sm:px-6 ${BORDER2}`}>
+          <h2 className="m-0 text-[15px] font-semibold">Callers and calls</h2>
+          <span className={`text-xs ${MUTED}`}>Callers on the left, what it calls on the right, each proven and grouped by file. Click one to open it.</span>
+        </header>
+        <div className={`grid lg:grid-cols-[minmax(0,1fr)_340px]`}>
+          <div className="relative overflow-x-auto overscroll-x-contain">
+            <div className="relative" style={{ width: WIDTH, height }}>
+              <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: WIDTH, height }}>
+                {callers.groups.flatMap((g) =>
+                  g.nodes.map((n) => <path key={`l:${g.path}:${n.y}`} d={curve(LEFT_X + COL_W - CPAD, n.y + NH / 2, MID_X, mid)} fill="none" strokeWidth="1.3" className={EDGE} />),
+                )}
+                {callees.groups.flatMap((g) =>
+                  g.nodes.map((n) => <path key={`r:${g.path}:${n.y}`} d={curve(MID_X + MID_W, mid, RIGHT_X + CPAD, n.y + NH / 2)} fill="none" strokeWidth="1.3" className={EDGE} />),
+                )}
+              </svg>
+              <ColumnView label="Callers" x={LEFT_X} column={callers} side="caller" />
+              <ColumnView label="Calls" x={RIGHT_X} column={callees} side="callee" />
+              <div data-focus className={FOCUS_CARD} style={{ left: MID_X, width: MID_W, top: mid, transform: 'translateY(-50%)' }}>
+                <div className="flex items-center gap-1.5">
+                  <span className={`rounded-[3px] px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
+                  <span className={`flex-1 truncate font-mono text-[13px] font-semibold text-(--fgColor-accent) ${data.unnamed ? 'italic' : ''}`} title={s.qualifiedName}>
+                    {data.name}
+                  </span>
+                </div>
+                <div className={`truncate font-mono text-[11px] ${MUTED}`}>{lines(s.startLine, s.endLine) || s.path}</div>
+                {s.signature && (
+                  <div className="truncate font-mono text-[11px]" title={s.signature}>
+                    {s.signature}
+                  </div>
+                )}
+                {s.doc && <div className="line-clamp-3 text-xs">{s.doc}</div>}
+                <div data-stats className={`flex gap-3 text-[11px] tabular-nums ${MUTED}`}>
+                  <span title="Calls that could not be proven to mean one definition">{data.unresolved} unresolved</span>
+                  <span title="Calls to code outside the repo">{data.card.calls.external} external</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside aria-label="Function details" className={PANEL}>
+            <h2 className="m-0 mb-0.5 break-all font-mono text-sm font-semibold">{data.name}</h2>
+            <div className={`break-all font-mono text-[11px] ${MUTED}`}>
+              {s.kind} in{' '}
+              <a className={LINK} href={placeHref({ file: s.path })}>
+                {s.path}
               </a>
-            </>
-          )}
-        </p>
-        {s.signature && <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-(--bgColor-muted) p-2 font-mono text-xs">{s.signature}</pre>}
-        <p className="text-fg-muted">
-          Callers on the left, what it calls on the right, each proven. Click one to center on it.
-          {data.unresolved > 0 ? ` ${plural(data.unresolved, 'call')} it makes could not be resolved to one definition: counted, not drawn.` : ''}
-        </p>
-        {hasCalls(data.card.calls) && (
-          <p className="text-fg-muted" data-calls>
-            {callsText(data.card.calls)}
-            {data.card.callsNote ? `. ${data.card.callsNote}` : ''}
-          </p>
-        )}
-      </div>
-      <GraphCanvas label={`Callers and callees of ${data.name}`} elements={elements} layout={PRESET} onTap={goTo} />
-      <div className="grid gap-4 md:grid-cols-2">
-        <RefList title="Callers" side="caller" refs={callers} more={data.more.callers} />
-        <RefList title="Calls" side="callee" refs={callees} more={data.more.callees} />
-      </div>
+              {lines(s.startLine, s.endLine) === '' ? '' : `, ${lines(s.startLine, s.endLine)}`}
+            </div>
+            {parent !== null && (
+              <p className="mt-2 text-xs">
+                Inside{' '}
+                <a className={LINK} href={placeHref(parent)}>
+                  {data.parentName ?? 'its container'}
+                </a>
+              </p>
+            )}
+            <div className="mb-[18px] mt-3.5 grid grid-cols-2 gap-2">
+              {(
+                [
+                  ['Callers', callerCount + data.more.callers],
+                  ['Calls', calleeCount + data.more.callees],
+                  ['Unresolved', data.unresolved],
+                  ['External', data.card.calls.external],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k} className={STAT_TILE}>
+                  <div className="text-lg font-semibold tabular-nums">{v}</div>
+                  <div className={`text-[11px] ${MUTED}`}>{k}</div>
+                </div>
+              ))}
+            </div>
+            {s.signature && <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-canvas-muted p-2 font-mono text-xs">{s.signature}</pre>}
+            {s.doc && <p className="mt-2.5 whitespace-pre-wrap text-xs">{s.doc}</p>}
+            {hasCalls(data.card.calls) && (
+              <p className={`mt-2.5 text-xs ${MUTED}`} data-calls>
+                {callsText(data.card.calls)}
+                {data.card.callsNote ? `. ${data.card.callsNote}` : ''}
+              </p>
+            )}
+            {data.unresolved > 0 && <p className={`mt-2.5 text-xs ${MUTED}`}>{plural(data.unresolved, 'call')} it makes could not be resolved to one definition: counted, not drawn.</p>}
+          </aside>
+        </div>
+      </section>
     </>
+  );
+}
+
+/** One column: its file groups, each node a link to its page, and a "+N more" box when the card left some out. */
+function ColumnView({ label, x, column, side }: { label: string; x: number; column: Column; side: 'caller' | 'callee' }) {
+  return (
+    <div aria-label={label} role="group">
+      {column.groups.length === 0 && column.more === null && (
+        <div className={`absolute text-xs ${FAINT}`} style={{ left: x + CPAD, top: TOP }}>
+          No {side === 'caller' ? 'callers' : 'calls'} proven.
+        </div>
+      )}
+      {column.groups.map((g) => (
+        <div key={g.path}>
+          <div className={GROUP_BOX} style={{ left: x, top: g.y, width: COL_W, height: g.h }}>
+            <span title={g.path} className={GROUP_LABEL}>
+              {g.path} <b className={`font-normal ${FAINT}`}>{g.nodes.length}</b>
+            </span>
+          </div>
+          {g.nodes.map((n) => {
+            const at = linesText(n.ref);
+            const where = at === '' ? '' : side === 'caller' ? `:${at}` : `called at ${at}`;
+            const name = n.ref.kind === 'file' ? '(top level)' : n.ref.qualifiedName;
+            return (
+              <a
+                key={`${n.ref.qualifiedName}:${n.y}`}
+                href={placeHref(refPlace(n.ref))}
+                title={`${name} · ${n.ref.path}${at === '' ? '' : side === 'caller' ? `:${at}` : ` · called at ${at}`}`}
+                className={NODE_BOX}
+                style={{ left: x + CPAD, top: n.y, width: COL_W - 2 * CPAD, height: NH }}
+              >
+                <span className={`flex-1 truncate font-mono text-xs ${n.ref.kind === 'file' ? `italic ${MUTED}` : ''}`}>{name}</span>
+                {where && <span className={`max-w-[45%] truncate text-[11px] tabular-nums ${FAINT}`}>{where}</span>}
+              </a>
+            );
+          })}
+        </div>
+      ))}
+      {column.more !== null && (
+        <div className={`absolute flex items-center rounded-md border border-dashed px-2 text-xs ${BORDER} ${MUTED}`} style={{ left: x + CPAD, top: column.more.y, width: COL_W - 2 * CPAD, height: NH }}>
+          +{column.more.count} more
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -102,27 +177,4 @@ function dedupe(refs: NodeRef[]): NodeRef[] {
     }
   }
   return [...seen.values()];
-}
-
-function RefList({ title, side, refs, more }: { title: string; side: 'caller' | 'callee'; refs: NodeRef[]; more: number }) {
-  return (
-    <section aria-label={title} className="rounded-md border border-border-default p-3 text-sm">
-      <h3 className="mb-2 font-semibold">{title}</h3>
-      {refs.length === 0 && <p className="text-fg-muted">None proven.</p>}
-      <ul className="space-y-1">
-        {refs.map((r) => (
-          <li key={r.id === null ? `file:${r.path}` : r.id}>
-            <a className={LINK} href={r.id === null ? placeHref({ file: r.path }) : placeHref({ fn: r.id })}>
-              {r.kind === 'file' ? r.path : r.qualifiedName}
-            </a>
-            <span className="ml-2 text-xs text-fg-muted">
-              {r.path}
-              {linesText(r) === '' ? '' : side === 'caller' ? `:${linesText(r)}` : ` · called at ${linesText(r)}`}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {more > 0 && <p className="mt-2 text-fg-muted">…and {more} more not listed.</p>}
-    </section>
-  );
 }

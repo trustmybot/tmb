@@ -261,6 +261,18 @@ export class CodeGraphView {
     return row?.id ?? null;
   }
 
+  /**
+   * One symbol found by its file and qualified name, the address that outlives a rebuild of the
+   * graph: the first named one by id, as `idOf` picks, or null when the file holds none by that name.
+   */
+  functionByName(path: string, qualifiedName: string): FunctionResult | null {
+    const { db, layer } = this;
+    const row = db
+      .query(`SELECT id FROM symbols WHERE layer = ? AND path = ? AND qualified_name = ? AND unnamed = 0 AND kind <> '${NODE_LABELS.file}' ORDER BY id LIMIT 1`)
+      .get(layer, path, qualifiedName) as { id: number } | null;
+    return row === null ? null : this.functionView(row.id);
+  }
+
   /** One symbol with its callers and what it calls: the same card the agents' lookup gives, with ids to open each. */
   functionView(id: number): FunctionResult | null {
     const { db, layer } = this;
@@ -278,12 +290,14 @@ export class CodeGraphView {
         lines: c.lines,
         moreLines: c.moreLines,
       }));
-    const parentRow = row.parent_id === null ? null : (db.query("SELECT kind FROM symbols WHERE id = ?").get(row.parent_id) as { kind: string } | null);
+    const parentRow = row.parent_id === null ? null : (db.query("SELECT kind, qualified_name, unnamed FROM symbols WHERE id = ?").get(row.parent_id) as { kind: string; qualified_name: string; unnamed: number } | null);
+    const hasParent = parentRow !== null && parentRow.kind !== NODE_LABELS.file;
     return {
       id: row.id,
       name: row.unnamed === 1 ? row.qualified_name : row.name,
       unnamed: row.unnamed === 1,
-      parent: parentRow !== null && parentRow.kind !== NODE_LABELS.file ? row.parent_id : null,
+      parent: hasParent ? row.parent_id : null,
+      parentName: hasParent && parentRow.unnamed === 0 ? parentRow.qualified_name : null,
       card,
       callers,
       callees,

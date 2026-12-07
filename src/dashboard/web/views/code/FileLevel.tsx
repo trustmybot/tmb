@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { type Column, DataTable, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
-import { Breadcrumb, LINK, lines, placeHref, plural } from './navigation.tsx';
+import { Breadcrumb, functionPlace, LINK, lines, placeHref, plural } from './navigation.tsx';
 import type { FileData, FileSymbol } from './types.ts';
 
 /** One row of the table: a named function or type, with the unnamed callbacks folded into it. */
@@ -50,7 +50,7 @@ const COLUMNS: Column[] = [
           {row.symbol === null ? (
             <span className="italic text-fg-muted">top level of the file</span>
           ) : (
-            <a className={`${LINK} font-mono`} href={placeHref({ fn: row.symbol.id })} title={row.symbol.qualifiedName}>
+            <a className={`${LINK} font-mono`} href={placeHref(functionPlace({ ...row.symbol, path: r['path'] as string }))} title={row.symbol.qualifiedName}>
               {row.symbol.name}
             </a>
           )}
@@ -71,13 +71,14 @@ export function FileLevel({ data }: { data: FileData }) {
     () =>
       symbolRows(data.symbols).map((row) => ({
         row,
+        path: data.path,
         name: row.symbol?.name ?? '',
         kind: row.symbol?.kind ?? '',
         lines: row.symbol === null ? '' : lines(row.symbol.startLine, row.symbol.endLine),
         callsOut: row.callsOut,
         unresolved: row.unresolved,
       })),
-    [data.symbols],
+    [data.symbols, data.path],
   );
   return (
     <>

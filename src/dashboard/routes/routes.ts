@@ -76,6 +76,7 @@ export class DashboardRoutes {
       // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
       "/api/graph/file": this.graph.route((graph, req) => graph.file(param(req, "path") ?? "")),
+      "/api/graph/function": this.graph.route((graph, req) => graph.functionByName(param(req, "path") ?? "", param(req, "name") ?? "")),
       "/api/graph/function/:id": this.graph.route((graph, req) => (/^\d+$/.test(req.params.id!) ? graph.functionView(Number(req.params.id)) : null)),
       "/api/graph/search": this.graph.route((graph, req) => ({ hits: graph.search(param(req, "q") ?? "") })),
       // The named SQL databases, and one database's entity-relationship diagram; no name, or a
