@@ -480,20 +480,20 @@ export async function runListener(projectDir: string, options: RunListenerOption
     }
   };
 
-  let first: [ListenerEnd, string] | null;
+  let first: [ListenerEnd, string] | "ready";
   try {
     first =
-      withProjectStore(projectDir, (store): [ListenerEnd, string] | null => {
+      withProjectStore(projectDir, (store): [ListenerEnd, string] | "ready" => {
         const origin = githubRepoOf(projectDir);
         // The row is known whenever origin is, so a listener that cannot run still clears its claim.
         if (origin !== null) remote = remoteName(origin);
         const where = listenerRemote(store, projectDir);
-        return "remote" in where ? null : [where.why, where.detail];
+        return "remote" in where ? "ready" : [where.why, where.detail];
       }) ?? ["no_record", "the project has no record"];
   } catch (error) {
     first = ["no_record", error instanceof Error ? error.message : String(error)];
   }
-  if (first !== null) {
+  if (first !== "ready") {
     end(first[0], first[1]);
     return done;
   }

@@ -1,0 +1,441 @@
+// The session listener (trustmybot/tmb#70; TRAJECTORY.md "The listener lives only while a session
+// is open"): its controls start, renew and stop one detached `tmb sync listen`, and its body follows
+// the open pull requests of tmb's own work through `gh event listen`. Every process is a stand-in:
+// no real gh, no detached process and no network.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { type Actor, emptySyncRow, type Store, type SyncRow, writeSetting } from "../../../src/engine/index.ts";
+import {
+  type Answer,
+  type GhListen,
+  type GhListenHandlers,
+  listenArgs,
+  LISTENER_MAX_MS,
+  LISTENER_ROW,
+  listenerId,
+  renewListener,
+  runListener,
+  type RunListenerOptions,
+  startListener,
+  stopListener,
+} from "../../../src/syncer/index.ts";
+import { dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
+const T0 = new Date("2026-12-06T10:00:00.000Z");
+const LEASE_MS = 10 * 60_000;
+const PR = (number: number): string => `https://github.com/trustmybot/tmb/pull/${number}`;
+
+const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
+const putListenerRow = (fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), ...fields }));
+
+/** A spawn stand-in: records each command and answers the next pid. */
+function fakeSpawn(firstPid = 4242) {
+  const spawned: { command: readonly string[]; cwd: string; logFile: string }[] = [];
+  let pid = firstPid;
+  return {
+    spawned,
+    spawn: (command: readonly string[], options: { cwd: string; logFile: string }) => {
+      spawned.push({ command, ...options });
+      return pid++;
+    },
+  };
+}
+
+function featureWithPullRequest(store: Store, name: string, url: string, state = "pr_open"): string {
+  const id = store.createFeature(PLANNER, { name, baseBranch: "dev", baseCommit: "abc1234" });
+  store.updateFeature(PLANNER, id, { prUrl: url, state });
+  return id;
+}
+
+function taskWithPullRequest(store: Store, url: string, state = "in_review"): string {
+  const issueId = store.createIssue(PLANNER, { title: "truest" });
+  const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state });
+  store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl: url });
+  return taskId;
+}
+
+/** The pull request as GitHub's REST API answers it. */
+function pullAnswer(number: number, state: "open" | "merged" | "closed", nodeId = `P${number}`): Answer {
+  const raw = {
+    node_id: nodeId,
+    html_url: PR(number),
+    updated_at: state === "open" ? "2026-12-06T09:00:00Z" : "2026-12-06T10:05:00Z",
+    created_at: "2026-12-06T08:00:00Z",
+    number,
+    title: "Mirror",
+    body: "",
+    state: state === "open" ? "open" : "closed",
+    merged_at: state === "merged" ? "2026-12-06T10:05:00Z" : null,
+    draft: false,
+    head: { sha: "abc1234", ref: "feat/mirror", repo: { full_name: "trustmybot/tmb" } },
+    base: { ref: "dev", repo: { full_name: "trustmybot/tmb" } },
+    user: { login: "octocat" },
+    labels: [],
+    assignees: [],
+  };
+  return { sent: true, status: 200, headers: {}, body: JSON.stringify(raw) };
+}
+
+type FakeChild = { args: readonly string[]; cwd: string; on: GhListenHandlers; killed: boolean };
+
+/** A `gh event listen` stand-in: records each child; `onStart` may answer at once, as a missing gh does. */
+function fakeGh(onStart?: (child: FakeChild) => void) {
+  const children: FakeChild[] = [];
+  const gh: GhListen = (args, cwd, on) => {
+    const child: FakeChild = { args, cwd, on, killed: false };
+    children.push(child);
+    onStart?.(child);
+    return { kill: () => void (child.killed = true) };
+  };
+  const urlOf = (child: FakeChild): string => child.args[child.args.indexOf("--resource") + 1]!;
+  return { gh, children, urlOf, running: () => children.filter((child) => !child.killed).map(urlOf) };
+}
+
+/** Timers the test drives: `tick()` runs one check. */
+function manualTimer() {
+  let check: () => void = () => undefined;
+  let stopped = false;
+  return {
+    every: (_ms: number, tick: () => void) => {
+      check = tick;
+      return () => void (stopped = true);
+    },
+    tick: () => check(),
+    stopped: () => stopped,
+  };
+}
+
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let waited = 0; waited < 5_000; waited += 5) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+const OWN_ID = listenerId(4242);
+
+/** Starts runListener on stand-ins, holding its row as `OWN_ID` until the lease the test sets. */
+function listen(options: Partial<RunListenerOptions> & { answers?: [string, Recording][] } = {}) {
+  let now = T0;
+  const clock = { set: (at: Date) => void (now = at) };
+  const gh = fakeGh();
+  const timer = manualTimer();
+  const asks = recordedAsk(options.answers ?? []);
+  const logs: string[] = [];
+  const stop = new AbortController();
+  const run = runListener(dir, { gh: gh.gh, askFor: () => asks.ask, now: () => now, every: timer.every, id: OWN_ID, signal: stop.signal, log: (line) => logs.push(line), ...options });
+  return { run, gh, timer, asks, logs, clock, stop };
+}
+
+describe("startListener and renewListener", () => {
+  test("start spawns one detached tmb sync listen and writes the row with its pid, its lease and when it started", () => {
+    const fake = fakeSpawn();
+    const started = startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
+    expect(started).toEqual({ started: true, pid: 4242 });
+    expect(fake.spawned).toEqual([{ command: ["/bin/tmb", "sync", "listen"], cwd: dir, logFile: join(dir, ".tmb", "listener.log") }]);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString(), lastError: null });
+  });
+
+  test("called again while that listener is alive, start only moves the lease", () => {
+    const fake = fakeSpawn();
+    startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
+    const later = new Date(T0.getTime() + 5 * 60_000);
+    const again = startListener(dir, { leaseMs: LEASE_MS, now: () => later, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
+    expect(again).toMatchObject({ started: false, why: "renewed" });
+    expect(fake.spawned).toHaveLength(1);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(later.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString() });
+  });
+
+  test("renew on a live listener moves its lease and starts nothing", () => {
+    const fake = fakeSpawn();
+    startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
+    const later = new Date(T0.getTime() + 60_000);
+    expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => later, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "renewed" });
+    expect(fake.spawned).toHaveLength(1);
+    expect(listenerRow()!.claimUntil).toBe(new Date(later.getTime() + LEASE_MS).toISOString());
+  });
+
+  test("renew on a dead listener starts a new one, which takes the row", () => {
+    const fake = fakeSpawn();
+    startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true });
+    const later = new Date(T0.getTime() + 60_000);
+    const renewed = renewListener(dir, { leaseMs: LEASE_MS, now: () => later, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => false });
+    expect(renewed).toEqual({ started: true, pid: 4243 });
+    expect(fake.spawned).toHaveLength(2);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4243), claimUntil: new Date(later.getTime() + LEASE_MS).toISOString(), syncedAt: later.toISOString() });
+  });
+
+  test("a listener whose lease ran out counts as gone, even while its process lives: a new one starts", () => {
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = fakeSpawn();
+    expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true })).toEqual({ started: true, pid: 4242 });
+  });
+
+  test("nothing starts while issue sync is off", () => {
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    const fake = fakeSpawn();
+    expect(startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "off" });
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()).toBeUndefined();
+  });
+
+  test("nothing starts when origin names no GitHub repository", () => {
+    spawnSync("git", ["-C", dir, "remote", "remove", "origin"]);
+    const fake = fakeSpawn();
+    expect(startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "not_github" });
+    expect(fake.spawned).toHaveLength(0);
+  });
+
+  test("a spawn that gives no pid leaves why in last_error and no claim", () => {
+    const started = startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: () => null, command: ["/bin/tmb"], alive: () => true });
+    expect(started).toMatchObject({ started: false, why: "failed" });
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, lastError: expect.stringContaining("could not start /bin/tmb sync listen") });
+  });
+});
+
+describe("stopListener", () => {
+  test("sends SIGTERM's stand-in to a live listener and clears its claim", () => {
+    putListenerRow({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString() });
+    const killed: number[] = [];
+    expect(stopListener(dir, { kill: (pid) => killed.push(pid), alive: () => true })).toBe(true);
+    expect(killed).toEqual([4242]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, syncedAt: T0.toISOString() });
+  });
+
+  test("a dead listener gets no signal, and its claim is cleared all the same", () => {
+    putListenerRow({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString() });
+    const killed: number[] = [];
+    expect(stopListener(dir, { kill: (pid) => killed.push(pid), alive: () => false })).toBe(false);
+    expect(killed).toEqual([]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+});
+
+describe("runListener", () => {
+  const holdRow = (leaseMs = LEASE_MS): void => putListenerRow({ claimedBy: OWN_ID, claimUntil: new Date(T0.getTime() + leaseMs).toISOString(), syncedAt: T0.toISOString() });
+
+  test("subscribes only to the open pull requests of open feature branches and tasks, one gh event listen child each", async () => {
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/open", PR(2));
+      featureWithPullRequest(store, "feat/merged", PR(3), "merged");
+      taskWithPullRequest(store, PR(4));
+      taskWithPullRequest(store, PR(5), "done");
+    });
+    holdRow();
+    const listener = listen();
+    expect(listener.gh.children.map(listener.gh.urlOf)).toEqual([PR(2), PR(4)]);
+    expect(listener.gh.children[0]!.args).toEqual(listenArgs(PR(2)));
+    expect(listener.gh.children[0]!.args).toEqual([
+      "event",
+      "listen",
+      "--resource",
+      PR(2),
+      "--event",
+      "com.github.pull_request.state.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.check_suite.status.changed.v1",
+      "--follow",
+    ]);
+    expect(listener.gh.children[0]!.cwd).toBe(dir);
+    listener.stop.abort();
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+    expect(listener.gh.running()).toEqual([]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("a pull request mirrored from the remote that is not tmb's own gets no child", async () => {
+    withStore((store) => {
+      store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { url: PR(9), repo_id: store.mirror.repoId(PLANNER, "."), state: "open", remote: REMOTE, remote_id: "P9" });
+    });
+    holdRow();
+    const listener = listen();
+    expect(listener.gh.children).toHaveLength(0);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("asks once when a child attaches, and on an event folds the answer as the syncer: a merge moves the feature to merged", async () => {
+    const featureId = withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    let state: "open" | "merged" = "open";
+    const listener = listen({
+      answers: [
+        ["pulls/2", () => pullAnswer(2, state)],
+        ["graphql", (request) => graphqlStandIn({ P2: pullRequestNode(state === "merged" ? { state: "MERGED", mergedBy: "the-merger", checks: "SUCCESS" } : { checks: "PENDING" }) })(request)],
+      ],
+    });
+    const child = listener.gh.children[0]!;
+    expect(listener.asks.asked).toHaveLength(0);
+
+    child.on.status("Listening for events on pull request #2");
+    await until(() => listener.logs.some((line) => line.includes("asked, open")), "the ask once attached");
+    expect(listener.asks.asked.map((request) => request.path)).toEqual(["repos/trustmybot/tmb/pulls/2", "graphql"]);
+    expect(withStore((store) => store.mirror.pullRequestAt(PR(2)))).toMatchObject({ remote_id: "P2", state: "open", checks: "pending" });
+    expect(withStore((store) => store.getFeature(featureId)!.state)).toBe("pr_open");
+
+    state = "merged";
+    child.on.event(JSON.stringify({ type: "com.github.pull_request.state.changed.v1", data: { api_url: "https://api.github.com/repos/trustmybot/tmb/pulls/2" } }));
+    await until(() => withStore((store) => store.getFeature(featureId)!.state) === "merged", "the merge to be folded");
+    const history = withStore((store) => store.history(featureId));
+    expect(history.at(-1)).toMatchObject({ actor: { kind: "tmb", source: "syncer" }, data: { state: "merged" } });
+    expect(withStore((store) => store.mirror.pullRequestAt(PR(2)))).toMatchObject({ state: "merged", checks: "success" });
+    // A merged pull request sends nothing more worth a child.
+    await until(() => child.killed, "the merged pull request's child to end");
+
+    listener.stop.abort();
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+  });
+
+  test("an event skips the floor but obeys the details row's wait: the pull request is folded and its details kept to ask again", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    const wait = new Date(T0.getTime() + 30 * 60_000).toISOString();
+    withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "details"), waitUntil: wait }));
+    // A poll just ran: its floor holds the lists, and an event still asks.
+    withStore((store) => store.mirror.claim(REMOTE, ["issues"], "poll", new Date(T0.getTime() + 120_000).toISOString(), T0.toISOString(), false));
+    withStore((store) => store.mirror.releaseClaims("poll"));
+    const listener = listen({ answers: [["pulls/2", () => pullAnswer(2, "open")]] });
+    listener.gh.children[0]!.on.event("{}");
+    await until(() => listener.logs.some((line) => line.includes("asked, open")), "the ask");
+    expect(listener.asks.asked.map((request) => request.path)).toEqual(["repos/trustmybot/tmb/pulls/2"]);
+    const details = withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === "details"))!;
+    expect(details.waitUntil).toBe(wait);
+    expect(JSON.parse(details.resume ?? "[]")).toEqual([{ kind: "pull_request", remoteId: "P2", close: false }]);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("a line on stdout that is not an event asks nothing", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    const listener = listen();
+    listener.gh.children[0]!.on.event("not json");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listener.asks.asked).toHaveLength(0);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("exits and clears its claim when its lease runs out", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow(60_000);
+    const listener = listen();
+    listener.clock.set(new Date(T0.getTime() + 30_000));
+    listener.timer.tick();
+    expect(listener.gh.running()).toEqual([PR(2)]);
+    listener.clock.set(new Date(T0.getTime() + 60_000));
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "lease" });
+    expect(listener.timer.stopped()).toBe(true);
+    expect(listener.gh.running()).toEqual([]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("exits when another listener takes its claim, and leaves that claim alone", async () => {
+    holdRow();
+    const listener = listen();
+    const other = listenerId(5555);
+    putListenerRow({ claimedBy: other, claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString() });
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "claim" });
+    expect(listenerRow()!.claimedBy).toBe(other);
+  });
+
+  test("exits when its claim is cleared, as stopListener does when the signal is lost", async () => {
+    holdRow();
+    const listener = listen();
+    stopListener(dir, { kill: () => undefined, alive: () => false });
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "claim" });
+  });
+
+  test("exits 24 hours after it started, though its lease still holds", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow(2 * LISTENER_MAX_MS);
+    const listener = listen();
+    listener.clock.set(new Date(T0.getTime() + LISTENER_MAX_MS - 1));
+    listener.timer.tick();
+    expect(listener.gh.running()).toEqual([PR(2)]);
+    listener.clock.set(new Date(T0.getTime() + LISTENER_MAX_MS));
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "max_age" });
+    expect(listener.gh.running()).toEqual([]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("stopListener ends it: the signal it sends stops the run, which kills its children", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    const listener = listen();
+    // The SIGTERM reaches `tmb sync listen`, which aborts its run.
+    stopListener(dir, { kill: () => listener.stop.abort(), alive: () => true });
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+    expect(listener.gh.running()).toEqual([]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("a pull request opened since gets a child at the next check, and one closed loses its own", async () => {
+    const first = withStore((store) => featureWithPullRequest(store, "feat/first", PR(2)));
+    holdRow();
+    const listener = listen();
+    expect(listener.gh.running()).toEqual([PR(2)]);
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/second", PR(3));
+      store.updateFeature(PLANNER, first, { state: "abandoned" });
+    });
+    listener.timer.tick();
+    expect(listener.gh.running()).toEqual([PR(3)]);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("a missing gh leaves its reason in last_error, and with no child able to run it exits and clears its claim", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    const gh = fakeGh((child) => child.on.exit(null, "gh is not installed"));
+    const listener = listen({ gh: gh.gh });
+    const ended = await listener.run;
+    expect(ended.end).toBe("no_child");
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, lastError: `${PR(2)}: gh is not installed` });
+  });
+
+  test("a child refused by the remote leaves why in last_error and the others keep running; when the last dies, it exits", async () => {
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/first", PR(2));
+      featureWithPullRequest(store, "feat/second", PR(3));
+    });
+    holdRow();
+    const listener = listen();
+    const [one, two] = listener.gh.children;
+    one!.on.status("error: this account is not in the Event Streams preview");
+    one!.on.exit(1, "gh event listen ended with 1: this account is not in the Event Streams preview");
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, lastError: `${PR(2)}: gh event listen ended with 1: this account is not in the Event Streams preview` });
+    listener.timer.tick();
+    // The child that failed is not started again; the other runs on.
+    expect(listener.gh.children).toHaveLength(2);
+    expect(two!.killed).toBe(false);
+    two!.on.exit(1, "gh event listen ended with 1: stream closed");
+    expect(await listener.run).toMatchObject({ end: "no_child" });
+    expect(listenerRow()).toMatchObject({ claimedBy: null, lastError: `${PR(3)}: gh event listen ended with 1: stream closed` });
+  });
+
+  test("does nothing while issue sync is off, and clears a claim it held", async () => {
+    holdRow();
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    const listener = listen();
+    expect(await listener.run).toMatchObject({ end: "off" });
+    expect(listener.gh.children).toHaveLength(0);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("a running listener holds no claim on the lists: a poll still claims them", async () => {
+    holdRow();
+    const refused = withStore((store) => store.mirror.claim(REMOTE, ["issues", "comments"], "poll", new Date(T0.getTime() + 120_000).toISOString(), T0.toISOString(), false));
+    expect(refused).toBeNull();
+  });
+});

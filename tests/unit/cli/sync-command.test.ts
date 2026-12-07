@@ -3,9 +3,10 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
+import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
-import type { Ask } from "../../../src/syncer/index.ts";
+import { type Ask, type GhListen, LISTENER_ROW } from "../../../src/syncer/index.ts";
 import { dir, everyList, nothingChanged, recordedAsk, REMOTE, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -85,7 +86,44 @@ describe("tmb sync", () => {
     expect(lines).toEqual([expect.stringMatching(new RegExp(`^\\. \\(${REMOTE}\\): no_network: `))]);
   });
 
-  test("takes no arguments", async () => {
-    await expect(sync({}, ["extra"])).rejects.toThrow();
+  test("takes no arguments but the listen action", async () => {
+    await expect(sync({}, ["extra"])).rejects.toThrow(UnknownActionError);
+  });
+});
+
+describe("tmb sync listen", () => {
+  // Stand-ins for every process: no real gh, and the first check runs at once.
+  const noGh: GhListen = () => {
+    throw new Error("no test runs gh");
+  };
+  const tickAtOnce = (_ms: number, tick: () => void): (() => void) => {
+    queueMicrotask(tick);
+    return () => undefined;
+  };
+
+  test("runs the listener in the foreground until it ends, and says why it ended", async () => {
+    const { code, lines } = await sync({ listener: { gh: noGh, every: tickAtOnce, id: "1@test" } }, ["listen"]);
+    expect(code).toBe(0);
+    // No row names it, as when startListener did not spawn it: it ends at its first check.
+    expect(lines).toEqual(["listener 1@test started", "listener ended (claim): its claim was cleared"]);
+    withStore((store) => expect(store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW)).toBeUndefined());
+  });
+
+  test("does nothing while issue sync is off", async () => {
+    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    const { code, lines } = await sync({ listener: { gh: noGh, every: tickAtOnce } }, ["listen"]);
+    expect(code).toBe(0);
+    expect(lines).toEqual(["listener ended (off): issue sync is off"]);
+  });
+
+  test("takes no arguments of its own", async () => {
+    await expect(sync({}, ["listen", "now"])).rejects.toThrow(UsageError);
+  });
+
+  test("its usage says tmb starts it, never the Human, and plain tmb sync is still the poll", () => {
+    const usage = new SyncCommand(null as unknown as Runtime).usage();
+    expect(usage).toContain("tmb sync listen");
+    expect(usage).toContain("never typed by the Human");
+    expect(usage).toContain("Poll every repo's remote now");
   });
 });
