@@ -270,8 +270,8 @@ export class Folder {
     }
     const changed = differences(held, next);
     if (Object.keys(changed).length === 0) {
-      // Only the remote's time moved: kept with no event, so the next poll does not ask for this item's details again.
-      if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(kind, held.id, item.remoteUpdatedAt);
+      // Only the remote's time moved: kept by one event carrying only it, so the next poll does not ask for this item's details again.
+      if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(syncerActor(null), kind, held.id, item.remoteUpdatedAt);
       return;
     }
     // A list does not say who changed an item, only who wrote it, so an update names no account,

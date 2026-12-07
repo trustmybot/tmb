@@ -51,7 +51,7 @@ describe("the fold names who closed or merged an item", () => {
     });
   });
 
-  test("a pull request's columns that did not change write nothing, and one that did writes only itself, naming no account", () => {
+  test("a pull request's columns that did not change write only the remote's time, and one that did writes only itself, naming no account", () => {
     withStore((store) => {
       const found = details({ P2: { closedBy: null, closes: [1], reviewDecision: "review_required", checks: "pending" } });
       new Folder(store, ".").fold(pullRequestIs("open"), found);
@@ -59,10 +59,11 @@ describe("the fold names who closed or merged an item", () => {
       expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", review_decision: "review_required", checks: "pending" });
       const before = store.history(id).length;
       new Folder(store, ".").fold(pullRequestIs("open", "2026-11-28T00:00:00Z"), found);
-      expect(store.history(id)).toHaveLength(before);
+      expect(store.history(id)).toHaveLength(before + 1);
+      expect(store.history(id).at(-1)!.data).toEqual({ remote_updated_at: "2026-11-28T00:00:00Z" });
       new Folder(store, ".").fold(pullRequestIs("open", "2026-11-29T00:00:00Z"), details({ P2: { closes: [1], reviewDecision: "approved", checks: "pending" } }));
       const last = store.history(id).at(-1)!;
-      expect(store.history(id)).toHaveLength(before + 1);
+      expect(store.history(id)).toHaveLength(before + 2);
       expect(last.actor).toEqual(SYNCER);
       expect(Object.keys(last.data).sort()).toEqual(["remote_updated_at", "review_decision"]);
     });

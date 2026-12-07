@@ -100,6 +100,12 @@ function changeLine(store: Store, event: StoredEvent): string {
   return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}`;
 }
 
+/** An updated event that only keeps the remote's newer time, as the syncer writes when nothing else of an item moved: no change the planner needs told of. */
+function onlyRemoteTime(event: StoredEvent): boolean {
+  const columns = Object.keys(event.data);
+  return event.type === "updated" && columns.length === 1 && columns[0] === "remote_updated_at";
+}
+
 /**
  * The section telling the planner what changed outside its chat since it was last told, and marks
  * those changes told; empty when nothing is new. The first time, nothing is listed: the planner
@@ -115,7 +121,7 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
       return "";
     }
     if (newest === null || newest <= told) return "";
-    const events = store.outsideEvents(told, TOLD_KINDS);
+    const events = store.outsideEvents(told, TOLD_KINDS).filter((event) => !onlyRemoteTime(event));
     store.setPlannerToldThrough(newest);
     if (events.length === 0) return "";
     const lines = events.slice(0, max).map((event) => changeLine(store, event));

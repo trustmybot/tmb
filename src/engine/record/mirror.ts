@@ -2,9 +2,9 @@
 // (trustmybot/tmb#70). The syncer, or a change tmb first wrote to the remote, decides what changed;
 // this file only finds rows by the remote's own id and writes through the event log, so the
 // remote's changes are events like any other.
-// sync_state is one exception: it is not folded from events, and a poll that finds nothing
-// writes nothing but it. The other is a mirrored row's `remote_updated_at` when nothing else of the
-// item changed: the remote's time alone is no change to the record, so it gets no event.
+// sync_state is the one exception: it is not folded from events, and a poll that finds nothing
+// writes nothing but it. Even the remote's time alone, when nothing else of an item changed, is
+// kept by an event, so a rebuild from the events gives back every mirrored column.
 // Each row names its remote repository by its `remotes` row (trustmybot/tmb#467). Callers pass and
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
@@ -227,13 +227,16 @@ export class MirrorRepository {
 
   /**
    * Keeps the remote's newer time on a mirrored row whose columns otherwise already say what the
-   * remote says, so the next poll does not take it for changed and ask for its details again. No
-   * event is written: the time alone changes nothing the record shows, and a rebuild that replays
-   * the events gives back the time of the row's last event, which costs at most one ask more.
+   * remote says, so the next poll does not take it for changed and ask for its details again. It is
+   * one updated event carrying only `remote_updated_at`, so a rebuild from the events gives the time
+   * back; a local row, with no remote id, is left as it is.
    */
-  keepRemoteTime(kind: MirrorKind, id: string, at: string): void {
-    const table = tableOf(kind);
-    this.log.db.query(`UPDATE ${table} SET remote_updated_at = ? WHERE id = ? AND remote_id IS NOT NULL`).run(at, id);
+  keepRemoteTime(actor: Actor, kind: MirrorKind, id: string, at: string): void {
+    this.log.transaction(() => {
+      const row = this.rowOf(kind, id);
+      if (row === null || row.remote_id === null || row.remote_updated_at === at) return;
+      this.log.update(actor, kind, id, { remote_updated_at: at });
+    });
   }
 
   /**
