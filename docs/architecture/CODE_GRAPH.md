@@ -530,7 +530,7 @@ flowchart LR
 - **The planner** reads the map at cold start and asks "where does X live" directly. A scope gives it a draft of a task's files: the hits for the task's objective, plus the callers, importers and tests of the symbols it names, and the files that define the tables those symbols read or write.
   - **A scope follows table edges to the defining file.** Each symbol a scope widens (a named anchor, an anchored file's code, the first search hits) that reads or writes a table brings in the files holding that table's creating write ([Data sources](#data-sources)), with the reason `defines:<table>` (trustmybot/tmb#309). A file that only reads or changes the table is not brought in, and an edge to the store alone brings in nothing. One table brings in at most `TABLE_DEFINERS_MAX` files ([lookups.ts](../../src/engine/graph/lookups.ts)), five, the first by path, so a table created in many migration files does not flood the draft. The area filter holds for them as for callers, and a defining file's own tables are not followed.
 - **The reviewer starts from git's diff.** The diff says what changed, and no graph tool repeats it. The reviewer asks the graph only what the diff cannot say: what calls a changed function, and which tests cover it.
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time. It never draws every function at once.
+- **The dashboard has a Code page** for the Human ([Answers and the Code page](#answers-and-the-code-page)).
 - **Answers stay shallow.** Search by name first, callers before callees, one step by default.
 - **Each caller and each callee is listed once, with its lines.** The caps on rows and lines are in [Answers and the Code page](#answers-and-the-code-page).
 - **Honest limits.** Agents do not always use a graph when one is offered, and a symbol lookup can cost more than a plain text search for a simple question. So the graph is used where it earns its cost: scoping a task, and finding what a change may break. Plain search stays available for everything else. An agent records every miss or wrong answer of the graph, and whether the graph earns its cost is what the outcome measures test ([Benchmark](#benchmark)).
@@ -1248,7 +1248,7 @@ Where an area shows:
 
 - **Answers.** Every file's answer names the file's areas, and every function's its own, main one first: a function placed by name shows its placements before its file's areas.
 - **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in, and for a function any of the function's own areas. The anchors a caller names stay in a scope regardless.
-- **The dashboard's Code page** draws the files of an area inside a folder in one tinted box.
+- **The dashboard's Code page** names each file's and folder's main area in a column of the folder's list.
 
 #### Test code and production code
 
@@ -1273,7 +1273,12 @@ Where an area shows:
 
 The cases of [Consumers](#consumers).
 
-- **The dashboard has a Code page**: folders, then files, then functions, one level at a time, and a view of one function with its callers and what it calls. It never draws every function at once. In a multi-repo workspace it opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Its Databases part draws each SQL database's entity-relationship diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
+- **The dashboard has a Code page** with three kinds of page. None draws every function at once.
+  - **A folder** shows the repo's folder tree beside the folder's subfolders and files, as a list (files, functions, language, main area) or as a treemap sized by functions.
+  - **A file** shows the file's dependency graph: the files that use it on the left, the file in the middle, the files it uses on the right, and the files two hops away when asked, each grouped by folder. A link between two files is weighted by its count of proven edges, per kind (calls, imports, runs, sources, instantiates). Below the graph, a table lists the file's functions, each unnamed callback folded into the named function around it.
+  - **A function** shows its callers on the left and what it calls on the right, grouped by file. Its address names the file and the qualified name (`#/code?file=<path>&fn=<name>`), so a link survives a rebuild of the graph. An unnamed function, and an old link by number, open by the symbol's id.
+  - **While the graph rebuilds** for a moved base branch, the page says so and names the commit it is updating to. The page reads the graph again when the graph's commit changes, not on every change to the record.
+- **In a multi-repo workspace** the Code page opens on the list of repos, and the page's address names the repo, so a link to one repo's graph can be shared. Its top folder shows the repo's files per language ([What is not read, and a file's language](#what-is-not-read-and-a-files-language)). Its Databases part draws each SQL database's entity-relationship diagram ([A database's entity-relationship diagram](#a-databases-entity-relationship-diagram)).
 - **Each caller and each callee is listed once, with its lines**, in the tools' answers, on the command line and on the dashboard. A row shows at most 10 lines and counts the rest. The cap of 50 counts distinct rows, and the answer says how many were cut.
   - **Example.** A test file full of unnamed callbacks is one caller with many lines, not one row per call.
   - **Edge case.** A call and a construction of the same target are two rows.
