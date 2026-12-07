@@ -1268,7 +1268,7 @@ Where an area shows:
   - **Example.** `round` is called only by `tests.rounds_half_up` in the same file. Its tests are `src/money.rs#tests.rounds_half_up`.
   - **Edge case.** A placed test that reaches a function only through a production caller is not listed: the second step counts test files alone.
 - **A scope's split** into files and tests, and a caller's tests in a close, go by the file's lane.
-- **A close reads the same area** when it tells a task's test files from its other files: for the changelog reminder and for the report of existing tests a task changed. It never waits on the graph: with no graph for the repo, a graph another process has locked, or one of another schema version, it uses the built-in rule.
+- **A close reads the same area** when it tells a task's test files from its other files: for the changelog reminder and for the report of existing tests a task changed. That read is read-only: it never upgrades the graph and waits at most a second on one another process has locked. With no graph for the repo, a locked graph, or one of another schema version, it uses the built-in rule.
 
 ### Answers and the Code page
 
