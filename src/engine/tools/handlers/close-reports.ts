@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
@@ -36,11 +36,34 @@ function changedPaths(worktree: string, base: string, head: string): string[] {
   return nulSeparated(gitOut(worktree, ["diff", "--name-only", "--no-renames", "-z", base, head]));
 }
 
+/** The repo whose code graph says which of a close's files are tests: `repo` null for the project folder's own graph. */
+export type TestGraph = { projectDir: string; repo: string | null };
+
+/**
+ * The paths, relative to the project, that are test files by the repo's code graph: its "tests" area,
+ * the built-in test rule with the area's patterns. With no graph for the repo, or one that cannot be
+ * read, the built-in rule alone: a close never fails on what only informs its reports.
+ */
+export function testFilesAtClose(graph: TestGraph, paths: readonly string[]): Set<string> {
+  const byRule = () => new Set(paths.filter((file) => laneOf(file) === "test"));
+  try {
+    if (!existsSync(graphDbPath(graph.projectDir, graph.repo))) return byRule();
+    const db = openGraphDb(graph.projectDir, graph.repo);
+    try {
+      return testFilesOf(db, paths);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return byRule();
+  }
+}
+
 /**
  * True when a code task's commit changes a file that is neither docs nor a test, in a repo with a
  * CHANGELOG.md at its root at that commit, and leaves that changelog untouched.
  */
-export function changelogUntouched(task: Task, base: string, head: string, repoDir: string): boolean {
+export function changelogUntouched(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): boolean {
   if (task.kind !== "code") return false;
   const worktree = task.worktree!;
   if (!runGit(worktree, ["cat-file", "-e", `${head}:${CHANGELOG}`]).ok) return false;
@@ -48,8 +71,9 @@ export function changelogUntouched(task: Task, base: string, head: string, repoD
   if (touched.includes(CHANGELOG)) return false;
   const prefix = projectPrefix(repoDir);
   // The test convention is the code graph's, on paths relative to the project as existingTestsChanged reads them.
-  const isTest = (file: string) => laneOf(prefix === "" ? file : path.posix.relative(prefix, file)) === "test";
-  return touched.some((file) => !isDocsFile(file) && !isTest(file));
+  const ofProject = (file: string) => (prefix === "" ? file : path.posix.relative(prefix, file));
+  const tests = testFilesAtClose(graph, touched.map(ofProject));
+  return touched.some((file) => !isDocsFile(file) && !tests.has(ofProject(file)));
 }
 
 /** The old side of each path the commit deleted or renamed. */
