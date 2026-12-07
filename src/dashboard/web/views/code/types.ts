@@ -43,6 +43,14 @@ export type FileData = Base & {
   edges: { from: number; to: number; count: number }[];
 };
 
+/** The kinds of a proven edge between two files. */
+export type FileEdgeKind = 'calls' | 'imports' | 'runs' | 'sources' | 'instantiates';
+/** Every file of the repo with its main area as its purpose ('' when none), and the edges between files; `src` and `dst` index `files`. */
+export type FileGraph = Base & {
+  files: { path: string; purpose: string }[];
+  edges: { src: number; dst: number; kind: FileEdgeKind; weight: number }[];
+};
+
 /** One caller or callee, listed once with its lines: the first few, and a count of the rest. */
 export type NodeRef = { id: number | null; qualifiedName: string; kind: string; path: string; lines: number[]; moreLines: number };
 export type FunctionData = Base & {
@@ -50,6 +58,8 @@ export type FunctionData = Base & {
   name: string;
   unnamed: boolean;
   parent: number | null;
+  /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
+  parentName: string | null;
   card: {
     symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string };
     calls: CallCounts;

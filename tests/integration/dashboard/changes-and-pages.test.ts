@@ -5,8 +5,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
-import { WEB, api, base, ids, post, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { WEB, api, base, ids, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -179,6 +182,54 @@ describe("every page shows its data", () => {
     await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
   });
 
+  test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
+    const spec = { intent: "Give the toggle an **aria-label**.", files: ["src/header.tsx"], criteria: ["The toggle has a label"], checks: ["bun test header"] };
+    const opened = openProjectStore(projectDir(), { create: false });
+    if (!opened.ok) throw opened.error;
+    let taskId: string;
+    try {
+      // On the closed issue, so the open issue's task count stays as seeded. The record stores the spec as text.
+      taskId = opened.store.appendTask({ kind: "agent", role: "planner", host: "claude-code" }, { issueId: ids.closedIssueId, title: "Label the theme toggle", spec: JSON.stringify(spec), kind: "code" });
+    } finally {
+      opened.store.close();
+    }
+    expect((await api(`tasks/${taskId}`)).task.spec).toEqual(spec);
+    await show(`#/tasks/${taskId}`, "Label the theme toggle", "Intent", "aria-label", "Files", "src/header.tsx", "Criteria", "The toggle has a label", "Checks", "bun test header");
+    const page = (root as unknown as { innerHTML: string }).innerHTML;
+    expect(page).not.toContain("{&quot;");
+    expect(page).not.toContain('{"intent"');
+  });
+
+  test("one task whose spec is plain text: the API sends the text and the page renders it as Markdown", async () => {
+    expect((await api(`tasks/${ids.taskId}`)).task.spec).toBe(SEED.taskSpec);
+    await show(`#/tasks/${ids.taskId}`, SEED.taskTitle, "ThemeToggle");
+    expect((root as unknown as { innerHTML: string }).innerHTML).toMatch(/<code[^>]*>ThemeToggle<\/code>/);
+  });
+
+  describe("the task page's Spec section", () => {
+    // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+    const render = async (spec: unknown) => {
+      const { SpecSection } = await import(path.join(WEB, "views", "tasks", "sections.tsx"));
+      return renderToStaticMarkup(createElement(SpecSection, { body: spec }));
+    };
+
+    test("shows intent, files, criteria and checks as labelled fields, not as JSON", async () => {
+      const html = await render({ intent: "Add a **toggle**", files: ["src/a.ts"], criteria: ["It toggles", "It persists"], checks: ["bun test"], extra: "kept" });
+      for (const label of ["Intent", "Files", "Criteria", "Checks", "Other", "extra", "kept"]) expect(html).toContain(label);
+      expect(html).toContain("<strong>toggle</strong>");
+      expect(html).toContain("<code");
+      expect(html).toContain("<ol");
+      expect(html).toContain("It persists");
+      expect(html).not.toContain("{");
+      expect(html).not.toContain("&quot;");
+    });
+
+    test("keeps the blank state for a missing or empty spec, and Markdown for a string", async () => {
+      for (const spec of [undefined, null, {}, "  "]) expect(await render(spec)).toContain("No spec written.");
+      expect(await render("Do **this**")).toContain("<strong>this</strong>");
+    });
+  });
+
   test("runs, checks and gate decisions", async () => {
     await show("#/runs", "Agent Runs", "Per Session", "Per Day", "Check Runs", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerRunner, "max_turns");
   });
@@ -188,17 +239,30 @@ describe("every page shows its data", () => {
   });
 
   test("code: folders, then a file's functions, then one function", async () => {
-    await show("#/code", "Code Graph", "src/", "3 functions", "From the graph of main", "Files per Language");
+    await show("#/code", "Code Graph", "3 functions", "From the graph of main", "Files per Language", "Treemap", "Dependency graph");
     // The tests' types have no DOM library, so the queries used here are typed by hand.
-    type Found = { getAttribute(name: string): string | null; textContent: string | null };
+    type Found = { getAttribute(name: string): string | null; textContent: string | null; querySelectorAll(selector: string): ArrayLike<Found>; };
     const page = root as unknown as { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Found | null };
+    const cells = (selector: string) => Array.from(page.querySelector(selector)?.querySelectorAll("td") ?? [], (td) => td.textContent);
+    const current = () => page.querySelector('[role="tree"] [aria-current="true"] > div')?.textContent;
+    // The folder page: the folder tree on the left with the top folder current, the folder's
+    // contents listed with their files, functions, language and area, and no graph canvas.
+    expect(current()).toBe("project");
+    expect(page.querySelector('nav[aria-label="Path"]')?.textContent).toBe("project");
+    expect(cells('tr[data-path="src"]')).toEqual(["src", "1", "3", "—", "—"]);
+    expect(Array.from(page.querySelectorAll('[aria-label="Folder contents"] th'), (th) => th.textContent)).toEqual(["Name", "Files", "Functions", "Language", "Area"]);
+    expect(page.querySelector('[role="img"][aria-label^="The parts of"]')).toBeNull();
     const languages = Array.from(page.querySelectorAll("[data-language]"), (row) => `${row.getAttribute("data-language")}: ${row.textContent}`);
     expect(languages).toEqual(["TypeScript: TypeScript1", "no language: no language1"]);
     expect(page.querySelectorAll('[aria-label="Files per language"] [role="progressbar"]').length).toBe(2);
     // The counts are the whole repo's: a folder below the top does not show them.
     await show("#/code?dir=src", "theme.ts");
     expect(page.querySelector("[data-language]")).toBeNull();
-    await show("#/code?file=src/theme.ts", "toggleTheme", "pick", "callback of `map`", "3 functions in this file");
+    expect(cells('tr[data-path="src/theme.ts"]')).toEqual(["theme.ts", "—", "3", "typescript", "—"]);
+    expect(current()).toBe("src");
+    // The file page: its dependency graph, then one row per named function, its callbacks folded in.
+    await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
+    expect(root.textContent).not.toContain("callback of `map`");
     const theme = await api("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");
     await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");
