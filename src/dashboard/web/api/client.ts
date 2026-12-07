@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type Row = Record<string, unknown>;
 
@@ -58,8 +58,32 @@ export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?
   });
 }
 
-/** The queries a data_version change refetches: everything but the poll itself and the token. */
-export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version' && key[0] !== 'token';
+/** The graph's status poll, which says when the graph reads are to be fetched again. */
+const GRAPH_STATUS = 'graph/status';
+
+/** A read of the code graph: it follows the graph's commit, never the record's version. */
+const isGraphRead = (key: readonly unknown[]) => typeof key[0] === 'string' && key[0].startsWith('graph/');
+
+/** The queries a data_version change refetches: everything but the poll itself, the token and the graph reads. */
+export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version' && key[0] !== 'token' && !isGraphRead(key);
+
+/** The queries a move of the graph refetches: every graph read but the status poll itself. */
+export const graphRefreshes = (key: readonly unknown[]) => isGraphRead(key) && !String(key[0]).startsWith(GRAPH_STATUS);
+
+/** What GET /api/graph/status answers: the commit the graph is at, and whether a read is rebuilding it, to `target`. */
+export type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null };
+
+/**
+ * Whether the graph moved between two status answers: it reached another commit, or the base
+ * branch moved, so the next read brings it forward.
+ */
+export const graphMoved = (seen: GraphStatus | null, now: GraphStatus) => seen !== null && (seen.commit !== now.commit || seen.target !== now.target);
+
+/** Refetches what a change to the record changes. */
+export const refetchRecordReads = (client: QueryClient) => client.invalidateQueries({ predicate: (q) => liveRefreshes(q.queryKey) });
+
+/** Refetches the graph reads. */
+export const refetchGraphReads = (client: QueryClient) => client.invalidateQueries({ predicate: (q) => graphRefreshes(q.queryKey) });
 
 export function useLiveRefresh(): void {
   const client = useQueryClient();
@@ -71,11 +95,26 @@ export function useLiveRefresh(): void {
   });
   useEffect(() => {
     if (!data) return;
-    if (seen.current !== null && seen.current !== data.data_version) {
-      void client.invalidateQueries({ predicate: (q) => liveRefreshes(q.queryKey) });
-    }
+    if (seen.current !== null && seen.current !== data.data_version) void refetchRecordReads(client);
     seen.current = data.data_version;
   }, [data, client]);
+}
+
+/**
+ * Polls the graph's status, with `query` naming the repo, and refetches the graph reads when the
+ * graph moves; the answer, so the page can say a rebuild is running.
+ */
+export function useGraphStatus(query: string): GraphStatus | undefined {
+  const client = useQueryClient();
+  const seen = useRef<GraphStatus | null>(null);
+  const path = `${GRAPH_STATUS}?${query}`;
+  const { data } = useQuery({ queryKey: [path], queryFn: () => getJson<GraphStatus>(path), refetchInterval: POLL_MS });
+  useEffect(() => {
+    if (!data) return;
+    if (graphMoved(seen.current, data)) void refetchGraphReads(client);
+    seen.current = data;
+  }, [data, client]);
+  return data;
 }
 
 export class ApiError extends Error {
@@ -115,6 +154,6 @@ export function useIssueWrite(id: string, action: IssueAction) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
-    onSettled: () => client.invalidateQueries({ predicate: (q) => liveRefreshes(q.queryKey) }),
+    onSettled: () => refetchRecordReads(client),
   });
 }
