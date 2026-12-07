@@ -224,7 +224,9 @@ describe("every page shows its data", () => {
     // The counts are the whole repo's: a folder below the top does not show them.
     await show("#/code?dir=src", "theme.ts");
     expect(page.querySelector("[data-language]")).toBeNull();
-    await show("#/code?file=src/theme.ts", "toggleTheme", "pick", "callback of `map`", "3 functions in this file");
+    // The file page: its dependency graph, then one row per named function, its callbacks folded in.
+    await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
+    expect(root.textContent).not.toContain("callback of `map`");
     const theme = await api("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");
     await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");

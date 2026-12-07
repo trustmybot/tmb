@@ -140,3 +140,82 @@ describe("the file graph of a small project", () => {
     expect(typeof body.commit).toBe("string");
   });
 });
+
+// The page's own pieces, loaded by a non-literal path as render-page.ts does, which keeps the
+// pages, checked by the dashboard's own tsconfig, out of the root typecheck.
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
+
+type Symbol = { id: number; kind: string; name: string; qualifiedName: string; unnamed: boolean; parent: number | null; startLine: number; endLine: number; signature: string; unresolved: number; callsOut: number; calls: { resolved: number; external: number; unresolved: number } };
+type SymbolRow = { symbol: Symbol | null; callbacks: number; callsOut: number; unresolved: number };
+
+const symbol = (id: number, name: string, parent: number | null, over: Partial<Symbol> = {}): Symbol => ({
+  id,
+  kind: "function",
+  name,
+  qualifiedName: name,
+  unnamed: name.startsWith("callback"),
+  parent,
+  startLine: id,
+  endLine: id,
+  signature: "",
+  unresolved: 0,
+  callsOut: 0,
+  calls: { resolved: 0, external: 0, unresolved: 0 },
+  ...over,
+});
+
+describe("the file page's table of functions", () => {
+  let symbolRows: (symbols: Symbol[]) => SymbolRow[];
+  beforeAll(async () => {
+    ({ symbolRows } = await import(path.join(WEB, "FileLevel.tsx")));
+  });
+
+  test("one row per named function, in source order, with the unnamed callbacks inside it folded in", () => {
+    const rows = symbolRows([
+      symbol(1, "Cart", null, { kind: "class" }),
+      symbol(2, "total", 1, { callsOut: 1 }),
+      symbol(3, "callback of `map`", 2, { callsOut: 2, unresolved: 1 }),
+      // A callback inside a callback still belongs to the named function around them.
+      symbol(4, "callback of `then`", 3),
+      symbol(5, "seed", 2),
+      symbol(6, "callback of `filter`", 5),
+    ]);
+    expect(rows.map((r) => [r.symbol?.name, r.callbacks, r.callsOut, r.unresolved])).toEqual([
+      ["Cart", 0, 0, 0],
+      ["total", 2, 3, 1],
+      ["seed", 1, 0, 0],
+    ]);
+  });
+
+  test("callbacks with no named function around them make one last row for the top of the file", () => {
+    const rows = symbolRows([symbol(1, "callback of `test`", null), symbol(2, "main", null), symbol(3, "callback of `describe`", null)]);
+    expect(rows.map((r) => [r.symbol?.name ?? null, r.callbacks])).toEqual([
+      ["main", 0],
+      [null, 2],
+    ]);
+    expect(symbolRows([])).toEqual([]);
+  });
+});
+
+describe("the dependency graph's focus trail", () => {
+  let nextTrail: (trail: string[], prev: string, next: string) => string[];
+  beforeAll(async () => {
+    ({ nextTrail } = await import(path.join(WEB, "DepGraph.tsx")));
+  });
+
+  test("a click on another file adds the one focused before; going back cuts the trail there", () => {
+    let trail = nextTrail([], "a.ts", "b.ts");
+    expect(trail).toEqual(["a.ts"]);
+    trail = nextTrail(trail, "b.ts", "c.ts");
+    expect(trail).toEqual(["a.ts", "b.ts"]);
+    // The browser's back button, or a click on b.ts in the trail.
+    expect(nextTrail(trail, "c.ts", "b.ts")).toEqual(["a.ts"]);
+    expect(nextTrail(trail, "c.ts", "a.ts")).toEqual([]);
+  });
+
+  test("the trail keeps the last eight files", () => {
+    let trail: string[] = [];
+    for (let i = 0; i < 12; i++) trail = nextTrail(trail, `${i}.ts`, `${i + 1}.ts`);
+    expect(trail).toEqual(["4.ts", "5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "10.ts", "11.ts"]);
+  });
+});

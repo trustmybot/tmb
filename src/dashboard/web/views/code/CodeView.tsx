@@ -107,8 +107,9 @@ function FolderPage({ path, repo }: { path: string; repo: string | null }) {
 }
 
 function FilePage({ path, repo }: { path: string; repo: string | null }) {
-  const q = useApi<FileData>(`graph/file?${graphQuery({ path }, repo)}`);
-  return <Loading q={q}>{(data) => <><FileLevel key={data.path} data={data} /><Footer data={data} /></>}</Loading>;
+  // The file shown stays while the next one loads, so the dependency graph moves to it rather than redrawing.
+  const q = useApi<FileData>(`graph/file?${graphQuery({ path }, repo)}`, { keepPrevious: true });
+  return <Loading q={q}>{(data) => <><FileLevel data={data} /><Footer data={data} /></>}</Loading>;
 }
 
 function FunctionPage({ id, repo }: { id: string; repo: string | null }) {
