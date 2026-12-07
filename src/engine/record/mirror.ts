@@ -2,8 +2,9 @@
 // (trustmybot/tmb#70). The syncer, or a change tmb first wrote to the remote, decides what changed;
 // this file only finds rows by the remote's own id and writes through the event log, so the
 // remote's changes are events like any other.
-// sync_state is the one exception: it is not folded from events, and a poll that finds nothing
-// writes nothing but it.
+// sync_state is one exception: it is not folded from events, and a poll that finds nothing
+// writes nothing but it. The other is a mirrored row's `remote_updated_at` when nothing else of the
+// item changed: the remote's time alone is no change to the record, so it gets no event.
 // Each row names its remote repository by its `remotes` row (trustmybot/tmb#467). Callers pass and
 // read the remote as its text, host/owner/name: this file finds or makes the row on a write and
 // reads its text back through a join.
@@ -127,6 +128,11 @@ export class MirrorRepository {
       .get(remote, title) as MirroredRow | null;
   }
 
+  /** The milestone of this repo titled exactly `title`, local, mirrored or gone; null when there is none. */
+  milestoneOfRepoTitled(repoId: string, title: string): MirroredRow | null {
+    return this.log.db.query(`${withRemoteText("milestones")} WHERE milestones.repo_id = ? AND milestones.title = ?`).get(repoId, title) as MirroredRow | null;
+  }
+
   /**
    * The milestone of this repo titled exactly `title` that has no remote yet, as issue_create and
    * issue_update make one; null when there is none. The syncer adopts it for the remote's milestone
@@ -217,6 +223,17 @@ export class MirrorRepository {
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  /**
+   * Keeps the remote's newer time on a mirrored row whose columns otherwise already say what the
+   * remote says, so the next poll does not take it for changed and ask for its details again. No
+   * event is written: the time alone changes nothing the record shows, and a rebuild that replays
+   * the events gives back the time of the row's last event, which costs at most one ask more.
+   */
+  keepRemoteTime(kind: MirrorKind, id: string, at: string): void {
+    const table = tableOf(kind);
+    this.log.db.query(`UPDATE ${table} SET remote_updated_at = ? WHERE id = ? AND remote_id IS NOT NULL`).run(at, id);
   }
 
   /**

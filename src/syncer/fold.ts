@@ -86,6 +86,8 @@ export class Folder {
   private details: ReadonlyMap<string, RemoteDetails> = new Map();
   /** The items whose close or merge this fold wrote with the account that did it. */
   private readonly named = new Set<string>();
+  /** The issues held even when closed in open-only mode: the new rows of held issues that came back under a new id. */
+  private readonly heldAnyway = new Set<string>();
 
   /**
    * The items of this answer the batched ask is for, in two parts. `beforeFold` is asked before the
@@ -228,6 +230,8 @@ export class Folder {
         this.fold({ issues: [], comments: [], pullRequests: [item as RemotePullRequest], milestones: [] });
         return;
       }
+      // The old row was held, so its new one is too, even closed when only the open ones are copied.
+      this.heldAnyway.add(item.remoteId);
       this.fold({ issues: [item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
       const next = this.store.mirror.findMirrored("issue", item.remoteId);
       if (next === null) return;
@@ -265,7 +269,11 @@ export class Folder {
       return;
     }
     const changed = differences(held, next);
-    if (Object.keys(changed).length === 0) return;
+    if (Object.keys(changed).length === 0) {
+      // Only the remote's time moved: kept with no event, so the next poll does not ask for this item's details again.
+      if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(kind, held.id, item.remoteUpdatedAt);
+      return;
+    }
     // A list does not say who changed an item, only who wrote it, so an update names no account,
     // unless it closes or merges the item and the batched ask said who did. A comment has no updated_at of its own, so a comment's edit carries the remote's time.
     const edited = kind === "comment" && "body" in changed ? { updated_at: item.remoteUpdatedAt } : {};
@@ -283,12 +291,28 @@ export class Folder {
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
+    // A gone mirrored row is never adopted: localMilestoneTitled finds only rows with no remote id.
     const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
+    if (held === null || held.title !== title) this.moveGoneTitle(title, held?.id ?? null);
     this.put("milestone", milestone, { title, description: milestone.description, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
+  /**
+   * Frees `title` for the milestone about to take it, when a milestone of this repo gone from the
+   * remote holds it: the gone row is renamed `<title> (gone)`, or `<title> (gone <short id>)` when
+   * that is taken too, keeping its id and its issues. A live row holding the title is left as it is.
+   */
+  private moveGoneTitle(title: string, takerId: string | null): void {
+    const gone = this.store.mirror.milestoneOfRepoTitled(this.repo(), title);
+    if (gone === null || gone.id === takerId || gone.remote_gone_at === null || gone.remote_id === null) return;
+    const plain = `${title} (gone)`;
+    const renamed = this.store.mirror.milestoneOfRepoTitled(this.repo(), plain) === null ? plain : `${title} (gone ${gone.id.slice(-8).toLowerCase()})`;
+    this.store.mirror.updateMirrored(syncerActor(null), "milestone", gone.id, { title: renamed });
+    this.count.updated += 1;
+  }
+
   private issue(issue: RemoteIssue): void {
-    if (this.openOnly && issue.state === "closed" && this.store.mirror.findMirrored("issue", issue.remoteId) === null) {
+    if (this.openOnly && issue.state === "closed" && !this.heldAnyway.has(issue.remoteId) && this.store.mirror.findMirrored("issue", issue.remoteId) === null) {
       this.count.skipped += 1;
       return;
     }

@@ -71,6 +71,45 @@ describe("folding the remote into the record", () => {
     expect(eventCount()).toBe(before);
   });
 
+  test("an item whose remote time alone moved keeps that time with no event, so the next poll asks for no details of it", () => {
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    const later = changes();
+    const at = "2026-11-28T00:00:00Z";
+    later.issues[0] = { ...later.issues[0]!, remoteUpdatedAt: at };
+    later.pullRequests[0] = { ...later.pullRequests[0]!, remoteUpdatedAt: at };
+    later.milestones[0] = { ...later.milestones[0]!, remoteUpdatedAt: at };
+    // The first poll that sees the new time asks for the changed items' details.
+    expect(withStore((store) => new Folder(store, ".").wanted(later)).beforeFold.map((entry) => entry.remoteId)).toEqual(["I1", "P2"]);
+    const before = eventCount();
+    const count = withStore((store) => new Folder(store, ".").fold(later));
+    expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
+    expect(eventCount()).toBe(before);
+    withStore((store) => {
+      expect(store.mirror.findMirrored("issue", "I1")!.remote_updated_at).toBe(at);
+      expect(store.mirror.findMirrored("pull_request", "P2")!.remote_updated_at).toBe(at);
+      expect(store.mirror.findMirrored("milestone", "M1")!.remote_updated_at).toBe(at);
+      // A second poll with the same list time asks for nothing.
+      expect(new Folder(store, ".").wanted(later)).toEqual({ beforeFold: [], afterFold: [] });
+    });
+  });
+
+  test("in open-only mode, a held open issue that comes back closed under a new id gets a new row linked to the old as duplicate_of", () => {
+    withStore((store) => new Folder(store, ".", true).fold(changes()));
+    const oldId = withStore((store) => store.mirror.findMirrored("issue", "I1")!.id);
+    const moved = { ...changes().issues[0]!, remoteId: "I9", remote: "github.com/trustmybot/other", url: "https://github.com/trustmybot/other/issues/9", state: "closed" as const, stateReason: "completed" };
+    withStore((store) => new Folder(store, ".", true).replaced("issue", oldId, moved, "2026-11-28T00:00:00Z"));
+    withStore((store) => {
+      expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ id: oldId, remote_gone_at: "2026-11-28T00:00:00Z" });
+      const next = store.mirror.findMirrored("issue", "I9");
+      expect(next).toMatchObject({ state: "closed", remote_gone_at: null });
+      expect(store.getIssue(next!.id)!.links).toContainEqual(expect.objectContaining({ issueId: next!.id, kind: "duplicate_of", targetId: oldId }));
+    });
+    // A closed issue never held is still skipped in open-only mode.
+    const stranger = { ...changes().issues[0]!, remoteId: "I10", number: 10, url: "https://github.com/trustmybot/tmb/issues/10", state: "closed" as const };
+    const count = withStore((store) => new Folder(store, ".", true).fold(changes({ milestones: [], issues: [stranger], comments: [], pullRequests: [] })));
+    expect(count.skipped).toBe(1);
+  });
+
   test("a change on the remote writes only what changed, found by the remote's id after a move", () => {
     withStore((store) => new Folder(store, ".").fold(changes()));
     const moved = changes();
