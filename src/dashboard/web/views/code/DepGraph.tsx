@@ -321,8 +321,11 @@ function edgePath(A: Anim, B: Anim): string {
   return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
 }
 
-/** The dependency graph focused on `focus`, a file's path, in the repo the address names. */
-export function DepGraph({ focus, repo }: { focus: string; repo: string | null }) {
+/**
+ * The dependency graph focused on `focus`, a file's path, in the repo the address names; with no
+ * file focused, on the file with the most edges.
+ */
+export function DepGraph({ focus = '', repo }: { focus?: string; repo: string | null }) {
   const q = useApi<FileGraph>(`graph/files?${graphQuery({}, repo)}`);
   return (
     <Loading q={q}>
@@ -720,8 +723,9 @@ function Cluster({ item, bind }: { item: Item; bind: (el: HTMLDivElement | null)
   if (item.kind !== 'cl') return null;
   return (
     <div ref={bind} className={`pointer-events-none absolute left-0 top-0 rounded-lg border border-dashed ${BORDER2}`}>
-      <span title={item.label} className={`pointer-events-auto absolute left-2 right-2 top-1 truncate font-mono text-[11px] ${MUTED}`}>
-        {short(item.label)} <b className={`font-normal ${FAINT}`}>{item.count}</b>
+      <span title={item.label} className={`pointer-events-auto absolute left-2 right-2 top-1 flex gap-1 font-mono text-[11px] ${MUTED}`}>
+        <span data-name className="min-w-0 truncate">{short(item.label)}</span>
+        <b data-weight className={`shrink-0 font-normal ${FAINT}`}>{item.count}</b>
       </span>
     </div>
   );
@@ -811,8 +815,8 @@ function GraphNode({
       className={`${base} ${SURFACE} ${state} ${hi ? '' : `${BORDER2} ${HOVER_BORDER}`}`}
     >
       {item.w >= 150 && lang}
-      <span className="flex-1 truncate font-mono text-xs">{n.name}</span>
-      <span title="dependents" className={`text-[11px] tabular-nums ${FAINT}`}>{deps || ''}</span>
+      <span data-name className="min-w-0 flex-1 truncate font-mono text-xs">{n.name}</span>
+      <span data-weight title="dependents" className={`shrink-0 text-[11px] tabular-nums ${FAINT}`}>{deps || ''}</span>
     </div>
   );
 }
@@ -860,11 +864,11 @@ function Panel({
               onMouseLeave={onRowLeave}
               className={`flex w-full cursor-pointer items-center gap-2 border-0 border-b bg-transparent px-1 py-1.5 text-left font-mono text-xs hover:bg-(--control-transparent-bgColor-hover) ${BORDER}`}
             >
-              <span className="flex-1 truncate">
+              <span data-name className="min-w-0 flex-1 truncate" title={m.files[e.id]!.path}>
                 {m.files[e.id]!.name} <span className={`text-[11px] ${FAINT}`}>{m.files[e.id]!.dirPath}</span>
               </span>
-              <span className={`font-sans text-[11px] ${MUTED}`}>{e.kind}</span>
-              <span className={`min-w-[22px] text-right font-sans text-[11px] tabular-nums ${FAINT}`}>{e.w}</span>
+              <span className={`shrink-0 font-sans text-[11px] ${MUTED}`}>{e.kind}</span>
+              <span data-weight className={`min-w-[22px] shrink-0 text-right font-sans text-[11px] tabular-nums ${FAINT}`}>{e.w}</span>
             </button>
           </li>
         ))}

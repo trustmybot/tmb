@@ -4,6 +4,7 @@ import { SearchIcon } from '@primer/octicons-react';
 import { useApi } from '../../api/index.ts';
 import { FIELD, hrefWith, useHashParam } from '../../shared/index.ts';
 import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
+import { rootName } from './folders.ts';
 import type { CallCounts, Hit } from './types.ts';
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -37,7 +38,7 @@ export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
         </span>
       )}
       <a className={LINK} href={placeHref({ dir: '.' })}>
-        {repo ?? '(project)'}
+        {rootName(repo)}
       </a>
       {parts.map((part, i) => {
         const at = parts.slice(0, i + 1).join('/');

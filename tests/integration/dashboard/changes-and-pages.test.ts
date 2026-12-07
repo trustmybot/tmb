@@ -214,16 +214,27 @@ describe("every page shows its data", () => {
   });
 
   test("code: folders, then a file's functions, then one function", async () => {
-    await show("#/code", "Code Graph", "src/", "3 functions", "From the graph of main", "Files per Language");
+    await show("#/code", "Code Graph", "3 functions", "From the graph of main", "Files per Language", "Treemap", "Dependency graph");
     // The tests' types have no DOM library, so the queries used here are typed by hand.
-    type Found = { getAttribute(name: string): string | null; textContent: string | null };
+    type Found = { getAttribute(name: string): string | null; textContent: string | null; querySelectorAll(selector: string): ArrayLike<Found>; };
     const page = root as unknown as { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Found | null };
+    const cells = (selector: string) => Array.from(page.querySelector(selector)?.querySelectorAll("td") ?? [], (td) => td.textContent);
+    const current = () => page.querySelector('[role="tree"] [aria-current="true"] > div')?.textContent;
+    // The folder page: the folder tree on the left with the top folder current, the folder's
+    // contents listed with their files, functions, language and area, and no graph canvas.
+    expect(current()).toBe("project");
+    expect(page.querySelector('nav[aria-label="Path"]')?.textContent).toBe("project");
+    expect(cells('tr[data-path="src"]')).toEqual(["src", "1", "3", "—", "—"]);
+    expect(Array.from(page.querySelectorAll('[aria-label="Folder contents"] th'), (th) => th.textContent)).toEqual(["Name", "Files", "Functions", "Language", "Area"]);
+    expect(page.querySelector('[role="img"][aria-label^="The parts of"]')).toBeNull();
     const languages = Array.from(page.querySelectorAll("[data-language]"), (row) => `${row.getAttribute("data-language")}: ${row.textContent}`);
     expect(languages).toEqual(["TypeScript: TypeScript1", "no language: no language1"]);
     expect(page.querySelectorAll('[aria-label="Files per language"] [role="progressbar"]').length).toBe(2);
     // The counts are the whole repo's: a folder below the top does not show them.
     await show("#/code?dir=src", "theme.ts");
     expect(page.querySelector("[data-language]")).toBeNull();
+    expect(cells('tr[data-path="src/theme.ts"]')).toEqual(["theme.ts", "—", "3", "typescript", "—"]);
+    expect(current()).toBe("src");
     // The file page: its dependency graph, then one row per named function, its callbacks folded in.
     await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
     expect(root.textContent).not.toContain("callback of `map`");
