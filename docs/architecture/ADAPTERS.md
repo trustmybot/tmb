@@ -50,6 +50,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Ask the Human | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
+| Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
 
@@ -58,6 +59,19 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | Support | Tools | Roles |
 |---|---|---|---|
 | Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project |
+
+## The session listener follows the host's session
+
+**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events while a session is open ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. A hook's event carries what to do and the lease. The engine keeps no hook list and no lease of its own.
+
+| Host | Starts | Renews | Stops | Lease |
+|---|---|---|---|---|
+| Claude Code | SessionStart | UserPromptSubmit, PreToolUse, SubagentStop | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter: Claude Code has no session timeout setting a hook can read |
+
+- **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
+- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session.
+- **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
+- **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
 
 ## The planner starts every subagent
 
