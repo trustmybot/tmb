@@ -146,6 +146,9 @@ flowchart LR
 - **Edge case.** The Human switches tmb off. That is the Human's choice. tmb does not enforce against its own user.
 - **What tmb cannot do.** Make an agent act, see an agent's reasoning, or steer a model mid-turn. So a rule is a refusal or a tool, never a hope.
 - **No background program.** tmb runs only when a session, a hook, git, the command line or the dashboard calls it. Periodic work is triggered by what already happens, such as a session start.
+  - **The one exception: a listener bound to an open session.** While a session is open, one listener per project may wait for the remote's pull request events ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)). Only an open session's hook starts it. It holds a lease that the host adapter sets and that each of the session's hooks renews ([ADAPTERS.md](ADAPTERS.md#what-an-adapter-provides)). It exits when the lease runs out, when the project's last session ends, and after 24 hours at the latest, which is when the remote's subscription expires. Nothing restarts it outside a session.
+  - **Example.** The planner's session waits for a pull request's checks. The listener hears that they finished, and the record has the result before the planner's next turn. The planner closes the session, and the listener stops with it.
+  - **Edge case.** The host crashes, so its session-end hook never runs. The listener's lease runs out and it exits by itself. Nothing runs until the next session starts.
 
 ## 10. Git before a new wheel
 

@@ -9,7 +9,7 @@ import path from "node:path";
 import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { emptySyncRow, openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { type Ask, syncBriefly, type SyncOutcome } from "../../../src/syncer/index.ts";
+import { type Ask, LISTENER_ROW, syncBriefly, type SyncOutcome } from "../../../src/syncer/index.ts";
 import { everyList, onePage, recorded, recordedAsk } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -60,7 +60,8 @@ async function hook(event: string, sync: SessionStartSync, stdin = JSON.stringif
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  const code = await new HookCommand(new Runtime(ports), sync).run([event]);
+  // A session start on GitHub starts the session listener too; a stand-in spawns it, so no real process runs.
+  const code = await new HookCommand(new Runtime(ports), sync, { spawn: () => 4242, alive: () => true }).run([event]);
   return { code, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
 }
 
@@ -137,6 +138,18 @@ test("a poll that could not reach the remote adds one line naming the reason and
   expect(lines).toHaveLength(1);
   expect(lines[0]).toContain("no_network: could not reach api.github.com");
   expect(lines[0]).toContain("last synced 2026-11-29T08:00:00.000Z");
+});
+
+test("the session listener's start is not the last sync in the unread-remote line", async () => {
+  syncedAt("2026-11-29T08:00:00.000Z");
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  opened.store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), syncedAt: "2026-11-30T09:00:00.000Z" });
+  opened.store.close();
+  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };
+  const { context } = await hook("session-start", poll(true, () => undefined, [noNetwork]));
+  expect(context).toContain("last synced 2026-11-29T08:00:00.000Z");
+  expect(context).not.toContain("2026-11-30T09:00:00.000Z");
 });
 
 test("a remote never synced is said to be never synced", async () => {
@@ -229,7 +242,8 @@ test("a session start whose poll fails briefs anyway, and the failure is kept in
     expect(context).toContain("Already in the record");
     expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${ORIGIN_REMOTE} (failed: the remote answered nonsense; never synced).`);
     withRecord((store) => {
-      const rows = store.mirror.syncRows(ORIGIN_REMOTE);
+      // The listener's row is the session listener's, not the poll's.
+      const rows = store.mirror.syncRows(ORIGIN_REMOTE).filter((row) => row.list !== LISTENER_ROW);
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row).toMatchObject({ lastError: "failed: the remote answered nonsense", syncedAt: null, claimedBy: null });
     });
@@ -251,7 +265,8 @@ test("a session start whose poll times out briefs anyway, and gives the poll's c
     expect(context).toContain("Already in the record");
     expect(context).not.toContain(UNREAD);
     withRecord((store) => {
-      const rows = store.mirror.syncRows(ORIGIN_REMOTE);
+      // The listener's row is the session listener's, not the poll's.
+      const rows = store.mirror.syncRows(ORIGIN_REMOTE).filter((row) => row.list !== LISTENER_ROW);
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row).toMatchObject({ claimedBy: null, claimUntil: null, syncedAt: null });
     });

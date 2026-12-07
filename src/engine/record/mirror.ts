@@ -178,6 +178,24 @@ export class MirrorRepository {
   }
 
   /**
+   * The open pull requests of tmb's own work: linked to a feature branch not merged, closed or
+   * abandoned, or to a task not done or abandoned, and not marked gone, oldest first.
+   */
+  openPullRequestsOfOpenWork(): { id: string; url: string }[] {
+    return this.log.db
+      .query(
+        `SELECT pull_requests.id, pull_requests.url FROM pull_requests
+         LEFT JOIN features ON features.id = pull_requests.feature_id
+         LEFT JOIN tasks ON tasks.id = pull_requests.task_id
+         WHERE pull_requests.state = 'open' AND pull_requests.remote_gone_at IS NULL
+           AND ((features.id IS NOT NULL AND features.state NOT IN ('merged', 'closed', 'abandoned'))
+             OR (tasks.id IS NOT NULL AND tasks.state NOT IN ('done', 'abandoned')))
+         ORDER BY pull_requests.id`,
+      )
+      .all() as { id: string; url: string }[];
+  }
+
+  /**
    * The pull request the record holds with this number on this remote, the one tmb made when it
    * opened it included; null when it holds none. Found by its address, which the remote's text and
    * the number make, as a pull request never moves to another repository.
@@ -331,7 +349,9 @@ export class MirrorRepository {
     return this.log.transaction(() => {
       const rows = new Map(this.syncRows(remote).map((row) => [row.list, row]));
       for (const row of rows.values()) {
-        if (row.waitUntil !== null && row.waitUntil > now && lists.includes(row.list)) return { held: "wait", until: row.waitUntil };
+        // A row that is not one of `lists`, such as the session listener's, holds no claim on them.
+        if (!lists.includes(row.list)) continue;
+        if (row.waitUntil !== null && row.waitUntil > now) return { held: "wait", until: row.waitUntil };
         if (row.claimUntil !== null && row.claimUntil > now) {
           if (row.claimedBy !== null) return { held: "claimed", until: row.claimUntil };
           if (!force) return { held: "floor", until: row.claimUntil };

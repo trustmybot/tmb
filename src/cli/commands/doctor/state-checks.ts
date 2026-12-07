@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -182,9 +183,23 @@ function syncFix(error: string): Finding["fix"] {
   return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
 }
 
-/** When the remote was last read whole into the record, from its sync_state rows: the newest `synced_at`, or null when never. */
+/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start. */
+function listenerFix(error: string): Finding["fix"] {
+  // listener.ts keeps no reason code: a missing gh reads "<pull request url>: gh is not installed",
+  // so that text, or a no_client reason, is the no_client-like one.
+  if (error.startsWith("no_client") || error.includes("gh is not installed")) return syncFix("no_client");
+  return { say: "shown only: the next session start tries again" };
+}
+
+/** The poll's rows: every sync_state row but the session listener's, whose times and error are the listener's own. */
+const pollRows = (rows: readonly SyncRow[]): SyncRow[] => rows.filter((row) => row.list !== LISTENER_ROW);
+
+/**
+ * When the remote was last read whole into the record, from its sync_state rows: the newest `synced_at`, or null when never.
+ * The session listener's row is left out: its `synced_at` is when the listener started, not a read.
+ */
 export function lastSynced(rows: readonly SyncRow[]): string | null {
-  return rows.map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
+  return pollRows(rows).map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
 }
 
 /**
@@ -195,18 +210,28 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
   if (!issueSyncOn(settings)) return [finding("remote sync", { status: "ok", summary: "issue sync is off: the remote's changes are not brought in" })];
   const repos = settings.repos === null ? [{ label: "the project", dir: projectDir }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name) }));
   const now = env.now().toISOString();
-  return repos.map(({ label, dir }) => {
+  return repos.flatMap(({ label, dir }) => {
     const repo = githubRepoOf(dir);
-    if (repo === null) return finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` });
+    if (repo === null) return [finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` })];
     const remote = `${repo.host}/${repo.owner}/${repo.name}`;
-    const rows = store.mirror.syncRows(remote);
+    const all = store.mirror.syncRows(remote);
+    const rows = pollRows(all);
+    const listenerError = all.find((row) => row.list === LISTENER_ROW)?.lastError ?? null;
+    // A listener is optional and polling carries on without it, so its failure is ok, only named.
+    const listener =
+      listenerError === null
+        ? []
+        : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
     const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
     const last = synced === null ? "never synced" : `last synced ${synced}`;
-    if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
-    if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
-    if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
-    return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
+    const poll = (() => {
+      if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
+      if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
+      if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
+      return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
+    })();
+    return [poll, ...listener];
   });
 }
