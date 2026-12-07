@@ -140,6 +140,18 @@ test("a poll that could not reach the remote adds one line naming the reason and
   expect(lines[0]).toContain("last synced 2026-11-29T08:00:00.000Z");
 });
 
+test("the session listener's start is not the last sync in the unread-remote line", async () => {
+  syncedAt("2026-11-29T08:00:00.000Z");
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  opened.store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), syncedAt: "2026-11-30T09:00:00.000Z" });
+  opened.store.close();
+  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };
+  const { context } = await hook("session-start", poll(true, () => undefined, [noNetwork]));
+  expect(context).toContain("last synced 2026-11-29T08:00:00.000Z");
+  expect(context).not.toContain("2026-11-30T09:00:00.000Z");
+});
+
 test("a remote never synced is said to be never synced", async () => {
   const noSignIn: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_sign_in", why: "gh is not signed in" };
   const { context } = await hook("session-start", poll(true, () => undefined, [noSignIn]));
