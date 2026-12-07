@@ -21,7 +21,7 @@ import {
   UnknownDatabaseError,
 } from "../../engine/index.ts";
 import { HttpError } from "../http/index.ts";
-import type { DiagramResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import type { DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
@@ -156,6 +156,32 @@ export class CodeGraphView {
       drawn.set(key, edge);
     }
     return { path, functions: total, children, edges: [...drawn.values()], areas, languages: path === "." ? languageCounts(db, layer) : [] };
+  }
+
+  /**
+   * Every file of the layer with its main area as its purpose, and the proven edges between files:
+   * one per source file, target file and kind, weighed by how many edges of that kind join them.
+   */
+  files(): FileGraphResult {
+    const { db, layer } = this;
+    const paths = (db.query("SELECT path FROM files WHERE layer = ? ORDER BY path").all(layer) as { path: string }[]).map((r) => r.path);
+    const areas = areasOf(db, paths);
+    const index = new Map(paths.map((p, i) => [p, i]));
+    const rows = db
+      .query(
+        `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
+           JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${EDGE_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
+          GROUP BY s.path, d.path, e.kind ORDER BY s.path, d.path, e.kind`,
+      )
+      .all(layer, ...EDGE_KINDS) as { src: string; dst: string; kind: FileEdgeKind; n: number }[];
+    const edges: FileGraphEdge[] = [];
+    for (const r of rows) {
+      const src = index.get(r.src);
+      const dst = index.get(r.dst);
+      if (src !== undefined && dst !== undefined) edges.push({ src, dst, kind: r.kind, weight: r.n });
+    }
+    return { files: paths.map((path) => ({ path, purpose: areas.get(path)?.[0] ?? "" })), edges };
   }
 
   /** One file: its types and functions, each inside its container, with the proven calls between them. */
