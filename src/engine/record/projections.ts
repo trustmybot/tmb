@@ -351,7 +351,10 @@ function applyUpdated(db: Database, shape: RecordShape, event: StoredEvent): voi
   if (changed.length === 0) throw new Error(`a ${event.recordKind} update must change one of: ${shape.updatable.join(", ")}`);
   const assignments = changed.map((column) => `${column} = ?`);
   const values = changed.map((column) => toColumnValue(event.data[column]));
-  if (shape.hasUpdatedAt) {
+  // A remote time that moved alone is the syncer's bookkeeping, not a change to the row: updated_at stays, so a
+  // dashboard save holding the old updated_at is not refused as stale and lists keep their order.
+  const remoteTimeOnly = changed.length === 1 && changed[0] === "remote_updated_at";
+  if (shape.hasUpdatedAt && !remoteTimeOnly) {
     assignments.push("updated_at = ?");
     values.push(event.at);
   }

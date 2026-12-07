@@ -976,7 +976,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 |---|---|
 | `remote` | FK → `remotes.id`: the remote repository the row is mirrored from (trustmybot/tmb#467). For a fork it is the upstream |
 | `remote_id` | The remote's own id for the item, which a rename does not change. UNIQUE with `remote`. NULL for a local row, which the syncer leaves alone |
-| `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped. When only this time moved, the syncer keeps the new one by one `updated` event carrying only this column, so the next poll does not ask for the item's details again and a rebuild gives the time back. Such an event is left out of the planner's list of changes made outside its chat |
+| `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped. When only this time moved, the syncer keeps the new one by one `updated` event carrying only this column, so the next poll does not ask for the item's details again and a rebuild gives the time back. Such an event leaves the row's `updated_at` as it was. Such an event is left out of the planner's list of changes made outside its chat |
 | `remote_gone_at` | When the syncer found it deleted or out of reach. NULL while it is there |
 
 - **Example 1.** An issue is closed in the browser. The syncer finds its row by `remote_id` and writes one `updated` event, made by tmb's syncer, whose `actor_remote` names the account that closed it.

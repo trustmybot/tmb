@@ -131,6 +131,38 @@ describe("events", () => {
     expect(s.mirror.rowOf("issue", id)!.remote_updated_at).toBe("2026-11-28T00:00:00Z");
   });
 
+  test("keeping the remote time leaves the row's updated_at as it was, live and after a rebuild", async () => {
+    const s = open();
+    const syncer: Actor = { kind: "tmb", source: "syncer" };
+    const id = s.mirror.createMirrored(syncer, "issue", { title: "From the remote", body: "", remote: "github.com/o/r", remote_id: "I1", remote_updated_at: "2026-11-18T00:00:00Z" });
+    const updatedAt = s.getIssue(id)!.updatedAt;
+    await Bun.sleep(5); // a later event time, so a moved updated_at would show
+    s.mirror.keepRemoteTime(syncer, "issue", id, "2026-11-28T00:00:00Z");
+    expect(s.getIssue(id)!.updatedAt).toBe(updatedAt);
+    expect(s.mirror.rowOf("issue", id)!.remote_updated_at).toBe("2026-11-28T00:00:00Z");
+
+    const db = new Database(dbPath);
+    db.run("UPDATE issues SET updated_at = 'tampered', remote_updated_at = NULL");
+    db.close();
+    s.rebuildProjections();
+    expect(s.getIssue(id)!.updatedAt).toBe(updatedAt);
+    expect(s.mirror.rowOf("issue", id)!.remote_updated_at).toBe("2026-11-28T00:00:00Z");
+  });
+
+  test("an update that changes another column with the remote time still moves updated_at", async () => {
+    const s = open();
+    const syncer: Actor = { kind: "tmb", source: "syncer" };
+    const id = s.mirror.createMirrored(syncer, "issue", { title: "From the remote", body: "", remote: "github.com/o/r", remote_id: "I1", remote_updated_at: "2026-11-18T00:00:00Z" });
+    const updatedAt = s.getIssue(id)!.updatedAt;
+    await Bun.sleep(5);
+    s.mirror.updateMirrored(syncer, "issue", id, { title: "Renamed on the remote", remote_updated_at: "2026-11-28T00:00:00Z" });
+    const moved = s.getIssue(id)!.updatedAt;
+    expect(moved > updatedAt).toBe(true);
+    await Bun.sleep(5);
+    s.updateIssue(PLANNER, id, { body: "a local edit" });
+    expect(s.getIssue(id)!.updatedAt > moved).toBe(true);
+  });
+
   test("keeping the remote time leaves a local row alone, and writes nothing when the time is the same", () => {
     const s = open();
     const syncer: Actor = { kind: "tmb", source: "syncer" };
