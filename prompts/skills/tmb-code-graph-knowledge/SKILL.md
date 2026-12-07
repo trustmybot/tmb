@@ -1,13 +1,13 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes the code graph's areas, the named parts of the project such as login or billing, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") or to tell its databases apart ("the shop and audit schemas are two databases"), and whenever you learn a flow or a rule that spans files. Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes the code graph's areas, the named parts of the project such as login or billing, marks which code is test code, names its SQL databases so each gets its own entity-relationship diagram, and records concepts, the flows and rules that span files. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when the Human asks to change the project's parts ("split billing out", "add an area for the admin pages") to say what is test code ("the qa folder is tests too") or to tell its databases apart ("the shop and audit schemas are two databases"), and whenever you learn a flow or a rule that spans files. Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
 
 # The code graph's areas, databases and concepts
 
-An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
+An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start, and it decides what the code graph calls test code. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
 
 ## Instructions
 
@@ -30,7 +30,18 @@ Wait for: the areas, the files in no area, and each area marked broken or for re
 - An area marked broken or for review: fix its patterns (Step 2).
 - An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
-### Step 4: Name the databases
+### Step 4: Mark the test code
+The tests area decides what the code graph calls test code; everything else is production code. It starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
+- A folder of tests the rule misses, such as `qa/`: add its pattern to include.
+- A file the rule matches that production code runs, such as fixtures a server loads: add it to exclude.
+- Tests written inside a production file, such as a Rust `mod tests` or a test class beside the code: place each by name. Its file stays production code.
+
+Stop when the three are answered; a project whose tests the rule already finds needs no write.
+Call MCP tool: `code_graph_area_set`
+Parameters: name `tests`, purpose, include and exclude (all the patterns to add and to leave out: the write replaces the earlier ones), placements (each in-file test's path and qualified name, as `code_graph_find` prints them)
+Wait for: the area as written. Each file's and each function's answer then says its lane, `test` or `product`.
+
+### Step 5: Name the databases
 A database is named by where the statements creating its tables are written, and each named database gets its own entity-relationship diagram. Until one is named, one diagram holds every table.
 Call MCP tool: `code_graph_database_list`
 Parameters: none
@@ -48,7 +59,7 @@ Parameters: none
 Wait for: no database marked as holding no creating statement; one so marked has wrong patterns, so write it again.
 A database that is gone from the project: Call MCP tool: `code_graph_database_remove`, Parameters: name.
 
-### Step 5: Record a concept
+### Step 6: Record a concept
 When you learn a flow or a rule that spans files, look for one by that name first.
 Call MCP tool: `code_graph_concept_list`
 Parameters: name
@@ -81,6 +92,11 @@ Example 3: two databases in one repo
 User says: "the shop and audit schemas are two databases"
 Actions: `code_graph_database_list` shows 14 tables in no named database → the map shows `db/shop/migrations` and `db/audit/migrations` → `code_graph_database_set` for shop and for audit → `code_graph_database_list` shows 11 and 3 tables and none left over.
 Result: `code_graph_database_diagram` answers each database's own diagram.
+
+Example 4: tests the rule misses
+User says: "the qa folder is tests too, and our Rust tests live next to the code"
+Actions: `code_graph_find` "tests" lists the module `tests` in `src/money.rs` → `code_graph_area_set` name `tests`, include `qa/**`, placements `src/money.rs` with `tests`.
+Result: the files in `qa/` and the functions in that module answer lane `test`; `src/money.rs` and its other functions answer `product`.
 
 ## Troubleshooting
 

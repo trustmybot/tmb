@@ -488,7 +488,7 @@ The rest holds for patterns and placements alike.
 
 - **Defined by path patterns**, to include and to leave out, **and by placements**. A path rule cannot tell login from billing, so the planner names the areas and tmb stores and checks them. A function with no placement, its own or one around it, takes its file's areas.
 - **Only the planner writes or removes an area.** It names them itself and asks nothing ([When the areas change](#when-the-areas-change)). Every role can list them, and so can the Human from the command line.
-- **"tests" is there from the start**, and holds every file the built-in test rule matches. The planner changes that rule on the area itself, with patterns to add and to leave out. It cannot be removed.
+- **"tests" is there from the start**, and holds every file the built-in test rule matches. The planner changes that rule on the area itself, with patterns to add and to leave out. It cannot be removed. It alone decides what the graph calls test code ([Test code and production code](#test-code-and-production-code)).
 - **One level of nesting.** An area may have a parent.
 - **A file can be in several areas, and has one main area**: its nested area, else the area with the most exact pattern, else the name that sorts first, and tests always comes last ([Areas: cases](#areas-cases)).
   - **Example.** A test file inside billing has billing as its main area and is also in tests.
@@ -1249,6 +1249,25 @@ Where an area shows:
 - **Answers.** Every file's answer names the file's areas, and every function's its own, main one first: a function placed by name shows its placements before its file's areas.
 - **Search and scoping** can stay inside one area and the areas nested in it, or leave areas out, such as tests. A filter matches any area a file is in, and for a function any of the function's own areas. The anchors a caller names stay in a scope regardless.
 - **The dashboard's Code page** draws the files of an area inside a folder in one tinted box.
+
+#### Test code and production code
+
+**The tests area is the one source of truth.** Everything the graph holds is test code or production code, and the planner marks which on the tests area.
+
+- **A file is test code when the tests area holds it**: the built-in test rule, plus the area's patterns to include, less its patterns to leave out. A placement never makes a file test code.
+  - **Example.** The built-in rule misses `qa/`. The planner adds `qa/**` to tests, and every file in it is test code.
+  - **Edge case.** The rule matches `src/fixtures/rates.ts`, which production code runs. The planner leaves it out of tests, and it is production code.
+- **A function or a class is test code when tests is among its areas**: placed in tests by name, inside a symbol that is, or in a test file.
+  - **Example.** `src/money.rs` holds `round` and a module `tests`. The planner places `tests` in the tests area. The module and the functions in it are test code; `round` and the file stay production code.
+  - **Edge case.** tmb does not find a test inside a production file by itself. Until the planner places it, it is production code.
+- **Everything else is production code.**
+- **The stored value is `lane`**, "test" or "product", on each file. It is written from the tests area at each build, and for every layer when the tests area is written, so a new pattern holds without a rebuild.
+- **Answers say it.** A file's answer and a search hit on a file carry the file's lane; a function's answer and a search hit on a function carry the function's own.
+- **A symbol's tests** are the test files that call or import it, or that reach it through one production caller, each by path. A direct caller that is test code inside a production file is named as `path#QualifiedName`, and its own callers are not followed.
+  - **Example.** `round` is called only by `tests.rounds_half_up` in the same file. Its tests are `src/money.rs#tests.rounds_half_up`.
+  - **Edge case.** A placed test that reaches a function only through a production caller is not listed: the second step counts test files alone.
+- **A scope's split** into files and tests, and a caller's tests in a close, go by the file's lane.
+- **A close reads the same area** when it tells a task's test files from its other files: for the changelog reminder and for the report of existing tests a task changed. With no graph for the repo it uses the built-in rule.
 
 ### Answers and the Code page
 
