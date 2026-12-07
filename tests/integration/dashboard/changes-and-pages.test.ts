@@ -5,6 +5,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
 import { WEB, api, base, ids, post, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
 
@@ -177,6 +179,30 @@ describe("every page shows its data", () => {
 
   test("one task: spec, check commands with their output, and its agent runs", async () => {
     await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
+  });
+
+  describe("the task page's Spec section", () => {
+    // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+    const render = async (spec: unknown) => {
+      const { SpecSection } = await import(path.join(WEB, "views", "tasks", "sections.tsx"));
+      return renderToStaticMarkup(createElement(SpecSection, { body: spec }));
+    };
+
+    test("shows intent, files, criteria and checks as labelled fields, not as JSON", async () => {
+      const html = await render({ intent: "Add a **toggle**", files: ["src/a.ts"], criteria: ["It toggles", "It persists"], checks: ["bun test"], extra: "kept" });
+      for (const label of ["Intent", "Files", "Criteria", "Checks", "Other", "extra", "kept"]) expect(html).toContain(label);
+      expect(html).toContain("<strong>toggle</strong>");
+      expect(html).toContain("<code");
+      expect(html).toContain("<ol");
+      expect(html).toContain("It persists");
+      expect(html).not.toContain("{");
+      expect(html).not.toContain("&quot;");
+    });
+
+    test("keeps the blank state for a missing or empty spec, and Markdown for a string", async () => {
+      for (const spec of [undefined, null, {}, "  "]) expect(await render(spec)).toContain("No spec written.");
+      expect(await render("Do **this**")).toContain("<strong>this</strong>");
+    });
   });
 
   test("runs, checks and gate decisions", async () => {
