@@ -134,6 +134,9 @@ export function workAroundCheck(env: DoctorEnv, projectDir: string, store: Store
   });
 }
 
+/** How many skipped gates the health check names; a project that used GitHub before tmb has hundreds. */
+const SKIPPED_GATES_SHOWN = 10;
+
 /**
  * Pull requests the record holds as merged into a repo's base branch whose head commit holds no
  * passing review and no waiver: a review gate that was skipped (trustmybot/tmb#70). Read from the
@@ -146,7 +149,14 @@ export function skippedGateCheck(projectDir: string, store: Store, settings: Set
   return finding("skipped review gate", {
     status: "warn",
     summary: `${plural(gates.length, "pull request")} merged into a base branch with no passing review or waiver on ${gates.length === 1 ? "its" : "their"} head`,
-    details: gates.map(skippedGateLine),
+    details: skippedGateDetails(gates.map(skippedGateLine)),
     fix: { say: "shown only: review or waive the next change through tmb; the merge is the Human's, and the record keeps it as it is" },
   });
+}
+
+/** The newest skipped gates' lines, from `lines` oldest first, and one line counting the older ones left out. */
+function skippedGateDetails(lines: string[]): string[] {
+  if (lines.length <= SKIPPED_GATES_SHOWN) return lines;
+  const older = lines.length - SKIPPED_GATES_SHOWN;
+  return [...lines.slice(-SKIPPED_GATES_SHOWN), `…and ${older} older ${older === 1 ? "one" : "ones"}`];
 }
