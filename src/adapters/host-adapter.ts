@@ -55,6 +55,22 @@ export type AskHuman = QuestionUi & {
   inSession(env: NodeJS.ProcessEnv): boolean;
 };
 
+/**
+ * How the syncer's session listener lives with the host's sessions (ADAPTERS.md "The session
+ * listener follows the host's session"): each list holds `tmb hook` names of this host. The engine
+ * and the command line keep no hook list and no lease of their own.
+ */
+export type SessionListenerHooks = {
+  /** The hooks that start the listener, when none is running in the project yet. */
+  readonly start: readonly string[];
+  /** The hooks that renew its lease, and restart one that has gone, when they come from a session the record holds as open. */
+  readonly renew: readonly string[];
+  /** The hooks that stop it, once no other session of the project is open in the record. */
+  readonly stop: readonly string[];
+  /** How long a start or a renew holds the listener's lease, in milliseconds. */
+  readonly leaseMs: number;
+};
+
 /** What every host adapter gives the command line. */
 export interface HostAdapter {
   /** The host's id: what `--host` takes and what the record stores as the project's host. */
@@ -153,6 +169,10 @@ export interface HostAdapter {
   readonly reconnectToolServer: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
   sessionProject?(stdinText: string): string | null;
+  /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
+  sessionId?(stdinText: string): string | null;
+  /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
+  readonly sessionListener?: SessionListenerHooks;
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */

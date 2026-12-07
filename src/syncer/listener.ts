@@ -61,7 +61,7 @@ export type ListenerControlOptions = {
 /** What a start or a renew did: started a listener, renewed a live one, or why it did neither. */
 export type ListenerStart =
   | { started: true; pid: number }
-  | { started: false; why: "renewed" | "off" | "not_github" | "no_record" | "failed"; detail: string };
+  | { started: false; why: "renewed" | "off" | "not_github" | "no_record" | "failed" | "last_failed"; detail: string };
 
 /** How a listener ended: its lease ran out, its claim was taken or cleared, its 24 hours ran out, no child could run, it was stopped, or it never had anything to do. */
 export type ListenerEnd = "lease" | "claim" | "max_age" | "no_child" | "stopped" | "off" | "not_github" | "no_record";
@@ -210,8 +210,27 @@ export function startListener(projectDir: string, options: ListenerControlOption
 /**
  * Moves the listener's lease to now + leaseMs; when no live listener holds the row, starts one,
  * exactly as startListener does. Only an open session's hook calls it. Never throws.
+ *
+ * A listener whose last run or start failed (its row has last_error and no live claim) is not
+ * restarted by a renew: only a start hook tries again. This is the planner's call on
+ * trustmybot/tmb#70, so a missing gh or an account outside the preview does not spawn a process
+ * on every tool call.
  */
 export function renewListener(projectDir: string, options: ListenerControlOptions): ListenerStart {
+  try {
+    const heldBack = withProjectStore(projectDir, (store): ListenerStart | null => {
+      const where = listenerRemote(store, projectDir);
+      if (!("remote" in where)) return null;
+      const row = listenerRowOf(store, where.remote);
+      if (row?.lastError === null || row?.lastError === undefined) return null;
+      const now = (options.now ?? (() => new Date()))();
+      if (liveListener(row, now, options.alive ?? processAlive)) return null;
+      return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); only a session start tries again` };
+    });
+    if (heldBack !== null) return heldBack;
+  } catch (error) {
+    return { started: false, why: "failed", detail: error instanceof Error ? error.message : String(error) };
+  }
   return startListener(projectDir, options);
 }
 

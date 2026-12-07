@@ -208,6 +208,16 @@ export class HookTranslator {
     }
   }
 
+  /** Claude Code's own id for the session a hook's input comes from; null when it names none or is no JSON. */
+  sessionIdOf(stdinText: string): string | null {
+    try {
+      const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
+      return (isObject(input) ? hostSessionIdOf(input) : undefined) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Turns Claude Code's hook input into the engine's event and the engine's answer into
    * Claude Code's hook output; `run` is what the command line read about the run. Returns the

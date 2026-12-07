@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
 import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
-import { type BriefSync, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
+import { type BriefSync, renewListener, type SpawnListener, startListener, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
@@ -22,6 +22,9 @@ export const SESSION_START_SYNC_WAIT_MS = 5_000;
 /** Polls the project's remote for a session start, waiting no longer than the cap. Never throws. */
 export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
 
+/** The listener controls' process seams: how a listener is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
+export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
+
 type HookOptions = { readonly event: string; readonly host: string | undefined };
 
 export class HookCommand extends ParsedCommand<HookOptions> {
@@ -32,6 +35,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   constructor(
     private readonly runtime: Runtime,
     private readonly sync: SessionStartSync = syncBriefly,
+    private readonly listenerSeams: ListenerSeams = {},
   ) {
     super();
   }
@@ -95,6 +99,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     const output = adapter.answerHook(event, stdinText, run);
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
     if (output !== "") this.runtime.out(output);
+    followSession(adapter, event, stdinText, this.runtime.tmbCommand(), this.listenerSeams);
     return 0;
   }
 
@@ -139,6 +144,52 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/**
+ * After a hook's own answer, does what the adapter's sessionListener names for this event
+ * (ADAPTERS.md "The session listener follows the host's session"): a start hook starts the
+ * listener; a renew hook renews it, only from a session the record holds as open; a stop hook stops
+ * it once no other session of the project is open, after this session's end is recorded. An
+ * adapter without the part never runs a listener. `command` is the tmb command the hooks run, so
+ * the listener runs the same tmb. Never throws: the hook's answer is already given.
+ */
+export function followSession(adapter: HostAdapter, event: string, stdinText: string, command: readonly string[], seams: ListenerSeams = {}): void {
+  try {
+    const hooks = adapter.sessionListener;
+    if (hooks === undefined) return;
+    const action = hooks.start.includes(event) ? "start" : hooks.renew.includes(event) ? "renew" : hooks.stop.includes(event) ? "stop" : null;
+    if (action === null) return;
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    if (projectDir === null) return;
+    const controls = { leaseMs: hooks.leaseMs, command, ...seams };
+    if (action === "start") {
+      startListener(projectDir, controls);
+      return;
+    }
+    const hostSessionId = adapter.sessionId?.(stdinText) ?? null;
+    if (hostSessionId === null) return;
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return;
+    let go: boolean;
+    try {
+      const { store } = opened;
+      if (action === "renew") {
+        const session = store.sessionOf(adapter.id, hostSessionId);
+        go = session !== null && session.endedAt === null;
+      } else {
+        // This session is left out of the count, so a stop still comes when its end could not be recorded.
+        go = !store.unendedSessions().some((session) => !(session.host === adapter.id && session.hostSessionId === hostSessionId));
+      }
+    } finally {
+      opened.store.close();
+    }
+    if (!go) return;
+    if (action === "renew") renewListener(projectDir, controls);
+    else stopListener(projectDir, seams);
+  } catch {
+    // The listener is an extra: a failing control never fails or changes the hook's answer.
   }
 }
 

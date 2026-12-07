@@ -1,0 +1,279 @@
+// `tmb hook` binds the session listener to the host adapter's hooks (ADAPTERS.md "The session
+// listener follows the host's session"): the adapter's start hooks start it, its renew hooks renew it
+// only from an open session, its stop hooks stop it once no other session of the project is open, and
+// an adapter without the part never runs one. Every process is a stand-in: no real gh, no detached process.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts";
+import { followSession, HookCommand, type ListenerSeams, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { emptySyncRow, openProjectStore, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import { LISTENER_ROW, listenerId } from "../../../src/syncer/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const REMOTE = "github.com/trustmybot/tmb";
+const HOST = "claude-code";
+const T0 = new Date("2026-12-06T10:00:00.000Z");
+const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
+let project: string;
+
+beforeEach(() => {
+  // The host's own variable would name the project this test runs in, not the one under test.
+  delete process.env.CLAUDE_PROJECT_DIR;
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
+  spawnSync("git", ["init", "-q", project]);
+  spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  opened.store.close();
+});
+
+afterEach(() => {
+  if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+  else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
+  rmSync(project, { recursive: true, force: true });
+});
+
+function withStore<T>(work: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return work(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
+const putListenerRow = (fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), ...fields }));
+const openSession = (hostSessionId: string, host = HOST): string => withStore((store) => store.openSession({ host, hostSessionId, role: "planner" }));
+const endSession = (hostSessionId: string): boolean => withStore((store) => store.endSession(HOST, hostSessionId));
+
+/** The process stand-ins: each spawn, kill and liveness question recorded, the clock fixed. */
+function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
+  const spawned: (readonly string[])[] = [];
+  const killed: number[] = [];
+  let pid = 4242;
+  const seams: ListenerSeams = {
+    now: () => T0,
+    alive: () => fields.alive ?? true,
+    kill: (target) => {
+      killed.push(target);
+    },
+    spawn: (command) => {
+      if (fields.spawnThrows === true) throw new Error("spawn exploded");
+      spawned.push(command);
+      return pid++;
+    },
+  };
+  return { seams, spawned, killed };
+}
+
+/** A session start's poll that has already ended with nothing to say. */
+const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
+
+/** Runs `tmb hook <event>` for Claude Code in this process; returns its exit code and stdout. */
+async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams) {
+  let out = "";
+  const ports = {
+    env: { ...process.env, TMB_HANDED_OVER: undefined },
+    stdin: { isTTY: false },
+    stdout: { write: (text: string) => ((out += text), true), isTTY: false },
+    stderr: { write: () => true, isTTY: false },
+    execPath: "/opt/bun",
+    pid: process.pid,
+    ppid: process.ppid,
+    platform: process.platform,
+    cwd: () => project,
+    main: "/opt/tmb/src/cli/index.ts",
+    readStdin: async () => JSON.stringify({ cwd: project, ...input }),
+    once: () => undefined,
+    exit: () => undefined,
+  } as unknown as ProcessPorts;
+  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run([event]);
+  return { code, out };
+}
+
+describe("Claude Code's hooks drive the listener", () => {
+  test("a session start starts the listener with the hooks' own tmb command", async () => {
+    const fake = standIns();
+    const { code } = await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s1" }, fake.seams);
+    expect(code).toBe(0);
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + 30 * 60_000).toISOString() });
+  });
+
+  test("a renew hook from an open session moves the lease of a live listener", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
+  });
+
+  test("a renew hook from an open session restarts a listener that has gone", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = standIns();
+    await hook("user-prompt-submit", { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "go on" }, fake.seams);
+    expect(fake.spawned).toHaveLength(1);
+    expect(listenerRow()!.claimedBy).toBe(listenerId(4242));
+  });
+
+  test("a subagent's stop from an open session starts a listener when none ran", async () => {
+    openSession("s1");
+    const fake = standIns();
+    await hook("subagent-stop", { hook_event_name: "SubagentStop", session_id: "s1" }, fake.seams);
+    expect(fake.spawned).toHaveLength(1);
+  });
+
+  test("a renew hook from a session the record holds as ended does nothing", async () => {
+    openSession("s1");
+    endSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = standIns();
+    await hook("user-prompt-submit", { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "go on" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() - 1).toISOString());
+  });
+
+  test("a renew hook that names no session does nothing", async () => {
+    const fake = standIns();
+    await hook("user-prompt-submit", { hook_event_name: "UserPromptSubmit", prompt: "go on" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()).toBeUndefined();
+  });
+
+  test("a renew after the listener's stream failed starts nothing; a session start tries again", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: null, claimUntil: null, lastError: "https://github.com/trustmybot/tmb/pull/2: gh is not installed" });
+    const fake = standIns();
+    await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s2" }, fake.seams);
+    expect(fake.spawned).toHaveLength(1);
+  });
+
+  test("a session's end stops the listener when no other session of the project is open", async () => {
+    openSession("s1");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
+    expect(withStore((store) => store.sessionOf(HOST, "s1")!.endedAt)).not.toBeNull();
+    expect(fake.killed).toEqual([4000]);
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("a session's end leaves the listener running while another session of the project is open", async () => {
+    openSession("s1");
+    openSession("s2");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
+    expect(fake.killed).toHaveLength(0);
+    expect(listenerRow()!.claimedBy).toBe(listenerId(4000));
+  });
+
+  test("a session's end stops it once the other session has ended too", async () => {
+    openSession("s1");
+    openSession("s2");
+    endSession("s2");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, fake.seams);
+    expect(fake.killed).toEqual([4000]);
+  });
+
+  test("a hook the adapter names for no action leaves the listener alone", async () => {
+    openSession("s1");
+    const fake = standIns();
+    await hook("post-tool-use-failure", { hook_event_name: "PostToolUseFailure", session_id: "s1", tool_name: "Agent" }, fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    expect(listenerRow()).toBeUndefined();
+  });
+
+  test("a failing listener control never fails the hook or changes its answer", async () => {
+    const throwing: ListenerSeams = {
+      now: () => {
+        throw new Error("clock broke");
+      },
+      spawn: () => {
+        throw new Error("spawn exploded");
+      },
+      alive: () => {
+        throw new Error("ps broke");
+      },
+      kill: () => {
+        throw new Error("kill broke");
+      },
+    };
+    const started = await hook("session-start", { hook_event_name: "SessionStart", source: "startup", session_id: "s1" }, throwing);
+    expect(started.code).toBe(0);
+    expect(JSON.parse(started.out).hookSpecificOutput.hookEventName).toBe("SessionStart");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    expect((await hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Read" }, throwing)).code).toBe(0);
+    expect((await hook("session-end", { hook_event_name: "SessionEnd", session_id: "s1", reason: "exit" }, throwing)).code).toBe(0);
+  });
+});
+
+/** A host adapter stand-in: answers every hook with nothing, names this project and session, and has the given listener part. */
+function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides: Partial<HostAdapter> = {}): HostAdapter {
+  return {
+    id: "stub-host",
+    name: "Stub",
+    command: "stub",
+    reconnectToolServer: "restart it",
+    limits: { canDenyToolCall: false, modelPerRole: false, namesAgentOnToolCall: false, events: [] },
+    detect: () => ({ installed: true }),
+    setup: () => [],
+    remove: () => [],
+    answerHook: (_event: string, _stdin: string, _run: HookRun) => "",
+    sessionProject: () => project,
+    sessionId: () => "stub-session",
+    ...(sessionListener === undefined ? {} : { sessionListener }),
+    ...overrides,
+  };
+}
+
+describe("the adapter alone names the listener's hooks", () => {
+  test("an adapter with no sessionListener never starts, renews or stops a listener, whatever the event", () => {
+    withStore((store) => store.openSession({ host: "stub-host", hostSessionId: "stub-session", role: "planner" }));
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+    const fake = standIns({ alive: true });
+    for (const event of ["session-start", "user-prompt-submit", "pre-tool-use", "subagent-stop", "session-end", "start", "renew", "stop"]) {
+      followSession(stubAdapter(), event, "{}", ["/bin/tmb"], fake.seams);
+    }
+    expect(fake.spawned).toHaveLength(0);
+    expect(fake.killed).toHaveLength(0);
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() - 1).toISOString() });
+  });
+
+  test("the hook names and the lease come from the adapter, whatever they are", () => {
+    withStore((store) => store.openSession({ host: "stub-host", hostSessionId: "stub-session", role: "planner" }));
+    const listener = { start: ["begin"], renew: ["poke"], stop: ["finish"], leaseMs: 5_000 };
+    const fake = standIns();
+    followSession(stubAdapter(listener), "session-start", "{}", ["/bin/tmb"], fake.seams);
+    expect(fake.spawned).toHaveLength(0);
+    followSession(stubAdapter(listener), "begin", "{}", ["/bin/tmb"], fake.seams);
+    expect(fake.spawned).toEqual([["/bin/tmb", "sync", "listen"]]);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 5_000).toISOString());
+  });
+
+  test("a failing adapter read never throws out of the hook's listener step", () => {
+    const listener = { start: ["begin"], renew: ["poke"], stop: ["finish"], leaseMs: 5_000 };
+    const broken = stubAdapter(listener, {
+      sessionProject: () => {
+        throw new Error("unreadable input");
+      },
+    });
+    const fake = standIns();
+    expect(() => followSession(broken, "begin", "{}", ["/bin/tmb"], fake.seams)).not.toThrow();
+    expect(fake.spawned).toHaveLength(0);
+  });
+});
