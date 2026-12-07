@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
@@ -42,13 +42,15 @@ export type TestGraph = { projectDir: string; repo: string | null };
 /**
  * The paths, relative to the project, that are test files by the repo's code graph: its "tests" area,
  * the built-in test rule with the area's patterns. With no graph for the repo, or one that cannot be
- * read, the built-in rule alone: a close never fails on what only informs its reports.
+ * read, the built-in rule alone: a close never fails on what only informs its reports. The graph is
+ * opened read-only, so a close neither upgrades an older graph nor waits long on another's lock;
+ * a graph of another schema version answers by the built-in rule until an ordinary read upgrades it.
  */
 export function testFilesAtClose(graph: TestGraph, paths: readonly string[]): Set<string> {
   const byRule = () => new Set(paths.filter((file) => laneOf(file) === "test"));
   try {
     if (!existsSync(graphDbPath(graph.projectDir, graph.repo))) return byRule();
-    const db = openGraphDb(graph.projectDir, graph.repo);
+    const db = openGraphDbReadOnly(graph.projectDir, graph.repo);
     try {
       return testFilesOf(db, paths);
     } finally {

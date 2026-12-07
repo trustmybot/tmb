@@ -4,7 +4,7 @@ export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIE
 export { type Lane, type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
 export { areasOfSymbols, lanesOfSymbols, type Placement, symbolAreaFilter } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
-export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
+export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, READ_ONLY_BUSY_TIMEOUT_MS, taskLayer } from "./database/index.ts";
 export {
   type DatabaseDiagram,
   databaseDiagram,
