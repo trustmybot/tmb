@@ -51,6 +51,55 @@ describe("adopting a local milestone of the remote's title", () => {
     ]);
   });
 
+  test("a new remote milestone titled like a gone mirrored one renames the gone row, which keeps its id and its issues, and later folds succeed", () => {
+    withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV1", 7)], comments: [], pullRequests: [] })));
+    const [gone] = milestoneRows();
+    const issueId = withStore((store) => {
+      store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "issue", store.mirror.findMirrored("issue", "I1")!.id, { milestone_id: gone!.id });
+      new Folder(store, ".").markGone("milestone", gone!.id, "2026-11-27T00:00:00Z");
+      return store.mirror.findMirrored("issue", "I1")!.id;
+    });
+
+    const next = changes({ milestones: [remoteV1("MV2", 8)], issues: [], comments: [], pullRequests: [] });
+    const count = withStore((store) => new Folder(store, ".").fold(next));
+    expect(count).toEqual({ created: 1, updated: 1, skipped: 0 });
+    const rows = milestoneRows();
+    expect(rows[0]).toEqual({ id: gone!.id, title: "v1 (gone)", remote_id: "MV1" });
+    expect(rows[1]).toMatchObject({ title: "v1", remote_id: "MV2" });
+    withStore((store) => expect(store.mirror["log"].db.query("SELECT milestone_id FROM issues WHERE id = ?").get(issueId)).toEqual({ milestone_id: gone!.id }));
+    // The repo's later folds succeed, and write nothing for the same answer.
+    expect(withStore((store) => new Folder(store, ".").fold(next))).toEqual({ created: 0, updated: 0, skipped: 0 });
+  });
+
+  test("a gone row whose `(gone)` title is taken too is renamed with its short id", () => {
+    withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV1", 7)], issues: [], comments: [], pullRequests: [] })));
+    const [first] = milestoneRows();
+    withStore((store) => new Folder(store, ".").markGone("milestone", first!.id, "2026-11-27T00:00:00Z"));
+    withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV2", 8)], issues: [], comments: [], pullRequests: [] })));
+    const second = withStore((store) => store.mirror.findMirrored("milestone", "MV2")!);
+    withStore((store) => new Folder(store, ".").markGone("milestone", second.id, "2026-11-28T00:00:00Z"));
+
+    const count = withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV3", 9)], issues: [], comments: [], pullRequests: [] })));
+    expect(count).toEqual({ created: 1, updated: 1, skipped: 0 });
+    expect(milestoneRows().map(({ id, title }) => ({ id, title }))).toEqual([
+      { id: first!.id, title: "v1 (gone)" },
+      { id: second.id, title: `v1 (gone ${second.id.slice(-8).toLowerCase()})` },
+      { id: withStore((store) => store.mirror.findMirrored("milestone", "MV3")!.id), title: "v1" },
+    ]);
+  });
+
+  test("a gone mirrored milestone is never adopted as a local one: a remote milestone renamed onto its title frees it first", () => {
+    withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV1", 7), { ...remoteV1("MV2", 8), title: "v2" }], issues: [], comments: [], pullRequests: [] })));
+    const goneId = withStore((store) => store.mirror.findMirrored("milestone", "MV1")!.id);
+    withStore((store) => new Folder(store, ".").markGone("milestone", goneId, "2026-11-27T00:00:00Z"));
+    const renamed = { ...remoteV1("MV2", 8), remoteUpdatedAt: "2026-11-28T00:00:00Z" };
+    withStore((store) => new Folder(store, ".").fold(changes({ milestones: [renamed], issues: [], comments: [], pullRequests: [] })));
+    withStore((store) => {
+      expect(store.mirror.findMirrored("milestone", "MV1")).toMatchObject({ id: goneId, title: "v1 (gone)" });
+      expect(store.mirror.findMirrored("milestone", "MV2")).toMatchObject({ title: "v1", remote_gone_at: null });
+    });
+  });
+
   test("a row that already has a remote id is never adopted by another remote milestone of that title", () => {
     withStore((store) => new Folder(store, ".").fold(changes({ milestones: [remoteV1("MV1", 7)], issues: [], comments: [], pullRequests: [] })));
     const [held] = milestoneRows();

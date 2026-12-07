@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { skippedGateCheck } from "../../../src/cli/commands/doctor/use.ts";
-import { type Actor, readSettings, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, readSettings, skippedGates, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { HUMAN, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -100,5 +100,46 @@ describe("a skipped review gate", () => {
     });
     const finding = check();
     expect(finding.details).toEqual([`https://${REMOTE}/pull/11 merged into main at head ${sha("4")} with no passing review or waiver in the record: a skipped review gate`]);
+  });
+
+  /** `count` pull requests merged into main with no review, numbered 1 up, so the newest has the highest number. */
+  const mergeUngated = (count: number) =>
+    withStore(project, (store) => {
+      for (let number = 1; number <= count; number++) mirroredPull(store, number, { state: "merged", head: number.toString(16).padStart(40, "0"), base: "main" });
+    });
+
+  test("one skippedGates call asks the base branch of a repo once, however many of its gates it reads", () => {
+    mergeUngated(25);
+    const asked: (string | null)[] = [];
+    const gates = withStore(project, (store) =>
+      skippedGates(store, (repo) => {
+        asked.push(repo);
+        return "main";
+      }),
+    );
+    expect(gates).toHaveLength(25);
+    expect(asked).toHaveLength(1);
+  });
+
+  test("with 25 skipped gates, the details name the 10 newest and count the 15 older ones; the summary counts all 25", () => {
+    mergeUngated(25);
+    const finding = check();
+    expect(finding.summary).toBe("25 pull requests merged into a base branch with no passing review or waiver on their head");
+    expect(finding.details).toHaveLength(11);
+    const named = finding.details!.slice(0, 10).map((line) => Number(line.match(/\/pull\/(\d+) /)![1]));
+    expect(named).toEqual([16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(finding.details![10]).toBe("…and 15 older ones");
+  });
+
+  test("with 10 skipped gates, the details name all of them and count none left out", () => {
+    mergeUngated(10);
+    const finding = check();
+    expect(finding.details).toHaveLength(10);
+    expect(finding.details!.every((line) => line.includes("a skipped review gate"))).toBe(true);
+  });
+
+  test("with 11 skipped gates, the one older gate left out is counted as one", () => {
+    mergeUngated(11);
+    expect(check().details!.at(-1)).toBe("…and 1 older one");
   });
 });
