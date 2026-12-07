@@ -336,14 +336,21 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const changes = { issues: [], comments: [], milestones: [], pullRequests: [pullRequest] };
     const folder = new Folder(store, path, options.openOnly === true);
     const held = store.mirror.findMirrored("pull_request", pullRequest.remoteId);
-    // A held pull request is asked for before the fold, so the event that merges or closes it names who did.
-    const entry: DetailsWanted = { kind: "pull_request", remoteId: pullRequest.remoteId, close: held !== null && held.state !== pullRequest.state && pullRequest.state !== "open" };
-    const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
     const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
+    // A merge or close an earlier ask missed is still owed its account: the row's close is carried
+    // into this fold's entry, so settle names it on a good answer and a miss keeps it.
+    const kept = missedOf(detailsRow).find((each) => each.remoteId === pullRequest.remoteId);
+    // A held pull request is asked for before the fold, so the event that merges or closes it names who did.
+    const closing = held !== null && held.state !== pullRequest.state && pullRequest.state !== "open";
+    const entry: DetailsWanted = { kind: "pull_request", remoteId: pullRequest.remoteId, close: closing || kept?.close === true };
+    const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
     const askFor = detailsAsker(repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
     folder.fold(changes, first.found);
-    await askAfterFold(store, remote, folder, wanted, first, [], detailsRow, askFor, clock);
+    // Passed as missed before, as a poll passes the row's entry, so settle sees it; it is asked
+    // before the fold already, so this asks the remote nothing more.
+    const missedBefore = held !== null && kept !== undefined ? [entry] : [];
+    await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };
