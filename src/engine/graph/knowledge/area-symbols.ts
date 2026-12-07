@@ -43,9 +43,11 @@ function placedIds(db: Database, layer: string, symbol: Placement): string[] {
 /** The areas of each symbol, in the order given, its main area first. */
 export function areasOfSymbols(db: Database, layer: string, symbols: readonly Placement[]): string[][] {
   const areas = listAreas(db);
+  // Each file matched once, however many of its symbols are asked about.
+  const byPath = areasByPattern(areas, [...new Set(symbols.map((symbol) => symbol.path))]);
   return symbols.map((symbol) => {
     const placed = placingAreas(areas, placedIds(db, layer, symbol));
-    const byFile = areasByPattern(areas, [symbol.path]).get(symbol.path) ?? [];
+    const byFile = byPath.get(symbol.path) ?? [];
     return [...new Set([...placed, ...byFile])];
   });
 }

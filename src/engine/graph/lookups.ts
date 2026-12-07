@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
 import { CREATING_WRITE, NODE_LABELS, SQL_DATA } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
-import { areasOf, areasOfSymbols, type Concept, conceptsOn, type Lane, laneOfSymbolAreas, lanesOfSymbols, placementText } from "./knowledge/index.ts";
+import { areasOf, areasOfSymbols, type Concept, conceptsOn, type Lane, laneOfSymbolAreas, placementText } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
 
 export const MAP_MAX_NODES = 500;
@@ -537,7 +537,10 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   const tests = new Set<string>();
   const direct = [...callers, ...importers];
   // A test function or class placed inside a production file is test code: listed by name, and its own callers not followed.
-  const directLanes = lanesOfSymbols(db, layer, direct);
+  // The symbol's own areas are worked out with its callers', so the areas are read once per card.
+  const ownSymbol = isModule ? [] : [{ path: row.path, qualifiedName: row.qualified_name }];
+  const symbolAreas = areasOfSymbols(db, layer, [...direct, ...ownSymbol]);
+  const directLanes = symbolAreas.slice(0, direct.length).map(laneOfSymbolAreas);
   const productCallers: number[] = [];
   direct.forEach((ref, i) => {
     if (isTestFile(db, layer, ref.path)) tests.add(ref.path);
@@ -555,7 +558,7 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
             WHERE e.layer = ? AND e.dst_name = ? AND e.resolution = 'unresolved' AND e.kind <> 'imports' ORDER BY s.path, e.line`,
         )
         .all(layer, row.name) as { qualified_name: string; kind: string; path: string; line: number | null }[]);
-  const areas = (isModule ? areasOf(db, [row.path]).get(row.path) : areasOfSymbols(db, layer, [{ path: row.path, qualifiedName: row.qualified_name }])[0]) ?? [];
+  const areas = (isModule ? areasOf(db, [row.path]).get(row.path) : symbolAreas[direct.length]) ?? [];
   const lane: Lane = isModule ? (isTestFile(db, layer, row.path) ? "test" : "product") : laneOfSymbolAreas(areas);
   const concepts = conceptsOn(db, [row.path]).filter((c) => isModule || c.anchors.some((a) => a.path === row.path && (a.qualifiedName === "" || a.qualifiedName === row.qualified_name)));
   return {
