@@ -28,6 +28,15 @@ function parseJson(text: unknown, fallback: unknown): unknown {
   }
 }
 
+/**
+ * A task's spec as the pages show it: the record stores it as text, which holds a JSON object for
+ * a spec written as fields and plain Markdown for an older one. Anything but an object stays text.
+ */
+function specOf(text: unknown): unknown {
+  const parsed = parseJson(text, null);
+  return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : text;
+}
+
 /** Parses `created_by` and any JSON columns named, and adds `author`. */
 function shape(row: Row, jsonColumns: Record<string, unknown> = {}): Row {
   const out: Row = { ...row };
@@ -185,8 +194,10 @@ export class RecordQueries {
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
+    const shaped = shape(task);
+    if ("spec" in shaped) shaped.spec = specOf(shaped.spec);
     return {
-      task: shape(task),
+      task: shaped,
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
     };

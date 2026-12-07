@@ -8,7 +8,8 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
-import { WEB, api, base, ids, post, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { WEB, api, base, ids, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -179,6 +180,30 @@ describe("every page shows its data", () => {
 
   test("one task: spec, check commands with their output, and its agent runs", async () => {
     await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
+  });
+
+  test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
+    const spec = { intent: "Give the toggle an **aria-label**.", files: ["src/header.tsx"], criteria: ["The toggle has a label"], checks: ["bun test header"] };
+    const opened = openProjectStore(projectDir(), { create: false });
+    if (!opened.ok) throw opened.error;
+    let taskId: string;
+    try {
+      // On the closed issue, so the open issue's task count stays as seeded. The record stores the spec as text.
+      taskId = opened.store.appendTask({ kind: "agent", role: "planner", host: "claude-code" }, { issueId: ids.closedIssueId, title: "Label the theme toggle", spec: JSON.stringify(spec), kind: "code" });
+    } finally {
+      opened.store.close();
+    }
+    expect((await api(`tasks/${taskId}`)).task.spec).toEqual(spec);
+    await show(`#/tasks/${taskId}`, "Label the theme toggle", "Intent", "aria-label", "Files", "src/header.tsx", "Criteria", "The toggle has a label", "Checks", "bun test header");
+    const page = (root as unknown as { innerHTML: string }).innerHTML;
+    expect(page).not.toContain("{&quot;");
+    expect(page).not.toContain('{"intent"');
+  });
+
+  test("one task whose spec is plain text: the API sends the text and the page renders it as Markdown", async () => {
+    expect((await api(`tasks/${ids.taskId}`)).task.spec).toBe(SEED.taskSpec);
+    await show(`#/tasks/${ids.taskId}`, SEED.taskTitle, "ThemeToggle");
+    expect((root as unknown as { innerHTML: string }).innerHTML).toMatch(/<code[^>]*>ThemeToggle<\/code>/);
   });
 
   describe("the task page's Spec section", () => {
