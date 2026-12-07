@@ -44,9 +44,24 @@ function linksOf(store: Store, remoteId: string): { kind: string; target: string
 }
 
 describe("the batched ask reads an issue's links", () => {
-  test("the query asks an issue's parent and its first 50 blocked-by issues", () => {
+  test("the query asks an issue's parent and its first 50 blocked-by issues, with whether the list goes on", () => {
     expect(DETAILS_QUERY).toContain("parent { id }");
-    expect(DETAILS_QUERY).toContain("blockedBy(first: 50) { nodes { id } }");
+    expect(DETAILS_QUERY).toContain("blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }");
+  });
+
+  test("a blocked-by list the remote cut off leaves blockedBy out, and a complete one gives it", async () => {
+    const ask = recordedAsk([
+      [
+        "graphql",
+        graphqlStandIn({
+          B: { ...issueNode(null), parent: { id: "A" }, blockedBy: { nodes: [{ id: "C" }], pageInfo: { hasNextPage: true } } },
+          A: { ...issueNode(null), parent: null, blockedBy: { nodes: [{ id: "C" }], pageInfo: { hasNextPage: false } } },
+        }),
+      ],
+    ]).ask;
+    const answer = await readDetails({ repo: REPO, ask, ids: ["B", "A"] });
+    expect(answer.found.get("B")).toEqual({ remoteId: "B", closedBy: null, parent: "A" });
+    expect(answer.found.get("A")).toEqual({ remoteId: "A", closedBy: null, parent: null, blockedBy: ["C"] });
   });
 
   test("a canned answer gives an issue's parent and blocked-by issues by remote id, and an issue with none an empty list", async () => {
@@ -141,6 +156,37 @@ describe("the fold writes an issue's links as the syncer", () => {
       store.linkIssues(idOf(store, "C"), "blocked_by", idOf(store, "B"), PLANNER);
       expect(() => new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], found({ B: { parent: "B", blockedBy: ["C", "A"] } }))).not.toThrow();
       expect(linksOf(store, "B")).toEqual([{ kind: "blocked_by", target: "A", by: SYNCER }]);
+    });
+  });
+});
+
+describe("a blocked-by list longer than the remote gives at once", () => {
+  /** B's details as the remote answers them: blocked by `shown`, and more past them when `more`. */
+  async function readB(shown: string[], more: boolean): Promise<Map<string, RemoteDetails>> {
+    const node = { ...issueNode(null), parent: null, blockedBy: { nodes: shown.map((id) => ({ id })), pageInfo: { hasNextPage: more } } };
+    return (await readDetails({ repo: REPO, ask: recordedAsk([["graphql", graphqlStandIn({ B: node })]]).ask, ids: ["B"] })).found;
+  }
+
+  test("an answer cut off after C keeps every blocked_by link B held, D's past the cut too", async () => {
+    const cut = await readB(["C"], true);
+    withStore((store) => {
+      new Folder(store, ".").fold(issues("A", "B", "C", "D"));
+      new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], found({ B: { blockedBy: ["C", "D"] } }));
+      new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], cut);
+      expect(linksOf(store, "B")).toEqual([
+        { kind: "blocked_by", target: "C", by: SYNCER },
+        { kind: "blocked_by", target: "D", by: SYNCER },
+      ]);
+    });
+  });
+
+  test("a complete answer without D still removes D's blocked_by link", async () => {
+    const complete = await readB(["C"], false);
+    withStore((store) => {
+      new Folder(store, ".").fold(issues("A", "B", "C", "D"));
+      new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], found({ B: { blockedBy: ["C", "D"] } }));
+      new Folder(store, ".").settle([{ kind: "issue", remoteId: "B", close: false }], complete);
+      expect(linksOf(store, "B")).toEqual([{ kind: "blocked_by", target: "C", by: SYNCER }]);
     });
   });
 });
