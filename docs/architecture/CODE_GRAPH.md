@@ -1257,9 +1257,10 @@ Where an area shows:
 - **A file is test code when the tests area holds it**: the built-in test rule, plus the area's patterns to include, less its patterns to leave out. A placement never makes a file test code.
   - **Example.** The built-in rule misses `qa/`. The planner adds `qa/**` to tests, and every file in it is test code.
   - **Edge case.** The rule matches `src/fixtures/rates.ts`, which production code runs. The planner leaves it out of tests, and it is production code.
-- **A function or a class is test code when tests is among its areas**: placed in tests by name, inside a symbol that is, or in a test file.
+- **A function or a class is test code when tests is among its areas**: it is in a test file, or its placement is in tests. Its placement is its own when it is placed by name, else that of the nearest placed symbol around it.
   - **Example.** `src/money.rs` holds `round` and a module `tests`. The planner places `tests` in the tests area. The module and the functions in it are test code; `round` and the file stay production code.
-  - **Edge case.** tmb does not find a test inside a production file by itself. Until the planner places it, it is production code.
+  - **Edge case 1.** tmb does not find a test inside a production file by itself. Until the planner places it, it is production code.
+  - **Edge case 2.** The nearest placement decides, and an outer one is not added to it. The module `tests` is placed in tests, and a helper in it, `tests.sample_rates`, is placed in billing by name. The helper is production code, and the other functions of the module stay test code.
 - **Everything else is production code.**
 - **The stored value is `lane`**, "test" or "product", on each file. It is written from the tests area at each build, and for every layer when the tests area is written, so a new pattern holds without a rebuild.
 - **Answers say it.** A file's answer and a search hit on a file carry the file's lane; a function's answer and a search hit on a function carry the function's own.
@@ -1267,7 +1268,7 @@ Where an area shows:
   - **Example.** `round` is called only by `tests.rounds_half_up` in the same file. Its tests are `src/money.rs#tests.rounds_half_up`.
   - **Edge case.** A placed test that reaches a function only through a production caller is not listed: the second step counts test files alone.
 - **A scope's split** into files and tests, and a caller's tests in a close, go by the file's lane.
-- **A close reads the same area** when it tells a task's test files from its other files: for the changelog reminder and for the report of existing tests a task changed. With no graph for the repo it uses the built-in rule.
+- **A close reads the same area** when it tells a task's test files from its other files: for the changelog reminder and for the report of existing tests a task changed. That read is read-only: it never upgrades the graph and waits at most a second on one another process has locked. With no graph for the repo, a locked graph, or one of another schema version, it uses the built-in rule.
 
 ### Answers and the Code page
 

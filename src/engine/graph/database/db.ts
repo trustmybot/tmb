@@ -4,7 +4,7 @@
 // The graph is held in layers: `base` is the base branch's commit, and `task:<id>` is an
 // open task's commit laid on top, so a worker sees its change and its base together.
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { type MayEdgeRule, NODE_LABELS, type NodeLabel } from "../languages/index.ts";
@@ -14,6 +14,11 @@ import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./st
 export const GRAPH_FILE_NAME = "graph.db";
 export const GRAPH_SCHEMA_VERSION = 23;
 const BUSY_TIMEOUT_MS = 30_000;
+/**
+ * How long a read-only open waits on a lock another process holds: a read that only informs, such as
+ * a close's reports, answers without the graph rather than wait out a long write.
+ */
+export const READ_ONLY_BUSY_TIMEOUT_MS = 1_000;
 
 export const BASE_LAYER = "base";
 /** The area every project has: the test files. Its patterns add to and take from the built-in test rule. */
@@ -570,6 +575,34 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/**
+ * Opens an existing graph file, the project's or a repo's, for reading only: it never makes the file,
+ * never changes its journal mode and never upgrades its schema, and waits at most
+ * READ_ONLY_BUSY_TIMEOUT_MS on a lock. Refuses a missing file, one that is not a readable database,
+ * and one of another schema version, older or newer, which the next ordinary open upgrades or refuses.
+ *
+ * The connection is read-write without create, made query-only, not a SQLite read-only one: a read-only
+ * connection cannot open a WAL database whose -wal and -shm files are absent, as SQLite leaves it after
+ * the last connection closes unless persistent WAL is on, and these may be created beside the file.
+ */
+export function openGraphDbReadOnly(projectDir: string, repo: string | null = null): Database {
+  const file = graphDbPath(projectDir, repo);
+  if (!existsSync(file)) throw new Error(`no code graph at ${file}`);
+  const db = new Database(file, { readwrite: true, create: false, strict: true });
+  try {
+    db.run("PRAGMA query_only = ON");
+    db.run(`PRAGMA busy_timeout = ${READ_ONLY_BUSY_TIMEOUT_MS}`);
+    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+    if (version !== GRAPH_SCHEMA_VERSION) {
+      throw new Error(`the code graph at ${file} has schema ${version}, not ${GRAPH_SCHEMA_VERSION}; an ordinary open upgrades an older one, and a newer one needs a newer tmb`);
     }
     return db;
   } catch (error) {

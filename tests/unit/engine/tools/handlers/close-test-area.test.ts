@@ -2,14 +2,19 @@
 // existing tests changed, read the code graph's "tests" area: its include and exclude patterns hold
 // at close as in the graph's lookups. With no graph, or one that cannot be read, the built-in rule.
 // Runs against a real git repository and an indexed code graph.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, issueCreate, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { projectInWorktree } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import { testFilesAtClose } from "../../../../../src/engine/tools/handlers/close-reports.ts";
-import { indexProject } from "../../../../../src/engine/index.ts";
-import { graphDbPath, openGraphDb, TESTS_AREA, upsertArea } from "../../../../../src/engine/graph/index.ts";
-import { FEATURE, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { indexProject, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { graphDbPath, openGraphDb, READ_ONLY_BUSY_TIMEOUT_MS, TESTS_AREA, upsertArea } from "../../../../../src/engine/graph/index.ts";
+import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
+import type { Store } from "../../../../../src/engine/record/index.ts";
+import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -122,5 +127,196 @@ describe("with no graph, or one that cannot be read, the built-in rule as before
     const tests = testFilesAtClose({ projectDir: project, repo: null }, ["src/app/use.ts", "tests/unit/keep.test.ts", "checks/cases.ts"]);
     expect([...tests]).toEqual(["tests/unit/keep.test.ts"]);
     expect(existsSync(graphDbPath(project))).toBe(false);
+  });
+});
+
+/**
+ * The graph's schema version and each layer's extractor, read outside the graph's openers. Opened
+ * read-write without creating and kept query-only: a read-only open fails on a WAL file without its -wal and -shm.
+ */
+function graphState(file: string): { version: number; extractors: number[] } {
+  const db = new Database(file, { readwrite: true, create: false });
+  try {
+    db.run("PRAGMA query_only = ON");
+    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+    const extractors = (db.query("SELECT extractor FROM layers ORDER BY layer").all() as { extractor: number }[]).map((row) => row.extractor);
+    return { version, extractors };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Removes the graph file's -wal and -shm files once every connection to it is closed, as SQLite does
+ * itself at the last close unless persistent WAL is on (macOS's system SQLite keeps them, others do not).
+ */
+function dropWalFiles(file: string): void {
+  // A closed connection whose statements are not yet finalized stays open until collected.
+  Bun.gc(true);
+  for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  expect(existsSync(`${file}-wal`) || existsSync(`${file}-shm`)).toBe(false);
+}
+
+const AREA_PATHS = ["src/app/use.ts", "tests/unit/keep.test.ts", "checks/cases.ts"];
+
+describe("a current WAL-mode graph whose -wal and -shm files are absent", () => {
+  test("testFilesAtClose follows the tests area's include and exclude patterns", async () => {
+    await seedWithTestsArea(["checks/**"], ["tests/unit/keep.test.ts"]);
+    const file = graphDbPath(project);
+    dropWalFiles(file);
+    expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)]).toEqual(["checks/cases.ts"]);
+    dropWalFiles(file);
+  });
+});
+
+describe("a graph the close cannot read without waiting or writing answers by the built-in rule", () => {
+  test("a graph of an older schema is left unchanged, not upgraded, and the built-in rule answers", async () => {
+    await seedWithTestsArea(["checks/**"], ["tests/unit/keep.test.ts"]);
+    const file = graphDbPath(project);
+    const writer = new Database(file);
+    writer.run(`PRAGMA user_version = ${graphState(file).version - 1}`);
+    writer.close();
+    const before = graphState(file);
+    dropWalFiles(file);
+    expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)]).toEqual(["tests/unit/keep.test.ts"]);
+    expect(graphState(file)).toEqual(before);
+  });
+
+  test("a graph another writer holds locked answers by the built-in rule within the short wait, not the 30-second busy timeout", () => {
+    // Made without indexing: an exclusive lock needs no other connection to the file still open.
+    const db = openGraphDb(project);
+    db.run("UPDATE areas SET include = ?, exclude = ? WHERE builtin = 1", [JSON.stringify(["checks/**"]), JSON.stringify(["tests/unit/keep.test.ts"])]);
+    db.close();
+    expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)].sort()).toEqual(["checks/cases.ts"]);
+    // As on a system whose SQLite deletes them at the last close: absent before the lock is taken.
+    dropWalFiles(graphDbPath(project));
+    const writer = new Database(graphDbPath(project));
+    try {
+      writer.run("PRAGMA locking_mode = EXCLUSIVE");
+      writer.run("BEGIN EXCLUSIVE");
+      writer.run("UPDATE areas SET purpose = 'held' WHERE builtin = 1");
+      const started = Date.now();
+      const tests = testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS);
+      const elapsed = Date.now() - started;
+      expect([...tests]).toEqual(["tests/unit/keep.test.ts"]);
+      expect(elapsed).toBeLessThan(READ_ONLY_BUSY_TIMEOUT_MS + 5_000);
+    } finally {
+      writer.close();
+    }
+  });
+});
+
+/** Writes BASE's files, the changelog left out when `changelog` is false, under `dir`. */
+function seedFiles(dir: string, changelog = true): void {
+  for (const [file, text] of Object.entries(BASE)) {
+    if (!changelog && file === "CHANGELOG.md") continue;
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
+}
+
+/** A fresh git repo at `dir` on main, with an identity for the close's own commits. */
+function initRepo(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "user.email", "t@example.com");
+}
+
+/** Sets the "tests" area of an indexed graph to the patterns given. */
+function setTestsArea(projectDir: string, repo: string | null, repoDir: string, include: string[], exclude: string[]): void {
+  const db = openGraphDb(projectDir, repo);
+  try {
+    const result = upsertArea(db, PLANNER, { name: TESTS_AREA, purpose: "the tests", include, exclude }, git(repoDir, "rev-parse", "HEAD").trim());
+    if ("reason" in result) throw new Error(result.reason);
+  } finally {
+    db.close();
+  }
+}
+
+/** Starts a task in `own`, writes `change` in its project folder, commits and closes it. */
+async function closeIn(own: Store, projectDir: string, fields: Record<string, unknown>, change: Record<string, string>) {
+  const issue = issueCreate(own, HUMAN, { title: "The goal" }).id;
+  const started = taskStart(own, PLANNER, spec({ issue_id: issue, ...fields }), { projectDir });
+  const task = own.getTask(started.id)!;
+  const repo = repoOfRow(own, projectDir, task);
+  const folder = projectInWorktree(task, repo.dir);
+  for (const [file, text] of Object.entries(change)) writeFileSync(path.join(folder, file), text);
+  git(started.worktree, "add", "-A");
+  git(started.worktree, "commit", "-q", "-m", "change");
+  const closed = await taskClose(own, WORKER, { id: started.id }, { projectDir });
+  expect(own.getTask(started.id)!.state).toBe("done");
+  return closed;
+}
+
+describe("both close reports follow the tests area beyond a single repo at the project's root", () => {
+  let scratch: string;
+  beforeEach(() => {
+    scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-close-area-")));
+  });
+  afterEach(() => {
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  test("in a workspace with several repos, the named repo's graph decides, not another repo's", async () => {
+    for (const name of ["api", "web"]) {
+      const repoDir = path.join(scratch, name);
+      initRepo(repoDir);
+      seedFiles(repoDir);
+      git(repoDir, "add", "-f", ".");
+      git(repoDir, "commit", "-q", "-m", "seed");
+    }
+    const opened = openProjectStore(scratch, { create: true });
+    if (!opened.ok) throw opened.error;
+    const own = opened.store;
+    try {
+      writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["echo api check"] }, web: { base_branch: "main", checks: ["echo web check"] } });
+      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
+      for (const name of ["api", "web"]) {
+        await indexProject(scratch, own, { rebuild: false, repo: repoOfRow(own, scratch, { repo: name }) });
+      }
+      // api's graph counts checks/ as tests and keep.test.ts as not; web's says the opposite.
+      setTestsArea(scratch, "api", path.join(scratch, "api"), ["checks/**"], ["tests/unit/keep.test.ts"]);
+      setTestsArea(scratch, "web", path.join(scratch, "web"), [], ["checks/**"]);
+      featureStart(own, HUMAN, { name: FEATURE, repo: "api" }, { projectDir: scratch });
+
+      const changelog = await closeIn(own, scratch, { repo: "api" }, CASES_LINE_ADDED);
+      expect(changelog.changelogUntouched).toBe(false);
+      const changed = await closeIn(own, scratch, { repo: "api" }, { ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
+      expect(changed.testsChanged).toEqual(["checks/cases.ts"]);
+      expect(changed.changelogUntouched).toBe(true);
+    } finally {
+      own.close();
+    }
+  });
+
+  test("in a project in a subfolder of its repo, paths are made relative to the project before they are matched", async () => {
+    initRepo(scratch);
+    const projectDir = path.join(scratch, "app");
+    // The changelog report looks at the repo's root, the project's files sit below it.
+    seedFiles(projectDir, false);
+    writeFileSync(path.join(scratch, "CHANGELOG.md"), BASE["CHANGELOG.md"]);
+    writeFileSync(path.join(projectDir, ".gitignore"), ".tmb/\n");
+    git(scratch, "add", "-f", ".");
+    git(scratch, "commit", "-q", "-m", "seed");
+    const opened = openProjectStore(projectDir, { create: true });
+    if (!opened.ok) throw opened.error;
+    const own = opened.store;
+    try {
+      writeSetting(own, HUMAN, "base_branch", "main");
+      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
+      writeSetting(own, HUMAN, "checks", ["echo project check"]);
+      await indexProject(projectDir, own, { rebuild: false });
+      setTestsArea(projectDir, null, scratch, ["checks/**"], ["tests/unit/keep.test.ts"]);
+      featureStart(own, HUMAN, { name: FEATURE }, { projectDir });
+
+      const changelog = await closeIn(own, projectDir, {}, CASES_LINE_ADDED);
+      expect(changelog.changelogUntouched).toBe(false);
+      const changed = await closeIn(own, projectDir, {}, { ...KEEP_LINE_DELETED, ...CASES_LINE_DELETED });
+      expect(changed.testsChanged).toEqual(["checks/cases.ts"]);
+      expect(changed.changelogUntouched).toBe(true);
+    } finally {
+      own.close();
+    }
   });
 });
