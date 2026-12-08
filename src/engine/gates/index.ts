@@ -6,5 +6,5 @@ export { type Permission, PERMISSIONS, agentGrantRefusal, consultantRefusal, DEF
 export { pushActorEnv, pushActorFrom } from "./push-actor.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./foreign-hooks.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./human-only.ts";
-export { installPushGate, installPushGates, otherProjectInRepo, pushGateGaps, removePushGate, removePushGates } from "./push-gate-hooks.ts";
+export { installPushGate, installPushGates, otherProjectInRepo, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./push-gate-hooks.ts";
 export { repoTopOf } from "./pre-push-hook.ts";

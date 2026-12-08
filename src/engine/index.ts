@@ -73,7 +73,7 @@ export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } fro
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { OPERATIONS, toolsOutOfReach, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef } from "./hooks/index.ts";
-export { installPushGate, installPushGates, pushGateGaps, removePushGate, removePushGates } from "./gates/index.ts";
+export { installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./gates/index.ts";
 export {
   AWAITING_REVIEW_HEADING,
   DOCTOR_HEADING,
