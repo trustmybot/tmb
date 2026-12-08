@@ -357,6 +357,34 @@ function readErrors(stdout: string, repo: string, files: ReadonlyMap<string, str
   return out;
 }
 
+/** A Rust panic's first line: `thread '<name>' panicked at <file>:<line>:<col>:`, or before Rust 1.73 `… panicked at '<message>', <file>:…`. */
+const PANIC_HEADER = /^\s*thread '[^']*' panicked at /;
+/** Where a panic's message ends: its backtrace, or the note that offers one. */
+const PANIC_END = /^\s*(stack backtrace:|\d+:\s|note: run with `RUST_BACKTRACE=)/;
+/** The longest a failure's reason may be: a panic message can run to many lines. */
+const MAX_REASON_CHARS = 500;
+
+/**
+ * Why a run of rust-analyzer failed, from its stderr (trustmybot/tmb#712): a panic's header and
+ * message, as its last lines are a backtrace's frames; else stderr's last non-empty line; with no
+ * stderr, the exit status or the signal.
+ */
+function failureReason(run: { stderr: string; status: number | null; signal: NodeJS.Signals | null }): string {
+  const lines = run.stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const header = lines.findIndex((line) => PANIC_HEADER.test(line));
+  if (header !== -1) {
+    const message: string[] = [];
+    for (const line of lines.slice(header + 1)) {
+      if (PANIC_END.test(line)) break;
+      message.push(line);
+    }
+    const reason = [lines[header]!, ...message].join(" ");
+    return reason.length > MAX_REASON_CHARS ? `${reason.slice(0, MAX_REASON_CHARS - 1)}…` : reason;
+  }
+  if (lines.length > 0) return lines.at(-1)!;
+  return run.signal !== null ? `no output, signal ${run.signal}` : `no output, exit status ${run.status}`;
+}
+
 /**
  * Runs rust-analyzer on the repo's files at the commit, written to a scratch folder with Cargo's
  * manifests: `scip` and `diagnostics` in each workspace's folder.
@@ -377,7 +405,7 @@ export function runRustAnalyzer(input: Pick<ToolInput, "files" | "configs" | "re
       const index = path.join(scratch, `index-${i}.scip`);
       const scip = spawnSync(program, ["scip", ".", "--output", index, "--config-path", settings], { cwd, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env });
       if (scip.error !== undefined || scip.status !== 0) {
-        out.failed.push(`${root}: \`rust-analyzer scip\` failed (${scip.error?.message ?? scip.stderr.trim().split("\n").at(-1) ?? ""})`);
+        out.failed.push(`${root}: \`rust-analyzer scip\` failed (${scip.error?.message ?? failureReason(scip)})`);
         return;
       }
       out.workspaces.push({ root, documents: readScip(new Uint8Array(readFileSync(index))) });
@@ -386,7 +414,7 @@ export function runRustAnalyzer(input: Pick<ToolInput, "files" | "configs" | "re
       if (diagnostics.error !== undefined || !diagnostics.stdout.includes("diagnostic scan complete")) {
         // Without its errors, no answer in this workspace stands.
         out.workspaces.pop();
-        out.failed.push(`${root}: \`rust-analyzer diagnostics\` failed (${diagnostics.error?.message ?? diagnostics.stderr.trim().split("\n")[0] ?? ""})`);
+        out.failed.push(`${root}: \`rust-analyzer diagnostics\` failed (${diagnostics.error?.message ?? failureReason(diagnostics)})`);
         return;
       }
       out.errors.push(...readErrors(diagnostics.stdout, repo, input.files));
