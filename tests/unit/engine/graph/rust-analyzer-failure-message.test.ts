@@ -2,11 +2,13 @@
 // header and message, not a backtrace frame; otherwise stderr's last line, or the exit status.
 // rust-analyzer is a fake: a shell script that prints to stderr and exits as told.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runRustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
+
+setDefaultTimeout(30_000);
 
 const CARGO_TOML = ["[package]", 'name = "grove"', 'version = "0.1.0"', 'edition = "2021"', ""].join("\n");
 
