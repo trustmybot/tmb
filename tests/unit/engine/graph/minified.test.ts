@@ -12,6 +12,9 @@ import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts"
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { EXTRACTOR_VERSION, MINIFIED } from "../../../../src/engine/graph/build.ts";
 import { languageNamed } from "../../../../src/engine/graph/languages/index.ts";
+import type { ExtractedEdge } from "../../../../src/engine/graph/languages/contract.ts";
+import { NODE_LABELS } from "../../../../src/engine/graph/languages/contract.ts";
+import { type Candidate, Resolver } from "../../../../src/engine/graph/resolve.ts";
 import { git } from "../../../lib/git.ts";
 
 const HUMAN: Actor = { kind: "human" };
@@ -111,6 +114,72 @@ test("a .ts and a .tsx file with long lines are parsed, and an import re-exporte
   } finally {
     view.db.close();
   }
+});
+
+test("an import of a real file the graph has no file node for is not counted as unresolved; one of no file is", async () => {
+  // A parsed file imports the minified bundle, a stylesheet no module reads, a JSON settings file the
+  // graph reads, and a path that names no file.
+  const files: Record<string, string> = {
+    "src/data.json": '{ "rows": 1 }\n',
+    "src/report.css": ".report { color: red; }\n",
+    "src/report.ts": [
+      'import { facet1 } from "../static/editor-6.0.1.bundle.js";',
+      'import { rows } from "./data.json";',
+      'import { panel } from "./report.css";',
+      'import { gone } from "./missing";',
+      "export function report() { return facet1(rows, panel) + gone(); }",
+      "",
+    ].join("\n"),
+  };
+  for (const [file, text] of Object.entries(files)) writeFileSync(path.join(project, file), text);
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "report");
+  const stats = await indexProject(project, store, { rebuild: false });
+  expect(stats.unresolvedImports).toBe(1);
+  const view = await openView(project, store);
+  try {
+    // The count moves, the edges do not: only the JSON file has a file node, so only its import has a target.
+    const imports = view.db
+      .query(
+        "SELECT e.hint, t.path AS target FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols t ON t.id = e.dst_id WHERE e.layer = ? AND s.path = ? AND e.kind = 'imports' ORDER BY e.line",
+      )
+      .all(view.layer, "src/report.ts");
+    expect(imports).toEqual([
+      { hint: "../static/editor-6.0.1.bundle.js", target: null },
+      { hint: "./data.json", target: "src/data.json" },
+      { hint: "./report.css", target: null },
+      { hint: "./missing", target: null },
+    ]);
+  } finally {
+    view.db.close();
+  }
+});
+
+test("the commit's whole file list moves only the unresolved-import count, never an edge's target", () => {
+  const candidates: Candidate[] = [
+    { id: 0, path: "app/main.ts", kind: NODE_LABELS.file, qualified_name: "app/main.ts" },
+    { id: 1, path: "app/main.ts", kind: NODE_LABELS.function, qualified_name: "main", parent: 0 },
+    { id: 2, path: "app/util.ts", kind: NODE_LABELS.file, qualified_name: "app/util.ts" },
+    { id: 3, path: "app/util.ts", kind: NODE_LABELS.function, qualified_name: "helper", parent: 2 },
+  ];
+  const edges: ExtractedEdge[] = [
+    { src: 0, kind: "imports", dst_name: "helper", line: 1, hint: "./util" },
+    { src: 0, kind: "imports", dst_name: "facet1", line: 2, hint: "./bundle.js" },
+    { src: 0, kind: "imports", dst_name: "panel", line: 3, hint: "./report.css" },
+    { src: 0, kind: "imports", dst_name: "gone", line: 4, hint: "./missing" },
+    { src: 1, kind: "calls", dst_name: "helper", line: 5, hint: null, call: 1, pos: 0 },
+    { src: 1, kind: "calls", dst_name: "facet1", line: 6, hint: null, call: 1, pos: 0 },
+    { src: 1, kind: "calls", dst_name: "gone", line: 7, hint: null, call: 1, pos: 0 },
+  ];
+  const pending = edges.map((edge) => ({ from: "app/main.ts", edge }));
+  const tree = new Set(["app/main.ts", "app/util.ts", "app/bundle.js", "app/report.css", "vendor/x.js"]);
+  const nodesOnly = new Resolver(candidates, pending);
+  const withTree = new Resolver(candidates, pending, undefined, undefined, tree);
+  expect(nodesOnly.unresolvedImports).toBe(3);
+  expect(withTree.unresolvedImports).toBe(1);
+  const targets = (resolver: Resolver) => edges.map((edge) => resolver.resolve("app/main.ts", edge));
+  expect(targets(withTree)).toEqual(targets(nodesOnly));
+  expect(targets(withTree)).toEqual([{ dst: 3, how: "exact" }, null, null, null, { dst: 3, how: "exact" }, null, null]);
 });
 
 // The extractor before trustmybot/tmb#717, whose cache held "minified; not parsed" for long-lined TypeScript.
