@@ -8,7 +8,11 @@ import { extractTs } from './rules.ts';
 import { typescriptCompiler } from './tool.ts';
 
 // GitHub Linguist's test for a minified JavaScript file: its lines average more than 110
-// characters. A bundle is minified whatever its name, so the name alone is not enough.
+// characters. A bundle is minified whatever its name, so the name alone is not enough. Only the
+// JavaScript module runs it, on every ending it reads, since bundles ship as .mjs and .cjs too:
+// Linguist runs it only on the endings it names as commonly minified, and TypeScript is written by
+// people and compiled, never shipped minified, so a long-lined .ts or .tsx file, such as an index
+// of long re-exports, is parsed (trustmybot/tmb#717).
 export function isMinifiedScript(text: string): boolean {
   const lines = text.split('\n');
   return (text.length - (lines.length - 1)) / lines.length > 110;
@@ -20,7 +24,6 @@ export const typescript: LanguageModule = {
   endings: ['.ts', '.mts', '.cts'],
   grammar: typescriptWasm,
   comment: 'slash',
-  minified: isMinifiedScript,
   parse: parseRepaired,
   extract: extractTs,
   tool: typescriptCompiler,
@@ -32,7 +35,6 @@ export const tsx: LanguageModule = {
   endings: ['.tsx'],
   grammar: tsxWasm,
   comment: 'slash',
-  minified: isMinifiedScript,
   parse: parseRepaired,
   extract: extractTs,
   tool: typescriptCompiler,
