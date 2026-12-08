@@ -272,6 +272,144 @@ describe("the case scaffold", () => {
     expect(script).toContain(configFileContents({ host: "claude-code", host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test", "bun run lint"] }));
   });
 
+  describe("in a workspace", () => {
+    let workspace: string;
+    let workspaceSkill: string;
+    const REPOS = { "api": { base_branch: "main" }, "libs/ui": { base_branch: "trunk" }, "r[1]": { base_branch: "main" }, "-dash": { base_branch: "main" }, "fixtures": { git: false as const } };
+
+    function gitRepo(dir: string, branch: string, file: string): void {
+      mkdirSync(dir, { recursive: true });
+      run("git", ["init", "-q", "-b", branch], dir);
+      write(path.join(dir, file), `${file} on ${branch}\n`);
+      run("git", ["add", "-A"], dir);
+      run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], dir);
+    }
+
+    function record(repos: Record<string, unknown>): void {
+      const opened = openProjectStore(workspace, { create: true });
+      if (!opened.ok) throw new Error(opened.error.message);
+      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
+      writeSetting(opened.store, HUMAN, "repos", repos);
+      opened.store.close();
+    }
+
+    beforeEach(() => {
+      workspace = path.join(root, "workspace");
+      mkdirSync(workspace);
+      gitRepo(path.join(workspace, "api"), "main", "server.ts");
+      gitRepo(path.join(workspace, "libs", "ui"), "trunk", "button.ts");
+      write(path.join(workspace, "api", "uncommitted.txt"), "not on main\n");
+      write(path.join(workspace, "fixtures", "data.json"), "{}\n");
+      write(path.join(workspace, "node_modules", "dep", "index.js"), "\n");
+      write(path.join(workspace, "README.md"), "the workspace\n");
+      write(path.join(workspace, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: serverEntry([fakeTmb, "--flag"]), other: { command: "other-server", env: { TOKEN: "secret" }, headers: { Authorization: "secret" } } } }));
+      gitRepo(path.join(workspace, "r[1]"), "main", "glob.ts");
+      write(path.join(workspace, "r[1]", "uncommitted.txt"), "not on main\n");
+      gitRepo(path.join(workspace, "-dash"), "main", "dash.ts");
+      write(path.join(workspace, "-dash", "uncommitted.txt"), "not on main\n");
+      write(path.join(workspace, ".env"), "TOKEN=secret\n");
+      write(path.join(workspace, ".env.local"), "TOKEN=secret\n");
+      write(path.join(workspace, "fixtures-root", ".env.test"), "TOKEN=secret\n");
+      write(path.join(workspace, "fixtures-root", "kept.txt"), "kept\n");
+      write(path.join(workspace, ".claude", "settings.local.json"), "{}\n");
+      write(path.join(workspace, ".claude", "hooks", "h.sh"), "echo hook\n");
+      write(path.join(workspace, ".claude", "worktrees", "x", "file"), "\n");
+      write(path.join(workspace, "nested", ".tmb", "record"), "\n");
+      workspaceSkill = path.join(workspace, ".claude", "skills", "demo");
+      write(path.join(workspaceSkill, "SKILL.md"), "---\nname: demo\ndescription: A demo skill.\n---\n\nBody\n");
+      write(path.join(workspaceSkill, "evals", "case-a", "prompt.md"), "---\nallowed_tools: [Read]\n---\n\nRead.\n");
+      write(path.join(workspace, ".claude", "skills", "sibling", "SKILL.md"), "---\nname: sibling\ndescription: Another skill.\n---\n\nBody\n");
+      record(REPOS);
+    });
+
+    test("copies the root's own files and each managed repo's base-branch tree as a git repo, with the workspace's repos in the config", async () => {
+      const { runId } = await evaluator.start({ projectDir: workspace, skillDir: workspaceSkill });
+      await settled(runId);
+      const { dir, calls } = runScaffold(runId, "case-a");
+
+      expect(readFileSync(path.join(dir, "api", "server.ts"), "utf8")).toBe("server.ts on main\n");
+      expect(readFileSync(path.join(dir, "libs", "ui", "button.ts"), "utf8")).toBe("button.ts on trunk\n");
+      expect(existsSync(path.join(dir, "api", "uncommitted.txt"))).toBe(false);
+      expect(run("git", ["rev-parse", "--abbrev-ref", "HEAD"], path.join(dir, "api")).trim()).toBe("main");
+      expect(run("git", ["rev-parse", "--abbrev-ref", "HEAD"], path.join(dir, "libs", "ui")).trim()).toBe("trunk");
+      for (const repo of ["api", path.join("libs", "ui")]) {
+        expect(statSync(path.join(dir, repo, ".git")).isDirectory()).toBe(true);
+        expect(run("git", ["status", "--porcelain"], path.join(dir, repo))).toBe("");
+      }
+
+      expect(readdirSync(path.join(dir, ".claude", "skills")).sort()).toEqual(["demo", "sibling"]);
+      expect(readFileSync(path.join(dir, "README.md"), "utf8")).toBe("the workspace\n");
+      expect(existsSync(path.join(dir, ".mcp.json"))).toBe(true);
+      expect(existsSync(path.join(dir, "fixtures"))).toBe(false);
+      expect(existsSync(path.join(dir, "node_modules"))).toBe(false);
+      // The root's record is not copied: only the config the scaffold writes after init.
+      expect(readdirSync(path.join(dir, ".tmb"))).toEqual(["config.toml"]);
+      expect(existsSync(path.join(dir, "nested", ".tmb"))).toBe(false);
+
+      expect(calls).toEqual(["--flag init --host claude-code"]);
+      const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
+      expect(config.repos).toEqual(REPOS);
+      expect(config.branching_strategy).toBe("feature-branch");
+      expect(config.host).toBe("claude-code");
+      expect(config.base_branch).toBeUndefined();
+    });
+
+    test("leaves out env files, local Claude settings, hooks and worktrees, and the .mcp.json servers' env and headers", async () => {
+      const { runId } = await evaluator.start({ projectDir: workspace, skillDir: workspaceSkill });
+      await settled(runId);
+      const { dir } = runScaffold(runId, "case-a");
+
+      for (const excluded of [".env", ".env.local", path.join("fixtures-root", ".env.test"), path.join(".claude", "settings.local.json"), path.join(".claude", "hooks"), path.join(".claude", "worktrees")]) {
+        expect(existsSync(path.join(dir, excluded))).toBe(false);
+      }
+      expect(readFileSync(path.join(dir, "fixtures-root", "kept.txt"), "utf8")).toBe("kept\n");
+      const mcpJson = readFileSync(path.join(dir, ".mcp.json"), "utf8");
+      expect(mcpJson).not.toContain("secret");
+      const servers = (JSON.parse(mcpJson) as { mcpServers: Record<string, Record<string, unknown>> }).mcpServers;
+      expect(Object.keys(servers).sort()).toEqual(["other", "tmb"]);
+      expect(servers.tmb).toEqual(serverEntry([fakeTmb, "--flag"]) as Record<string, unknown>);
+      expect(servers.other).toEqual({ command: "other-server" });
+    });
+
+    test("copies a repo whose name holds glob characters or starts with - as its base-branch tree alone", async () => {
+      const { runId } = await evaluator.start({ projectDir: workspace, skillDir: workspaceSkill });
+      await settled(runId);
+      const { dir } = runScaffold(runId, "case-a");
+
+      expect(readdirSync(path.join(dir, "r[1]")).sort()).toEqual([".git", "glob.ts"]);
+      expect(readdirSync(path.join(dir, "-dash")).sort()).toEqual([".git", "dash.ts"]);
+      expect(run("git", ["status", "--porcelain"], path.join(dir, "r[1]"))).toBe("");
+      expect(run("git", ["status", "--porcelain"], path.join(dir, "-dash"))).toBe("");
+    });
+
+    test("stops with a non-zero exit when a repo's base branch is missing", async () => {
+      gitRepo(path.join(workspace, "stale"), "main", "stale.ts");
+      record({ api: { base_branch: "main" }, stale: { base_branch: "gone" } });
+      const { runId } = await evaluator.start({ projectDir: workspace, skillDir: workspaceSkill });
+      await settled(runId);
+      const caseDir = path.join(plugin(runId, "with-skill"), "evals", "case-a");
+      const dir = mkdtempSync(path.join(root, "scaffold-"));
+      const result = spawnSync("bash", [path.join(caseDir, "tmb-scaffold.sh")], { cwd: dir, encoding: "utf8", timeout: 20_000 });
+      expect(result.status).not.toBe(0);
+      expect(existsSync(path.join(dir, "stale", ".git"))).toBe(false);
+    });
+
+    test("refuses a managed repo with no base branch, naming it", () => {
+      // A write refuses such a policy; a record from before config files holds it in its rows alone.
+      const opened = openProjectStore(workspace, { create: false });
+      if (!opened.ok) throw new Error(opened.error.message);
+      opened.store.recordSettingChange(HUMAN, { key: "repos", oldValue: JSON.stringify(REPOS), newValue: JSON.stringify({ ...REPOS, "libs/ui": {} }), how: null });
+      opened.store.close();
+      rmSync(path.join(workspace, ".tmb", "config.toml"));
+      expect(() => evaluator.start({ projectDir: workspace, skillDir: workspaceSkill })).toThrow(/the workspace repo libs\/ui has no base branch set; ask the planner to set it with settings_set/);
+    });
+
+    test("does not refuse for the root's own missing base branch", async () => {
+      const { runId } = await evaluator.start({ projectDir: workspace, skillDir: workspaceSkill });
+      expect((await settled(runId)).state).toBe("done");
+    });
+  });
+
   test("a case with no scaffold of its own gets tmb's alone", async () => {
     const { runId } = await evaluator.start({ projectDir: project, skillDir });
     await settled(runId);

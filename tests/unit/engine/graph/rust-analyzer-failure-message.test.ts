@@ -1,5 +1,6 @@
 // The failure line runRustAnalyzer writes when rust-analyzer fails (trustmybot/tmb#712): a panic's
-// header and message, not a backtrace frame; otherwise stderr's last line, or the exit status.
+// header and message, not a backtrace frame; else the last `Error:` line and its `Caused by:` chain;
+// otherwise stderr's last line, or the exit status; and, with no Rust toolchain, a hint to install it.
 // rust-analyzer is a fake: a shell script that prints to stderr and exits as told.
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -58,8 +59,24 @@ function fake(scip: { stderr: string; exit: number }, diagnostics: { stderr: str
   return program;
 }
 
-const run = (program: string) =>
-  runRustAnalyzer({ files: new Map([["src/lib.rs", "pub fn f() {}\n"]]), configs: new Map(), read: (file) => (file === "Cargo.toml" ? CARGO_TOML : undefined) }, program);
+/** What rustToolchain says on a machine with Rust. */
+const RUST_PRESENT = ["toolchain: rustc 1.100.0 (abcdef012 2026-10-01)", "sysroot: /home/u/.rustup/toolchains/1.100.0", "standard library sources: held"];
+
+const run = (program: string, toolchain: () => string[] = () => RUST_PRESENT) =>
+  runRustAnalyzer({ files: new Map([["src/lib.rs", "pub fn f() {}\n"]]), configs: new Map(), read: (file) => (file === "Cargo.toml" ? CARGO_TOML : undefined) }, program, toolchain);
+
+/** The reporter's stderr on #712: no cargo on PATH, so `cargo metadata` cannot run. */
+const NO_CARGO = [
+  "loading workspace",
+  "Error: Failed to load the project at /w/sql/parser/Cargo.toml",
+  "",
+  "Caused by:",
+  "    0: Failed to read Cargo metadata from Cargo.toml file /w/sql/parser/Cargo.toml, None",
+  '    1: Failed to run `cd "/w/sql/parser" && "cargo" "metadata" "--format-version" "1"`',
+  "    2: No such file or directory (os error 2)",
+].join("\n");
+
+const HINT = "; cargo and rustc were not found, so rust-analyzer cannot load the crate: install Rust (https://rustup.rs) and index again";
 
 describe("runRustAnalyzer's failure line", () => {
   test("a scip panic gives the panicked-at line and its message, and no backtrace frame", () => {
@@ -113,5 +130,65 @@ describe("runRustAnalyzer's failure line", () => {
   test("the diagnostics failure line with no panic gives stderr's last line", () => {
     const out = run(fake({ stderr: "", exit: 0 }, { stderr: "first\nlast", exit: 1 }));
     expect(out.failed).toEqual([".: `rust-analyzer diagnostics` failed (last)"]);
+  });
+
+  test("an Error: line gives it and its Caused by chain, not only the chain's last line", () => {
+    const [line] = run(fake({ stderr: NO_CARGO, exit: 1 })).failed;
+    expect(line).toStartWith(".: `rust-analyzer scip` failed (Error: Failed to load the project at /w/sql/parser/Cargo.toml Caused by: 0: Failed to read Cargo metadata");
+    expect(line).toEndWith("2: No such file or directory (os error 2))");
+  });
+
+  test("the last Error: line is the one kept", () => {
+    const stderr = ["Error: first", "Error: second", "Caused by:", "boom"].join("\n");
+    expect(run(fake({ stderr, exit: 1 })).failed).toEqual([".: `rust-analyzer scip` failed (Error: second Caused by: boom)"]);
+  });
+
+  test("a long Error: chain is capped", () => {
+    const stderr = ["Error: x", "Caused by:", "y".repeat(2000)].join("\n");
+    const [line] = run(fake({ stderr, exit: 1 })).failed;
+    expect(line!.length).toBeLessThan(600);
+    expect(line).toEndWith("…)");
+  });
+
+  test("a panic wins over an Error: line", () => {
+    const stderr = ["Error: Failed to load the project", "Caused by:", "    0: nope", PANIC].join("\n");
+    expect(run(fake({ stderr, exit: 101 })).failed).toEqual([".: `rust-analyzer scip` failed (thread 'main' panicked at crates/hir-ty/src/infer.rs:120:9: assertion failed: ty.is_known())"]);
+  });
+
+  test("with no Rust toolchain the failure line ends with the install hint", () => {
+    let probes = 0;
+    const out = run(fake({ stderr: NO_CARGO, exit: 1 }), () => {
+      probes++;
+      return ["toolchain: none"];
+    });
+    expect(out.failed).toHaveLength(1);
+    expect(out.failed[0]).toContain("Error: Failed to load the project");
+    expect(out.failed[0]).toEndWith(`No such file or directory (os error 2)${HINT})`);
+    expect(probes).toBe(1);
+  });
+
+  test("the diagnostics failure line gets the hint too", () => {
+    const out = run(fake({ stderr: "", exit: 0 }, { stderr: "first\nlast", exit: 1 }), () => ["toolchain: none"]);
+    expect(out.failed).toEqual([`.: \`rust-analyzer diagnostics\` failed (last${HINT})`]);
+  });
+
+  test("with a Rust toolchain there is no hint", () => {
+    const out = run(fake({ stderr: NO_CARGO, exit: 1 }));
+    expect(out.failed).toHaveLength(1);
+    expect(out.failed[0]).not.toContain("rustup.rs");
+    expect(out.failed[0]).toEndWith("No such file or directory (os error 2))");
+  });
+
+  test("a run that does not fail never asks for the toolchain", () => {
+    const program = path.join(dir, "rust-analyzer");
+    writeFileSync(program, ['#!/bin/sh', 'if [ "$1" = "scip" ]; then : > "$4"; exit 0; fi', "echo 'diagnostic scan complete'", "exit 0", ""].join("\n"));
+    chmodSync(program, 0o755);
+    let probes = 0;
+    const out = run(program, () => {
+      probes++;
+      return ["toolchain: none"];
+    });
+    expect(out.failed).toEqual([]);
+    expect(probes).toBe(0);
   });
 });

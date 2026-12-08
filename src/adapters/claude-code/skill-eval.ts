@@ -2,7 +2,8 @@
 // one name that both declare tmb's server, one with the skill and one without, so the baseline is
 // tmb without the skill rather than no tmb at all (trustmybot/tmb#614). Each case runs in a fresh,
 // initialized tmb copy of the project's base-branch tree, with the project's base branch, review
-// mode and checks written into the copy's config file. A run is detached and
+// mode and checks written into the copy's config file; in a workspace, a copy of the whole workspace:
+// the root's own files and each managed repo's base-branch tree (trustmybot/tmb#713). A run is detached and
 // writes its results into its own folder in tmb's state; `read` looks at that folder.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -17,17 +18,37 @@ import {
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
+  type RepoPolicies,
   type SkillEvalCase,
   type SkillEvalStart,
   type SkillEvalState,
   type SkillEvaluator,
   UNATTENDED_VARIABLE,
+  workingRepos,
 } from "../../engine/index.ts";
 import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import type { McpJsonFile } from "./mcp-json.ts";
 
 /** The project settings a case's scaffold writes into its copy's config file. */
 type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrategy; checks: readonly string[] };
+
+/** A workspace's settings a case's scaffold copies: no base branch of its own, its repos as recorded instead. */
+type WorkspaceScaffoldSettings = { branchingStrategy: BranchingStrategy; checks: readonly string[] | null; repos: RepoPolicies };
+
+/**
+ * Names under a workspace root its scaffold never copies, wherever they are: git's own, installed
+ * dependencies, tmb's records, and env files that hold secrets.
+ */
+const NEVER_COPIED = [".git", "node_modules", PROJECT_DIR_NAME, ".env", ".env.*"] as const;
+
+/** Paths in a .claude folder, at any depth, the scaffold never copies: the user's local settings, hooks and worktrees. */
+const NEVER_COPIED_CLAUDE = ["settings.local.json", "hooks", "worktrees"] as const;
+
+/** The root's MCP config file, which the scaffold copies without its servers' env and headers values. */
+const MCP_JSON = ".mcp.json";
+
+/** The line that ends the sanitized .mcp.json's text in the workspace scaffold script. */
+const MCP_JSON_END = "TMB_MCP_JSON_END";
 
 /** What a run's folder records of it, for `read`. */
 type RunRecord = { startedAt: string; skill: string; arms: string[] };
@@ -63,13 +84,22 @@ function tmbServer(projectDir: string, toolServer: McpJsonFile): { entry: { comm
   return { entry: { command, args: [...args] }, tmbCommand: [command, ...args.slice(0, -serverSuffix.length)] };
 }
 
-/** The base branch, branching strategy and checks, read from the project's record. */
-function scaffoldSettings(projectDir: string): ScaffoldSettings {
+/** The base branch, branching strategy and checks, read from the project's record; a workspace's repos instead of its base branch. */
+function scaffoldSettings(projectDir: string): ScaffoldSettings | WorkspaceScaffoldSettings {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) refuse(`the project's tmb record cannot be opened (${opened.error.message}); run \`tmb init\` in the project, then evaluate again`);
   try {
     const settings = readSettings(opened.store);
     const branchingStrategy = settings.branching_strategy;
+    if (settings.repos !== null) {
+      if (branchingStrategy === null) refuse("the project's branching strategy is not set; ask the planner to set it with settings_set, or set it in .tmb/config.toml, then evaluate again");
+      for (const name of workingRepos(settings.repos)) {
+        if (settings.repos[name]!.base_branch === undefined) {
+          refuse(`the workspace repo ${name} has no base branch set; ask the planner to set it with settings_set, or set it in .tmb/config.toml, then evaluate again`);
+        }
+      }
+      return { branchingStrategy, checks: settings.checks, repos: settings.repos };
+    }
     if (settings.base_branch === null || branchingStrategy === null) {
       refuse("the project's base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in .tmb/config.toml, then evaluate again");
     }
@@ -77,6 +107,100 @@ function scaffoldSettings(projectDir: string): ScaffoldSettings {
   } finally {
     opened.store.close();
   }
+}
+
+/** git's arguments for the commit a scaffold makes of a tree it extracted, so tmb init finds a repo with its base branch. */
+const SCAFFOLD_COMMIT = "-c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'";
+
+/** The line that runs the case's own scaffold, when it has one. */
+function ownScriptLine(ownScript: string): string {
+  return path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`;
+}
+
+/** A path as a `find -path` pattern that matches it alone: its glob characters escaped. */
+function literalFindPath(file: string): string {
+  return file.replace(/[*?[\]\\]/g, "\\$&");
+}
+
+/**
+ * The root's .mcp.json with every server entry's env and headers removed, so no token reaches the
+ * copy; null when it is missing or not valid JSON, so the copy goes without it.
+ */
+function mcpJsonWithoutSecrets(projectDir: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path.join(projectDir, MCP_JSON), "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const file = parsed as Record<string, unknown>;
+  const servers = file.mcpServers;
+  if (typeof servers === "object" && servers !== null && !Array.isArray(servers)) {
+    const kept: Record<string, unknown> = {};
+    for (const [name, entry] of Object.entries(servers)) {
+      if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) {
+        const { env: _env, headers: _headers, ...rest } = entry as Record<string, unknown>;
+        kept[name] = rest;
+      } else {
+        kept[name] = entry;
+      }
+    }
+    file.mcpServers = kept;
+  }
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+/**
+ * The script each case's scaffold runs in a workspace: the root's own files as they are on disk,
+ * without its repo folders, tmb's records, .git, node_modules, env files and the user's local Claude
+ * settings, and its .mcp.json without servers' env and headers; each managed repo's base-branch tree
+ * as a fresh repo in its own folder; tmb init with the workspace's settings; then the case's own scaffold.
+ */
+function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string[], settings: WorkspaceScaffoldSettings, ownScript: string | null): string {
+  const tmb = tmbCommand.map(shellQuote).join(" ");
+  const config = configFileContents({
+    host: HOST_ID,
+    host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
+    branching_strategy: settings.branchingStrategy,
+    ...(settings.checks !== null && settings.checks.length > 0 ? { checks: [...settings.checks] } : {}),
+    repos: settings.repos,
+  });
+  // find prunes what the root does not own or must not share; tar copies the rest, each entry alone, keeping modes.
+  // Repo names are matched as literal paths, never as globs.
+  const pruned = [MCP_JSON, ...Object.keys(settings.repos)].map((name) => `-path ${shellQuote(literalFindPath(`./${name}`))}`);
+  const anywhere = NEVER_COPIED.map((name) => `-name ${shellQuote(name)}`);
+  const claude = NEVER_COPIED_CLAUDE.map((name) => `-path ${shellQuote(`*/.claude/${name}`)}`);
+  const mcpJson = mcpJsonWithoutSecrets(projectDir);
+  const lines = [
+    "#!/usr/bin/env bash",
+    "# Written by tmb skill_eval: builds an initialized tmb copy of the workspace, its root's own files and each repo's base-branch tree, with the workspace's settings, then runs the case's own scaffold.",
+    "set -eu",
+    "set -o pipefail",
+    'here="$(cd "$(dirname "$0")" && pwd)"',
+    `(cd ${shellQuote(projectDir)} && find . \\( ${[...pruned, ...anywhere, ...claude].join(" -o ")} \\) -prune -o ! -path . -print0 | tar --null --no-recursion -T - -cf -) | tar -xf -`,
+  ];
+  if (mcpJson !== null) lines.push(`cat > ${shellQuote(`./${MCP_JSON}`)} <<'${MCP_JSON_END}'`, `${mcpJson}${MCP_JSON_END}`);
+  for (const name of workingRepos(settings.repos)) {
+    // The ./ prefix keeps a name starting with - from being read as an option.
+    const folder = shellQuote(`./${name}`);
+    const base = shellQuote(settings.repos[name]!.base_branch!);
+    lines.push(
+      `mkdir -p ${folder}`,
+      `git -C ${shellQuote(path.join(projectDir, ...name.split("/")))} archive --format=tar ${base} | tar -xf - -C ${folder}`,
+      `git -C ${folder} init -q -b ${base}`,
+      `git -C ${folder} add -A`,
+      `git -C ${folder} ${SCAFFOLD_COMMIT}`,
+    );
+  }
+  lines.push(
+    `${tmb} init --host ${shellQuote(HOST_ID)}`,
+    `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
+    `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
+    `${config}${CONFIG_END}`,
+  );
+  if (ownScript !== null) lines.push(ownScriptLine(ownScript));
+  return `${lines.join("\n")}\n`;
 }
 
 /** The script each case's scaffold runs: the project's base-branch tree as a fresh tmb project, then the case's own scaffold. */
@@ -100,14 +224,14 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     `git -C ${shellQuote(projectDir)} archive --format=tar ${base} | tar -xf -`,
     `git init -q -b ${base}`,
     "git add -A",
-    "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
+    `git ${SCAFFOLD_COMMIT}`,
     `${tmb} init --host ${shellQuote(HOST_ID)}`,
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
     // The branching strategy copies the one set for the project, so the copy takes it as written.
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
     `${config}${CONFIG_END}`,
   ];
-  if (ownScript !== null) lines.push(path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`);
+  if (ownScript !== null) lines.push(ownScriptLine(ownScript));
   return `${lines.join("\n")}\n`;
 }
 
@@ -279,7 +403,8 @@ export class PluginEval implements SkillEvaluator {
     const now = new Date();
     const runDir = path.join(projectDir, SKILL_EVAL.runsDir, newRunId(now));
     mkdirSync(runDir, { recursive: true });
-    const scaffold = (own: string | null) => scaffoldScript(projectDir, server.tmbCommand, settings, own);
+    const scaffold = (own: string | null) =>
+      "repos" in settings ? workspaceScaffoldScript(projectDir, server.tmbCommand, settings, own) : scaffoldScript(projectDir, server.tmbCommand, settings, own);
     const arms = [
       { arm: SKILL_EVAL.withSkill, withSkill: true },
       { arm: SKILL_EVAL.withoutSkill, withSkill: false },
