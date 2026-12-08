@@ -1,5 +1,6 @@
 // Installing, removing and checking tmb's pre-push hook: in the project, or in each workspace repo.
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
 import { openProjectStore, projectDbPath, readSettings, type RepoPolicies } from "../workspace/index.ts";
@@ -33,6 +34,8 @@ export function installPushGate(dir: string, tmbCommand: readonly string[], proj
   const script = `#!/bin/sh\n${HOOK_MARK} tmb init wrote this file and tmb remove deletes it.\nexec ${command} "$@"\n`;
   const before = existsSync(file) ? readFileSync(file, "utf8") : null;
   if (before === script) return [`git's pre-push hook ${file} already runs the push gate.`];
+  // git needs no hooks folder: an empty template, some clone tools or a deleted folder leave none (trustmybot/tmb#710).
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, script, { mode: 0o755 });
   return [`Wrote git's pre-push hook ${file}: every push from this project asks tmb first.`];
 }
@@ -53,11 +56,37 @@ export function removePushGate(dir: string, projectDir: string = dir): string[] 
   return [`Removed git's pre-push hook ${file}.`];
 }
 
+/**
+ * The line for a folder whose pre-push hook could not be written, and how a caller tells it from
+ * the other lines: a refresh must not count it as done (trustmybot/tmb#710). An older tmb hook may
+ * stay in place when overwriting it failed, so the line does not claim the gate is off.
+ */
+const NOT_WRITTEN_HEAD = "git's pre-push hook could not be written in ";
+const NOT_WRITTEN_TAIL = "), so the push gate there is off or still runs an older hook.";
+export const PUSH_GATE_NOT_WRITTEN = {
+  line: (dir: string, reason: string): string => `${NOT_WRITTEN_HEAD}${dir} (${reason}${NOT_WRITTEN_TAIL}`,
+  /** The folder and reason of such a line, or null for any other line. */
+  parse: (line: string): { dir: string; reason: string } | null => {
+    if (!line.startsWith(NOT_WRITTEN_HEAD) || !line.endsWith(NOT_WRITTEN_TAIL)) return null;
+    const middle = line.slice(NOT_WRITTEN_HEAD.length, -NOT_WRITTEN_TAIL.length);
+    const open = middle.indexOf(" (");
+    return open < 0 ? null : { dir: middle.slice(0, open), reason: middle.slice(open + 2) };
+  },
+} as const;
+
 /** Writes the pre-push hook into the project, or into each workspace repo that is not exempt. */
 export function installPushGates(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
   const dirs = gatedDirs(projectDir, repos, false);
   if (repos !== null && dirs.length === 0) return ["This workspace has no repo tmb works in, so no pre-push hook was written."];
-  return dirs.flatMap((dir) => installPushGate(dir, tmbCommand, projectDir));
+  return dirs.flatMap((dir) => {
+    // One repo's failure turns its gate off and leaves the other repos, and init, going (trustmybot/tmb#710).
+    try {
+      return installPushGate(dir, tmbCommand, projectDir);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return [PUSH_GATE_NOT_WRITTEN.line(dir, reason)];
+    }
+  });
 }
 
 /**
