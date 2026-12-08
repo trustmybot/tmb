@@ -38,6 +38,21 @@ function raw<T>(repo: string | null, use: (db: Database) => T): T {
   }
 }
 
+/**
+ * Removes the graph file's -wal and -shm files once every connection to it is closed, as SQLite does
+ * itself at the last close unless persistent WAL is on (macOS's system SQLite keeps them, others do not).
+ * A WAL database whose last connection closed cleanly is whole without them.
+ */
+function dropWalFiles(repo: string | null = null): void {
+  // A closed connection whose statements are not yet finalized stays open until collected.
+  Bun.gc(true);
+  const file = graphDbPath(dir, repo);
+  for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  expect(existsSync(`${file}-wal`) || existsSync(`${file}-shm`)).toBe(false);
+}
+
+const journalOf = (repo: string | null = null) => raw(repo, (db) => (db.query("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode);
+
 const versionOf = (repo: string | null = null) => raw(repo, (db) => (db.query("PRAGMA user_version").get() as { user_version: number }).user_version);
 
 describe("openGraphDbReadOnly", () => {
@@ -55,6 +70,25 @@ describe("openGraphDbReadOnly", () => {
     }
   });
 
+  test("reads a current WAL-mode graph whose -wal and -shm files are absent, refuses to write, and leaves it in WAL mode", () => {
+    currentGraph();
+    currentGraph("api");
+    for (const repo of [null, "api"]) {
+      expect(journalOf(repo)).toBe("wal");
+      dropWalFiles(repo);
+      const db = openGraphDbReadOnly(dir, repo);
+      try {
+        expect(db.query("SELECT name FROM areas WHERE builtin = 1").get()).toEqual({ name: "tests" });
+        expect(() => db.run("DELETE FROM areas")).toThrow(/readonly/);
+        expect(() => db.run("PRAGMA user_version = 1")).toThrow(/readonly/);
+      } finally {
+        db.close();
+      }
+      expect(journalOf(repo)).toBe("wal");
+      expect(raw(repo, (check) => check.query("SELECT count(*) AS n FROM areas WHERE builtin = 1").get())).toEqual({ n: 1 });
+    }
+  });
+
   test("refuses a missing file and never makes it, nor its folder", () => {
     expect(() => openGraphDbReadOnly(dir)).toThrow(`no code graph at ${graphDbPath(dir)}`);
     expect(() => openGraphDbReadOnly(dir, "api")).toThrow(`no code graph at ${graphDbPath(dir, "api")}`);
@@ -66,6 +100,17 @@ describe("openGraphDbReadOnly", () => {
     raw(null, (db) => db.run(`PRAGMA user_version = ${current - 1}`));
     expect(() => openGraphDbReadOnly(dir)).toThrow(`has schema ${current - 1}, not ${current}`);
     expect(versionOf()).toBe(current - 1);
+  });
+
+  test("refuses a graph of an older or newer schema whose -wal and -shm files are absent, and leaves its version and journal mode", () => {
+    const current = currentGraph();
+    for (const version of [current - 1, current + 1]) {
+      raw(null, (db) => db.run(`PRAGMA user_version = ${version}`));
+      dropWalFiles();
+      expect(() => openGraphDbReadOnly(dir)).toThrow(`has schema ${version}, not ${current}`);
+      expect(versionOf()).toBe(version);
+      expect(journalOf()).toBe("wal");
+    }
   });
 
   test("refuses a graph of a newer schema", () => {
@@ -93,6 +138,8 @@ describe("openGraphDbReadOnly", () => {
 
   test("gives up on a graph another writer holds locked within the short wait, well under the busy timeout", () => {
     currentGraph();
+    // As on a system whose SQLite deletes them at the last close: absent before the writer opens.
+    dropWalFiles();
     const writer = new Database(graphDbPath(dir));
     try {
       // In WAL mode only an exclusive locking mode keeps readers out, as a writer mid-upgrade can.

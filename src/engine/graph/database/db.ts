@@ -588,12 +588,17 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
  * never changes its journal mode and never upgrades its schema, and waits at most
  * READ_ONLY_BUSY_TIMEOUT_MS on a lock. Refuses a missing file, one that is not a readable database,
  * and one of another schema version, older or newer, which the next ordinary open upgrades or refuses.
+ *
+ * The connection is read-write without create, made query-only, not a SQLite read-only one: a read-only
+ * connection cannot open a WAL database whose -wal and -shm files are absent, as SQLite leaves it after
+ * the last connection closes unless persistent WAL is on, and these may be created beside the file.
  */
 export function openGraphDbReadOnly(projectDir: string, repo: string | null = null): Database {
   const file = graphDbPath(projectDir, repo);
   if (!existsSync(file)) throw new Error(`no code graph at ${file}`);
-  const db = new Database(file, { readonly: true, strict: true });
+  const db = new Database(file, { readwrite: true, create: false, strict: true });
   try {
+    db.run("PRAGMA query_only = ON");
     db.run(`PRAGMA busy_timeout = ${READ_ONLY_BUSY_TIMEOUT_MS}`);
     const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
     if (version !== GRAPH_SCHEMA_VERSION) {

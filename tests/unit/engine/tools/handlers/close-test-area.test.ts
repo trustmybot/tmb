@@ -130,10 +130,14 @@ describe("with no graph, or one that cannot be read, the built-in rule as before
   });
 });
 
-/** The graph's schema version and each layer's extractor, read outside the graph's openers. */
+/**
+ * The graph's schema version and each layer's extractor, read outside the graph's openers. Opened
+ * read-write without creating and kept query-only: a read-only open fails on a WAL file without its -wal and -shm.
+ */
 function graphState(file: string): { version: number; extractors: number[] } {
-  const db = new Database(file, { readonly: true });
+  const db = new Database(file, { readwrite: true, create: false });
   try {
+    db.run("PRAGMA query_only = ON");
     const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
     const extractors = (db.query("SELECT extractor FROM layers ORDER BY layer").all() as { extractor: number }[]).map((row) => row.extractor);
     return { version, extractors };
@@ -142,7 +146,28 @@ function graphState(file: string): { version: number; extractors: number[] } {
   }
 }
 
+/**
+ * Removes the graph file's -wal and -shm files once every connection to it is closed, as SQLite does
+ * itself at the last close unless persistent WAL is on (macOS's system SQLite keeps them, others do not).
+ */
+function dropWalFiles(file: string): void {
+  // A closed connection whose statements are not yet finalized stays open until collected.
+  Bun.gc(true);
+  for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  expect(existsSync(`${file}-wal`) || existsSync(`${file}-shm`)).toBe(false);
+}
+
 const AREA_PATHS = ["src/app/use.ts", "tests/unit/keep.test.ts", "checks/cases.ts"];
+
+describe("a current WAL-mode graph whose -wal and -shm files are absent", () => {
+  test("testFilesAtClose follows the tests area's include and exclude patterns", async () => {
+    await seedWithTestsArea(["checks/**"], ["tests/unit/keep.test.ts"]);
+    const file = graphDbPath(project);
+    dropWalFiles(file);
+    expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)]).toEqual(["checks/cases.ts"]);
+    dropWalFiles(file);
+  });
+});
 
 describe("a graph the close cannot read without waiting or writing answers by the built-in rule", () => {
   test("a graph of an older schema is left unchanged, not upgraded, and the built-in rule answers", async () => {
@@ -152,6 +177,7 @@ describe("a graph the close cannot read without waiting or writing answers by th
     writer.run(`PRAGMA user_version = ${graphState(file).version - 1}`);
     writer.close();
     const before = graphState(file);
+    dropWalFiles(file);
     expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)]).toEqual(["tests/unit/keep.test.ts"]);
     expect(graphState(file)).toEqual(before);
   });
@@ -162,6 +188,8 @@ describe("a graph the close cannot read without waiting or writing answers by th
     db.run("UPDATE areas SET include = ?, exclude = ? WHERE builtin = 1", [JSON.stringify(["checks/**"]), JSON.stringify(["tests/unit/keep.test.ts"])]);
     db.close();
     expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)].sort()).toEqual(["checks/cases.ts"]);
+    // As on a system whose SQLite deletes them at the last close: absent before the lock is taken.
+    dropWalFiles(graphDbPath(project));
     const writer = new Database(graphDbPath(project));
     try {
       writer.run("PRAGMA locking_mode = EXCLUSIVE");
