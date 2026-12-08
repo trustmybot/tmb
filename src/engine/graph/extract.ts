@@ -52,12 +52,19 @@ const LEFT_OUT: readonly { rule: string; kind: LeftOutKind; re: RegExp }[] = [
   { rule: 'dist/', kind: 'vendored', re: /(^|\/)dist\// },
   { rule: NODE_MODULES_RULE, kind: 'vendored', re: /(^|\/)node_modules\// },
   { rule: 'vendor/', kind: 'vendored', re: /(^|\/)vendor\// },
+  // Wider than Linguist on purpose: Linguist gives a `.map` file no language and leaves it alone.
   { rule: 'source maps', kind: 'generated', re: /\.map$/ },
-  { rule: 'minified (.min.js)', kind: 'vendored', re: /\.min\.js$/ },
+  // Linguist's vendor.yml form: `x.min.js`, `x-min.js` and the same for `.css`.
+  { rule: 'minified', kind: 'vendored', re: /(\.|-)min\.(js|css)$/ },
   { rule: 'lockfiles', kind: 'generated', re: /(^|\/)package-lock\.json$/ },
+  // Wider than Linguist on purpose: Linguist does not call yarn.lock or Gemfile.lock generated and
+  // names yarn.lock as YAML, so following it would have a settings module read a lockfile.
   { rule: 'lockfiles', kind: 'generated', re: /\.lock(b)?$/ },
-  // Linguist's generated list names pnpm's lockfile (`pnpm_lock?`, lib/linguist/generated.rb, v9.7.0).
+  // The lockfiles Linguist's generated list names (lib/linguist/generated.rb, v9.7.0) that `.lock` misses.
   { rule: 'lockfiles', kind: 'generated', re: /(^|\/)pnpm-lock\.yaml$/ },
+  { rule: 'lockfiles', kind: 'generated', re: /(^|\/)npm-shrinkwrap\.json$/ },
+  { rule: 'lockfiles', kind: 'generated', re: /(^|\/)apm\.lock\.yaml$/ },
+  { rule: 'lockfiles', kind: 'generated', re: /(^|\/)\.terraform\.lock\.hcl$/ },
 ];
 /** The rule name of a path a `.gitattributes` file marks with the attribute. */
 const ATTRIBUTE_RULE: Readonly<Record<LeftOutKind, string>> = { vendored: 'linguist-vendored', generated: 'linguist-generated' };
