@@ -364,10 +364,19 @@ const PANIC_END = /^\s*(stack backtrace:|\d+:\s|note: run with `RUST_BACKTRACE=)
 /** The longest a failure's reason may be: a panic message can run to many lines. */
 const MAX_REASON_CHARS = 500;
 
+/** A failure's reason cut to MAX_REASON_CHARS. */
+function capped(reason: string): string {
+  return reason.length > MAX_REASON_CHARS ? `${reason.slice(0, MAX_REASON_CHARS - 1)}…` : reason;
+}
+
+/** Said after a failure's reason when no Rust toolchain is found: rust-analyzer loads a crate through `cargo metadata`. */
+const NO_TOOLCHAIN_HINT = "; cargo and rustc were not found, so rust-analyzer cannot load the crate: install Rust (https://rustup.rs) and index again";
+
 /**
  * Why a run of rust-analyzer failed, from its stderr (trustmybot/tmb#712): a panic's header and
- * message, as its last lines are a backtrace's frames; else stderr's last non-empty line; with no
- * stderr, the exit status or the signal.
+ * message, as its last lines are a backtrace's frames; else the last `Error:` line and its
+ * `Caused by:` chain (anyhow's format), whose last line alone hides the cause; else stderr's last
+ * non-empty line; with no stderr, the exit status or the signal.
  */
 function failureReason(run: { stderr: string; status: number | null; signal: NodeJS.Signals | null }): string {
   const lines = run.stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "");
@@ -378,18 +387,26 @@ function failureReason(run: { stderr: string; status: number | null; signal: Nod
       if (PANIC_END.test(line)) break;
       message.push(line);
     }
-    const reason = [lines[header]!, ...message].join(" ");
-    return reason.length > MAX_REASON_CHARS ? `${reason.slice(0, MAX_REASON_CHARS - 1)}…` : reason;
+    return capped([lines[header]!, ...message].join(" "));
   }
+  const error = lines.findLastIndex((line) => line.startsWith("Error:"));
+  if (error !== -1) return capped(lines.slice(error).join(" "));
   if (lines.length > 0) return lines.at(-1)!;
   return run.signal !== null ? `no output, signal ${run.signal}` : `no output, exit status ${run.status}`;
 }
 
 /**
  * Runs rust-analyzer on the repo's files at the commit, written to a scratch folder with Cargo's
- * manifests: `scip` and `diagnostics` in each workspace's folder.
+ * manifests: `scip` and `diagnostics` in each workspace's folder. When a run fails, `toolchain`
+ * (rustToolchain, asked at most once) tells whether to add that no Rust toolchain was found.
  */
-export function runRustAnalyzer(input: Pick<ToolInput, "files" | "configs" | "read">, program: string = RUST_ANALYZER): RustAnalyzerOutput {
+export function runRustAnalyzer(
+  input: Pick<ToolInput, "files" | "configs" | "read">,
+  program: string = RUST_ANALYZER,
+  toolchain: () => string[] = rustToolchain,
+): RustAnalyzerOutput {
+  let hint: string | undefined;
+  const hintOnFailure = () => (hint ??= toolchain().includes("toolchain: none") ? NO_TOOLCHAIN_HINT : "");
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-rust-analyzer-")));
   try {
     const repo = path.join(scratch, "repo");
@@ -405,7 +422,7 @@ export function runRustAnalyzer(input: Pick<ToolInput, "files" | "configs" | "re
       const index = path.join(scratch, `index-${i}.scip`);
       const scip = spawnSync(program, ["scip", ".", "--output", index, "--config-path", settings], { cwd, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env });
       if (scip.error !== undefined || scip.status !== 0) {
-        out.failed.push(`${root}: \`rust-analyzer scip\` failed (${scip.error?.message ?? failureReason(scip)})`);
+        out.failed.push(`${root}: \`rust-analyzer scip\` failed (${scip.error?.message ?? failureReason(scip)}${hintOnFailure()})`);
         return;
       }
       out.workspaces.push({ root, documents: readScip(new Uint8Array(readFileSync(index))) });
@@ -414,7 +431,7 @@ export function runRustAnalyzer(input: Pick<ToolInput, "files" | "configs" | "re
       if (diagnostics.error !== undefined || !diagnostics.stdout.includes("diagnostic scan complete")) {
         // Without its errors, no answer in this workspace stands.
         out.workspaces.pop();
-        out.failed.push(`${root}: \`rust-analyzer diagnostics\` failed (${diagnostics.error?.message ?? failureReason(diagnostics)})`);
+        out.failed.push(`${root}: \`rust-analyzer diagnostics\` failed (${diagnostics.error?.message ?? failureReason(diagnostics)}${hintOnFailure()})`);
         return;
       }
       out.errors.push(...readErrors(diagnostics.stdout, repo, input.files));
