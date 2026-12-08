@@ -90,6 +90,26 @@ test("Linguist's vendor rules: dist/ and vendor/ are left out, build/ is not", (
   expect(leftOutRule("build/script.ts")).toBeNull();
 });
 
+test("Linguist's lockfiles and minified names are left out at any depth; the wider .lock and .map rules stay", () => {
+  for (const dir of ["", "web/", "infra/env/"]) {
+    expect(leftOutRule(`${dir}npm-shrinkwrap.json`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}apm.lock.yaml`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}.terraform.lock.hcl`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}lib/a-min.js`)).toBe("minified");
+    expect(leftOutRule(`${dir}lib/a.min.css`)).toBe("minified");
+    expect(leftOutRule(`${dir}lib/a.min.js`)).toBe("minified");
+    expect(leftOutRule(`${dir}yarn.lock`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}Gemfile.lock`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}bun.lockb`)).toBe("lockfiles");
+    expect(leftOutRule(`${dir}app.js.map`)).toBe("source maps");
+  }
+  // Only the whole name: a file that merely ends like one is read.
+  expect(leftOutRule("my-npm-shrinkwrap.json")).toBeNull();
+  expect(leftOutRule("lib/admin.js")).toBeNull();
+  expect(leftOutRule("src/admin.ts")).toBeNull();
+  expect(leftOutRule("build/x.ts")).toBeNull();
+});
+
 test("the index names the languages it does not read and the files it left out, with counts", async () => {
   const stats = await indexProject(project, store, { rebuild: false });
   expect(stats.notRead).toEqual({

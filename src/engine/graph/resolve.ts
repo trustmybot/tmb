@@ -133,14 +133,21 @@ export class Resolver {
   /** Each settings file's keys: the id of each `setting` node by its name. No call ever resolves to one. */
   private readonly settings = new Map<string, Map<string, number>>();
 
-  /** Imports that name the repo's own code (a relative path, a `paths` alias, a package of the repo) and resolve to no file. */
+  /**
+   * Imports that name the repo's own code (a relative path, a `paths` alias, a package of the repo)
+   * and name no file of the commit: they resolve to no file node, nor, resolved the same way, to any
+   * path of `treeFiles`. An import of a real file the graph has no node for (minified, too large,
+   * failed to parse, in a language no module reads, or left out by rule) is not counted.
+   */
   unresolvedImports = 0;
 
+  /** `treeFiles` is every file path of the commit, those left out by rule included; it moves only `unresolvedImports`. */
   constructor(
     candidates: Iterable<Candidate>,
     pending: Iterable<{ from: string; edge: ExtractedEdge }>,
     private readonly config: ImportConfig = new ImportConfig(new Map()),
     private readonly exports: ReadonlyMap<string, readonly ExtractedExport[]> = new Map(),
+    treeFiles: ReadonlySet<string> = new Set(),
   ) {
     for (const c of candidates) {
       this.byId.set(c.id, c);
@@ -165,7 +172,7 @@ export class Resolver {
     for (const { from, edge } of pending) {
       if (edge.kind === "imports") {
         const { file: target, local } = this.importTarget(from, edge);
-        if (target === null && local) this.unresolvedImports++;
+        if (target === null && local && this.importTarget(from, edge, treeFiles).file === null) this.unresolvedImports++;
         // An import made inside a function holds only there: its calls carry it themselves.
         if (target && edge.bound === undefined) {
           const map = this.importMap.get(from) ?? new Map<string, string>();
@@ -196,21 +203,22 @@ export class Resolver {
   }
 
   /**
-   * The file an `imports` edge names, and whether it names the repo's own code; in Python,
-   * `from pkg import x` names pkg/x.py when pkg defines no x.
+   * The file an `imports` edge names among `files`, the file nodes unless another set is given, and
+   * whether it names the repo's own code; in Python, `from pkg import x` names pkg/x.py when pkg
+   * defines no x.
    */
-  private importTarget(from: string, edge: ExtractedEdge): { file: string | null; local: boolean } {
+  private importTarget(from: string, edge: ExtractedEdge, files: ReadonlySet<string> = this.fileSet): { file: string | null; local: boolean } {
     if (!from.endsWith(".py")) {
       if (!edge.hint) return { file: null, local: false };
-      if (edge.hint.startsWith(".")) return { file: resolveImport(from, edge.hint, this.fileSet), local: true };
-      return this.config.resolve(from, edge.hint, this.fileSet);
+      if (edge.hint.startsWith(".")) return { file: resolveImport(from, edge.hint, files), local: true };
+      return this.config.resolve(from, edge.hint, files);
     }
     const local = edge.hint?.startsWith(".") === true;
-    const module = resolvePythonImport(from, edge.hint, this.fileSet);
+    const module = resolvePythonImport(from, edge.hint, files);
     if (module && (this.byName.get(edge.dst_name) ?? []).some((c) => c.path === module)) return { file: module, local };
     if (!edge.hint || edge.hint === edge.dst_name) return { file: module, local };
     const submodule = `${edge.hint}${edge.hint.endsWith(".") ? "" : "."}${edge.dst_name}`;
-    return { file: resolvePythonImport(from, submodule, this.fileSet) ?? module, local };
+    return { file: resolvePythonImport(from, submodule, files) ?? module, local };
   }
 
   /** The repo file a module specifier written in `from` names, or null when it names none. */

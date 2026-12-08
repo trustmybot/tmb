@@ -18,7 +18,7 @@ import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 108;
+export const EXTRACTOR_VERSION = 109;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -145,6 +145,8 @@ async function planCommit(
   reused: number;
   leftOut: Map<string, number>;
   attributes: GitAttributes;
+  /** Every file path of the commit, those left out by rule included. */
+  treeFiles: Set<string>;
 }> {
   const leftOut = new Map<string, number>();
   const tree = listTree(repoDir, commit);
@@ -229,7 +231,7 @@ async function planCommit(
     plan.summary = fileSummary(plan.entry.path, moduleDoc, text);
     if (isReadme(plan.entry.path) && text !== null) readmes.set(dirOf(plan.entry.path), readmeSummary(text));
   }
-  return { plans, readmes, configs, parsed, reused, leftOut, attributes };
+  return { plans, readmes, configs, parsed, reused, leftOut, attributes, treeFiles: new Set(tree.map((e) => e.path)) };
 }
 
 /**
@@ -567,6 +569,7 @@ function applyLayer(
   leftOut: Map<string, number>,
   strategy: ResolutionStrategy,
   byTool: ToolEdges,
+  treeFiles: ReadonlySet<string>,
 ): Omit<BuildStats, "parsed" | "reused"> {
   dropLayer(db, layer);
   const dirFiles = new Map<string, number>();
@@ -680,6 +683,7 @@ function applyLayer(
     pending.flatMap(({ file, edge }) => (edge.inMacro === 1 ? [] : [{ from: file, edge }])),
     new ImportConfig(configs),
     exports,
+    treeFiles,
   );
   const insertEdge = db.prepare(
     "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -803,7 +807,7 @@ export type BuildOptions = {
  * layer then re-checks every concept.
  */
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: BuildOptions = {}): Promise<BuildStats> {
-  const { plans, readmes: readmeByDir, configs, parsed, reused, leftOut, attributes } = await planCommit(db, repoDir, commit);
+  const { plans, readmes: readmeByDir, configs, parsed, reused, leftOut, attributes, treeFiles } = await planCommit(db, repoDir, commit);
   // Name-based, not DEFAULT_RESOLUTION_STRATEGY: a caller that names no strategy gets name-based resolution, so the edges-right check judges it on its own; the callers that read settings apply graph_resolution.
   const strategy = options.strategy ?? NAME_BASED;
   const byTool = strategy === TYPE_BASED ? await toolEdges(repoDir, commit, plans, configs, attributes) : NO_TOOL_EDGES;
@@ -835,7 +839,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           builtWith: current.built_with,
         };
       }
-      const applied = applyLayer(db, layer, commit, byTool.plans ?? plans, readmeByDir, configs, leftOut, strategy, byTool);
+      const applied = applyLayer(db, layer, commit, byTool.plans ?? plans, readmeByDir, configs, leftOut, strategy, byTool, treeFiles);
       if (layer === BASE_LAYER) {
         recheckConcepts(db, { repoDir, commit });
         recheckAreas(db, commit);
