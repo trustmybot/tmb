@@ -8,14 +8,18 @@
 // - unresolved, otherwise: no answer, a declaration that is no node (a parameter, a local, a
 //   function or a class inside another), more than one node, or an answer for another call than the
 //   one asked, such as a callee that is no name.
+// The rules that answer each call, such as a callee answered from the type pyright gives it, live
+// one per file in rules/ and are walked in the order rules/registry.ts gives (README.md, "Layout");
+// this file names none of them.
 // No answer is ever replaced by a guess, and none is corrected (CODE_GRAPH.md, "The tool's answer
 // stands"). Two rules of the page read the tool's own answer: a function's `@overload` stubs are
 // one function, the one definition that runs, so a stub matches no node by place, unless no
 // definition follows the stubs and they are one node together; and a construction resolves to the
-// class, which is what pyright names. Before any call is asked, the fixture module (fixtures.ts)
-// gives pyright, in memory, a copy of each test file whose pytest fixture parameters it can type,
-// and the calls of that file are answered from the copy; a file that imports from or subclasses a
-// copied file is answered with the types pyright infers from the copy.
+// class, which is what pyright names. Before any call is asked, each module modules/registry.ts
+// lists, the code for one framework, gives its part (README.md, "The module contract"): in-memory
+// copies of files, from which the calls of those files are answered, a file that imports from or
+// subclasses a copied file with the types pyright infers from the copy; and the rules it adds,
+// which take their places in the rules' lists. This file names no module.
 //
 // tmb uses its pinned pyright, installed on ask into its tools folder (load.ts), loaded only when
 // type-based resolution builds a Python graph, with the developer's own Python environment (CODE_GRAPH.md,
@@ -38,14 +42,44 @@ import { spawnSync } from "node:child_process";
 import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, type Stats, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixtureOverlays, type FixtureType, type Overlay, PYTEST_CONFIG_FILES } from "./fixtures.ts";
+import { pythonFacts, STUB_EXTENSION, type Uri } from "./facts.ts";
+import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
+import { type Answered, innerCallOf, type MayCandidate, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
+import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
-import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
 import { machinePlaces, onPath } from "../tool-kit.ts";
 
+/** The longest a call's text is kept as its name when its callee is no name (index.ts reads it here). */
+export { CALLEE_TEXT_MAX };
+
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
-const EXTERNAL: ToolAnswer = { state: "external" };
+
+/**
+ * An answer with a may edge rule's candidates added to its may edges, in the group labelled with the
+ * rule's name, beside every other rule's group; none leaves it as it was.
+ */
+const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly MayCandidate[]): ToolAnswer => {
+  if (candidates.length === 0 || "call" in answer) return answer;
+  const groups = answer.may ?? [];
+  const own = groups.find((g) => g.rule === rule.name);
+  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates.map((c) => c.node)])] as [number, ...number[]];
+  const group = { rule: rule.name, nodes: [first, ...more] as const };
+  return { ...answer, may: own === undefined ? [...groups, group] : groups.map((g) => (g === own ? group : g)) };
+};
+
+/** How many may edges an answer has, each rule's counted apart. */
+const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.may ?? []).reduce((n, g) => n + g.nodes.length, 0) : 0);
+
+/**
+ * How many rounds the "every call" pass runs at most (rules/contract.ts, MayEdgeRule). A round may
+ * make a call a caller through a may edge the round before named, so a chain of such callers N long
+ * takes N rounds, and one more that adds nothing ends the pass. Each round only adds may edges its
+ * rules license, so the cap bounds the work, not correctness: a longer chain keeps every may edge
+ * found and lacks the rest, as any call the rules cannot follow does.
+ */
+const MAX_EVERY_CALL_ROUNDS = 8;
 
 /**
  * A Python virtual environment is a folder that holds this file (PEP 405), which every tool that
@@ -53,8 +87,8 @@ const EXTERNAL: ToolAnswer = { state: "external" };
  */
 const ENVIRONMENT_MARK = "pyvenv.cfg";
 
-/** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and pytest's config at the repo's top. */
-export const STUB_EXTENSION = ".pyi";
+/** The files of the commit pyright reads besides the `.py` files: the language's stubs, pyright's settings, and the settings files the modules read. */
+export { STUB_EXTENSION };
 const SETTINGS_FILES = new Set(["pyproject.toml", "pyrightconfig.json"]);
 
 /** The folder of an environment that holds its installed packages. */
@@ -65,19 +99,6 @@ const SITE_PACKAGES = "site-packages";
  * checked against the sha512 the registry publishes for it.
  */
 export const PYRIGHT_PIN: ToolRelease = npmRelease("pyright", "1.1.414", "FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==");
-
-/**
- * The kinds of pyright's syntax tree that place a declaration and a call, as pyright 1.1.414, the
- * version tmb pins, numbers them (`ParseNodeType`, which its bundle does not export by name).
- * A test reads them back off a tree pyright parses.
- */
-export const NODE = { Call: 9, Class: 10, Comprehension: 11, ImportFromAs: 26, Function: 31, Lambda: 33, MemberAccess: 35, Module: 36, Name: 38 } as const;
-
-/** A node of pyright's syntax tree, as far as tool.ts reads it. */
-type ParseNode = { nodeType: number; start: number; length: number; parent?: ParseNode; d: Record<string, any> };
-type Position = { line: number; character: number };
-type Range = { start: Position; end: Position };
-type Uri = { getFilePath(): string; isEmpty(): boolean };
 
 /** The parts of pyright tool.ts uses, loaded on first use: type-based resolution alone needs them. */
 type Pyright = { part: Exporting; stdlib: ReadonlyMap<string, string> };
@@ -384,10 +405,10 @@ function answerCalls(
   input: ToolInput,
   readFrom: (places: readonly string[]) => void,
   machine: Machine,
+  modules: readonly PythonModule[],
 ): ToolAnswer[] | { unavailable: string } {
   const root = path.resolve(repoDir);
   const tops = topEnvironments(root);
-  const { DefinitionProvider, DefinitionFilter, TypeDefinitionProvider } = part("DefinitionProvider");
   const { AnalyzerService } = part("AnalyzerService");
   const { CommandLineOptions } = part("CommandLineOptions");
   const { ConfigOptions } = part("ConfigOptions");
@@ -397,10 +418,7 @@ function answerCalls(
   const { NoAccessHost } = part("NoAccessHost");
   const { NullConsole } = part("NullConsole");
   const { Uri } = part("Uri");
-  const { CancellationToken } = part("CancellationToken");
-  const { convertOffsetToPosition, convertPositionToOffset } = part("convertOffsetToPosition");
   const { CacheManager } = part("CacheManager");
-  const { findNodeByOffset } = part("findNodeByOffset");
 
   const console = new NullConsole();
   const tempFile = new RealTempFile();
@@ -466,152 +484,17 @@ function answerCalls(
     // paths were asked, and keeps what it saw; its settings read again, it finds the packages.
     service.setOptions(options);
     const program = service.backgroundAnalysisProgram.program;
-    const uriOf = (file: string): Uri => Uri.file(path.join(root, file), services);
+    const facts = pythonFacts({ part, program, root, services, commitFiles: commit.files, envRel }, input);
     // Each file is opened, as an editor opens it: pyright keeps an open file's tokens, which each
     // question reads, where it would read a closed file anew for each.
-    for (const [file, text] of input.files) program.setFileOpened(uriOf(file), 1, text);
+    for (const [file, text] of input.files) program.setFileOpened(facts.uriOf(file), 1, text);
 
-    const rel = (uri: Uri): string => path.relative(root, uri.getFilePath()).split(path.sep).join("/");
-    const envPrefix = envRel === null ? null : `${envRel}/`;
-    /** A declaration's file is the repo's when the commit holds it; the environment's are not. */
-    const inRepo = (uri: Uri): boolean => {
-      const file = rel(uri);
-      return commit.files.has(file) && (envPrefix === null || !file.startsWith(envPrefix));
-    };
-
-    const nodesByFile = new Map<string, { index: number; node: ToolNode }[]>();
-    input.nodes.forEach((node, index) => {
-      const here = nodesByFile.get(node.path) ?? [];
-      here.push({ index, node });
-      nodesByFile.set(node.path, here);
-    });
-
-    const lineAt = (offset: number, lines: unknown): number => convertOffsetToPosition(offset, lines).line + 1;
-
-    /** Whether nothing between a node and its file's top makes a scope of its own: the name is the file's. */
-    const fileLevel = (node: ParseNode): boolean => {
-      for (let n = node.parent; n !== undefined; n = n.parent) {
-        if (n.nodeType === NODE.Function || n.nodeType === NODE.Class || n.nodeType === NODE.Lambda || n.nodeType === NODE.Comprehension) return false;
-        if (n.nodeType === NODE.Module) return true;
-      }
-      return false;
-    };
-
-    /**
-     * The node a declaration in the repo is, by "Node labels": a class or a function wherever it
-     * is declared, at the top of its file, in a class or in another function, or a global variable.
-     * Matched by place, so an `@overload` stub
-     * matches the node of its stubs when no definition follows them, and else none, since the
-     * definition that runs is the node: of its name, in its file, its lines overlapping the node's; of
-     * several, the one that starts where the declaration or its name does, when only one does.
-     */
-    const nodesOf = (uri: Uri, range: Range): number[] => {
-      const file = rel(uri);
-      if (!input.files.has(file)) return [];
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return [];
-      const lines = parsed.tokenizerOutput.lines;
-      const offset = convertPositionToOffset(range.start, lines);
-      if (offset === undefined) return [];
-      const name = findNodeByOffset(parsed.parserOutput.parseTree, offset) as ParseNode | undefined;
-      if (name === undefined || name.nodeType !== NODE.Name || name.start !== offset) return [];
-      const owner = name.parent;
-      let declared: ParseNode;
-      if (owner !== undefined && (owner.nodeType === NODE.Function || owner.nodeType === NODE.Class) && owner.d.name === name) {
-        declared = owner;
-      } else if (fileLevel(name)) {
-        declared = name;
-      } else {
-        return [];
-      }
-      const start = lineAt(declared.start, lines);
-      const end = lineAt(declared.start + declared.length, lines);
-      const named = name.d.value as string;
-      const overlapping = (nodesByFile.get(file) ?? []).filter(({ node }) => node.name === named && node.start <= end && node.end >= start);
-      if (overlapping.length <= 1) return overlapping.map(({ index }) => index);
-      const starts = new Set([start, lineAt(name.start, lines)]);
-      const starting = overlapping.filter(({ node }) => starts.has(node.start));
-      return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
-    };
-
-    const definitionsAt = (uri: Uri, position: Position): { uri: Uri; range: Range }[] =>
-      ((new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None).getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
-    const answerAt = (uri: Uri, position: Position): ToolAnswer => {
-      const decls = definitionsAt(uri, position);
-      if (decls.length === 0) return UNRESOLVED;
-      const own = decls.filter((d) => inRepo(d.uri));
-      if (own.length === 0) return EXTERNAL;
-      const nodes = new Set(own.flatMap((d) => nodesOf(d.uri, d.range)));
-      return nodes.size === 1 ? { nodes: [[...nodes][0]!] } : UNRESOLVED;
-    };
-
-    /**
-     * The class pyright names at an offset of a file as it reads it now, for the fixture module: of
-     * its type definition or its definition, exactly one declaration, a class of the repo that is a
-     * node of the graph, held by classes alone up to its file's top, so an import can name it.
-     */
-    const declarationsAt = (file: string, offset: number, ask: "type" | "definition"): { uri: Uri; range: Range }[] => {
-      const uri = uriOf(file);
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return [];
-      const position = convertOffsetToPosition(offset, parsed.tokenizerOutput.lines);
-      const provider = ask === "type" ? new TypeDefinitionProvider(program, uri, position, CancellationToken.None) : new DefinitionProvider(program, uri, position, DefinitionFilter.All, CancellationToken.None);
-      return ((provider.getDefinitions() as { uri: Uri; range: Range }[] | undefined) ?? []).filter((d) => !d.uri.isEmpty());
-    };
-    const classOf = (decls: readonly { uri: Uri; range: Range }[]): FixtureType | null => {
-      if (decls.length !== 1 || !inRepo(decls[0]!.uri)) return null;
-      const { uri: declUri, range } = decls[0]!;
-      if (nodesOf(declUri, range).length !== 1) return null;
-      const declParsed = program.getParseResults(declUri)!;
-      const at = convertPositionToOffset(range.start, declParsed.tokenizerOutput.lines);
-      const name = at === undefined ? undefined : (findNodeByOffset(declParsed.parserOutput.parseTree, at) as ParseNode | undefined);
-      const declared = name?.parent;
-      if (name === undefined || declared === undefined || declared.nodeType !== NODE.Class || declared.d.name !== name) return null;
-      const qualified: string[] = [];
-      for (let n: ParseNode | undefined = declared; n !== undefined && n.nodeType !== NODE.Module; n = n.parent) {
-        if (n.nodeType === NODE.Function || n.nodeType === NODE.Lambda) return null;
-        if (n.nodeType === NODE.Class) qualified.unshift(n.d.name.d.value as string);
-      }
-      return { file: rel(declUri), qualified };
-    };
-    const classAt = (file: string, offset: number, ask: "type" | "definition"): FixtureType | null => classOf(declarationsAt(file, offset, ask));
-    /** What a class's base names, for the fixture module: a class as classAt names one, "external" when every declaration is outside the repo. */
-    const baseAt = (file: string, offset: number): FixtureType | "external" | null => {
-      const decls = declarationsAt(file, offset, "definition");
-      if (decls.length > 0 && decls.every((d) => !inRepo(d.uri))) return "external";
-      return classOf(decls);
-    };
-
-    /** The files pyright reads with another text than the commit's, and that text. */
-    const shownNow = new Map<string, string>();
-    let version = 1;
-    const show = (texts: ReadonlyMap<string, string>): void => {
-      const changed: Uri[] = [];
-      for (const file of new Set([...shownNow.keys(), ...texts.keys()])) {
-        const text = texts.get(file) ?? input.files.get(file)!;
-        if ((shownNow.get(file) ?? input.files.get(file)) === text) continue;
-        version += 1;
-        program.setFileOpened(uriOf(file), version, text);
-        changed.push(uriOf(file));
-        if (texts.has(file)) shownNow.set(file, text);
-        else shownNow.delete(file);
-      }
-      // What pyright inferred from a file read before is read again, the files that import it included.
-      if (changed.length > 0) program.markFilesDirty(changed, true);
-    };
-
-    // The fixture module gives pyright each pytest fixture parameter's type before any call is asked,
-    // with pytest's discovery settings read from its config among the settings files.
-    const overlays: ReadonlyMap<string, Overlay> = fixtureOverlays(
-      input.files,
-      {
-        tree: (file) => program.getParseResults(uriOf(file))?.parserOutput.parseTree as ParseNode | undefined,
-        show,
-        classAt,
-        baseAt,
-      },
-      input.configs,
-    );
+    // Each module gives its part before any call is asked (modules/contract.ts): the copies of files
+    // pyright then reads, and the rules it adds, which take their places in the rules' lists.
+    const modulePart = moduleContributions(modules, { files: input.files, facts, configs: input.configs });
+    const { overlays } = modulePart;
+    const mustRules = mustEdgeRules(modulePart.mustEdgeRules);
+    const mayRules = mayEdgeRules(modulePart.mayEdgeRules);
 
     /**
      * The names a call written at a name may be recorded by: that name, and the name an import
@@ -634,73 +517,182 @@ function answerCalls(
     };
 
     /**
+     * The named symbol the call being answered is written in (enclosingNamedDef), by its node; null
+     * when it is written in none. It is set before each call is answered, for the rules' usedNode.
+     */
+    let callOwner: number | null = null;
+    const ownerOf = (uri: Uri, name: ParseNode): number | null => {
+      const owner = enclosingNamedDef(name);
+      return owner === null ? null : facts.nodeNamed(uri, owner.d.name as ParseNode);
+    };
+    /** A call of `callee`, the name `name` or an attribute ending in it, with the declarations pyright's definition gives the name. */
+    const namedCall = (file: string, uri: Uri, name: ParseNode, callee: ParseNode, site: ParseNode | null): NamedCall => ({
+      kind: "named",
+      file,
+      uri,
+      name,
+      callee,
+      decls: facts.definitionsAt(uri, facts.positionAt(uri, name.start)),
+      site,
+    });
+    /**
+     * A call's answer by the rules (rules/registry.ts): each must edge rule in the registry's order
+     * reads the answer so far, unresolved before any, and a final rule's answer ends the walk; then
+     * each may edge rule of the "each call" pass adds its candidates as may edges.
+     */
+    const answerByRules = (call: PythonCall): ToolAnswer => {
+      let answer: ToolAnswer = UNRESOLVED;
+      for (const rule of mustRules) {
+        const given = rule.answer(call, answer, ctx);
+        if (given === NOT_MINE) continue;
+        if (rule.final) return given;
+        answer = given;
+      }
+      for (const rule of mayRules) if (rule.pass === "each call") answer = withMayEdges(answer, rule, rule.candidates(call, answer, ctx, []));
+      return answer;
+    };
+    const ctx = ruleContext({
+      facts,
+      input,
+      callOwner: () => callOwner,
+      // An expression read as if it were called where it is written, by the named symbol it is written in.
+      answerAt: (file, uri, name, callee) => {
+        callOwner = ownerOf(uri, name);
+        return answerByRules(namedCall(file, uri, name, callee, null));
+      },
+    });
+
+    /**
      * pyright's answer for one call. It names what is written at a position; it answers for the
      * call asked only when a name is written there and that name is what the call calls, alone or
      * after a dot. Another call there, one whose callee is no name such as `f()()` or `h[k]()`, is
-     * not the one it answers for: that is unresolved.
+     * not the one it answers for: that is unresolved, but for what a rule proves of a call recorded
+     * by its callee's text, such as a called construction `C(…)(x)` or a call of what a function
+     * proven to return a nested def returned, `f(…)(x)`.
      */
-    const answerOf = (call: ToolCall): ToolAnswer => {
-      const uri = uriOf(call.path);
-      const parsed = program.getParseResults(uri);
-      if (parsed === undefined) return UNRESOLVED;
-      // In a file the fixture module gives pyright a copy of, the call is where the copy moved it.
+    /** Each call answerOf found written as a call of a name or an attribute, with its callee and its site: the call, or a bare decorator. */
+    const calledSites = new Map<number, NamedCall & { site: ParseNode }>();
+    /** Each call of a call's result, `f(…)(x)`, with its inner call as its callee and the outer call as its site: listed for the "every call" pass, never asked for its candidates. */
+    const chainedSites = new Map<number, Answered["call"]>();
+    const answerOf = (call: ToolCall, index: number): ToolAnswer => {
+      const uri = facts.uriOf(call.path);
+      const tree = facts.tree(call.path);
+      if (tree === undefined) return UNRESOLVED;
+      // In a file a module gives pyright a copy of, the call is where the copy moved it.
       const pos = overlays.get(call.path)?.toOverlay(call.pos) ?? call.pos;
-      const name = findNodeByOffset(parsed.parserOutput.parseTree, pos) as ParseNode | undefined;
+      const name = facts.nodeAt(tree, pos);
       if (name === undefined || name.nodeType !== NODE.Name || name.start !== pos) return UNRESOLVED;
       const written = name.d.value as string;
-      if (call.name !== written && originalsOf(call.path, parsed.parserOutput.parseTree).get(written) !== call.name) return UNRESOLVED;
+      callOwner = ownerOf(uri, name);
+      if (call.name !== written && originalsOf(call.path, tree).get(written) !== call.name) {
+        // A call whose callee is no name is recorded at its callee's start by its callee's text.
+        const chained = innerCallOf(facts.text(uri) as string, name, call.name);
+        if (chained !== null) chainedSites.set(index, { file: call.path, uri, callee: chained.inner, site: chained.inner.parent! });
+        return answerByRules({ kind: "text", file: call.path, uri, name, recorded: call.name });
+      }
       const parent = name.parent;
-      const called =
-        (parent?.nodeType === NODE.Call && parent.d.leftExpr === name) ||
-        (parent?.nodeType === NODE.MemberAccess && parent.d.member === name && parent.parent?.nodeType === NODE.Call && parent.parent.d.leftExpr === parent);
+      // What is called: the name, or the attribute it ends; and where: a written call of it, or a bare
+      // decorator `@expr`, which Python calls with the def or class below (CODE_GRAPH.md, "What a call site is").
+      const callee = parent?.nodeType === NODE.MemberAccess && parent.d.member === name ? parent : name;
+      const site = callee.parent;
+      const called = (site?.nodeType === NODE.Call && site.d.leftExpr === callee) || (site?.nodeType === FIXTURE_NODE.Decorator && site.d.expr === callee);
       if (!called) return UNRESOLVED;
-      return answerAt(uri, convertOffsetToPosition(pos, parsed.tokenizerOutput.lines));
+      const named = { ...namedCall(call.path, uri, name, callee, site!), site: site! };
+      calledSites.set(index, named);
+      return answerByRules(named);
     };
 
-    return input.calls.map(answerOf);
+    const beforePass = input.calls.map(answerOf);
+    // The "every call" pass reads every call site with its answer, once all are answered, in rounds
+    // to its least fixed point (rules/contract.ts, MayEdgeRule). Each round reads only what the round
+    // before left, never what it adds itself, so the order calls are listed in does not change it.
+    const everyCall = mayRules.filter((rule) => rule.pass === "every call");
+    let answers = beforePass;
+    let called: (readonly MayCandidate[])[] = answers.map(() => []);
+    for (let round = 0; round < MAX_EVERY_CALL_ROUNDS && everyCall.length > 0; round++) {
+      const answered: Answered[] = [];
+      answers.forEach((answer, index) => {
+        const call = calledSites.get(index) ?? chainedSites.get(index);
+        if (call !== undefined) answered.push({ call, answer, called: called[index]! });
+      });
+      let added = false;
+      const nextCalled = called.map((c) => [...c]);
+      answers = answers.map((answer, index) => {
+        const call = calledSites.get(index);
+        if (call === undefined) return answer;
+        let soFar = beforePass[index]!;
+        let grown = answer;
+        for (const rule of everyCall) {
+          const candidates = rule.candidates(call, soFar, ctx, answered);
+          soFar = withMayEdges(soFar, rule, candidates);
+          const more = withMayEdges(grown, rule, candidates);
+          if (mayEdgeCount(more) > mayEdgeCount(grown)) added = true;
+          grown = more;
+          const runs = nextCalled[index]!;
+          for (const candidate of candidates) {
+            if (candidate.called === null || runs.some((c) => c.node === candidate.node && c.called?.value === candidate.called?.value)) continue;
+            runs.push(candidate);
+            added = true;
+          }
+        }
+        return grown;
+      });
+      called = nextCalled;
+      if (!added) break;
+    }
+    return answers;
   } finally {
     service.dispose();
   }
 }
 
-/** pyright, the type-based tool for Python. */
-export const pyright: LanguageTool = {
-  name: "pyright",
-  // tmb's pinned copy, in its tools folder, installed on ask; never the user's.
-  copy: { library: "pyright", what: "pyright", holds: PYRIGHT_HOLDS, release: PYRIGHT_PIN },
-  reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)) || PYTEST_CONFIG_FILES.has(file),
-  async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
-    const copy = await pyrightAt(found.path);
-    if ("unavailable" in copy) return copy;
-    // The Python on the PATH is asked where its packages are once per open.
-    const asked = new Map<string, ReturnType<typeof askPackagePaths>>();
-    const machine: Machine = {
-      pythonOnPath: () => pythonOn(machinePlaces().searchPath),
-      tracked: gitTracks,
-      askPackagePaths: (program) => {
-        const known = asked.get(program) ?? askPackagePaths(program);
-        asked.set(program, known);
-        return known;
-      },
-    };
-    return {
-      answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, readFrom, machine),
-    };
-  },
-  // The find order gives pyright's copy and its version. What decides the environment besides the
-  // commit: which folders at the top of the repo are environments and whether git tracks each, and,
-  // when no folder decides, the Python on the PATH, so a layer built with none, or with another, is
-  // stale once that changes. Then what the environment read installs, at the places it read.
-  builtWith(repoDir: string, places: readonly string[]): BuiltWith {
-    const root = path.resolve(repoDir);
-    const tops = topEnvironments(root).map((name) => (environmentTracked(path.join(root, name)) ? `${name} (tracked)` : name));
-    // The PATH decides only with no folder at the top and none the config names: places then are
-    // none, or the interpreter it found and the folders it named.
-    const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
-    const onPathNow = pathDecides ? [`python on the PATH: ${pythonOn(machinePlaces().searchPath) ?? "none"}`] : [];
-    return { packages: [`environments: ${tops.join(" ")}`, ...onPathNow, ...places.map(installedAt)].join("\n") };
-  },
-};
+/**
+ * pyright, the type-based tool for Python, with these modules (modules/registry.ts): a test gives
+ * its own; the graph's tool is `pyright`, with the registry's.
+ */
+export function pyrightWith(modules: readonly PythonModule[]): LanguageTool {
+  const moduleConfigs = moduleConfigFiles(modules);
+  return {
+    name: "pyright",
+    // tmb's pinned copy, in its tools folder, installed on ask; never the user's.
+    copy: { library: "pyright", what: "pyright", holds: PYRIGHT_HOLDS, release: PYRIGHT_PIN },
+    reads: (file: string) => file.endsWith(STUB_EXTENSION) || SETTINGS_FILES.has(path.posix.basename(file)) || moduleConfigs.has(file),
+    async open(repoDir: string, found: FoundCopy): Promise<OpenedTool> {
+      const copy = await pyrightAt(found.path);
+      if ("unavailable" in copy) return copy;
+      // The Python on the PATH is asked where its packages are once per open.
+      const asked = new Map<string, ReturnType<typeof askPackagePaths>>();
+      const machine: Machine = {
+        pythonOnPath: () => pythonOn(machinePlaces().searchPath),
+        tracked: gitTracks,
+        askPackagePaths: (program) => {
+          const known = asked.get(program) ?? askPackagePaths(program);
+          asked.set(program, known);
+          return known;
+        },
+      };
+      return {
+        answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(copy, repoDir, input, readFrom, machine, modules),
+      };
+    },
+    // The find order gives pyright's copy and its version. What decides the environment besides the
+    // commit: which folders at the top of the repo are environments and whether git tracks each, and,
+    // when no folder decides, the Python on the PATH, so a layer built with none, or with another, is
+    // stale once that changes. Then what the environment read installs, at the places it read.
+    builtWith(repoDir: string, places: readonly string[]): BuiltWith {
+      const root = path.resolve(repoDir);
+      const tops = topEnvironments(root).map((name) => (environmentTracked(path.join(root, name)) ? `${name} (tracked)` : name));
+      // The PATH decides only with no folder at the top and none the config names: places then are
+      // none, or the interpreter it found and the folders it named.
+      const pathDecides = tops.length === 0 && (places.length === 0 || places.some(isFile));
+      const onPathNow = pathDecides ? [`python on the PATH: ${pythonOn(machinePlaces().searchPath) ?? "none"}`] : [];
+      return { packages: [`environments: ${tops.join(" ")}`, ...onPathNow, ...places.map(installedAt)].join("\n") };
+    },
+  };
+}
+
+/** pyright, the type-based tool for Python, with the registry's modules. */
+export const pyright: LanguageTool = pyrightWith(PYTHON_MODULES);
 
 /** What answerCalls reads of the machine beyond the commit and the repo's folder, for choosing and asking the environment. */
 type Machine = { pythonOnPath: () => string | null; tracked: (file: string) => boolean; askPackagePaths: (program: string) => ReturnType<typeof askPackagePaths> };

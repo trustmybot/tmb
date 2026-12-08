@@ -62,7 +62,7 @@ export const HOST: HostAdapter = {
 
 /** The hooks init writes run this checkout's tmb, so a push in a test goes through the real gate. */
 export function setupOptions(flags: SetupFlags = {}) {
-  return { projectDir: workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, ask: null, out: (line: string) => shared.output.push(line) };
+  return { projectDir: workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, out: (line: string) => shared.output.push(line) };
 }
 
 export function withStore<T>(use: (store: Store) => T): T {

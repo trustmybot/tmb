@@ -16,6 +16,8 @@ const CLI = path.join(ROOT, "src", "cli", "index.ts");
 export const WEB = path.join(ROOT, "src", "dashboard", "web");
 
 let scratch: string;
+/** The project folder the dashboard serves, for a test that adds to its record. */
+export const projectDir = (): string => scratch;
 export let ids: SeededIds;
 let child: ChildProcess;
 export let base: string;

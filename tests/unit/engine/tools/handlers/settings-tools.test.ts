@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, readSettings } from "../../../../../src/engine/index.ts";
+import { openProjectStore, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -45,9 +45,9 @@ function refusal(run: () => unknown): HandlerError {
 describe("settings_get", () => {
   test("names the empty settings and what tmb detects in the project", () => {
     const view = settingsGet(store, PLANNER, {}, context());
-    expect(view.empty).toEqual(["base_branch", "review_mode", "checks"]);
+    expect(view.empty).toEqual(["base_branch", "branching_strategy", "checks"]);
     expect(view.detected.checks).toEqual(["cargo test"]);
-    expect(view.detected.review_modes).toEqual(["agile", "truest"]);
+    expect(view.detected.branching_strategies).toEqual(["feature-branch", "github-flow", "trunk-based"]);
   });
 
   test("shows the label list in force: tmb's default while unset, the project's once set", () => {
@@ -72,23 +72,57 @@ describe("settings_get", () => {
 
 describe("settings_set", () => {
   test("applies the planner's settings, records each change by the planner, and records nothing for a value unchanged", () => {
-    const set = settingsSet(store, PLANNER, { base_branch: "main", review_mode: "agile", checks: ["cargo test"] }, context());
-    expect(set.changed).toEqual(["base_branch", "review_mode", "checks"]);
+    const set = settingsSet(store, PLANNER, { base_branch: "main", branching_strategy: "feature-branch", checks: ["cargo test"] }, context());
+    expect(set.changed).toEqual(["base_branch", "branching_strategy", "checks"]);
     expect(set.empty).toEqual([]);
-    expect(readSettings(store)).toMatchObject({ base_branch: "main", review_mode: "agile", checks: ["cargo test"] });
+    expect(readSettings(store)).toMatchObject({ base_branch: "main", branching_strategy: "feature-branch", checks: ["cargo test"] });
     const audit = store.listSettingChanges();
     expect(audit.map((entry) => entry.createdBy)).toEqual(Array(3).fill(PLANNER));
 
-    const again = settingsSet(store, PLANNER, { review_mode: "truest", base_branch: "main" }, context());
-    expect(again.changed).toEqual(["review_mode"]);
+    const again = settingsSet(store, PLANNER, { branching_strategy: "github-flow", base_branch: "main" }, context());
+    expect(again.changed).toEqual(["branching_strategy"]);
     expect(settingsSet(store, PLANNER, { checks: [] }, context()).settings.checks).toEqual([]);
   });
 
   test("refuses another role, an empty request and a value tmb does not know, writing nothing", () => {
     expect(refusal(() => OPERATIONS.settings_set.run(store, WORKER, { base_branch: "main" }, context())).message).toBe("the worker may not set the project's other settings (settings.set)");
-    expect(refusal(() => settingsSet(store, PLANNER, {}, context())).message).toContain("needs at least one of base_branch, review_mode, checks");
-    expect(refusal(() => settingsSet(store, PLANNER, { base_branch: "main", review_mode: "strict" }, context())).code).toBe("invalid_input");
+    expect(refusal(() => settingsSet(store, PLANNER, {}, context())).message).toContain("needs at least one of base_branch, branching_strategy, checks");
+    expect(refusal(() => settingsSet(store, PLANNER, { base_branch: "main", branching_strategy: "strict" }, context())).code).toBe("invalid_input");
     expect(refusal(() => settingsSet(store, PLANNER, { checks: ["bun test", " "] }, context())).code).toBe("invalid_input");
     expect(readSettings(store).base_branch).toBeNull();
+  });
+});
+
+describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
+  test("takes both, stores them, and settings_get shows them; unset they read as null", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: null, issue_remote: null });
+    const set = settingsSet(store, PLANNER, { account: "octo-cat", issue_remote: "upstream" }, context());
+    expect(set.changed).toEqual(["account", "issue_remote"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject({ account: "octo-cat", issue_remote: "upstream" });
+    expect(settingsSet(store, PLANNER, { issue_remote: "octo/shop" }, context()).settings.issue_remote).toBe("octo/shop");
+  });
+
+  test("refuses a value outside each pattern as invalid_input, naming the value and the shape, writing nothing", () => {
+    const account = refusal(() => settingsSet(store, PLANNER, { account: "-octo" }, context()));
+    expect(account.code).toBe("invalid_input");
+    expect(account.message).toContain('"-octo"');
+    expect(account.message).toContain("account must be text matching");
+    const remote = refusal(() => settingsSet(store, PLANNER, { issue_remote: "a/b/c" }, context()));
+    expect(remote.code).toBe("invalid_input");
+    expect(remote.message).toContain('"a/b/c"');
+    expect(remote.message).toContain("issue_remote must be text matching");
+    expect(readSettings(store)).toMatchObject({ account: null, issue_remote: null });
+  });
+
+  test("a repo of a workspace takes its own issue_remote through repos, and a bad one is refused naming the value", () => {
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    const set = settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", issue_remote: "upstream" } } }, context());
+    expect(set.changed).toEqual(["repos"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.repos).toEqual({ web: { base_branch: "main", issue_remote: "upstream" } });
+    const bad = refusal(() => settingsSet(store, PLANNER, { repos: { web: { base_branch: "main", issue_remote: "up stream" } } }, context()));
+    expect(bad.code).toBe("invalid_input");
+    expect(bad.message).toContain('"up stream"');
+    expect(bad.message).toContain("issue remote must be a git remote's name");
+    expect(readSettings(store).repos).toEqual({ web: { base_branch: "main", issue_remote: "upstream" } });
   });
 });

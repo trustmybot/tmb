@@ -5,14 +5,15 @@ import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
-import { RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type ReviewModeChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
+import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
   const stored: Record<string, unknown> = {};
-  for (const name of [...SETTING_NAMES, RESOLUTION_KEY_BEFORE_RENAME]) {
+  for (const name of [...SETTING_NAMES, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME]) {
     const change = store.newestSettingChange(name, null, true);
     if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }
@@ -37,10 +38,10 @@ export function readSettings(store: Store): Settings {
 
 /**
  * Sets one setting: writes it to the config file and records the change, from what and to what, by
- * `actor`, as history; `how` is the way the Human chose a review mode. A value equal to the one in
+ * `actor`, as history; `how` is the way a branching strategy was set. A value equal to the one in
  * force writes and records nothing. Returns whether it changed.
  */
-export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: ReviewModeChooser | null = null): boolean {
+export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: BranchingStrategyChooser | null = null): boolean {
   let valid = validateSetting(name, value);
   const settings = readSettings(store);
   if (name === "role_models") {
@@ -62,13 +63,23 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
 }
 
 /**
- * The review mode work in a repo follows: the repo's own, else the workspace's (trustmybot/tmb#216).
- * `repo` null is the project folder of a single-repo project, which has only the project's mode.
- * Null while neither is chosen.
+ * The branching strategy's preset work in a repo follows: the repo's own, else the workspace's
+ * (trustmybot/tmb#216). `repo` null is the project folder of a single-repo project, which has only
+ * the project's. Null while neither is chosen.
+ */
+export function presetOf(settings: Settings, repo: string | null): WorkflowPreset | null {
+  const id = (repo === null ? undefined : settings.repos?.[repo]?.branching_strategy) ?? settings.branching_strategy;
+  return id === null ? null : WORKFLOW_PRESETS[id];
+}
+
+/**
+ * The review unit a task in a repo starts under, from its preset's branchHolds axis: truest when one
+ * branch holds a task, agile when it holds an issue or a topic. Null while no strategy is chosen.
  */
 export function reviewModeOf(settings: Settings, repo: string | null): ReviewMode | null {
-  if (repo === null) return settings.review_mode;
-  return settings.repos?.[repo]?.review_mode ?? settings.review_mode;
+  const preset = presetOf(settings, repo);
+  if (preset === null) return null;
+  return preset.branchHolds === "task" ? "truest" : "agile";
 }
 
 /**
@@ -86,6 +97,15 @@ export function resolutionStrategyOf(settings: Settings, repo: string | null): R
  */
 export function sharedFoldersOf(settings: Settings, repo: string | null): string[] {
   return repo === null ? (settings.shared_folders ?? []) : (settings.repos?.[repo]?.shared_folders ?? []);
+}
+
+/**
+ * The issue_remote a repo's issues come from (trustmybot/tmb#411): the repo's own, else the
+ * workspace's, else null, meaning origin. `repo` null is the project folder of a single-repo project.
+ */
+export function issueRemoteOf(settings: Settings, repo: string | null): string | null {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.issue_remote;
+  return own ?? settings.issue_remote ?? null;
 }
 
 /** How much of the remote's issues the syncer brings in: the Human's choice, else open. */

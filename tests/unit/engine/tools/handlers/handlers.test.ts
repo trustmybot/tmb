@@ -15,6 +15,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, projectDbPath } from "../../../../../src/engine/index.ts";
 import { type Actor, ISSUE_PAGE_DEFAULT, ISSUE_PAGE_MAX, SEARCH_LIMIT_MAX, type Store } from "../../../../../src/engine/record/index.ts";
+import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -150,7 +151,7 @@ describe("issue_list", () => {
     await issueUpdate(store, HUMAN, { id: closed.id, state: "closed" });
 
     expect(issueList(store, HUMAN, {})).toEqual({
-      issues: [{ id: open.id, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, labels: [], assignees: [], links: [], blocked: false }],
+      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, labels: ["status/triage"], assignees: [], links: [], blocked: false }],
       total: 1,
     });
     expect(issueList(store, HUMAN, { state: "open" })).toEqual(issueList(store, HUMAN, {}));
@@ -176,10 +177,27 @@ describe("issue_list", () => {
     expect(two.more).toStartWith(`${ISSUE_PAGE_DEFAULT + 3} more issues are not shown`);
     expect(refusal(() => issueList(store, HUMAN, { limit: ISSUE_PAGE_MAX + 1 })).code).toBe("invalid_input");
   });
+
+  test("with the account set, only an issue assigned only to others carries assignedTo (trustmybot/tmb#411)", () => {
+    writeSetting(store, HUMAN, "account", "carol");
+    const theirs = issueCreate(store, HUMAN, { title: "Theirs", assignees: ["alice", "bob"] });
+    const mine = issueCreate(store, HUMAN, { title: "Mine", assignees: ["alice", "CAROL"] });
+    const nobody = issueCreate(store, HUMAN, { title: "Nobody's" });
+
+    const byId = new Map(issueList(store, HUMAN, {}).issues.map((issue) => [issue.id, issue]));
+    expect(byId.get(theirs.id)?.assignedTo).toEqual(["alice", "bob"]);
+    expect(byId.get(mine.id)).not.toHaveProperty("assignedTo");
+    expect(byId.get(nobody.id)).not.toHaveProperty("assignedTo");
+  });
+
+  test("with the account unset, no issue carries assignedTo", () => {
+    issueCreate(store, HUMAN, { title: "Theirs", assignees: ["alice"] });
+    expect(issueList(store, HUMAN, {}).issues[0]).not.toHaveProperty("assignedTo");
+  });
 });
 
 describe("issue_get", () => {
-  test("carries the discussions and the newest decision", () => {
+  test("carries the comments and the newest decision", () => {
     const issue = issueCreate(store, HUMAN, { title: "Pick a store" });
     discussionAppend(store, HUMAN, { issue_id: issue.id, kind: "decision", body: "Use SQLite" });
     discussionAppend(store, WORKER, { issue_id: issue.id, kind: "note", body: "Checked FTS5" });
@@ -187,7 +205,7 @@ describe("issue_get", () => {
 
     const detail = issueGet(store, HUMAN, { id: issue.id });
     expect(detail.issue.id).toBe(issue.id);
-    expect(detail.discussions.map((discussion) => discussion.body)).toEqual(["Use SQLite", "Checked FTS5", "Use SQLite with WAL"]);
+    expect(detail.comments.map((comment) => comment.body)).toEqual(["Use SQLite", "Checked FTS5", "Use SQLite with WAL"]);
     expect(detail.newestDecision).toEqual(newest);
   });
 
@@ -245,12 +263,12 @@ describe("issue_note", () => {
 });
 
 describe("search", () => {
-  test("finds issues and discussions by their words", () => {
+  test("finds issues and comments by their words", () => {
     const issue = issueCreate(store, HUMAN, { title: "Ranking snippets" });
     const decision = discussionAppend(store, HUMAN, { issue_id: issue.id, kind: "decision", body: "Rank with bm25 weights" });
     const hits = search(store, HUMAN, { query: "bm25" });
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ kind: "discussion", id: decision.id, issueId: issue.id, title: "Ranking snippets" });
+    expect(hits[0]).toMatchObject({ kind: "comment", id: decision.id, issueId: issue.id, title: "Ranking snippets" });
     expect(search(store, HUMAN, { query: "snippets", limit: 1 })[0]?.id).toBe(issue.id);
   });
 });

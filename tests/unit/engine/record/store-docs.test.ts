@@ -7,7 +7,7 @@ import { type Store, ValueError, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -69,11 +69,11 @@ describe("an upgrade from v26 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
-      expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...row, doc_id: null })));
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
+      expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), doc_id: null })));
       expect(db.query("SELECT * FROM docs").all()).toEqual([]);
-      // No row changed, so no event was written and the search index gained no row.
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
+      // No row changed, so no event was written and the search index gained no row; version 30's event naming the issue's repo aside.
+      expect(db.query("SELECT * FROM events WHERE NOT (coalesce(actor_source, '') = 'upgrade' AND record_kind = 'issue') ORDER BY id").all()).toEqual(oldEvents);
       expect(db.query("SELECT * FROM search ORDER BY record_id").all()).toEqual(oldSearch);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
@@ -210,12 +210,12 @@ describe("search over docs (trustmybot/tmb#302)", () => {
     const docId = s.addDoc(PLANNER, { repoId, location: "docs/widgets.md", title: "Widget design", purpose: "Widgets explained" });
     const hits = s.search("widget");
     expect(hits).toHaveLength(2);
-    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, title: "Widget issue", state: "open", snippet: expect.any(String) });
+    expect(hits).toContainEqual({ kind: "issue", id: issueId, issueId, ref: null, title: "Widget issue", state: "open", snippet: expect.any(String) });
     expect(hits).toContainEqual({ kind: "doc", id: docId, issueId: null, title: "Widget design", state: "current", snippet: expect.any(String) });
   });
 });
 
-describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this lane)", () => {
+describe("the MCP tools (trustmybot/tmb#302: tool inputs are frozen in this parallel session)", () => {
   test("the issue_search tool keeps its name and input schema, and its output only gains doc hits", () => {
     expect(OPERATIONS.issue_search.inputSchema).toBe(searchSchema);
     expect(Object.keys(searchSchema.properties ?? {})).toEqual(["query", "limit"]);

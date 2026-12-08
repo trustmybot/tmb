@@ -16,10 +16,15 @@ import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
-const ROLE_FIELD = {
-  type: "string",
-  description: "A subagent passes its role.",
-} as const;
+// Every subagent's prompt says to pass its role (src/engine/team/roles.ts). The description is kept
+// short, since every tool carries it, but MCP asks every field to say what it is.
+const ROLE_FIELD = { type: "string", description: "Your role; left out, the session's." } as const;
+
+/** The server's instructions, sent in its initialize result; none today. tool-budget.test.ts caps them. */
+export const SERVER_INSTRUCTIONS: string | undefined = undefined;
+
+/** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
+export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
 
 export function listTools(): Tool[] {
   return Object.entries(OPERATIONS).map(([name, operation]) => ({
@@ -31,6 +36,7 @@ export function listTools(): Tool[] {
       properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
       required: [...operation.inputSchema.required],
     },
+    ...("alwaysLoad" in operation && operation.alwaysLoad ? { _meta: { [ALWAYS_LOAD_KEY]: true } } : {}),
   }));
 }
 
@@ -85,7 +91,7 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
   }
 }
 
-/** The tools whose change to the project's roles or their actions reaches the host's agent files. */
+/** The tools whose change to the project's roles or their permissions reaches the host's agent files. */
 const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
 /** The tools whose failed agent-file write marks a role's agent row broken, each naming that role from its input. */
 const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) => string | undefined>> = {
@@ -125,6 +131,10 @@ export class ToolSession {
     private readonly skillEvaluator?: SkillEvaluator,
     /** The host's own id for the session this server serves; each call's actor names its row. Null when the host gave none. */
     readonly hostSessionId: string | null = null,
+    /** The files tmb's wiring wrote for the host: the command line hands it the adapter's. */
+    private readonly hostOwnFiles?: (projectDir: string) => string[],
+    /** The host's variables a check must not inherit: the command line hands it the adapter's. */
+    private readonly hostCheckVariables?: readonly string[],
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -174,6 +184,8 @@ export class ToolSession {
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         skillEvaluator: this.skillEvaluator,
+        hostOwnFiles: this.hostOwnFiles,
+        hostCheckVariables: this.hostCheckVariables,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -236,8 +248,12 @@ export async function serveTools(options: {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  /** The files tmb's wiring wrote for the host, from the project folder; none when not given. */
+  hostOwnFiles?: (projectDir: string) => string[];
   /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
   hostSessionId?: string | null;
+  /** The host's environment variables a check must not inherit, which its adapter names; none when not given. */
+  hostCheckVariables?: readonly string[];
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -252,8 +268,13 @@ export async function serveTools(options: {
     options.modelAdvice,
     options.skillEvaluator,
     options.hostSessionId ?? null,
+    options.hostOwnFiles,
+    options.hostCheckVariables,
   );
-  const server = new Server({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: SERVER_NAME, version: options.version }, {
+    capabilities: { tools: {} },
+    ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
+  });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => session.call(request.params.name, request.params.arguments));
 

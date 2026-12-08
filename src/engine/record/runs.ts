@@ -7,6 +7,41 @@ import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
 export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+/** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
+const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/**
+ * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
+ * one ModelUsage per model, or the flat shape the plugin migration wrote, `{tokens_in, tokens_out,
+ * cache_read_tokens, cache_creation_tokens, model?}`, as one model's usage with a missing count as 0.
+ * Null for null, for a flat cost with no token count, and for any other shape.
+ */
+export function runCostOf(value: unknown): ModelUsage[] | null {
+  let cost = value;
+  if (typeof cost === "string") {
+    try {
+      cost = JSON.parse(cost);
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(cost)) {
+    const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
+    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens })) : null;
+  }
+  if (typeof cost !== "object" || cost === null) return null;
+  const flat = cost as Record<string, unknown>;
+  if (!Object.keys(FLAT_COUNTS).some((key) => isCount(flat[key]))) return null;
+  const usage: ModelUsage = { model: typeof flat.model === "string" && flat.model.trim() !== "" ? flat.model : "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const [key, count] of Object.entries(FLAT_COUNTS)) {
+    const held = flat[key];
+    if (isCount(held)) usage[count] = held;
+  }
+  return [usage];
+}
 /** One tool's use in a run: how many calls, and the characters its results held in all (trustmybot/tmb#256). */
 export type ToolUse = { calls: number; resultChars: number };
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
@@ -43,6 +78,8 @@ export type Run = {
   runner: string | null;
   /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
   extensionId: string | null;
+  /** The tmb that served it, when the record has it (trustmybot/tmb#406). */
+  tmbVersion: string | null;
   createdBy: Actor;
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
@@ -127,6 +164,7 @@ type RunRow = {
   model: string | null;
   runner: string | null;
   extension_id: string | null;
+  tmb_version: string | null;
   created_by: string;
 };
 type CheckRunRow = {
@@ -161,6 +199,7 @@ function toRun(row: RunRow): Run {
     model: row.model,
     runner: row.runner,
     extensionId: row.extension_id,
+    tmbVersion: row.tmb_version ?? null,
     createdBy: actorOf(row.created_by),
   };
 }
@@ -351,7 +390,7 @@ export class RunRepository {
     const parameters: (string | number)[] = [];
     if (filter.state === "ended") where.push(`NOT (${UNENDED})`);
     else if (filter.state === "stale") where.push(UNENDED);
-    else if (filter.state === "running") where.push(`${UNENDED} AND (runs.task_id IS NULL OR runs.task_id IN (SELECT id FROM tasks WHERE state = 'open'))`);
+    else if (filter.state === "running") where.push(`${UNENDED} AND (runs.task_id IS NULL OR runs.task_id IN (SELECT id FROM tasks WHERE state = 'in_progress'))`);
     if (filter.taskId !== undefined) {
       where.push("runs.task_id = ?");
       parameters.push(filter.taskId);

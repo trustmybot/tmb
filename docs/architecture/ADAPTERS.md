@@ -1,6 +1,6 @@
 # The host adapter
 
-How tmb fits Claude Code: what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its checkpoints and what it writes, is in [ENGINE.md](ENGINE.md).
+How tmb fits Claude Code: what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
 
 ```mermaid
 flowchart LR
@@ -25,14 +25,14 @@ flowchart LR
     GH["git's pre-push hook"] --> E
 ```
 
-The words host, engine, host adapter and checkpoint are in [the glossary](README.md#glossary).
+The words host, engine, host adapter and gate are in [the glossary](README.md#glossary).
 
 ## The engine never names a host
 
 **The engine knows nothing about the host. Everything the host needs is in its adapter.**
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
-- **Example 2: hooks are for checkpoints.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a checkpoint needs one, and git's own hook is used wherever git has one.
+- **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
 - **Example 3: tmb leaves the rest to the host.** tmb starts no agent, runs no model and manages no parallel sessions. The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
@@ -50,6 +50,7 @@ The words host, engine, host adapter and checkpoint are in [the glossary](README
 | Ask the Human | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers ([Questions reach the Human the host's way](#questions-reach-the-human-the-hosts-way)). |
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
+| Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Remove | Undoes exactly what setup added. |
 
@@ -58,6 +59,19 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | Support | Tools | Roles |
 |---|---|---|---|
 | Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project |
+
+## The session listener follows the host's session
+
+**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events while a session is open ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. `tmb hook` looks the hook's name up in the adapter's lists and passes on its lease. The engine keeps no hook list and no lease of its own.
+
+| Host | Starts | Renews | Stops | Lease |
+|---|---|---|---|---|
+| Claude Code | SessionStart | UserPromptSubmit, PreToolUse, SubagentStop | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter: Claude Code has no session timeout setting a hook can read |
+
+- **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
+- **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
+- **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
+- **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
 
 ## The planner starts every subagent
 
@@ -74,7 +88,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Run the checks, record the result, close or refuse, and report what changed outside the task | Engine |
 
 - **Example 1.** One task needs a worker. The planner asks the engine to start the task, then starts the worker as a subagent. The worker reads its brief through tmb's tools.
-- **Example 2.** Several workers at once. That is the host's parallel subagents plus git: each worker has its own task, branch and worktree ([ROLES.md](ROLES.md#parallel-lanes)).
+- **Example 2.** Several workers at once. That is the host's parallel subagents plus git: each worker has its own task, branch and worktree ([ROLES.md](ROLES.md#parallel-sessions)).
 - **Edge case.** The planner starts a worker whose task is not open or whose worktree is not ready. The engine denies the start.
 
 Why this way:
@@ -89,12 +103,12 @@ Why this way:
 
 - **Example 1.** A session opens. The host raises its session start event, and the engine answers with the role, the rules and the open work. The engine's own sections carry facts only; what to do with them is in the role and the skills.
 - **Example 2.** The role prompts tell the planner to plan, write a spec and ask the engine to start a task.
-- **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a checkpoint, and the engine answers from the record.
+- **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a gate, and the engine answers from the record.
 
 | Part | What it does | Can an agent skip it? |
 |---|---|---|
 | The role prompts guide | They tell the planner what to do. | Yes. An agent can ignore a prompt. |
-| The gate holds | The host asks the engine at a checkpoint. | No. |
+| The gate holds | The host asks the engine at a gate. | No. |
 
 ## Questions reach the Human the host's way
 
@@ -119,12 +133,12 @@ flowchart TD
 | Choose | Human |
 | Check the answers and store them, all or none | Engine |
 
-- **Example 1: in a Claude Code session.** The planner gets onboard's plan. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
-- **Example 2: on a bare terminal.** `tmb onboard` walks the same questions one at a time. Each option has a number, tmb's suggestion is 1, and Enter takes it.
+- **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
+- **Example 2: on a bare terminal.** `tmb doctor --fix` asks about each fix one at a time, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session.** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards.
-- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take stays unset, except the review mode where none is set yet ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
+- **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take, such as waiving a review, is not taken; a branching strategy where none is set gets the one the planner recommends ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
 
@@ -152,13 +166,15 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 
 ## What the host can deny
 
-**What the host cannot raise or deny, a later checkpoint catches.** The adapter reports the limit and nothing switches over.
+**What the host cannot raise or deny, a later gate catches.** The adapter reports the limit and nothing switches over.
 
 | Question | Claude Code |
 |---|---|
 | Can it deny an action? | Yes, from the project's settings, inside subagents too |
 | When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) |
 | Does it name the agent that makes a call? | Yes |
+| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.
-- **Edge case.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 1.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 2.** An event's input names a `cwd` outside the project the host opened, such as a test's temporary folder. The adapter still answers for the opened project. A folder with no record is allowed with nothing recorded, so trusting that `cwd` would let the gates fail open; the opened project's record makes them fail closed ([ENGINE.md](ENGINE.md#gates-fail-closed)).

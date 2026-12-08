@@ -14,7 +14,7 @@ import { type Actor, ActorError, type Store, openStore } from "../../../../src/e
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,7 +68,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
       ]);
@@ -76,7 +76,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
         expect(columnsOf(db, table).find((each) => each.name === column)?.notnull).toBe(0);
       }
-      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...row, session_id: null, doc_id: null })));
+      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), session_id: null, doc_id: null })));
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
@@ -139,6 +139,31 @@ describe("openSession, endSession and sessionOf (trustmybot/tmb#63)", () => {
     const s = (store = openTestStore());
     expect(() => s.openSession({ host: " ", hostSessionId: "abc", role: "planner" })).toThrow(/host must be a non-blank text/);
     expect(() => s.openSession({ host: "host-a", hostSessionId: "", role: "planner" })).toThrow(/host session id must be a non-blank text/);
+  });
+});
+
+describe("unendedSessions and sessionOfTask (trustmybot/tmb#63)", () => {
+  test("unendedSessions lists the sessions with no end, oldest first, and none once all ended", () => {
+    const s = (store = openTestStore());
+    const first = s.openSession({ host: "host-a", hostSessionId: "one", role: "planner" });
+    s.openSession({ host: "host-a", hostSessionId: "two", role: "worker" });
+    const third = s.openSession({ host: "host-b", hostSessionId: "three", role: "reviewer" });
+    s.endSession("host-a", "two");
+    expect(s.unendedSessions().map((session) => session.id)).toEqual([first, third]);
+    s.endSession("host-a", "one");
+    s.endSession("host-b", "three");
+    expect(s.unendedSessions()).toEqual([]);
+  });
+
+  test("sessionOfTask is the session the task was made in, and null for a task made in none", () => {
+    const s = (store = openTestStore());
+    const session = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    const issue = s.createIssue(PLANNER, { title: "x" });
+    const inSession = s.appendTask({ kind: "agent", role: "planner", host: "host-a", session }, { issueId: issue, title: "in a session" });
+    const outside = s.appendTask(PLANNER, { issueId: issue, title: "in none" });
+    expect(s.sessionOfTask(inSession)).toMatchObject({ id: session, hostSessionId: "abc" });
+    expect(s.sessionOfTask(outside)).toBeNull();
+    expect(s.sessionOfTask(newId())).toBeNull();
   });
 });
 
@@ -246,17 +271,17 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
     });
   });
 
-  test("a subagent start names the session in its guard decision and its run", () => {
+  test("a subagent start names the session in its gate decision and its run", () => {
     withStore(() => undefined);
     hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1" });
     hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "cc-1", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
-      expect(s.listGuardDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
+      expect(s.listGateDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
       return id;
     });
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: session }]);
-    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('guard_decision', 'run')")) expect(row).toEqual({ actor_session: session });
+    for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('gate_decision', 'run')")) expect(row).toEqual({ actor_session: session });
   });
 
   test("a hook event with no session_id stamps nothing", () => {
@@ -282,7 +307,7 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
     const opened = openProjectStore(project, { create: true });
     if (!opened.ok) throw opened.error;
     writeSetting(opened.store, HUMAN, "base_branch", "main");
-    writeSetting(opened.store, HUMAN, "review_mode", "agile");
+    writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(opened.store, HUMAN, "checks", ["echo check"]);
     opened.store.close();
   });

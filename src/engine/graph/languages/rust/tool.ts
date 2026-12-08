@@ -160,6 +160,101 @@ export function registryCrates(locks: Iterable<string>): string[] {
   return [...out].sort();
 }
 
+/** How a git package is named among the places the tool read: `git:<name>-<version>#<commit>`. A registry crate's name holds no `:`. */
+const GIT_PLACE = "git:";
+
+/**
+ * The packages the repo's Cargo.lock files resolve from git, as places the tool read:
+ * `git:<name>-<version>#<commit>`, the commit being the one Cargo.lock pins after `#` in
+ * `source = "git+<url>[?<ref>]#<commit>"` (The Cargo Book, "Cargo.toml vs Cargo.lock"). A source
+ * with no commit names none, so names no package.
+ */
+export function gitPackages(locks: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const text of locks) {
+    for (const block of text.split(/^\[\[package\]\]\s*$/m).slice(1)) {
+      const field = (key: string) => new RegExp(`^${key}\\s*=\\s*"([^"]*)"`, "m").exec(block)?.[1];
+      const name = field("name");
+      const version = field("version");
+      const source = field("source");
+      if (name === undefined || version === undefined || source === undefined || !source.startsWith("git+")) continue;
+      const commit = source.slice(source.lastIndexOf("#") + 1);
+      if (!source.includes("#") || commit === "") continue;
+      out.add(`${GIT_PLACE}${name}-${version}#${commit}`);
+    }
+  }
+  return [...out].sort();
+}
+
+/**
+ * Where Cargo checks out a git dependency's commits: `<CARGO_HOME>/git/checkouts`, one folder per
+ * repository, and in it one folder per commit checked out (The Cargo Book, "Cargo Home": "the
+ * required commit of the repo is checked out from the bare repo inside `git/db` into this
+ * directory ... Multiple checkouts of different commits of the same repo are possible"). The
+ * repository's folder is named by a hash of its URL, which is not worked out again here; the
+ * commit's folder by its short id, a prefix of the commit.
+ */
+const GIT_CHECKOUTS = ["git", "checkouts"] as const;
+
+/** Whether Cargo's git checkouts folder holds the commit: a folder of any repository there whose name is a prefix of the commit. */
+export function checkoutHeld(home: string, commit: string): boolean {
+  const checkouts = path.join(home, ...GIT_CHECKOUTS);
+  let repos: string[];
+  try {
+    repos = readdirSync(checkouts);
+  } catch {
+    return false;
+  }
+  return repos.some((repo) => {
+    try {
+      return readdirSync(path.join(checkouts, repo)).some((short) => short !== "" && commit.startsWith(short));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * The `rustc` rust-analyzer finds to discover the sysroot: `$RUSTC`, else the first `rustc` on
+ * PATH, else `<CARGO_HOME>/bin/rustc`, else the bare name (rust-analyzer, crates/toolchain,
+ * `Tool::path`, used by crates/project-model's `discover_sysroot_dir`).
+ */
+function rustcProgram(): string {
+  const set = process.env.RUSTC;
+  if (set !== undefined && set !== "") return set;
+  const names = process.platform === "win32" ? ["rustc.exe", "rustc"] : ["rustc"];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    for (const name of names) if (dir !== "" && existsSync(path.join(dir, name))) return path.join(dir, name);
+  }
+  for (const name of names) {
+    const inHome = path.join(cargoHome(), "bin", name);
+    if (existsSync(inHome)) return inHome;
+  }
+  return "rustc";
+}
+
+/**
+ * The toolchain rust-analyzer's run sees, as lines: `rustc --version`, `rustc --print sysroot`, and
+ * whether the sysroot holds the standard library's sources, where rust-analyzer looks for them
+ * (`<sysroot>/lib/rustlib/src/rust/library`, crates/project-model, sysroot.rs). runRustAnalyzer
+ * runs in a fresh folder under the temporary folder, with no rust-toolchain file of the commit
+ * (writeRepo writes only `.rs` files and Cargo's manifests), and with TOOL_ENV over the user's
+ * environment; so `rustc` is asked from the temporary folder, with the same environment, and rustup
+ * picks the toolchain as it would there. No rustc: one line, `toolchain: none`.
+ */
+export function rustToolchain(): string[] {
+  const options = { cwd: realpathSync(tmpdir()), encoding: "utf8" as const, env: { ...process.env, ...TOOL_ENV } };
+  const program = rustcProgram();
+  const version = spawnSync(program, ["--version"], options);
+  if (version.error !== undefined || version.status !== 0 || version.stdout.trim() === "") return ["toolchain: none"];
+  const lines = [`toolchain: ${version.stdout.trim()}`];
+  const sysroot = spawnSync(program, ["--print", "sysroot"], options);
+  const root = sysroot.error === undefined && sysroot.status === 0 ? sysroot.stdout.trim() : "";
+  if (root === "") return [...lines, "sysroot: none"];
+  const sources = existsSync(path.join(root, "lib", "rustlib", "src", "rust", "library"));
+  return [...lines, `sysroot: ${root}`, `standard library sources: ${sources ? "held" : "not held"}`];
+}
+
 /** The text of each Cargo.lock in a folder that holds Rust code or is above one. */
 function locksOf(input: Pick<ToolInput, "files" | "configs" | "read">): string[] {
   const out: string[] = [];
@@ -488,7 +583,8 @@ export const rustAnalyzer: LanguageTool = {
     if (parser === undefined) return { unavailable: "the Rust grammar did not load" };
     return {
       answer(input, note, readFrom) {
-        readFrom(registryCrates(locksOf(input)));
+        const locks = locksOf(input);
+        readFrom([...registryCrates(locks), ...gitPackages(locks)]);
         const out = runRustAnalyzer(input, program);
         for (const failed of out.failed) note(failed);
         if (out.workspaces.length === 0 && out.failed.length === 0) note("no Cargo.toml: rust-analyzer loads no file");
@@ -497,16 +593,20 @@ export const rustAnalyzer: LanguageTool = {
     };
   },
   // The installed packages are Cargo's registry on disk: of each crate Cargo.lock resolves from a
-  // registry, whether Cargo has unpacked it, in any registry's folder.
+  // registry, whether Cargo has unpacked it, in any registry's folder; of each package it resolves
+  // from git, whether Cargo has checked its commit out. Then the toolchain rust-analyzer sees.
   builtWith(_repoDir: string, places: readonly string[]): BuiltWith {
-    const sources = path.join(cargoHome(), ...REGISTRY_SOURCES);
+    const home = cargoHome();
+    const sources = path.join(home, ...REGISTRY_SOURCES);
     let registries: string[] = [];
     try {
       registries = readdirSync(sources).sort();
     } catch {
       // No registry on disk: no crate is held.
     }
-    const held = places.map((place) => `${place}: ${registries.some((r) => existsSync(path.join(sources, r, place))) ? "held" : "not held"}`);
-    return { packages: [`registry: ${sources}`, ...held].join("\n") };
+    const isHeld = (place: string): boolean =>
+      place.startsWith(GIT_PLACE) ? checkoutHeld(home, place.slice(place.lastIndexOf("#") + 1)) : registries.some((r) => existsSync(path.join(sources, r, place)));
+    const held = places.map((place) => `${place}: ${isHeld(place) ? "held" : "not held"}`);
+    return { packages: [`registry: ${sources}`, ...held, ...rustToolchain()].join("\n") };
   },
 };

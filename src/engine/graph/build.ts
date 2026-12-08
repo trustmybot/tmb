@@ -9,20 +9,22 @@ import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
-import { LANGUAGES, type LanguageTool, languageNamed, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
+import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
-import { type Candidate, callState, NAME_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
+import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
-import { laneOf, recheckAreas, recheckConcepts } from "./knowledge/index.ts";
+import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 51;
+export const EXTRACTOR_VERSION = 107;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
 export const MINIFIED = "minified; not parsed";
+/** Why a file over MAX_PARSE_BYTES has no symbols: by design, so the doctor does not count it as a problem. */
+export const TOO_LARGE = `larger than ${MAX_PARSE_BYTES} bytes; not parsed`;
 const MAX_ERROR_CHARS = 200;
 
 export type BuildStats = {
@@ -105,9 +107,15 @@ function cachedParse(db: Database, blob: string, lang: string): { extraction: Ex
 
 function parseOne(parsers: Parsers, entry: TreeEntry, lang: SourceLanguage, text: string): { extraction: Extraction | null; error: string | null } {
   try {
-    const { symbols, edges, exports, statementsNotRead } = extractFile(parsers, entry.path, lang, text);
+    const { symbols, edges, exports, statementsNotRead, shapes } = extractFile(parsers, entry.path, lang, text);
     return {
-      extraction: { symbols, edges, ...(exports && exports.length > 0 ? { exports } : {}), ...(statementsNotRead ? { statementsNotRead } : {}) },
+      extraction: {
+        symbols,
+        edges,
+        ...(exports && exports.length > 0 ? { exports } : {}),
+        ...(statementsNotRead ? { statementsNotRead } : {}),
+        ...(shapes && shapes.length > 0 ? { shapes } : {}),
+      },
       error: null,
     };
   } catch (error) {
@@ -204,7 +212,7 @@ async function planCommit(
     const text = texts.get(plan.entry.blob) ?? null;
     if (plan.lang !== null && plan.extraction === null && plan.error === null) {
       if (plan.entry.size > MAX_PARSE_BYTES) {
-        plan.error = `larger than ${MAX_PARSE_BYTES} bytes; not parsed`;
+        plan.error = TOO_LARGE;
       } else if (text !== null && languageNamed(plan.lang)?.minified?.(text) === true) {
         // A minified bundle stays a file of the graph, counted and found by path, but adds no symbol.
         plan.error = MINIFIED;
@@ -233,10 +241,49 @@ export const NAME_BASED_FALLBACK = ", so name-based resolution";
 
 /**
  * The tools' answers for the calls of a commit, by the call's place in the layer's list of edges;
- * why a language had none; and what the tools were built with (BuiltWithRecord, as JSON), null
- * when no tool was asked.
+ * why a language had none; what the tools were built with (BuiltWithRecord, as JSON), null
+ * when no tool was asked; and the files' plans with the nodes the tools made (MadeNode), absent when
+ * they made none.
  */
-type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null };
+type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null; plans?: FilePlan[] };
+
+/** A node a tool made in a file, beside the parser's (MadeNode). */
+export type AddedNode = Extract<MadeNode, { path: string }>;
+
+/**
+ * A file's extraction with the nodes its tool made (CODE_GRAPH.md, "Type-based resolution per
+ * language"): each renamed symbol, by its index, takes its new name and kind on its own lines; each
+ * added node is a new symbol after the file's own, in the file, so no symbol of the parser moves.
+ */
+export function madeExtraction(extraction: Extraction, renames: ReadonlyMap<number, { name: string; kind: "function" | "method" }>, added: readonly AddedNode[]): Extraction {
+  const symbols = extraction.symbols.map((s, i) => {
+    const rename = renames.get(i);
+    return rename === undefined ? s : { ...s, qualified_name: rename.name, kind: rename.kind };
+  });
+  const file = extraction.symbols.findIndex((s) => s.kind === NODE_LABELS.file);
+  for (const node of added) {
+    symbols.push({
+      kind: node.kind,
+      qualified_name: node.name,
+      signature: node.signature,
+      doc: "",
+      start_line: node.start,
+      end_line: node.end,
+      body_hash: "",
+      exported: 0,
+      ...(file >= 0 ? { parent: file } : {}),
+    });
+  }
+  return { ...extraction, symbols };
+}
+
+/** An answer with each node it names, by its row in the layer's list of symbols, moved to its new row. */
+function movedAnswer(answer: ToolAnswer, row: (old: number) => number): ToolAnswer {
+  if ("call" in answer) return answer;
+  const move = ([first, ...more]: readonly [number, ...number[]]) => [row(first), ...more.map(row)] as [number, ...number[]];
+  const may = answer.may === undefined ? {} : { may: answer.may.map((g) => ({ rule: g.rule, nodes: move(g.nodes) })) };
+  return "nodes" in answer ? { nodes: move(answer.nodes), ...may } : { state: answer.state, ...may };
+}
 
 const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, builtWith: null };
 
@@ -335,10 +382,14 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
   const tools = new Map<LanguageTool, SourceLanguage[]>();
   for (const language of LANGUAGES) if (language.tool) tools.set(language.tool, [...(tools.get(language.tool) ?? []), language.name]);
   const notes: string[] = [];
-  const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined).sort();
+  // A settings format holds no code: no call of it waits on a tool.
+  const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined && languageNamed(lang)?.keysOnly !== 1).sort();
   if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}`);
   const answers = new Map<number, ToolAnswer>();
   const builtWith: BuiltWithRecord = {};
+  // The nodes the tools made, by the plan of their file: renames by the symbol's index, and added nodes.
+  const renames = new Map<FilePlan, Map<number, { name: string; kind: "function" | "method" }>>();
+  const added = new Map<string, AddedNode[]>();
   for (const [tool, langs] of tools) {
     if (!langs.some((lang) => present.has(lang))) continue;
     // The copy of the tool, in the one find order; the layer records whose it was.
@@ -381,6 +432,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     }
     const nodes: ToolNode[] = [];
     const nodeRows: number[] = [];
+    const nodeRefs: { plan: FilePlan; symbol: number }[] = [];
     const calls: ToolCall[] = [];
     const callRows: number[] = [];
     for (const { plan, extraction, symbolOffset, edgeOffset } of layerRows(plans)) {
@@ -390,6 +442,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         if (!isToolNode(s)) return;
         nodes.push({ path: file, name: ownName(s.qualified_name), start: s.start_line, end: s.end_line });
         nodeRows.push(symbolOffset + i);
+        nodeRefs.push({ plan, symbol: i });
       });
       extraction.edges.forEach((edge, i) => {
         if (edge.call !== 1 || edge.pos === undefined) return;
@@ -404,6 +457,14 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         { files, configs: toolConfigs, read, nodes, calls },
         (text) => notes.push(`${langs.join(", ")}: ${tool.name}: ${text}`),
         (more) => places.push(...more),
+        (nodes) => {
+          for (const node of nodes) {
+            if ("node" in node) {
+              const ref = nodeRefs[node.node]!;
+              renames.set(ref.plan, (renames.get(ref.plan) ?? new Map()).set(ref.symbol, { name: node.name, kind: node.kind }));
+            } else added.set(node.path, [...(added.get(node.path) ?? []), node]);
+          }
+        },
       );
     } catch (error) {
       notes.push(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${NAME_BASED_FALLBACK}`);
@@ -417,14 +478,34 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       continue;
     }
     answered.forEach((answer, i) => {
-      if (!("nodes" in answer)) answers.set(callRows[i]!, answer);
-      else {
+      const may =
+        "may" in answer && answer.may !== undefined && answer.may.length > 0
+          ? { may: answer.may.map(({ rule, nodes: [first, ...more] }) => ({ rule, nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)] as const })) }
+          : {};
+      if ("nodes" in answer) {
         const [first, ...more] = answer.nodes;
-        answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)] });
-      }
+        answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)], ...may });
+      } else if ("state" in answer) answers.set(callRows[i]!, { state: answer.state, ...may });
+      else answers.set(callRows[i]!, answer);
     });
   }
-  return { answers, note: notes.length === 0 ? null : notes.join("; "), builtWith: recordText(builtWith) };
+  const note = notes.length === 0 ? null : notes.join("; ");
+  if (renames.size === 0 && added.size === 0) return { answers, note, builtWith: recordText(builtWith) };
+  // Each added node follows its file's own symbols, so a later file's symbols move down by the nodes added before them.
+  const moves: { from: number; by: number }[] = [];
+  let by = 0;
+  const made = plans.map((plan) => plan);
+  for (const { plan, symbolOffset } of layerRows(plans)) {
+    moves.push({ from: symbolOffset, by });
+    const mine = added.get(plan.entry.path) ?? [];
+    const renamed = renames.get(plan);
+    if (mine.length === 0 && renamed === undefined) continue;
+    made[plans.indexOf(plan)] = { ...plan, extraction: madeExtraction(plan.extraction!, renamed ?? new Map(), mine) };
+    by += mine.length;
+  }
+  const row = (old: number): number => old + moves.findLast((m) => m.from <= old)!.by;
+  for (const [edge, answer] of answers) answers.set(edge, movedAnswer(answer, row));
+  return { answers, note, builtWith: recordText(builtWith), plans: made };
 }
 
 function ancestorsOf(dir: string): string[] {
@@ -454,6 +535,25 @@ function writeDataSources(db: Database, layer: string, edges: readonly Extractio
     ids.set(key, id);
   }
   return ids;
+}
+
+/**
+ * The table shapes the layer's statements state (CODE_GRAPH.md, "A database's entity-relationship
+ * diagram"), each with its file and line, in tables of their own: a column is no symbol and a
+ * foreign key is no edge, so no lookup of nodes and edges counts them.
+ */
+function writeShapes(db: Database, layer: string, plans: readonly FilePlan[]): void {
+  const insertShape = db.prepare("INSERT INTO table_shapes (layer, path, line, op, table_name, reshapes) VALUES (?, ?, ?, ?, ?, ?)");
+  const insertColumn = db.prepare("INSERT INTO shape_columns (shape_id, layer, ordinal, name, type, not_null, primary_key) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insertForeign = db.prepare("INSERT INTO shape_foreign_keys (shape_id, layer, ordinal, columns, referred_table, referred) VALUES (?, ?, ?, ?, ?, ?)");
+  for (const plan of plans) {
+    for (const shape of plan.extraction?.shapes ?? []) {
+      const reshapes = shape.op === "alter" && shape.reshapes ? 1 : 0;
+      const id = Number(insertShape.run(layer, plan.entry.path, shape.line, shape.op, shape.table, reshapes).lastInsertRowid);
+      shape.columns.forEach((c, i) => insertColumn.run(id, layer, i, c.name, c.type, c.notnull ? 1 : 0, c.primary ? 1 : 0));
+      shape.foreign.forEach((f, i) => insertForeign.run(id, layer, i, JSON.stringify(f.columns), f.table, JSON.stringify(f.referred)));
+    }
+  }
 }
 
 /** Writes one whole layer, replacing what it held. */
@@ -491,13 +591,15 @@ function applyLayer(
   const symbolRows: { file: string; s: Extraction["symbols"][number]; offset: number }[] = [];
   const exports = new Map<string, ExtractedExport[]>();
   let statementsNotRead = 0;
+  // A file's lane is the "tests" area's answer, its patterns included, so every layer agrees with the area.
+  const testFiles = testFilesOf(db, plans.map((plan) => plan.entry.path));
   for (const plan of plans) {
     const file = plan.entry.path;
     const source = plan.summary === "" ? "none" : plan.extraction ? "header" : "heading";
     // A file Linguist's rules leave as one of several languages has none: it is never guessed.
     const language = plan.languages.length === 1 ? (plan.languages[0] as string) : null;
     const languageType = language === null ? null : (linguist().languages.get(language)?.type ?? null);
-    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, laneOf(file), plan.summary, source, plan.error, language, languageType);
+    insertFile.run(layer, file, dirOf(file), plan.lang, plan.entry.blob, plan.entry.size, testFiles.has(file) ? "test" : "product", plan.summary, source, plan.error, language, languageType);
     insertFileFts.run(layer, file, `${splitWords(file)} ${splitWords(basename(file))}`, plan.summary);
     if (!plan.extraction) continue;
     if (plan.extraction.exports) exports.set(file, plan.extraction.exports);
@@ -505,6 +607,8 @@ function applyLayer(
     const offset = symbolRows.length;
     for (const s of plan.extraction.symbols) {
       // An unnamed function is no reference's target: nothing names it. Nor is a function no call names.
+      // A settings key goes to the resolver only as a read's target, never a call's: a key named `type`
+      // must not hide the builtin.
       if (s.unnamed !== 1 && s.reach !== "none") {
         const parent = s.reach === "nested" && s.parent !== undefined ? plan.extraction.symbols[s.parent] : undefined;
         candidates.push({
@@ -560,6 +664,7 @@ function applyLayer(
     ids.push(id);
   }
   const sources = writeDataSources(db, layer, pending.map((p) => p.edge));
+  writeShapes(db, layer, plans);
   const notParsed = plans.filter((plan) => plan.lang !== null && plan.extraction === null).length;
 
   // A name written as a call in a macro's input that its language's tool does not answer as a call is
@@ -579,14 +684,24 @@ function applyLayer(
   const insertEdge = db.prepare(
     "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
+  const insertMayEdge = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   let unresolved = 0;
   let written = 0;
   pending.forEach(({ file, symbolIndex, edge }, index) => {
     if (dropped(edge, index)) return;
+    if (PROOF_ONLY_EDGES.has(edge.kind)) {
+      // Made by the resolver alone, and only on proof: a read it cannot tie to a node is no edge.
+      const proof = resolver.resolve(file, edge);
+      if (proof === null) return;
+      written++;
+      insertEdge.run(layer, ids[symbolIndex]!, ids[proof.dst]!, edge.dst_name, edge.kind, proof.how, edge.line, edge.pos ?? null, edge.hint, null, NAME_BASED);
+      return;
+    }
     written++;
     if (edge.data !== undefined) {
-      // An edge to a data source ends at the layer's one node of its kind and name.
-      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, null, null, NAME_BASED);
+      // An edge to a data source ends at the layer's one node of its kind and name; its hint is its
+      // detail, such as CREATING_WRITE.
+      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, edge.hint, null, NAME_BASED);
       return;
     }
     // A call its language's tool answered takes the tool's answer, and nothing else (trustmybot/tmb#311).
@@ -615,6 +730,12 @@ function applyLayer(
     // first row alone, and every count of calls counts it once.
     for (const dst of targets?.slice(1) ?? []) {
       insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance);
+    }
+    // The call's may edges, in their own table so no count of must edges counts one (CODE_GRAPH.md,
+    // "Edges on proof"): one row per candidate of each rule, at the call's place, each with the call's number of candidates.
+    if (answer !== undefined && "may" in answer && answer.may !== undefined) {
+      const candidates = mayCandidates(answer.may);
+      for (const group of answer.may) for (const dst of group.nodes) insertMayEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.kind, edge.line, edge.pos ?? null, candidates, group.rule);
     }
   });
   const unresolvedImports = resolver.unresolvedImports;
@@ -714,7 +835,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           builtWith: current.built_with,
         };
       }
-      const applied = applyLayer(db, layer, commit, plans, readmeByDir, configs, leftOut, strategy, byTool);
+      const applied = applyLayer(db, layer, commit, byTool.plans ?? plans, readmeByDir, configs, leftOut, strategy, byTool);
       if (layer === BASE_LAYER) {
         recheckConcepts(db, { repoDir, commit });
         recheckAreas(db, commit);

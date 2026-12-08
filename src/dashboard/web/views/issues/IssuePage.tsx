@@ -9,9 +9,9 @@ import { CommentCard, Timeline } from './Timeline.tsx';
 
 export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
   const [editing, setEditing] = useState(false);
-  const { issue, discussions, tasks, decision_in_force: inForce } = detail;
+  const { issue, comments, tasks, decision_in_force: inForce } = detail;
   const open = issue['state'] === 'open';
-  const count = discussions.length;
+  const count = comments.length;
   return (
     <div className="space-y-6">
       {editing ? (
@@ -38,7 +38,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
             badge={<Label variant="secondary">Author</Label>}
             body={String(issue['body'] ?? '')}
           />
-          <Timeline discussions={discussions} inForce={inForce} />
+          <Timeline comments={comments} inForce={inForce} />
           <Composer id={id} open={open} updatedAt={String(issue['updated_at'])} />
         </div>
         <Sidebar issue={issue} tasks={tasks} />

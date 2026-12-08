@@ -109,9 +109,40 @@ export class SessionRepository {
     });
   }
 
+  /** The session with this record id; null when the record has none. */
+  getSession(id: string): Session | null {
+    const row = this.log.db.query("SELECT * FROM sessions WHERE id = ?").get(id) as SessionRow | null;
+    return row === null ? null : toSession(row);
+  }
+
+  /**
+   * The newest session in `role` that started before the session `current`, or, with no current
+   * session, the newest in `role`; null when the record has none.
+   */
+  previousSession(role: string, current: string | null): Session | null {
+    const held = current === null ? null : this.getSession(current);
+    const row = (
+      held === null
+        ? this.log.db.query("SELECT * FROM sessions WHERE role = ? ORDER BY started_at DESC, id DESC LIMIT 1").get(role)
+        : this.log.db.query("SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? ORDER BY started_at DESC, id DESC LIMIT 1").get(role, held.id, held.startedAt)
+    ) as SessionRow | null;
+    return row === null ? null : toSession(row);
+  }
+
   /** The session the host names by its own id; null when the record has none. */
   sessionOf(host: string, hostSessionId: string): Session | null {
     const row = this.log.db.query("SELECT * FROM sessions WHERE host = ? AND host_session_id = ?").get(host, hostSessionId) as SessionRow | null;
+    return row === null ? null : toSession(row);
+  }
+
+  /** Sessions with a start and no end, oldest first: still running, or a host that never sent the end. */
+  unendedSessions(): Session[] {
+    return (this.log.db.query("SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id").all() as SessionRow[]).map(toSession);
+  }
+
+  /** The session the task was made in (its session_id); null when it names none or the task is unknown. */
+  sessionOfTask(taskId: string): Session | null {
+    const row = this.log.db.query("SELECT sessions.* FROM tasks JOIN sessions ON sessions.id = tasks.session_id WHERE tasks.id = ?").get(taskId) as SessionRow | null;
     return row === null ? null : toSession(row);
   }
 }

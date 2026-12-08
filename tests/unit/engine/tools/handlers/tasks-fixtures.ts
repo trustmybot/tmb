@@ -34,7 +34,7 @@ export function useTaskProject(): void {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
     issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
     featureStart(store, HUMAN, { name: FEATURE }, context());
@@ -85,7 +85,7 @@ export function worktreeFolders(): string[] {
 /** Nothing of a refused start is left: no task, no branch, no worktree. */
 export function expectNothingWritten(): void {
   expect(taskList(store, HUMAN, {})).toEqual([]);
-  expect(store.listTasks("closed")).toEqual([]);
+  expect(store.listTasks("done")).toEqual([]);
   expect(branches()).toEqual([FEATURE, "main"]);
   expect(worktreeFolders()).toEqual([]);
   expect(git(project, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);

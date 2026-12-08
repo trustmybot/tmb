@@ -1,21 +1,23 @@
-// The door to the record's operations: the operation table and every handler's exports. A file
+// The entry point to the record's operations: the operation table and every handler's exports. A file
 // outside tools/handlers imports this folder only through this file.
-export { isOperationName, type Operation, type OperationName, OPERATIONS, possibleActionsOf, type ToolAnnotations, toolsOutOfReach } from "./operation-table.ts";
+export { isOperationName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, type ToolAnnotations, toolsOutOfReach } from "./operation-table.ts";
 export { adoptWorktree } from "./adopt.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
 export { keptCheckouts, removeTaskCheckout, retryKeptCheckouts, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
-export { featureStateAfterPullRequest, type PullRequestEnd, type PullRequestReader, refreshPullRequestStates, settleFeatureByPullRequest } from "./pull-request-state.ts";
+export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";
 export * from "./feature-branches.ts";
 export * from "./feature-inputs.ts";
+export { replacedTip } from "./feature-branch-push.ts";
 export * from "./feedback.ts";
 export * from "./graph.ts";
 export * from "./graph-areas.ts";
 export * from "./graph-concepts.ts";
+export * from "./graph-databases.ts";
 export { type GraphAnswer } from "./graph-view.ts";
 export * from "./marks.ts";
 export * from "./onboard.ts";
@@ -24,10 +26,13 @@ export * from "./operations.ts";
 export * from "./reviews.ts";
 export * from "./review-brief.ts";
 export * from "./review-coverage.ts";
+export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
 export * from "./review-pull-requests.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
+export * from "./branching-strategy-scan.ts";
+export * from "./issue-forms.ts";
 export * from "./tasks.ts";
 export * from "./task-brief.ts";
 export * from "./task-close.ts";

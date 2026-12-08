@@ -55,7 +55,7 @@ describe("tmb help", () => {
   });
 
   test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "onboard", "config", "remove", "purge", "role", "migrate", "issue", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push"]) {
+    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push"]) {
       const result = run([command, "--help"]);
       expect(result.status).toBe(0);
       expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);
@@ -85,6 +85,15 @@ describe("an unknown command", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("error: unrecognized command 'upgrade'");
     expect(result.stderr).toContain("tip: a similar command exists: 'update'");
+  });
+
+  test("tmb onboard is no command: it fails as an unknown one, and help lists none", () => {
+    const result = run(["onboard", "--yes"]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toStartWith("error: unrecognized command 'onboard'");
+    expect(run(["help", "--all"]).stdout).not.toContain("onboard");
+    expect(run(["help", "onboard"]).status).toBe(2);
   });
 
   test("a hidden command is never suggested", () => {

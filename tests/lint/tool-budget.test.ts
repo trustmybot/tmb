@@ -1,27 +1,46 @@
-// Every agent pays for tmb's tool listing on every call: each tool's name, description and input
-// schema, for every tool its role can reach. Each description and each role's listing fits its
-// budget, so the listing does not crowd out the work (docs/architecture/MEMORY.md §4).
+// Every agent pays at session start for what tmb's tool server sends up front. A host that defers
+// tools, as Claude Code does by default, loads only each tool's name and the server's instructions,
+// plus the full definition of each tool marked to always load; the rest load on a tool search
+// (code.claude.com/docs/en/mcp, "Scale with MCP tool search"). Each role's session-start cost and
+// each description fit their budgets, so the listing does not crowd out the work
+// (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { defaultActions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
-import { listTools } from "../../src/engine/tools/server.ts";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-// The budgets are the decision recorded on trustmybot/tmb#420 on 2026-12-01.
+// The description cap is the decision recorded on trustmybot/tmb#420 on 2026-12-01; the
+// session-start budgets replace its full-listing budgets (decision 01M91PPTH7Y8YE0NW6Z51Y8PMM).
 /** The most characters one tool's description may hold. */
 const DESCRIPTION_BUDGET = 600;
-/** The most characters a role's listing may hold, counting only the tools the role can reach. */
-const LISTING_BUDGET: Readonly<Record<string, number>> = { planner: 40_000, worker: 20_000, reviewer: 20_000 };
-
+/** The most characters a role may load at session start, counting only the tools the role can reach. */
+const SESSION_START_BUDGET: Readonly<Record<string, number>> = { planner: 8_000, worker: 4_000, reviewer: 4_000 };
+/** The most tools pinned to load up front; Anthropic advises keeping 3–5 most-used tools non-deferred. */
+const PIN_LIMIT = 5;
+/** The host's upfront cut on server instructions. */
+const INSTRUCTIONS_BUDGET = 4_096;
 const tools = listTools();
+/** The server's instructions; none counts as zero. */
+const instructions = SERVER_INSTRUCTIONS ?? "";
 
-/** A role's listing as the host receives it: each reachable tool's JSON, as `listTools()` returns it. */
-function listingOf(role: RoleName): { tools: number; characters: number } {
-  const outOfReach = new Set<string>(toolsOutOfReach(defaultActions(role)));
+function isPinned(tool: Tool): boolean {
+  return tool._meta?.[ALWAYS_LOAD_KEY] === true;
+}
+
+/** What a role loads at session start: each reachable tool's name, the instructions, and each reachable pinned tool's JSON. */
+function sessionStartOf(role: RoleName): { tools: number; pinned: number; characters: number } {
+  const outOfReach = new Set<string>(toolsOutOfReach(defaultPermissions(role)));
   const reachable = tools.filter((tool) => !outOfReach.has(tool.name));
-  const characters = reachable.reduce((sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema }).length, 0);
-  return { tools: reachable.length, characters };
+  const pinned = reachable.filter(isPinned);
+  const names = reachable.reduce((sum, tool) => sum + tool.name.length, 0);
+  const definitions = pinned.reduce(
+    (sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema, _meta: tool._meta }).length,
+    0,
+  );
+  return { tools: reachable.length, pinned: pinned.length, characters: names + instructions.length + definitions };
 }
 
 describe("tool budget", () => {
@@ -34,11 +53,20 @@ describe("tool budget", () => {
     expect(over).toEqual([]);
   });
 
-  for (const [role, budget] of Object.entries(LISTING_BUDGET)) {
-    test(`the ${role}'s tool listing is at most ${budget} characters`, () => {
-      const listing = listingOf(role as RoleName);
-      expect(listing.tools).toBeGreaterThan(0);
-      if (listing.characters > budget) throw new Error(`the ${role}'s listing of ${listing.tools} tools is ${listing.characters} characters, over its ${budget}`);
+  test(`at most ${PIN_LIMIT} tools load up front`, () => {
+    const pinned = tools.filter(isPinned).map((tool) => tool.name);
+    if (pinned.length > PIN_LIMIT) throw new Error(`${pinned.length} tools are pinned, over ${PIN_LIMIT}: ${pinned.join(", ")}`);
+  });
+
+  test(`the server's instructions are at most ${INSTRUCTIONS_BUDGET} characters`, () => {
+    expect(instructions.length).toBeLessThanOrEqual(INSTRUCTIONS_BUDGET);
+  });
+
+  for (const [role, budget] of Object.entries(SESSION_START_BUDGET)) {
+    test(`the ${role}'s session-start load is at most ${budget} characters`, () => {
+      const load = sessionStartOf(role as RoleName);
+      expect(load.tools).toBeGreaterThan(0);
+      if (load.characters > budget) throw new Error(`the ${role}'s session-start load (${load.tools} tool names, ${load.pinned} pinned definitions) is ${load.characters} characters, over its ${budget}`);
     });
   }
 });

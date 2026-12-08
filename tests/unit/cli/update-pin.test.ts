@@ -52,12 +52,12 @@ function openTask(project: string): () => void {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
-  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "open" });
+  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
   opened.store.close();
   return () => {
     const again = openProjectStore(project, { create: false });
     if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "closed" });
+    again.store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "folded", causeRef: null } });
     again.store.close();
   };
 }

@@ -1,8 +1,8 @@
 # Extending the team
 
-What a project adds to its team: skills, cheatcodes (published capabilities), created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
+What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents and consultants work as this page says; still **Planned** are the tmb skills not shipped yet (trustmybot/tmb#495) and cheatcodes (trustmybot/tmb#112).
+tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the tmb skills not shipped yet (trustmybot/tmb#495), and the rest of published extensions (trustmybot/tmb#112): registry search, tool servers, host plugins, and placing a skill for every host in a role.
 
 ```mermaid
 flowchart LR
@@ -15,13 +15,13 @@ flowchart LR
 |---|---|---|
 | [tmb's own skills](#tmbs-own-skills) | | A procedure a shipped role loads when needed |
 | [Skills](#skills) | 4.2 Creating an agent or a skill | A project skill |
-| [Cheatcodes](#cheatcodes) | 4.1 Cheatcode lifecycle | A published skill, tool server or host plugin |
+| [Published extensions](#published-extensions) | 4.1 Published extension lifecycle | A published skill, tool server or host plugin |
 | [Created agents](#created-agents) | 4.2 Creating an agent or a skill | A project agent |
 | [Consultants](#consultants) | 4.2 Creating an agent or a skill | A second opinion |
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and cheatcodes. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-actions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). Planned (trustmybot/tmb#112): the cheatcode commands.
+This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
 - **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.
@@ -53,11 +53,11 @@ The procedures tmb's skills hold:
 |---|---|---|
 | Writing a spec and scoping it from the code graph | Planner | Before each code task (flow 3.1) |
 | The code graph's areas and concepts | Planner | It adds, changes or removes an area or a concept (flow 2.2) |
-| Retry and escalation | Planner | A check fails at close, a review fails, a fold or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
-| Truest mode: a review and a pull request per task | Planner | A task is in a repo set to truest (flow 3.10) |
+| Retry and escalation | Planner | A check fails at close, a review fails, a merge or rebase conflicts, or a run never ended ([3_TASKS.md](3_TASKS.md#retry-and-escalation)) |
+| One branch per task: a review and a pull request per task | Planner | A task is in a repo whose branching strategy holds one task per branch, GitHub Flow or trunk-based (flow 3.10) |
 | Onboarding the project: apply the settings it recommends, ask the Human for theirs | Planner | The session start says the project's settings are not set, or the Human asks to change one (flow 2.1) |
 | Reporting a tmb bug, and the feedback program's notice or question | Planner | tmb itself breaks and the feedback program is on (flow 5.1), or the session start shows the feedback program: a notice once per program on dev and rc, a question at each session start on stable until the person answers ([Bug reports](1_INSTALL.md#bug-reports)) |
-| Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-lanes)) |
+| Running parallel sessions | Planner | The Human asks for several independent streams of work ([ROLES.md](../architecture/ROLES.md#parallel-sessions)) |
 
 **Planned (trustmybot/tmb#495, or the issue a row names), and the names are not fixed:**
 
@@ -66,7 +66,7 @@ The procedures tmb's skills hold:
 | Agent search: several word queries, then follow the code graph | Planner | It must find where a thing lives or what depends on it (flow 2.2) |
 | Doc review | Planner, reviewer | Grading a docs or prompts change ([3_TASKS.md](3_TASKS.md#docs-task)) |
 | Pull request comment triage | Planner | Review comments reach a pull request tmb opened (flow 3.5; depends on trustmybot/tmb#70) |
-| Installing a cheatcode | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
+| Installing a published extension | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
 | Creating an agent or a skill | Planner | Routing hits a role with no agent, or a recurring pattern needs encoding (flow 4.2) |
 | The review procedure: what to read, what to probe, findings and the verdict | Reviewer | It is started on a feature branch or on a task's commit (flows 3.9 and 3.10) |
 
@@ -87,21 +87,23 @@ flowchart TD
 ```
 
 - **Example 1.** The Human approves the draft. The skill lands in the project and is attached to a role ([Attachment](#attachment)).
-- **Where the text lives.** The skill's folder is a project file, committed like any other, with no tmb mark, so tmb's setup never replaces or deletes it. The record holds its row and the roles it is attached to.
+- **Where the text lives.** The skill's folder is a project file, committed like any other, with no tmb mark, so tmb's setup never replaces or deletes it. The record holds its row and the roles it is attached to. A published skill differs: its folder stays on the machine, out of git ([A published skill from git](#a-published-skill-from-git)).
 - **Example 2.** The Human downloaded a skill. The attach step takes it too.
 - **Edge case.** The draft's name is already registered. The Human picks another name, or edits the existing skill.
 
 **The planner never edits a role's prompt.** Attaching a skill only extends the role's skill list.
 
-## Cheatcodes
+## Published extensions
 
-**Planned (trustmybot/tmb#112).** Flow 4.1. A cheatcode is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
+Flow 4.1. A published extension is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
+
+**What ships:** a standalone skill published in a git repository, vetted and installed by the Human's commands ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, the planner's install skill (trustmybot/tmb#495), and placing a skill for every host in a role. The rest of this section is the whole design; each part says whether it ships.
 
 Up to the install:
 
 ```mermaid
 flowchart TD
-    A["Capability gap, the Human says cheatcode, or a reuse check"] --> S["Search registries"]
+    A["Capability gap, the Human asks for a published extension, or a reuse check"] --> S["Search registries"]
     S --> F{"A candidate fits?"}
     F -- no --> B["The planner builds the capability instead"]
     F -- yes --> V["Vet: trust tier and capabilities"]
@@ -123,7 +125,7 @@ flowchart LR
 
 ### Code runs the pipeline, the planner makes three calls
 
-The pipeline (search, record, vet, install, activate) is deterministic: tools and checkpoints, not a checklist in a prompt ([DETERMINISTIC_LAYER.md](../prompt-engineering/DETERMINISTIC_LAYER.md)). Three decisions stay with the planner's judgment.
+The pipeline (search, record, vet, install, activate) is deterministic: tools and gates, not a checklist in a prompt ([DETERMINISTIC_LAYER.md](../prompt-engineering/DETERMINISTIC_LAYER.md)). Three decisions stay with the planner's judgment.
 
 | The planner's call | How it is made |
 |---|---|
@@ -131,9 +133,9 @@ The pipeline (search, record, vet, install, activate) is deterministic: tools an
 | Is this candidate trustworthy enough to install? | The planner weighs the signals and asks the Human |
 | Which role consumes it? | The one the Human named, or one inferred from the domain |
 
-- **Example 1.** The Human names the role. That role consumes the cheatcode.
+- **Example 1.** The Human names the role. That role consumes the published extension.
 - **Example 2.** The Human names none and two roles could fit. The Human answers.
-- **Edge case.** The cheatcode is a pure server tool. It needs no consuming role.
+- **Edge case.** The published extension is a pure server tool. It needs no consuming role.
 
 ### Search asks real registries
 
@@ -143,6 +145,9 @@ Discovery queries real, reputable registries, never a self-built index. Each sou
 |---|---|
 | 1, official | The MCP registry and the host's own plugin marketplace |
 | 2, curated | PulseMCP |
+| 3, unlisted | A git repository the Human names, in no registry |
+
+**Planned (trustmybot/tmb#112):** the search itself. A git source reaches the vet only because the Human or the planner names it.
 
 - **Example 1.** A registry fails. It adds no candidates and the search goes on.
 - **Example 2.** A rule denies web access. Discovery obeys it.
@@ -153,7 +158,7 @@ Discovery queries real, reputable registries, never a self-built index. Each sou
 The vet reports a candidate's trust tier and capabilities. It never decides. The Human sees the sources and approves each candidate, and the install fails closed without that approval.
 
 - **Example 1.** The Human approves a candidate. The approval is for one source at one version and is used up by one install.
-- **Example 2.** The Human approved a cheatcode and it was installed. A reinstall asks again, and so does a new version.
+- **Example 2.** The Human approved a published extension and it was installed. A reinstall asks again, and so does a new version.
 - **Edge case.** The Human declines. The decline is recorded with the candidate.
 
 ### An install is one transaction
@@ -171,7 +176,7 @@ The external install runs first. Then one transaction writes the `extensions` ro
 
 ### Attachment
 
-Installing loads a cheatcode; attachment decides which role can use it. A skill, published or written in the project, is attached to a role once, and the adapter writes it into that role's host files. The cheatcode's kind decides whether it works in the current session; nothing is guessed.
+Installing loads a published extension; attachment decides which role can use it. A skill, published or written in the project, is attached to a role once, and the adapter writes it into that role's host files. The published extension's kind decides whether it works in the current session; nothing is guessed.
 
 | Kind | Attachment | Works |
 |---|---|---|
@@ -183,12 +188,34 @@ Installing loads a cheatcode; attachment decides which role can use it. A skill,
 - **Every attachment is recorded,** so an uninstall reverses exactly what was wired.
 - **The user project only.** Materialization writes the project's host files, through the adapter. It never changes tmb's shipped roles.
 
+### A published skill from git
+
+This part ships. A published skill is a folder holding a `SKILL.md` in a git repository. The Human vets it, then installs it pinned to the commit the vet showed. tmb runs `git` itself and needs no other tool; the record holds the source, the commit and a hash of the files, so no lock file is kept beside it.
+
+| Step | Command | What it does |
+|---|---|---|
+| Vet | `tmb skill vet --from <git url> [--path <folder>] [--ref <tag, branch or commit>]` | Reads only. Fetches the source into a temporary folder, resolves the ref to a commit, and reports the tier (`unlisted`), the commit, each file with its size, and the `allowed-tools` the skill asks for. It ends with the install command, pinned to that commit. |
+| Install | `tmb skill install <name> --role <role>... --from <git url> [--path <folder>] --commit <sha>` | The Human's, with a typed yes (`extension.install`). Fetches that commit, copies the folder into the host's project skill folder, and records one row: kind `skill`, source `<url>#<path>@<sha>`, attachments the roles, the commit and the sha256 of the files. The adapter writes the roles' agent files. |
+| Keep out of git | (part of install) | The folder is added to `.git/info/exclude`, so it stays on the machine and is never committed. A project skill, written in the project, is committed instead. |
+| Remove | `tmb skill remove <name>` | The Human's, with a typed yes (`extension.remove`). Deletes the folder, takes its line out of `.git/info/exclude`, and marks the row removed. |
+
+- **Example 1.** The Human vets `https://github.com/acme/skills` at `--path pdf-forms --ref v1.2`. The report names commit `3f9c2e1…`, three files and `allowed-tools: Read Bash`. The Human runs the install command it printed, with `--role worker`. The worker's agent file lists `pdf-forms`, and `git status` shows nothing new.
+- **Example 2.** `tmb skill list` shows the skill with its source, so a published skill and a project skill are told apart.
+- **Edge case 1.** The fetch fails, or the commit is not in the repository. Nothing is copied and nothing is recorded; the command names the git error.
+- **Edge case 2.** The folder holds no `SKILL.md`, its name is not a valid skill name, or it carries tmb's mark. The vet and the install refuse it.
+- **Edge case 3.** A project skill already holds the name, or a published skill from another source does. A name is one folder, so the install is refused and names the holder.
+- **Edge case 4.** The copy lands but writing an agent file fails. As for a project skill, the skill stays recorded; the command names the failed write and says `tmb init` writes the agent files again.
+- **Edge case 5.** The Human runs install again with other roles. With the same source and commit, the roles are replaced and nothing is fetched again. Another commit of the installed skill is refused, naming the one installed: the Human removes it, then vets and installs the new commit.
+- **Edge case 6.** `--commit` is a short sha. It is refused: an install names the full commit the vet printed.
+- **Edge case 7.** The skill's folder holds a symbolic link, or the `--path` is a link or goes through one. The vet and the install refuse it, so nothing outside the folder is copied.
+- **Edge case 8.** The host's skill folder already has a folder of that name that no row holds, or the project is not a git repository. The install is refused: it overwrites nothing, and it cannot keep the folder out of git.
+
 ### The record is checked against the disk
 
-At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks broken an installed project skill whose `SKILL.md` is gone, once. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills and agent files; it reads host plugins and tool servers once cheatcodes ship (trustmybot/tmb#112).
+At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks broken an installed project or published skill whose `SKILL.md` is gone, once. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills, published skills and agent files; it reads host plugins and tool servers once those ship (trustmybot/tmb#112).
 
 - **Example 1.** An install left an entry recorded as broken. The next session start's doctor line and `tmb doctor` report it.
-- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the Human installs it ([the rule](#nothing-is-written-without-the-humans-approval)). Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
+- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the Human installs it ([the rule](#nothing-is-written-without-the-humans-approval)). A published skill's folder is one the record holds, so it is not named. Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
 
 ### Teardown
 
@@ -196,29 +223,29 @@ Acquisition must be reversible. In one transaction, an uninstall reverses each r
 
 - **The Human confirms; no gate holds it.** Removing is safer than adding, so the planner proposes an uninstall and the Human confirms it.
 - **Example 1.** Uninstalling a standalone skill removes its file and its name from every role it was attached to.
-- **Example 2.** An open task depends on the cheatcode. The planner says so before removing it.
+- **Example 2.** An open task depends on the published extension. The planner says so before removing it.
 - **Edge case.** Teardown fails. The entry stays, marked broken, and the result says so instead of claiming a clean removal.
 
 ## Created agents
 
-**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its actions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its actions, and its work passes the same checkpoints ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
+**The planner creates a role, and the role becomes a real agent of the host.** A role is data in the record: a name, a purpose, a prompt and its permissions, with who created it ([PERMISSIONS.md](../architecture/PERMISSIONS.md#4-roles-are-data)). The adapter writes the agent's file, and later sessions start it like a worker. Its tool calls are checked against its permissions, and its work passes the same gates ([ROLES.md](../architecture/ROLES.md#agents-a-project-creates)).
 
 ```mermaid
 flowchart TD
     A["The planner needs a role tmb does not ship"] --> B{"Name allowed?"}
     B -- "one of tmb's own, as planner, bro, worker or reviewer" --> X["Refused"]
-    B -- "the project already has it" --> Y["Refused: change its actions, or delete it first"]
-    B -- new --> C{"Each action one the planner holds and may grant?"}
+    B -- "the project already has it" --> Y["Refused: change its permissions, or delete it first"]
+    B -- new --> C{"Each permission one the planner holds and may grant?"}
     C -- no --> X
-    C -- yes --> W["Role recorded: its purpose, prompt, actions and who created it"]
+    C -- yes --> W["Role recorded: its purpose, prompt, permissions and who created it"]
     W --> P["The adapter writes its agent file"]
     P --> R["Later sessions start it"]
     W -. "deleted later" .-> D["Its grants are revoked, its file removed, and its skills detached"]
 ```
 
-- **Example 1.** The planner creates `designer` with a prompt and the action `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
+- **Example 1.** The planner creates `designer` with a prompt and the permission `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
 - **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
-- **Example 3.** The planner gives `designer` an action the planner does not hold, such as `review.record`. The create is refused; the Human grants such an action with `tmb role grant`.
+- **Example 3.** The planner gives `designer` a permission the planner does not hold, such as `review.record`. The create is refused; the Human grants such a permission with `tmb role grant`.
 - **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it.
 - **Where.** The create signs the agent's `extensions` row, with the planner as author; the delete marks it removed ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
@@ -226,7 +253,7 @@ flowchart TD
 | Rule | What it means |
 |---|---|
 | **The prompt is the planner's draft** | There is no per-role template; the planner writes who the agent is, what it does, its boundaries and how it reports |
-| **A backbone role is never copied** | Attaching a skill or a cheatcode to the worker or the reviewer extends that role's lists; the adapter writes the result |
+| **A backbone role is never copied** | Attaching a skill or a published extension to the worker or the reviewer extends that role's lists; the adapter writes the result |
 | **The agent's files stay local** | They stay in this checkout, and the record writes them again at every setup |
 | **tmb never touches an agent file it did not write** | Setup leaves such a file alone and says so, and replaces only its own while nobody edited it |
 
@@ -252,4 +279,4 @@ flowchart TD
 
 **The engine marks a consultant, never its text.** The planner creates it with `team_role_create`'s `consultant` flag, and tmb writes the mark into the agent's `extensions` row, which only tmb writes ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)). The engine reads that row: a consultant's task, status, verdict and decision writes are refused, and no change grants it those actions. A prompt that calls itself a consultant changes nothing.
 
-**The planner judges when a question fits a consultant.** tmb's hooks are checkpoints, so nothing injects a routing hint on each prompt.
+**The planner judges when a question fits a consultant.** tmb's hooks serve gates, so nothing injects a routing hint on each prompt.

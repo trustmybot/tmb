@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -45,6 +45,72 @@ describe("usageOfTranscript", () => {
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, `${line("m1", "claude-sonnet-5-5", 1, 2)}\n`);
       expect(usageOfTranscriptFile(file)).toEqual([{ model: "claude-sonnet-5-5", inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("firstPromptOfTranscript", () => {
+  const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
+
+  test("gives the first user message's text, as a string or as its text parts joined", () => {
+    const assistant = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "no" }] } });
+    expect(firstPromptOfTranscript([assistant, user("task_id=A"), user("task_id=B")].join("\n"))).toBe("task_id=A");
+    const parts = [{ type: "text", text: "Carry out" }, { type: "image", source: {} }, { type: "text", text: "task_id=A" }];
+    expect(firstPromptOfTranscript(["not json", user(parts)].join("\n"))).toBe("Carry out\ntask_id=A");
+  });
+
+  test("gives no prompt for a transcript with no user text, or a file that cannot be read", () => {
+    expect(firstPromptOfTranscript("")).toBeNull();
+    expect(firstPromptOfTranscript(user([{ type: "tool_result", tool_use_id: "t", content: "x" }]))).toBeNull();
+    expect(subagentTranscriptFile(undefined).prompt).toBeNull();
+    expect(subagentTranscriptFile("/no/such/transcript.jsonl").prompt).toBeNull();
+  });
+
+  test("reads the file the stop hook names", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-prompt-"));
+    try {
+      const file = path.join(dir, "agent.jsonl");
+      writeFileSync(file, `${user("task_id=A")}\n`);
+      expect(subagentTranscriptFile(file).prompt).toBe("task_id=A");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("subagentTranscriptFile", () => {
+  const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
+  const toolCall = JSON.stringify({ type: "assistant", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
+  const toolResult = user([{ type: "tool_result", tool_use_id: "t1", content: "abcd" }]);
+
+  test("gives the same usage, tool calls and first prompt as the text functions give for the file's text", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
+    try {
+      const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
+      const file = path.join(dir, "agent.jsonl");
+      writeFileSync(file, text);
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({
+        usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+        tools: { toolCalls: 1, tools: { Read: { calls: 1, resultChars: 4 } } },
+        prompt: "task_id=A",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("gives none of them for no file, a missing file or an empty one", () => {
+    const none = { usage: null, tools: null, prompt: null };
+    expect(subagentTranscriptFile(undefined)).toEqual(none);
+    expect(subagentTranscriptFile("/no/such/transcript.jsonl")).toEqual(none);
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
+    try {
+      const file = path.join(dir, "empty.jsonl");
+      writeFileSync(file, "");
+      expect(subagentTranscriptFile(file)).toEqual(none);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

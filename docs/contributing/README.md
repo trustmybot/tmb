@@ -23,7 +23,7 @@ flowchart LR
 
 **An issue is opened through a form, and the forms are the one place the rules for a report live.** The forms are in `.github/ISSUE_TEMPLATE`: bug report, feature request, improvement and research.
 
-- **Example 1.** A reporter fills in the bug form. The form adds one `type/` label and `status/needs-triage`, because someone who cannot write to the repo cannot add labels. It asks for what `tmb --version` prints, which names the channel too.
+- **Example 1.** A reporter fills in the bug form. The form sets the issue type and adds `status/needs-triage`, because someone who cannot write to the repo cannot add labels. It asks for what `tmb --version` prints, which names the channel too.
 - **Example 2.** A maintainer finishes the labels by the rule in [LABELS.md](LABELS.md): sets the Priority field and the `area/` label, then removes `status/needs-triage` and sets the milestone. The area the reporter picked in the form is a guess.
 - **Example 3.** `tmb feedback` fills in the bug form as it stands on the default branch, so a change to the form changes what tmb reports. A workflow, `.github/workflows/feedback-labels.yml`, adds the form's labels to a report that `tmb feedback` filed through GitHub's CLI.
 - **Edge case.** A form is edited. `tmb feedback` fills fields by their `id`, so a field may be added or removed, but one that stays keeps its `id`.
@@ -56,9 +56,9 @@ flowchart LR
 
 ## Code structure
 
-**The folder tree explains the system: one folder per job, one door into each, and imports that point one way.**
+**The folder tree explains the system: one folder per job, one entry point into each, and imports that point one way.**
 
-- **Example 1.** A folder is named for what it does, such as `src/cli/commands/`, and holds an `index.ts`, its door. Code outside the folder imports only that door, the way Python imports a package's `__init__.py`.
+- **Example 1.** A folder is named for what it does, such as `src/cli/commands/`, and holds an `index.ts`, its entry point. Code outside the folder imports only that entry point, the way Python imports a package's `__init__.py`.
 - **Example 2.** Imports point one way, with no cycles. `.dependency-cruiser.json` holds the rules, and CI fails a pull request that breaks one.
 - **Example 3.** A file over 300 lines is split by job, each part in its own file in the same folder. Review holds this; no check does yet.
 - **Edge case.** A class only where state and behaviour belong together, or where one contract has several implementations. Everything else is a function.
@@ -82,7 +82,7 @@ flowchart LR
 
 ## CI
 
-**A pull request runs only the fast Linux jobs, so CI never slows a lane down. The heavy jobs run later.**
+**A pull request runs only the fast Linux jobs, so CI never slows a parallel session down. The heavy jobs run later.**
 
 | When | What runs |
 |---|---|

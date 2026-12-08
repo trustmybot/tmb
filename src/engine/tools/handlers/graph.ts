@@ -155,7 +155,7 @@ export async function graphScope(store: Store, actor: Actor, input: unknown, con
   });
 }
 
-// --- code_graph_miss ---------------------------------------------------------------------------
+// --- code_graph_feedback ---------------------------------------------------------------------------
 
 export const GRAPH_LOOKUPS = ["code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope"] as const;
 
@@ -172,7 +172,7 @@ export const graphMissSchema: InputSchema = {
 };
 
 export function graphMiss(store: Store, actor: Actor, input: unknown, context: OperationContext): { recorded: true } {
-  const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("code_graph_miss", graphMissSchema, input);
+  const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("code_graph_feedback", graphMissSchema, input);
   const db = openGraphDb(context.projectDir, resolveRepo(store, context.projectDir, repo).name);
   try {
     recordMiss(db, actor, lookup, query, detail);

@@ -2,6 +2,7 @@
 // "The list is a setting"; trustmybot/tmb#417). The default lives here, in code; the record keeps none of it.
 import type { LabelList, Settings } from "./setting-types.ts";
 import { SettingError, validateSetting } from "./setting-validation.ts";
+import { AREA_GROUP } from "./label-check.ts";
 
 /** The list in force while the project sets none: status, decision, four themes and no areas yet. */
 export const DEFAULT_LABEL_LIST: LabelList = {
@@ -45,4 +46,20 @@ export function labelListInForce(settings: Settings): LabelListInForce {
 /** The project's label list in force: its `labels` setting, else tmb's default. */
 export function labelListOf(settings: Settings): LabelList {
   return labelListInForce(settings).list;
+}
+
+/** A code-graph area as its label needs it: the name after `area/`, and its purpose as the description. */
+export type AreaOfGraph = { name: string; purpose: string };
+
+/**
+ * The list with the code graph's areas as its area labels (ISSUES.md, "The area labels in force
+ * are the code graph's areas"): while the list names no area label, the area group holds
+ * `area/<name>` for each area `readAreas` gives. A list that names its own area labels is kept as
+ * it is, and `readAreas` is not called. Pure: the caller reads the areas from the repo's graph.
+ */
+export function withGraphAreas(list: LabelList, readAreas: () => readonly AreaOfGraph[]): LabelList {
+  const own = list.groups[AREA_GROUP];
+  if (own !== undefined && Object.keys(own.labels).length > 0) return list;
+  const labels = Object.fromEntries(readAreas().map((area) => [`${AREA_GROUP}/${area.name}`, area.purpose]));
+  return { ...list, groups: { ...list.groups, [AREA_GROUP]: { ...own, labels } } };
 }

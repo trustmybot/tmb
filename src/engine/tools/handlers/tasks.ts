@@ -3,36 +3,94 @@
 // work, folding it into the feature branch and pushing that as a backup. TaskService makes the file long.
 import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
-import { resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
-import { noReviewMode, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
+import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
+import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
-import { type Actor, type Feature, type Store, type Task, clip } from "../../record/index.ts";
-import { CLOSED, CLOSED_UNMERGED, DROPPED, IN_REVIEW, OPEN, type OperationContext, READY, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
+import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
+import { resolveIssueRef } from "./operations.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
+import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
-import { type TaskDropResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
 /** The review mode a close records when the project has none set: agile is the default. */
 const DEFAULT_REVIEW_MODE = "agile";
+/** The feature branch states that hold their area, as feature_start counts them. */
+const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 /** The role whose close of a task needs a reason. */
 const PLANNER = "planner";
 
 /** The title a task is listed under: the intent's first line, cut short. */
+/** The repo a call names, or the only one; null when resolveRepo would refuse, which the start then does in its own words. */
+function repoIfOne(store: Store, projectDir: string, named: string | undefined): Repo | null {
+  try {
+    return resolveRepo(store, projectDir, named);
+  } catch (error) {
+    if (error instanceof HandlerError) return null;
+    throw error;
+  }
+}
+
 function titleOf(intent: string): string {
   return clip(intent.trim().split("\n")[0]!);
+}
+
+/** task_start's input: a new task's fields, or a reopen of an existing task with its note and any spec fields that replace its own. */
+type TaskStartRequest = {
+  issue_id?: string;
+  kind?: TaskKind;
+  feature?: string;
+  repo?: string;
+  intent?: string;
+  files?: string[];
+  criteria?: string[];
+  checks?: string[];
+  replaces?: string;
+  doc?: string;
+  reopen?: string;
+  note?: string;
+};
+type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
+
+function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest {
+  return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
+}
+
+/** Refuses a reopen of a task that is not in review, failed or open, naming its state. */
+function requireReopenable(task: Task): void {
+  if (task.state !== IN_REVIEW && task.state !== FAILED && task.state !== IN_PROGRESS) {
+    throw new HandlerError("refused", `task ${task.id} is ${task.state}; only a task in review, failed or open is reopened`);
+  }
+}
+
+/**
+ * Why a reopen moves the task (trustmybot/tmb#438): a truest task in review whose pull request the
+ * record holds open is reworked for that pull request (pull_request_fix, resting on its row); any
+ * other reopen is reopened, resting on the task.
+ */
+function reopenCause(store: Store, task: Task): { cause: "pull_request_fix" | "reopened"; causeRef: string } {
+  if (task.reviewMode === TRUEST && task.state === IN_REVIEW && task.prUrl !== null) {
+    const pullRequest = store.mirror.pullRequestAt(task.prUrl);
+    if (pullRequest?.state === "open") return { cause: "pull_request_fix", causeRef: pullRequest.id };
+  }
+  return { cause: "reopened", causeRef: task.id };
 }
 
 /** The task flow for one caller: start, brief, list, close and drop. */
@@ -47,18 +105,16 @@ export class TaskService {
   start(input: unknown): TaskStartResult {
     const { store, actor } = this;
     const projectDir = this.projectDir();
-    const request = validateInput<{
-      issue_id: string;
-      kind: TaskKind;
-      feature?: string;
-      repo?: string;
-      intent: string;
-      files: string[];
-      criteria: string[];
-      checks?: string[];
-      replaces?: string;
-      doc?: string;
-    }>("task_start", taskStartSchema, input);
+    const named = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+    const request: TaskStartRequest = named.issue_id === undefined ? named : { ...named, issue_id: resolveIssueRef(store, named.issue_id) };
+    // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
+    requireNotFrozen(store, "task_start");
+    if (request.reopen !== undefined) return this.reopen(request, request.reopen);
+    if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
+    if (!isNewTaskRequest(request)) {
+      const missing = NEW_TASK_FIELDS.filter((field) => request[field] === undefined);
+      throw new HandlerError("invalid_input", `task_start needs ${missing.join(", ")}, or reopen naming a task to reopen`);
+    }
     const spec: TaskSpec = {
       intent: request.intent,
       files: [...new Set(request.files.map(normalizeSpecPath))],
@@ -69,17 +125,21 @@ export class TaskService {
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
     if (request.doc !== undefined) this.requireCurrentDoc(request.doc);
     const settings = readSettings(store);
-    // The review mode decides how many tokens the project uses, so no task starts until the Human chose it.
-    // In a workspace each repo follows its own mode, or the workspace's (trustmybot/tmb#216).
+    // The branching strategy decides how many tokens the project uses, so no task starts until it is set.
+    // In a workspace each repo follows its own strategy, or the workspace's (trustmybot/tmb#216).
     const mode = this.reviewModeFor(settings, request.repo, request.feature);
     const truest = mode.reviewMode === TRUEST;
     if (truest && request.feature !== undefined) {
       const base = resolveRepo(store, projectDir, request.repo).baseBranch ?? "base branch";
       throw new HandlerError(
         "refused",
-        `${mode.repo === null ? "the project is" : `the repo ${mode.repo} is`} in truest mode, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
+        `${mode.repo === null ? "the project follows" : `the repo ${mode.repo} follows`} ${presetOf(settings, mode.repo)?.id ?? "a branch per task"}, which has no feature branches: each task is cut from the base branch ${base} and reaches it through its own pull request. Start the task without feature.`,
       );
     }
+    // A repo with no commit refuses before anything is recorded (trustmybot/tmb#464). With several repos and
+    // none named, the repo is the feature branch's, which feature_start cut from a commit.
+    const target = repoIfOne(store, projectDir, request.repo);
+    if (target !== null) requireFirstCommit(target);
     let feature: Feature | null = null;
     let repo;
     if (truest || mode.reviewMode === null) {
@@ -97,7 +157,7 @@ export class TaskService {
     }
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
-    if (mode.reviewMode === null) throw new HandlerError("refused", noReviewMode());
+    if (mode.reviewMode === null) throw new HandlerError("refused", noBranchingStrategy());
     const dir = repo.dir;
 
     const id = newId();
@@ -116,13 +176,13 @@ export class TaskService {
         shared = this.sharedFiles(spec.files, repo.name);
         // Rework on a branch whose pull request closed reopens it, so review and a new pull request run as before (trustmybot/tmb#152).
         // So does a fix task on a branch ready for a local merge: its tip will move, so it is not ready until covered again (trustmybot/tmb#183).
-        if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === READY)) store.updateFeature(actor, feature.id, { state: OPEN });
+        if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === APPROVED)) store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
         store.appendTask(actor, {
           id,
           issueId: request.issue_id,
           title: titleOf(spec.intent),
           spec: JSON.stringify(spec),
-          state: OPEN,
+          state: IN_PROGRESS,
           branch,
           worktree,
           baseCommit,
@@ -141,7 +201,73 @@ export class TaskService {
       dropMainFolderSnapshot(dir, id);
       throw error;
     }
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }) };
+    const warnings = this.areaWarnings(spec.files, repo.name, feature?.id ?? null);
+    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
+  }
+
+  /**
+   * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
+   * open with its cause (reopenCause) and the note, or stays open with the reopen still recorded. Spec fields given
+   * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
+   */
+  private reopen(request: TaskStartRequest, id: string): TaskStartResult {
+    const { store, actor } = this;
+    const projectDir = this.projectDir();
+    const notTaken = NOT_ON_REOPEN.filter((field) => request[field] !== undefined);
+    if (notTaken.length > 0) throw new HandlerError("invalid_input", `a reopen keeps the task's own ${notTaken.join(", ")}: leave ${notTaken.length === 1 ? "it" : "them"} out`);
+    const note = request.note?.trim() ?? "";
+    if (note === "") throw new HandlerError("invalid_input", `a reopen needs note: say why you reopen task ${id}`);
+    const task = requireTask(store, id);
+    requireReopenable(task);
+    if (task.branch === null) throw new HandlerError("refused", `task ${id} has no branch in the record, so there is nothing to reopen it on; abandon it and start a new task`);
+    const branch = task.branch;
+    const old = specOf(task);
+    const spec: TaskSpec = {
+      intent: request.intent ?? old.intent,
+      files: request.files === undefined ? old.files : [...new Set(request.files.map(normalizeSpecPath))],
+      checks: request.checks === undefined ? old.checks : request.checks.map((check) => check.trim()),
+      criteria: request.criteria ?? old.criteria,
+    };
+    const amended = request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined;
+    const dir = taskDir(store, projectDir, task);
+    const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
+    const readded = !existsSync(worktree);
+    let notLinked: string[] = [];
+    if (readded) {
+      if (!this.git.run(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok) {
+        throw new HandlerError("refused", `task ${id}'s worktree ${worktree} and its branch ${branch} are both gone, so it cannot be reopened; abandon it and start a new task`);
+      }
+      // A worktree deleted by hand stays registered in git until pruned, which would block adding it again.
+      this.git.run(dir, ["worktree", "prune"]);
+      const added = this.git.run(dir, ["worktree", "add", worktree, branch]);
+      if (!added.ok) throw new HandlerError("refused", `git could not add task ${id}'s worktree ${worktree} again from its branch ${branch}, so it stays ${task.state}: ${gitFailure(added)}`);
+      notLinked = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(readSettings(store), task.repo));
+    }
+    let shared: SharedFile[] = [];
+    try {
+      store.transaction(() => {
+        requireReopenable(requireTask(store, id));
+        shared = this.sharedFiles(spec.files, task.repo).filter((file) => file.task !== id);
+        // An open task on a feature branch whose pull request closed, or that waits for a local merge, reopens it, as a new task does (trustmybot/tmb#152, trustmybot/tmb#183).
+        const feature = task.featureId === null ? null : store.getFeature(task.featureId);
+        if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === APPROVED)) store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
+        store.updateTask(actor, id, {
+          state: IN_PROGRESS,
+          move: { ...reopenCause(store, requireTask(store, id)), note },
+          ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
+          ...(worktree === task.worktree ? {} : { worktree }),
+        });
+      });
+    } catch (error) {
+      // Only the worktree goes: the branch holds the task's work.
+      if (readded) {
+        this.git.run(dir, ["worktree", "remove", "--force", worktree]);
+        this.git.run(dir, ["worktree", "prune"]);
+      }
+      throw error;
+    }
+    const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
+    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
@@ -151,9 +277,12 @@ export class TaskService {
 
   list(input: unknown): TaskSummary[] {
     const { store } = this;
-    const { state = OPEN } = validateInput<{ state?: TaskListState }>("task_list", taskListSchema, input);
+    const { state = IN_PROGRESS } = validateInput<{ state?: TaskListState }>("task_list", taskListSchema, input);
     // A ready task the Human merged locally moves on first (trustmybot/tmb#183).
     if (this.context !== undefined) refreshLocalMerges(store, this.actor, this.context.projectDir);
+    // Over every task in review, whatever the state asked for, so a task's group number never depends on the filter;
+    // its git diffs run only when the filter can show a task in review.
+    const queue = state === IN_REVIEW || state === "all" ? this.reviewQueue() : new Map<string, { changedFiles: string[]; reviewGroup: number }>();
     return store.listTasks(state === "all" ? undefined : state).map((task) => ({
       id: task.id,
       issueId: task.issueId,
@@ -167,9 +296,26 @@ export class TaskService {
       commitSha: task.commitSha,
       files: specOf(task).files,
       prUrl: task.prUrl,
-      dropReason: task.dropReason,
+      abandonReason: task.abandonReason,
       replaces: task.replaces,
+      ...queue.get(task.id),
     }));
+  }
+
+  /**
+   * The review queue (trustmybot/tmb#442): each truest task in review with the files its commit
+   * changed and its review group. Git never fails the list: a task git cannot read has no changed
+   * files, so it shares no file and stands in a group of its own.
+   */
+  private reviewQueue(): Map<string, { changedFiles: string[]; reviewGroup: number }> {
+    const projectDir = this.context?.projectDir;
+    const changed = reviewQueueTasks(this.store).map((task) => ({
+      id: task.id,
+      repo: task.repo,
+      changedFiles: projectDir === undefined ? [] : changedFilesOf(this.store, this.git, projectDir, task),
+    }));
+    const groups = reviewGroupsOf(changed);
+    return new Map(changed.map((task) => [task.id, { changedFiles: task.changedFiles, reviewGroup: groups.get(task.id)! }]));
   }
 
   /**
@@ -179,13 +325,15 @@ export class TaskService {
    */
   async close(input: unknown): Promise<TaskCloseResult> {
     const { store, actor } = this;
-    const { id, reason } = validateInput<{ id: string; reason?: string }>("task_close", taskCloseSchema, input);
+    const { id, reason, failed, detail } = validateInput<{ id: string; reason?: string; failed?: FailureCause; detail?: string }>("task_close", taskCloseSchema, input);
+    requireNotFrozen(store, "task_close");
+    if (failed !== undefined || detail !== undefined) throw new HandlerError("invalid_input", "failed and detail mark the task failed, which closes nothing: call task_close through its tool");
     const recovery = actor.kind === "agent" && actor.role === PLANNER && store.getTask(id)?.kind !== "docs";
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
     const result = await this.closeTask(id);
-    if (recovery) store.appendDiscussion(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
+    if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }
 
@@ -193,7 +341,7 @@ export class TaskService {
     const { store, actor } = this;
     const context = this.context!;
     const task = requireTask(store, id);
-    if (task.state !== OPEN) throw new HandlerError("refused", `task ${id} is ${task.state}; only an open task closes`);
+    if (task.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress closes`);
     if (!worktreeReady(task)) throw new HandlerError("refused", `task ${id}'s worktree ${task.worktree ?? "(none)"} is missing, so there is nothing to check`);
     const worktree = task.worktree!;
 
@@ -212,9 +360,9 @@ export class TaskService {
     if (feature === null) {
       // A task started before feature branches has nothing to fold into: it closes where it is.
       store.transaction(() => {
-        if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+        if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, head);
-        store.updateTask(actor, id, { state: CLOSED, commitSha: head, reviewMode });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: head, reviewMode });
         endTaskRuns(store, actor, id, FINISHED);
       });
       recordFindings(task, dir);
@@ -227,7 +375,7 @@ export class TaskService {
     const rebased = !isAncestor(worktree, from, head);
     // A fold that adds no commit would record the feature's tip, another task's commit, as this task's.
     const alreadyOnFeature = () =>
-      new HandlerError("refused", `the task's work is already on the feature branch ${feature.name} at ${from}, so folding it would add no commit of the task's own, and task ${id} stays open`);
+      new HandlerError("refused", `the task's work is already on the feature branch ${feature.name} at ${from}, so folding it would add no commit of the task's own, and task ${id} stays in progress`);
     if (head === from) {
       // The tip is this task's own commit when an earlier close moved the feature branch and stopped before
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
@@ -249,9 +397,9 @@ export class TaskService {
     const moved: { undo?: () => void } = {};
     try {
       store.transaction(() => {
-        if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+        if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: CLOSED, commitSha: folded, reviewMode });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, reviewMode });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         moved.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);
@@ -270,35 +418,71 @@ export class TaskService {
   }
 
   /**
-   * Ends an open task, or a truest task in review or ready, without its work, with the reason. The task's
+   * Ends a task in progress or failed, or a truest task in review or approved, without its work, with the reason as its note. The task's
    * worktree goes as a closed task's does, unless it holds work nobody committed; its branch stays
    * while it holds commits past the task's base, so nothing committed is lost. A migrated task, or
    * one in a repo tmb does no work in, only ends in the record: its branch and worktree are left alone.
    */
   drop(input: unknown): TaskDropResult {
     const { store, actor } = this;
-    const { id, reason } = validateInput<{ id: string; reason: string }>("task_drop", taskDropSchema, input);
+    const { id, reason } = validateInput<{ id: string; reason: string }>("task_abandon", taskDropSchema, input);
     store.transaction(() => {
       const task = requireTask(store, id);
       // A ready task the Human will not merge as it is (a squash, say, which tmb cannot see) is ended here too (trustmybot/tmb#183).
-      if (task.state !== OPEN && task.state !== IN_REVIEW && task.state !== READY) {
-        throw new HandlerError("refused", `task ${id} is ${task.state}; only an open task, one in review or a ready one is dropped`);
+      if (task.state !== IN_PROGRESS && task.state !== IN_REVIEW && task.state !== APPROVED && task.state !== FAILED) {
+        throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress, in review, approved or failed is abandoned`);
       }
-      store.updateTask(actor, id, { state: DROPPED, dropReason: reason.trim() });
+      store.updateTask(actor, id, { state: ABANDONED, move: { cause: "abandoned", causeRef: null, note: reason.trim() }, abandonReason: reason.trim() });
       // The drop kills the task's runs, and its reason says why (trustmybot/tmb#256).
-      endTaskRuns(store, actor, id, STOPPED, { cause: "killed", detail: reason.trim() });
+      endTaskRuns(store, actor, id, STOPPED, { cause: "canceled", detail: reason.trim() });
     });
     const task = requireTask(store, id);
+    // Abandoning the issue's last unfinished task can leave its work all merged. A mirrored issue
+    // closes on the remote through this entry point's writer, in the background, so the drop never waits on it.
+    void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], this.context?.remoteIssues);
     const leftAlone = checkoutLeftAlone(store, task);
     if (leftAlone !== null) return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: [], cleanedUp: [], keptBranch: null, leftAlone };
     const dir = taskDir(store, this.projectDir(), task);
     dropMainFolderSnapshot(dir, id);
     const holdsWork = branchHoldsWork(dir, task);
     const keptBranch = holdsWork
-      ? `the branch ${task.branch} was kept: it holds the dropped task's commits. Delete it once nothing there is needed: git branch -D ${task.branch}`
+      ? `the branch ${task.branch} was kept: it holds the abandoned task's commits. Delete it once nothing there is needed: git branch -D ${task.branch}`
       : null;
     const cleanup = task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, task.worktree, holdsWork ? null : task.branch);
     return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, keptBranch, leftAlone: null };
+  }
+
+  /**
+   * Marks an open task failed (trustmybot/tmb#438): its worker stopped on a broken environment or a
+   * contradictory spec. No check runs, nothing folds and the worktree stays, for the planner to reopen
+   * or drop it. A worker fails only its own task: one its open run names.
+   */
+  fail(input: unknown): TaskFailResult {
+    const { store, actor } = this;
+    const { id, failed: cause, detail } = validateInput<{ id: string; reason?: string; failed?: FailureCause; detail?: string }>("task_close", taskCloseSchema, input);
+    if (cause === undefined) throw new HandlerError("invalid_input", "detail goes with failed: pass failed, environment_broken or spec_contradictory, to mark the task failed");
+    const note = detail?.trim() ?? "";
+    if (note === "") throw new HandlerError("invalid_input", `failed needs detail: say what is broken or which parts of the spec contradict each other, for the planner to act on`);
+    store.transaction(() => {
+      const task = requireTask(store, id);
+      const run = this.callerRunOn(id);
+      if (actor.kind === "agent" && actor.role !== PLANNER && run === null) {
+        throw new HandlerError("refused", `no open ${actor.role} run of yours names task ${id}; a ${actor.role} marks only its own task failed`);
+      }
+      if (task.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress is marked failed`);
+      store.updateTask(actor, id, { state: FAILED, move: { cause, causeRef: run, note } });
+      // The worker hands the task back to the planner: its run ends escalated, with the same words.
+      endTaskRuns(store, actor, id, STOPPED, { cause: "escalated", detail: note });
+    });
+    return { brief: briefOf(store, requireTask(store, id), this.projectDir()), failed: cause, detail: note };
+  }
+
+  /** The caller's newest open run on the task, by its role and host; null when it has none. */
+  private callerRunOn(id: string): string | null {
+    const { actor } = this;
+    if (actor.kind !== "agent") return null;
+    const runs = this.store.openRuns(actor.role as Role, id).filter((run) => run.host === null || run.host === actor.host);
+    return runs.at(-1)?.id ?? null;
   }
 
   /** The project folder; every operation but a list needs one. */
@@ -309,15 +493,15 @@ export class TaskService {
   private requireOpenIssue(issueId: string): void {
     const issue = this.store.getIssue(issueId);
     if (!issue) throw new HandlerError("not_found", `no issue ${issueId} in the record`);
-    if (issue.state !== OPEN) throw new HandlerError("refused", `issue ${issueId} is closed; reopen it before starting a task on it`);
+    if (issue.state !== ISSUE_OPEN) throw new HandlerError("refused", `issue ${issueId} is closed; reopen it before starting a task on it`);
   }
 
-  /** Refuses a `replaces` that names no dropped task: a task replaces one only once that one is dropped, with its reason. */
+  /** Refuses a `replaces` that names no abandoned task: a task replaces one only once that one is abandoned, with its reason. */
   private requireDropped(id: string): void {
     const old = this.store.getTask(id);
     if (!old) throw new HandlerError("not_found", `no task ${id} in the record, so the new task cannot replace it`);
-    if (old.state !== DROPPED) {
-      throw new HandlerError("refused", `task ${id} is ${old.state}, not dropped; drop it with task_drop and the reason first, then start the task that replaces it`);
+    if (old.state !== ABANDONED) {
+      throw new HandlerError("refused", `task ${id} is ${old.state}, not abandoned; abandon it with task_abandon and the reason first, then start the task that replaces it`);
     }
   }
 
@@ -336,7 +520,7 @@ export class TaskService {
   private sharedFiles(files: readonly string[], repo: string | null): SharedFile[] {
     const shared: SharedFile[] = [];
     // Paths are relative to a repo, so only tasks in the same repo can share one.
-    for (const task of [...this.store.listTasks(OPEN), ...this.store.listTasks(IN_REVIEW)].filter((other) => other.repo === repo)) {
+    for (const task of [...this.store.listTasks(IN_PROGRESS), ...this.store.listTasks(IN_REVIEW)].filter((other) => other.repo === repo)) {
       for (const theirs of specOf(task).files) {
         const mine = files.find((file) => pathsOverlap(file, theirs));
         if (mine !== undefined) shared.push({ task: task.id, title: task.title, file: mine, theirs });
@@ -346,13 +530,51 @@ export class TaskService {
   }
 
   /**
+   * The main areas of the task's files that another feature branch of the repo holds (open, pr_open
+   * or approved), each naming that branch; empty answers add no field. It only warns, never refuses
+   * (decision 01M8ZM09EFGR7EFPDXQRCV1MXR), so no graph, or one that cannot be read, adds nothing.
+   * Tests go with every branch, so their area never warns.
+   */
+  private areaWarnings(files: readonly string[], repo: string | null, ownFeature: string | null): { areaWarnings?: AreaWarning[] } {
+    const areas = this.mainAreas(files, repo).filter((area) => area !== TESTS_AREA);
+    if (areas.length === 0) return {};
+    const holders = this.store.listFeatures().filter((feature) => feature.repo === repo && feature.id !== ownFeature && feature.area !== null && HOLDS_AREA.has(feature.state));
+    const warnings = areas.flatMap((area) =>
+      holders
+        .filter((feature) => feature.area === area)
+        .map((feature) => ({
+          area,
+          feature: feature.name,
+          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} holds (${feature.state}): that work belongs on ${feature.name}, or split it into a task there; this task started anyway`,
+        })),
+    );
+    return warnings.length === 0 ? {} : { areaWarnings: warnings };
+  }
+
+  /** The main area of each of `files` in the repo's code graph; none when there is no graph or it cannot be read. */
+  private mainAreas(files: readonly string[], repo: string | null): string[] {
+    try {
+      if (!existsSync(graphDbPath(this.projectDir(), repo))) return [];
+      const db = openGraphDb(this.projectDir(), repo);
+      try {
+        return mainAreasOfPaths(db, files);
+      } finally {
+        db.close();
+      }
+    } catch {
+      // A warning is best effort: a graph that cannot be read must never fail task_start.
+      return [];
+    }
+  }
+
+  /**
    * The review mode a task start follows, and the repo it is that repo's mode for. A repo named, or
    * the named feature branch's repo, gives its own mode. With neither, every repo the task may be cut
    * in must follow the same mode; when they differ the start is refused until it names its repo, as
    * tmb never picks a repo, or a mode, for the planner.
    */
   private reviewModeFor(settings: Settings, repo: string | undefined, feature: string | undefined): { repo: string | null; reviewMode: ReviewMode | null } {
-    if (settings.repos === null) return { repo: null, reviewMode: settings.review_mode };
+    if (settings.repos === null) return { repo: null, reviewMode: reviewModeOf(settings, null) };
     if (repo !== undefined) {
       const name = resolveRepo(this.store, this.projectDir(), repo).name;
       return { repo: name, reviewMode: reviewModeOf(settings, name) };
@@ -362,10 +584,10 @@ export class TaskService {
     const working = workingRepos(settings.repos);
     const modes = new Set(working.map((name) => reviewModeOf(settings, name)));
     if (modes.size > 1) {
-      const each = working.map((name) => `${name} ${reviewModeOf(settings, name) ?? "(no mode chosen)"}`).join(", ");
-      throw new HandlerError("refused", `the repos of this workspace follow different review modes (${each}); name the repo this task works in with repo`);
+      const each = working.map((name) => `${name} ${presetOf(settings, name)?.id ?? "(no branching strategy chosen)"}`).join(", ");
+      throw new HandlerError("refused", `the repos of this workspace follow different branching strategies (${each}); name the repo this task works in with repo`);
     }
-    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? settings.review_mode : [...modes][0]! };
+    return { repo: working.length === 1 ? working[0]! : null, reviewMode: working.length === 0 ? reviewModeOf(settings, null) : [...modes][0]! };
   }
 
   /** Cuts the task's branch from `baseCommit` into a new worktree; on failure removes what it made and says why. */
@@ -398,9 +620,9 @@ export class TaskService {
     const id = task.id;
     const worktree = task.worktree!;
     store.transaction(() => {
-      if (requireTask(store, id).state !== OPEN) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
+      if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
       requireHeadAt(worktree, head);
-      store.updateTask(actor, id, { state: CLOSED, commitSha: head, reviewMode });
+      store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: head, reviewMode });
       endTaskRuns(store, actor, id, FINISHED);
     });
     const dir = taskDir(store, projectDir, task);
@@ -417,4 +639,10 @@ export const taskStart = (store: Store, actor: Actor, input: unknown, context: O
 export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief => new TaskService(store, actor, context).brief(input);
 export const taskList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): TaskSummary[] => new TaskService(store, actor, context).list(input);
 export const taskClose = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult> => new TaskService(store, actor, context).close(input);
+export const taskFail = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskFailResult => new TaskService(store, actor, context).fail(input);
+/** task_close as its tool takes it: with failed or detail it marks the task failed (trustmybot/tmb#438), otherwise it closes the task. */
+export const taskCloseOrFail = async (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult | TaskFailResult> => {
+  const given = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  return "failed" in given || "detail" in given ? taskFail(store, actor, input, context) : taskClose(store, actor, input, context);
+};
 export const taskDrop = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskDropResult => new TaskService(store, actor, context).drop(input);

@@ -1,15 +1,16 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
-// take that change something (both waivers, setting the review mode, granting or revoking a role's
-// action, installing or removing a project skill, `tmb remove` and `tmb purge`).
+// take that change something (both waivers, granting or revoking a role's permission, publishing a
+// local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
+// `tmb unfreeze`). The branching strategy is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
-import { type Action, ACTIONS } from "./permissions.ts";
+import { type Permission, PERMISSIONS } from "./permissions.ts";
 import { runningName } from "../platform/index.ts";
 
 /** One of the Human's own steps, as the command line was asked to run it. */
 export type HumanOnlyStep = {
-  /** The action in the permission table. */
-  action: Action;
+  /** The permission in the permission table. */
+  permission: Permission;
   /** The command, as `tmb task waive`; a message names the running program in its place. */
   command: string;
   /** What it does, in a few words: "waive a task's review". */
@@ -19,10 +20,8 @@ export type HumanOnlyStep = {
 /** The word a person types to go on with a Human-only step. */
 export const HUMAN_YES = "yes";
 
-const REVIEW_MODE_FLAG = "--review-mode";
-
-function step(action: Action, command: string): HumanOnlyStep {
-  return { action, command, what: ACTIONS[action] };
+function step(permission: Permission, command: string): HumanOnlyStep {
+  return { permission, command, what: PERMISSIONS[permission] };
 }
 
 /**
@@ -33,13 +32,12 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   const [command, action] = args;
   if (command === "feature" && action === "waive") return step("feature.waive", "tmb feature waive");
   if (command === "task" && action === "waive") return step("task.waive", "tmb task waive");
+  if (command === "issue" && action === "publish") return step("issue.publish", "tmb issue publish");
   if (command === "role" && (action === "grant" || action === "revoke")) return step("permissions.manage", `tmb role ${action}`);
   if (command === "skill" && (action === "install" || action === "remove")) return step(`extension.${action}`, `tmb skill ${action}`);
   if (command === "remove") return step("project.remove", "tmb remove");
   if (command === "purge") return step("project.purge", "tmb purge");
-  if (command === "onboard" && args.some((arg) => arg === REVIEW_MODE_FLAG || arg.startsWith(`${REVIEW_MODE_FLAG}=`))) {
-    return step("settings.review-mode", "tmb onboard --review-mode");
-  }
+  if (command === "freeze" || command === "unfreeze") return step("project.freeze", `tmb ${command}`);
   return null;
 }
 
@@ -56,20 +54,9 @@ export function noTerminalRefusal(step: HumanOnlyStep): string {
   );
 }
 
-/**
- * The refusal of an unattended run with no terminal that would change a review mode already set
- * (trustmybot/tmb#223): unattended mode only sets one where none is set, as for a fresh project in CI.
- */
-export function unattendedChangeRefusal(mode: string): string {
-  return (
-    `the review mode is already ${mode}, and unattended mode only sets one where none is set, so nothing was done. ` +
-    `Changing it is a step only the Human may take: it runs only on a terminal, where the Human types ${HUMAN_YES}.`
-  );
-}
-
 /** The question a Human-only step asks on a terminal before it runs. */
 export function humanYesQuestion(step: HumanOnlyStep, args: readonly string[], folder?: string): string {
-  const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.action === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
+  const where = folder === undefined ? "" : ` Project folder: ${folder}.${step.permission === "project.purge" ? ` Its record there cannot be recovered.` : ""}`;
   return `Only the Human may ${step.what}.${where} Type ${HUMAN_YES} to run ${runningName()} ${args.join(" ")}: `;
 }
 

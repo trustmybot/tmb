@@ -2,16 +2,20 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { projectRootOf } from "../../engine/index.ts";
-import { type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
-import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
+import { runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
+import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 
-/** What the command lets a test set: how each repo's remote is asked, and the clock. */
-export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now">;
+/** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams. */
+export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log"> };
 
-export class SyncCommand extends ParsedCommand<void> {
+/** Plain `tmb sync` polls; `tmb sync listen` runs the session listener. */
+type SyncAction = "poll" | "listen";
+
+export class SyncCommand extends ParsedCommand<SyncAction> {
   readonly name = "sync";
   readonly summary = "Bring the remote's changes into the record now";
   readonly listing = listed("Work");
+  override readonly actions = ["listen"] as const;
 
   constructor(
     private readonly runtime: Runtime,
@@ -25,17 +29,35 @@ export class SyncCommand extends ParsedCommand<void> {
                             Skips the two-minute floor between polls, never another poll's
                             claim or the remote's own wait. Prints one line per repo; exits 1
                             when a repo's remote could not be read (an origin not on
-                            GitHub has nothing to sync and exits 0)`;
+                            GitHub has nothing to sync and exits 0)
+  tmb sync listen           Run the session listener in the foreground. Started by tmb itself
+                            when a session opens, never typed by the Human: it waits for the
+                            remote's events on the open pull requests of tmb's own work and
+                            ends when its lease runs out, its claim is taken, or 24 hours pass`;
   }
 
-  protected parse(args: readonly string[]): void {
-    parseArgs({ args: [...args], options: {}, allowPositionals: false, strict: true });
+  protected parse(args: readonly string[]): SyncAction {
+    const { positionals } = parseArgs({ args: [...args], options: {}, allowPositionals: true, strict: true });
+    const [action, ...rest] = positionals;
+    if (action === undefined) return "poll";
+    if (action !== "listen") throw this.actionError(action);
+    if (rest.length > 0) throw new UsageError(`sync listen takes no arguments, got ${rest.join(" ")}`);
+    return "listen";
   }
 
-  protected async execute(): Promise<number> {
+  protected async execute(action: SyncAction): Promise<number> {
+    if (action === "listen") return this.listen();
     const outcomes = await syncProject(projectRootOf(this.runtime.cwd()), { ...this.options, force: true });
     for (const outcome of outcomes) this.runtime.out(syncLine(outcome));
     return outcomes.every(polled) ? 0 : 1;
+  }
+
+  /** Runs the listener until it ends, or until the process is asked to stop; its lines go to its log. */
+  private async listen(): Promise<number> {
+    const stop = new AbortController();
+    void this.runtime.untilStopped().then(() => stop.abort());
+    const ended = await runListener(projectRootOf(this.runtime.cwd()), { ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(line) });
+    return ended.end === "no_record" ? 1 : 0;
   }
 }
 

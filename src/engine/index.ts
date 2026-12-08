@@ -16,7 +16,7 @@ import { plannerTurnContext } from "./session/index.ts";
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string }
   | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
@@ -64,6 +64,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
 export { type Decision, decide, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/index.ts";
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill } from "./team/index.ts";
+export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
@@ -90,42 +91,44 @@ export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
+export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
+export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/index.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { detectChecks } from "./gates/index.ts";
-export { chooseReviewMode, RECOMMENDED_REVIEW_MODE, REVIEW_MODE_COSTS, reviewModeChosenVia } from "./workspace/index.ts";
+export { BRANCHING_STRATEGY_COSTS, branchingStrategyChosenVia, chooseBranchingStrategy, presetLabel } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
-export { AVAILABLE_REVIEW_MODES, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type ReviewModeChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
+export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
-export { hostRole, issueSyncOf, issueSyncOn, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
+export { hostRole, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./session/index.ts";
-export { onboardPassedOver, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
+export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";
 export { addToMatch, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, routeLine, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
-export { runGit } from "./platform/index.ts";
-export { githubRepoOf, parseRemoteUrl } from "./platform/index.ts";
-export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
-export { indexProject, openView } from "./workspace/index.ts";
-export { endReadyLine, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
+export { gitFailure, runGit } from "./platform/index.ts";
+export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
+export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, graphDbPath, hasNoCommit, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
+export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
+export { baseBranchOf, indexProject, openView, resolveRepo } from "./workspace/index.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
 export { keptCheckouts, removeTaskCheckout, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
-export { MARK_CONTEXT, requiredMarkOn, requireMarkHowTo } from "./tools/handlers/index.ts";
-export { emptySettings } from "./tools/handlers/index.ts";
-export { ACTIONS, type Action, DEFAULT_ROLES, defaultActions, effectiveActions, EVERY_ROLE, FIXED_HUMAN_ACTIONS, HUMAN_ROLE, isAction, isHumanStep, mayTake, requirePermission, type RoleActionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
-export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal, unattendedChangeRefusal } from "./gates/index.ts";
+export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
+export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
+export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
 export { createIdFactory } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
-export { configFilePath, readProjectSettings } from "./workspace/index.ts";
-export { featureStateAfterPullRequest, type PullRequestEnd, type PullRequestReader, refreshPullRequestStates, settleFeatureByPullRequest } from "./tools/handlers/index.ts";
+export { configFileContents, configFilePath, readProjectSettings } from "./workspace/index.ts";
+export { featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";
@@ -135,8 +138,8 @@ export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type
 export { type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
-export { WORKSPACE_REVIEW_MODE, writeRepos } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Discussion, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, type ToolUse, type UsageSource, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, ValueError } from "./record/index.ts";
+export { WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./workspace/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type Issue, type IssueSummary, type MirrorKind, type MirroredRow, type ModelUsage, type Role, runCostOf, type ToolUse, type UsageSource, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, ValueError } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";

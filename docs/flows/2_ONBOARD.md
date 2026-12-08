@@ -14,16 +14,17 @@ flowchart TD
     C --> D[Settings left empty; init says how they get filled]
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
-    F --> G{Review mode set?}
-    G -- yes --> J
-    G -- "no, someone can answer" --> H[Planner asks the Human: each mode with its cost, agile recommended]
-    H --> I[Planner stores the Human's answer, and asks issue sync and each role's model the same way]
-    I --> J[Planner names the project's areas]
-    G -- "no, unattended run" --> X[Stays unset: no task starts until the Human sets it]
+    F --> G{Branching strategy set?}
+    G -- yes --> I
+    G -- no --> H[Planner scans the repo, applies the branching strategy it recommends and tells the Human which and why]
+    H --> I{Someone can answer?}
+    I -- yes --> Q[Planner asks issue sync and each role's model on cards]
+    I -- "no, unattended run" --> J
+    Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
 ```
 
-`tmb onboard` sets the same settings from a terminal and can run again at any time.
+**Onboarding is the planner's: its onboarding skill and tmb's settings tools, in one session.** tmb has no onboarding command. Outside a session the Human sets a value by editing `.tmb/config.toml`, which tmb checks each time it reads it ([Settings live in the config file](#settings-live-in-the-config-file)).
 
 ## Steps
 
@@ -33,29 +34,31 @@ Each step, who takes it and what it leaves in the record.
 |---|---|---|---|
 | The project | No question. The record is the nearest one in the folder or above it. `tmb doctor` shows other records above or below. Init refuses a second project in a repo whose push hook already names another. | init | nothing |
 | The remote | No question. tmb reads each repo's remote when it needs it. With none, nothing is pushed and no pull request opens ([3_GIT.md](3_GIT.md)). | engine | nothing |
-| The base branch | Per repo: origin's default branch, else the current branch, else `main`. The review mode decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner; or `tmb onboard` | each repo's base branch |
+| The base branch | Per repo: origin's default branch, else the current branch, else `main`. The branching strategy decides the branches ([3_WORKFLOW.md](3_WORKFLOW.md)). | init in a multi-repo workspace, else the planner | each repo's base branch |
 | Bug reports | The feedback program ([1_INSTALL.md](1_INSTALL.md#bug-reports)): on with a notice on dev and rc; on stable the planner asks at each session start until the person answers, once per machine. | init's last lines, or the planner | the person's setting, per machine and channel |
-| The review mode | Agile or truest, [the Human's choice](#the-review-mode-is-the-humans-choice). In a multi-repo workspace: the workspace's mode once, then once whether any repo takes its own. Planned (a local issue, not on GitHub yet): [one workflow card](#the-workflow-card) in its place. | the planner's question, or `tmb onboard` on a terminal | the review mode, and how it was chosen |
-| The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, the Human is asked whether tmb adds its one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init; `tmb onboard` on a terminal | git's pre-push hook per repo |
-| The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner, or `tmb onboard` | the checks, per repo in a multi-repo workspace |
-| The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner, or `tmb onboard` | the shared folders, per repo in a multi-repo workspace |
+| The branching strategy | No question. The planner applies [the preset it recommends](#the-planner-recommends-the-branching-strategy) from a scan of the repo and tells the Human which and why. In a multi-repo workspace, each repo whose scan points elsewhere than the workspace's gets its own. | the planner | the branching strategy, and how it was chosen |
+| The push gate | No switch. Init installs the hook. Where a repo's pre-push hook is another tool's, init leaves it alone unless it runs with `--add-push-gate`, which adds tmb's one line first in it. A repo marked exempt gets none ([3_GIT.md](3_GIT.md)). | init | git's pre-push hook per repo |
+| The checks | Found in the project and stored as a setting, not as a file in the repo ([The repo's checks](#the-repos-checks)). | the planner | the checks, per repo in a multi-repo workspace |
+| The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
-| The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question, or `tmb onboard` | where the design is kept |
-| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's question, or `tmb onboard` on a terminal | the issue sync setting |
-| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, and an unattended run leaves it unset. | the planner's question, or `tmb onboard` on a terminal | each role's model and effort |
+| The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
+| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the issue sync setting |
+| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
+
+Any of these values the Human can also set by editing `.tmb/config.toml`, or by asking the planner.
 
 ## Init asks nothing
 
-**Init never waits for input, on a terminal or not. It sets the host and leaves every other setting empty.**
+**Init never waits for input, on a terminal or not. It sets the host and leaves every other setting empty.** Two flags change what it wires: `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
-- **Example 1.** The Human runs init in a repo. Init creates the record, wires the host, adds the push hook and indexes the code graph. Its last lines say how the empty settings get filled.
+- **Example 1.** The Human runs init in a repo. Init creates the record, wires the host, adds the push hook and indexes the code graph. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
 - **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
 - **Edge case.** No host is installed. Init stops and changes nothing.
 
 ## A repo with no commit
 
-**Planned (trustmybot/tmb#464). Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**
+**Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**
 
 | The folder at init | What tmb does |
 |---|---|
@@ -65,46 +68,57 @@ Each step, who takes it and what it leaves in the record.
 | A repo the Human made, with no commit yet | No commit |
 | A repo with commits | Nothing more, with or without a remote |
 
-- **Example.** A repo has files and no commit. Init, each session start and a refused task start say it needs its first commit. Its code graph is built once it has one.
+A repo with no commit, one whose `HEAD` names none, takes no work until the Human commits:
+
+- feature_start and task_start refuse in it, under every branching strategy, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the Human makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
+- The session start's line for it says it has no commit yet and that work starts after its first commit, in place of the code graph's.
+- Init names it, says it has no commit yet, and that work starts after its first commit, which the Human makes. When the empty first commit init makes fails, as with no git identity set, init goes on and says why.
+- `tmb index` skips it with the reason "no commit yet" and indexes the other repos. The next index after its first commit builds its graph.
+
+An exempt repo, and a folder that is no repo, keep their own refusals and lines.
+
+- **Example.** A repo has files and no commit. Each session start and a refused task start say it needs its first commit. Its code graph is built once it has one.
 - **Edge case.** One repo of a workspace has no commit. The other repos work, and that one says why it cannot.
 
 ## The planner onboards by itself
 
-**When a planner's session starts and the base branch, the review mode or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
+**When a planner's session starts and the base branch, the branching strategy or the checks is empty, the engine says so, with what it found. The planner applies what it recommends before other work and shows it.** The engine's section states facts only; the steps are the planner's onboarding skill.
 
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
-- **Example 2.** The review mode is empty too. The planner asks the Human and stores the answer. Then it names the project's areas and writes them.
-- **Example 3.** The planner reminds the Human that `tmb onboard` can be run again, and that it can change a value when asked.
+- **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
+- **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 4.** Every setting is stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations and names each value in its answer. It never sets the review mode.
+- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
 
-## The review mode is the Human's choice
+## Changing the branching strategy is the Human's
 
-**The review mode decides how many tokens a project uses, so the Human chooses it: on a terminal, or by asking the planner ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). tmb recommends agile and never picks. No task starts until it is set.**
+**The planner sets the branching strategy once, when none is set, to the preset it recommends (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). After that it changes only when the Human asks the planner in their own words or edits the config file ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). No task starts while it is unset.**
 
-- **Example 1.** The Human answers the planner's question.
-- **Example 2.** The Human answers `tmb onboard` on a terminal.
-- **Example 3.** The Human passes `tmb onboard` its review-mode flag and types yes. These are the three ways, and the record keeps which one set the mode.
-- **Edge case.** An unattended run leaves the mode unset. The first task is refused, and the refusal names `tmb onboard`.
+- **Example 1.** At the first session the planner applies Feature branch and says why. The change records `planner`.
+- **Example 2.** The Human says "switch to a pull request per task". The planner sets `github-flow` and quotes them.
+- **Example 3.** The Human writes `branching_strategy = "feature-branch"` in `.tmb/config.toml`. tmb reads it as the Human's: only the Human edits the file outside tmb. A hand edit has no history.
+- **Edge case.** An unattended run finds a branching strategy already set. The planner leaves it as it is: no one asked for a change.
 
-What each mode does, where the mode is kept and the one case where a run with no terminal may set it are in [3_WORKFLOW.md](3_WORKFLOW.md).
+What each preset does and where it is kept are in [3_WORKFLOW.md](3_WORKFLOW.md).
 
-## The workflow card
+## The planner recommends the branching strategy
 
-**Planned (a local issue, not on GitHub yet; the Human, 2026-11-30): onboarding asks one question about branches, as one card. The planner reads the repo, local and remote, and recommends one workflow from [the presets](3_WORKFLOW.md#workflows), with the facts it found. The Human takes it or picks another, and is asked nothing more about branches.**
+**Onboarding asks the Human nothing about branches (the Human, 2026-12-01: "don't ask user questions, the Planner recommend"). tmb scans the repo, local and remote, and recommends one preset from [the branching strategies](3_WORKFLOW.md#branching-strategies), with the facts it found. The planner judges the recommendation, keeps it or picks another, applies it and tells the Human which and why, citing the facts.**
 
 ```mermaid
 flowchart TD
-    A["Planner's onboarding"] --> H{"The repo has history?"}
+    A["Planner's onboarding"] --> Q["branching_strategy_scan"]
+    Q --> H{"The repo has history?"}
     H -- "no: init just ran git init, no commit, branch or remote" --> N["Recommend from the project alone: GitHub Flow, or trunk-based for one person"]
     H -- yes --> S["Read git: branches, remotes, tags"]
     S --> G{"A GitHub remote, and the Human's gh signed in?"}
-    G -- yes --> P["Read GitHub: merged pull requests, branch protection, contributors"]
+    G -- yes --> P["Read GitHub: merged pull requests"]
     G -- no --> R
-    P --> R["Planner picks the preset the facts fit best"]
-    N --> C
-    R --> C["One card: the recommendation and its facts first, the other presets as options"]
-    C --> D["The Human's answer is stored as the workflow"]
+    P --> R["The scan table picks a preset"]
+    N --> J
+    R --> J["Planner judges it: keeps it, or overrides with its reasons"]
+    J --> D["settings_set stores branching_strategy: the preset, or its nearest built one"]
+    D --> T["The planner tells the Human the preset, why, and that they can ask to change it"]
 ```
 
 | What the scan finds | Points to |
@@ -118,20 +132,23 @@ flowchart TD
 | Merged pull requests whose base was another pull request's branch | Stacked pull requests |
 | Small pull requests, merged into `main` within a day or two | Trunk-based development |
 | One pull request per issue, each closing its issue | GitHub Flow |
-| Long-lived branches, each holding many issues' work | One per topic |
+| Long-lived branches, each holding many issues' work | Feature branch |
 
-- **Facts from tools, the call from the planner.** git and the Human's own `gh` give the facts. Which preset they fit best is the planner's judgement, and the card cites the facts, so the Human can check them.
-- **The card.** "Recommended: GitFlow, because `develop` and `main` both exist and the last 20 merged pull requests went into `develop`." The other presets follow as options, each with its one-line meaning from [the presets](3_WORKFLOW.md#workflows).
-- **Nothing more is asked.** The preset sets every axis. An axis is changed later, through settings, never on the card.
+- **Facts from a tool, the call from the planner.** The scan is deterministic: the same repo gives the same facts and the same preset. Which preset fits best is the planner's judgement; its message cites the facts, so the Human can check them.
+- **The message.** "I set the branching strategy to Feature branch: `develop` and `main` both exist and the last 20 merged pull requests went into `develop`, which is GitFlow, whose release and hotfix branches are not built yet. Ask me to change it."
+- **Three presets are built today:** Feature branch, GitHub Flow and trunk-based development. A preset not built yet is named with the axis that is missing, and the planner stores the nearest built one: Feature branch in place of GitFlow, GitLab Flow, release branches and forking; GitHub Flow in place of stacked pull requests ([3_WORKFLOW.md](3_WORKFLOW.md#branching-strategies)).
+- **Nothing is asked.** The preset sets every axis. An axis is changed later, through settings, when the Human asks.
+- **The planner's own pick.** The planner may apply another preset than the scan's when what it knows contradicts the scan, such as the Human's own words on how they work. It names both and says why.
+- **A workspace of several repos.** The planner scans each repo. The workspace's branching strategy is the one most repos point to; a repo whose scan points to another gets its own, with `repos` in `settings_set`. A repo given none follows the workspace's.
 
-- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The card recommends GitFlow and names those three branches.
-- **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the card says so and recommends GitHub Flow.
-- **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The planner reads local git only, and the card says which facts it could not read.
-- **Edge case 2.** An unattended run. The workflow stays unset, as the review mode does today, and no task starts until the Human chooses.
+- **Example 1.** A repo has `develop`, `main` and `release/2.3`. The scan points to GitFlow and names those three branches. GitFlow's release branches are not built yet, so the planner applies Feature branch and says why.
+- **Example 2.** A folder held no repo, so init ran `git init`. There is no history, so the planner says so and applies the preset that fits the project alone.
+- **Edge case 1.** The repo has no GitHub remote, or `gh` is not signed in. The scan reads local git only, and the planner says which facts it could not read.
+- **Edge case 2.** An unattended run. The planner applies the scan's preset the same way and names it in its answer.
 
 ## Issue sync is the Human's choice
 
-**How much of the remote's issues comes into the record is the Human's choice, asked beside the review mode with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
+**How much of the remote's issues comes into the record is the Human's choice, asked on a card with what each answer costs. Unset, it reads as only the open ones.** A big repo with thousands of closed issues takes longer to bring in and makes a bigger record.
 
 | Answer | What comes in | Cost |
 |---|---|---|
@@ -139,8 +156,8 @@ flowchart TD
 | All | Open and closed issues | Longer, and a bigger record, on a repo with many closed issues |
 | Off | Nothing from the remote | None; the record holds only local issues |
 
-- **Example 1.** The Human answers the planner's question with all. The closed issues come in at the next poll.
-- **Example 2.** The Human answers `tmb onboard` on a terminal, or passes it the issue-sync flag.
+- **Example 1.** The Human answers the planner's card with all. The closed issues come in at the next poll.
+- **Example 2.** The Human writes `issue_sync = "off"` in `.tmb/config.toml`.
 - **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues.
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
@@ -155,7 +172,7 @@ flowchart TD
     A[Onboarding needs a repo's checks] --> B["Detect: read the manifests and lockfiles; run nothing"]
     B --> C{Who sets them?}
     C -- "the planner, at the first session" --> D[Planner reads what it needs, applies the checks it recommends, shows them]
-    C -- "the Human, on a terminal" --> E["Onboard offers the stored or found commands; the Human keeps, replaces or clears them"]
+    C -- "the Human, in the config file" --> E["The Human keeps, replaces or clears them in .tmb/config.toml"]
     C -- "init, in a multi-repo workspace" --> F[Each repo gets the checks found in it]
     D --> S[Stored as a setting, per repo in a multi-repo workspace]
     E --> S
@@ -166,7 +183,7 @@ flowchart TD
 
 | Rule | Example |
 |---|---|
-| **Detect runs nothing.** It reads the files a stack leaves behind, in the repo's top folder only, and suggests commands. | A package manifest has lint, typecheck and test scripts. Detect suggests them, run with the tool the lockfile names. A Python, Rust or Go project gets its usual test command. The list is in the [reference](../reference/README.md#onboard). |
+| **Detect runs nothing.** It reads the files a stack leaves behind, in the repo's top folder only, and suggests commands. | A package manifest has lint, typecheck and test scripts. Detect suggests them, run with the tool the lockfile names. A Python, Rust or Go project gets its usual test command. The list is in the [reference](../reference/README.md#onboarding-by-itself). |
 | **A suggestion, never the rule.** | The planner works out what it recommends from the suggestion and the project. The Human confirms or replaces it. |
 | **The repo is the source of truth.** tmb suggests only commands the repo already defines. | Teammates, CI and editors enforce the same rules without tmb. |
 | **A new detection never overwrites a stored list.** The checks change only when the Human or the planner changes them. | A repo's stack changed. It keeps its stored checks until someone changes them. |
@@ -178,43 +195,31 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** The review mode gets a card: one option per mode with what it costs, agile marked as recommended. Planned (a local issue, not on GitHub yet): [the workflow card](#the-workflow-card) replaces it.
-- **Example 2.** Issue sync and each role's model get a card, with the recommended option first. The base branch, the checks and the areas get none.
-- **Example 3.** A repo's own mode is asked only in a multi-repo workspace, by `tmb onboard` on a terminal. It gets no card. A project of one repo takes the project's mode.
+- **Example 1.** Issue sync and each role's model get a card, with the recommended option first. The branching strategy, the base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
-**tmb writes the card, not the planner.** Onboarding's questions are one set, asked the same everywhere; Planned (trustmybot/tmb#594): they become onboard's plan ([COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md), [ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-human-the-hosts-way)):
+**tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
-| Where the Human is | What they see |
-|---|---|
-| In a session | The planner's cards, with the recommended option first |
-| On a bare terminal, running `tmb onboard` | The same questions one at a time, as numbered choices, among the settings a session gets no card for: the base branch, the checks and the shared folders |
-| Typing `tmb onboard` inside a session | One line saying the planner asks, then the cards |
-
-- **Example.** The Human runs `tmb onboard` inside a session. It asks nothing on the command line. The planner shows the review mode card.
-- **Edge case 2.** The questions also list the values tmb recommends for the settings that get no card. The planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
-
-Planned (trustmybot/tmb#441):
+Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
 
 - **The feature comes first.** The question opens by saying what tmb does here, in one or two sentences, and then asks.
-- **tmb's own names.** A card uses the name tmb uses everywhere, such as docs task or review mode, and says what it means.
-- **Each option says its benefit and its risk or cost**, in one short line.
-- **The card shows the actual values.** Commands and branch names appear on the card, shortened with a count when the list is long.
+- **tmb's own names.** A card uses the name tmb uses everywhere, such as issue sync or the reviewer, and says once what it means.
+- **Each option says its benefit and its risk or cost**, one short line each.
+- **The card shows the actual values.** Repos and the GitHub repo appear on the card, shortened with a count when the list is long: five shown, then "and 3 more".
 - **Plain, short sentences.** Setting names and file formats stay off the card.
-- **The planner recommends a mode per repo** from what each repo shows, with the reason beside it.
 
 ## Settings live in the config file
 
 **Onboarding writes its settings to tmb's config file, `.tmb/config.toml`, in tmb's own folder. Nothing lands in the repo's working tree beyond the ignore lines.** The file is in [CONFIG.md](../architecture/CONFIG.md).
 
-- **Example.** The checks are a setting, not a file in the repo, so there is no file for the Human to commit.
+- **Example 1.** The checks are a setting, not a file in the repo, so there is no file for the Human to commit.
+- **Example 2.** The Human edits the file by hand. tmb checks it each time it reads it, as it checks a write. A value it refuses is named with the file and the line, and nothing reads past it ([CONFIG.md](../architecture/CONFIG.md#project-settings-live-in-a-config-file)).
 
 ## Re-runs keep what stands
 
-**`tmb onboard` and init can both run again. Neither changes a setting the Human did not change.**
+**Init and the planner's onboarding can both run again. Neither changes a setting the Human did not change.**
 
-- **Example 1.** `tmb onboard` offers each stored value first and changes a setting only when the Human gives a new one.
+- **Example 1.** The planner asks again only for what is empty, and changes a stored value only when the Human asks.
 - **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each.
 - **Example 3.** The same answers change no file and record nothing.
-- **Edge case 1.** Without a terminal `tmb onboard` never waits. Each question takes its default, and the review mode stays as it is.
-- **Edge case 2.** `tmb onboard` before init says so and changes nothing.
+- **Edge case.** Init run again keeps a host's stored role unless `--role` names another.

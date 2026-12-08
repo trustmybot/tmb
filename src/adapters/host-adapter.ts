@@ -40,9 +40,10 @@ export type HookRun = {
   refresh?: (projectDir: string) => string | null;
   /**
    * At a planner's session start: the one line on what \`tmb doctor\` would find, or null when it
-   * finds nothing (trustmybot/tmb#160). Never throws.
+   * finds nothing (trustmybot/tmb#160). `startingSession` is the record's id of the session the
+   * start opened, which it does not count as unfinished work. Never throws.
    */
-  doctor?: (projectDir: string) => string | null;
+  doctor?: (projectDir: string, startingSession: string | null) => string | null;
 };
 
 /**
@@ -52,6 +53,22 @@ export type HookRun = {
 export type AskHuman = QuestionUi & {
   /** Whether the environment is that of a command one of the host's sessions runs. */
   inSession(env: NodeJS.ProcessEnv): boolean;
+};
+
+/**
+ * How the syncer's session listener lives with the host's sessions (ADAPTERS.md "The session
+ * listener follows the host's session"): each list holds `tmb hook` names of this host. The engine
+ * and the command line keep no hook list and no lease of their own.
+ */
+export type SessionListenerHooks = {
+  /** The hooks that start the listener, when none is running in the project yet. */
+  readonly start: readonly string[];
+  /** The hooks that renew its lease, and restart one that has gone, when they come from a session the record holds as open. */
+  readonly renew: readonly string[];
+  /** The hooks that stop it, once no other session of the project is open in the record. */
+  readonly stop: readonly string[];
+  /** How long a start or a renew holds the listener's lease, in milliseconds. */
+  readonly leaseMs: number;
 };
 
 /** What every host adapter gives the command line. */
@@ -112,11 +129,22 @@ export interface HostAdapter {
    */
   toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
   /**
+   * The host's environment variables a project's check must not inherit from tmb, such as one that
+   * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
+   */
+  readonly checkHiddenVariables?: readonly string[];
+  /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null
    * when the host's files wire no tmb here, or cannot be read. Never throws.
    */
   wiredCommand?(projectDir: string): string[] | null;
+  /**
+   * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
+   * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is
+   * clean with these left aside, and each one tmb keeps out of git is a .gitignore line of tmb's. Reads only.
+   */
+  ownFiles?(projectDir: string): string[];
   /** Undoes exactly what init added; returns what changed, one line each. */
   remove(projectDir: string): string[];
   /**
@@ -141,6 +169,10 @@ export interface HostAdapter {
   readonly reconnectToolServer: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
   sessionProject?(stdinText: string): string | null;
+  /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
+  sessionId?(stdinText: string): string | null;
+  /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
+  readonly sessionListener?: SessionListenerHooks;
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */

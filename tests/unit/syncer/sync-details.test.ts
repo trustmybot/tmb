@@ -51,7 +51,7 @@ describe("the fold names who closed or merged an item", () => {
     });
   });
 
-  test("a pull request's columns that did not change write nothing, and one that did writes only itself, naming no account", () => {
+  test("a pull request's columns that did not change write only the remote's time, and one that did writes only itself, naming no account", () => {
     withStore((store) => {
       const found = details({ P2: { closedBy: null, closes: [1], reviewDecision: "review_required", checks: "pending" } });
       new Folder(store, ".").fold(pullRequestIs("open"), found);
@@ -59,10 +59,11 @@ describe("the fold names who closed or merged an item", () => {
       expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", review_decision: "review_required", checks: "pending" });
       const before = store.history(id).length;
       new Folder(store, ".").fold(pullRequestIs("open", "2026-11-28T00:00:00Z"), found);
-      expect(store.history(id)).toHaveLength(before);
+      expect(store.history(id)).toHaveLength(before + 1);
+      expect(store.history(id).at(-1)!.data).toEqual({ remote_updated_at: "2026-11-28T00:00:00Z" });
       new Folder(store, ".").fold(pullRequestIs("open", "2026-11-29T00:00:00Z"), details({ P2: { closes: [1], reviewDecision: "approved", checks: "pending" } }));
       const last = store.history(id).at(-1)!;
-      expect(store.history(id)).toHaveLength(before + 1);
+      expect(store.history(id)).toHaveLength(before + 2);
       expect(last.actor).toEqual(SYNCER);
       expect(Object.keys(last.data).sort()).toEqual(["remote_updated_at", "review_decision"]);
     });
@@ -77,18 +78,20 @@ describe("the fold names who closed or merged an item", () => {
     });
   });
 
-  test("the batched ask is for an issue the fold closes and a pull request the list showed as new or changed, nothing else", () => {
+  test("the batched ask is for an issue or a pull request the list showed as new or changed, nothing else", () => {
     withStore((store) => {
       const folder = new Folder(store, ".");
       const none = { beforeFold: [], afterFold: [] };
-      expect(folder.wanted(issueIs("open"))).toEqual(none);
+      // A new issue is asked for after the fold, for its links.
+      expect(folder.wanted(issueIs("open"))).toEqual({ beforeFold: [], afterFold: [{ kind: "issue", remoteId: "I1", close: false }] });
       // A new pull request is asked for after the fold.
       expect(folder.wanted(pullRequestIs("open"))).toEqual({ beforeFold: [], afterFold: [{ kind: "pull_request", remoteId: "P2", close: false }] });
       folder.fold({ ...issueIs("open"), pullRequests: pullRequestIs("open").pullRequests });
       // Nothing changed: the same items listed again are not asked for.
-      expect(folder.wanted({ ...issueIs("open", "2026-11-28T00:00:00Z"), pullRequests: pullRequestIs("open").pullRequests })).toEqual(none);
+      expect(folder.wanted({ ...issueIs("open"), pullRequests: pullRequestIs("open").pullRequests })).toEqual(none);
       // A held item that changed is asked for before the fold.
       expect(folder.wanted(issueIs("closed", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "issue", remoteId: "I1", close: true }], afterFold: [] });
+      expect(folder.wanted(issueIs("open", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "issue", remoteId: "I1", close: false }], afterFold: [] });
       expect(folder.wanted(pullRequestIs("merged", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "pull_request", remoteId: "P2", close: true }], afterFold: [] });
       expect(folder.wanted(pullRequestIs("open", "2026-11-28T00:00:00Z"))).toEqual({ beforeFold: [{ kind: "pull_request", remoteId: "P2", close: false }], afterFold: [] });
     });
@@ -302,6 +305,108 @@ describe("a batch the remote rejects whole", () => {
   });
 });
 
+describe("a remote without an issue's parent or blocked-by fields", () => {
+  const undefinedField = (field: string, type = "Issue", extensions = true): Answer => ({
+    sent: true,
+    status: 200,
+    headers: {},
+    body: JSON.stringify({
+      errors: [
+        {
+          path: ["query", "nodes", `... on ${type}`, field],
+          ...(extensions ? { extensions: { code: "undefinedField", typeName: type, fieldName: field } } : {}),
+          locations: [{ line: 7, column: 7 }],
+          message: `Field '${field}' doesn't exist on type '${type}'`,
+        },
+      ],
+    }),
+  });
+
+  /** A GitHub Enterprise Server without the link fields: a query that asks `field` is rejected whole, any other is answered from `nodes`. */
+  function enterpriseServer(nodes: Record<string, Record<string, unknown>>, rejection: Answer): { ask: Ask; queries: string[] } {
+    const queries: string[] = [];
+    const stand = graphqlStandIn(nodes);
+    const ask: Ask = async (request) => {
+      const query = request.graphql!.query;
+      queries.push(query);
+      return /\bparent\b|\bblockedBy\b/.test(query) ? rejection : stand(request);
+    };
+    return { ask, queries };
+  }
+
+  const nodes = { I1: issueNode("alice"), P2: pullRequestNode({ state: "MERGED", mergedBy: "bob", closes: [1, 7], reviewDecision: "APPROVED", checks: "SUCCESS" }) };
+
+  for (const [name, rejection] of [
+    ["parent, by the error's extensions", undefinedField("parent")],
+    ["blockedBy, by the error's message alone", undefinedField("blockedBy", "Issue", false)],
+  ] as const) {
+    test(`an error that Issue has no field ${name} is asked once more without the link fields, and that answer is read`, async () => {
+      const { ask, queries } = enterpriseServer(nodes, rejection);
+      const answer = await readDetails({ repo: REPO, ask, ids: ["I1", "P2"] });
+      expect(queries).toHaveLength(2);
+      expect(queries[1]).not.toMatch(/\bparent\b|\bblockedBy\b/);
+      expect(answer).toMatchObject({ missed: [], failure: null, rejected: [], requests: 2 });
+      expect(answer.found.get("I1")).toEqual({ remoteId: "I1", closedBy: "alice" });
+      expect(answer.found.get("P2")).toEqual({ remoteId: "P2", closedBy: "bob", closes: [1, 7], reviewDecision: "approved", checks: "success" });
+    });
+  }
+
+  test("the answer without the link fields is folded: the issue's closedBy, and the pull request's closedBy, closes, review decision and checks", async () => {
+    const { ask } = enterpriseServer(nodes, undefinedField("parent"));
+    const found = (await readDetails({ repo: REPO, ask, ids: ["I1", "P2"] })).found;
+    withStore((store) => {
+      new Folder(store, ".").fold(issueIs("open"));
+      new Folder(store, ".").fold(pullRequestIs("open"));
+      new Folder(store, ".").fold(issueIs("closed", "2026-11-28T00:00:00Z"), found);
+      new Folder(store, ".").fold(pullRequestIs("merged", "2026-11-28T00:00:00Z"), found);
+      const issue = store.mirror.findMirrored("issue", "I1")!.id;
+      expect(store.history(issue).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "alice" }, data: { state: "closed" } });
+      const pull = store.mirror.findMirrored("pull_request", "P2")!.id;
+      expect(store.history(pull).at(-1)).toMatchObject({ actor: { ...SYNCER, remote: "bob" }, data: { state: "merged", closes: [1, 7], review_decision: "approved", checks: "success" } });
+      expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1,7]", review_decision: "approved", checks: "success" });
+    });
+  });
+
+  test("every later batch of the same call is asked without the link fields, with no rejection first", async () => {
+    const many = Object.fromEntries(Array.from({ length: 150 }, (_, at) => [`I${at}`, issueNode(null)]));
+    const { ask, queries } = enterpriseServer(many, undefinedField("parent"));
+    const answer = await readDetails({ repo: REPO, ask, ids: Object.keys(many) });
+    expect(queries).toHaveLength(3);
+    expect(answer).toMatchObject({ missed: [], failure: null, requests: 3 });
+  });
+
+  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails as any rejection does", async () => {
+    const rejection = undefinedField("parent");
+    const asked: string[] = [];
+    const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
+    expect(asked).toHaveLength(2);
+    expect(answer).toMatchObject({ found: new Map(), missed: [], rejected: [{ id: "I1" }] });
+  });
+
+  for (const [name, rejection] of [
+    ["a field other than parent or blockedBy on Issue", undefinedField("title")],
+    ["parent on a type other than Issue", undefinedField("parent", "PullRequest")],
+    ["a timeout", { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ message: "Something went wrong while executing your query. This may be the result of a timeout." }] }) } as Answer],
+  ] as const) {
+    test(`any other GraphQL error, ${name}, fails the ask as before, with no second ask`, async () => {
+      const asked: string[] = [];
+      const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
+      expect(asked).toEqual([asked[0]!]);
+      expect(asked[0]).toContain("parent { id }");
+      expect(answer).toMatchObject({ found: new Map(), missed: [], requests: 1, rejected: [{ id: "I1", why: expect.stringContaining("held no nodes") }] });
+    });
+  }
+
+  test("any other GraphQL error on a batch of several ids is split in halves as before, never asked without the link fields", async () => {
+    const rejection = undefinedField("title");
+    const asked: string[] = [];
+    const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1", "I2"] });
+    expect(asked).toHaveLength(3);
+    expect(asked.every((query) => query.includes("parent { id }"))).toBe(true);
+    expect(answer.rejected.map((entry) => entry.id)).toEqual(["I1", "I2"]);
+  });
+});
+
 describe("the details row's wait", () => {
   test("holds back only the batched ask: the lists' kept state names no wait, a list's own wait still does", () => {
     const wait = "2026-11-30T00:10:00.000Z";
@@ -373,11 +478,11 @@ const poll = (answers: [string, Recording][], now?: string) => {
 
 describe("one poll with the batched ask", () => {
   test("a close and a merge on the remote are written by events naming who did them, from one batched ask for the changed items", async () => {
-    const first = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode() })));
+    const first = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode() })));
     expect((await first.done)[0]).toMatchObject({ ok: true });
     const graphql = first.recorded.asked.filter((request) => request.path === "graphql");
-    // The new pull request is asked for; the open issue, whose state is new but not a close, is not.
-    expect(graphql.map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
+    // The new issue, for its links, and the new pull request are asked for in one ask after the fold.
+    expect(graphql.map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
 
     const nodes = { I1: issueNode("alice"), P2: pullRequestNode({ state: "MERGED", mergedBy: "bob", closes: [1], reviewDecision: "APPROVED", checks: "SUCCESS" }) };
     const second = poll(remoteLists([raw.issue("closed", "2026-11-28T00:00:00Z")], [raw.pull("merged", "2026-11-28T00:00:00Z")], graphqlStandIn(nodes)));
@@ -500,7 +605,7 @@ describe("one poll with the batched ask", () => {
       expect(rows.find((row) => row.list === "issues")!.tag).not.toBeNull();
       expect(rows.find((row) => row.list === "pull_requests")!.since).toBe("2026-11-27T00:00:00Z");
     });
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "pull_request", remoteId: "P2", close: false }]);
+    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "issue", remoteId: "I1", close: false }, { kind: "pull_request", remoteId: "P2", close: false }]);
     // Given up with its claim, it leaves no floor on the lists: the next read, even one not forced, polls at once.
     const noFloor = () =>
       withStore((store) => {
@@ -514,9 +619,9 @@ describe("one poll with the batched ask", () => {
     withStore((store) => expect(store.mirror.claim(REMOTE, LISTS, "next", "2026-12-31T00:00:00.000Z", new Date().toISOString(), false)).toBeNull());
     withStore((store) => store.mirror.releaseClaims("next"));
 
-    const next = poll([["graphql", graphqlStandIn({ P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
+    const next = poll([["graphql", graphqlStandIn({ I1: issueNode(null), P2: pullRequestNode({ reviewDecision: "APPROVED" }) })], ...nothingChanged()]);
     expect((await next.done)[0]).toMatchObject({ ok: true });
-    expect(next.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
+    expect(next.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["I1", "P2"]]);
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ review_decision: "approved" }));
     expect(detailsRow()).toMatchObject({ resume: null, lastError: null });
   });
@@ -578,7 +683,7 @@ describe("one poll with the batched ask", () => {
       now: () => new Date("2026-11-30T00:05:00Z"),
     });
     while (secondAsked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["P2", "P3"]);
+    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["I1", "P2", "P3"]);
 
     // The first poll's ask answers P2: P2 leaves the missed list, the second poll's P3 stays.
     releaseFirst(graphqlStandIn({ P2: pullRequestNode() })({ host: "github.com", path: "graphql", graphql: { query: "", variables: { ids: ["P2"] } } }));

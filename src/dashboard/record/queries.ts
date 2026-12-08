@@ -2,7 +2,7 @@
 // connection. Each returns rows in the shape the web pages show, snake_case as stored, with
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
-import type { Actor } from "../../engine/index.ts";
+import { type Actor, type ModelUsage, runCostOf } from "../../engine/index.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -28,6 +28,15 @@ function parseJson(text: unknown, fallback: unknown): unknown {
   }
 }
 
+/**
+ * A task's spec as the pages show it: the record stores it as text, which holds a JSON object for
+ * a spec written as fields and plain Markdown for an older one. Anything but an object stays text.
+ */
+function specOf(text: unknown): unknown {
+  const parsed = parseJson(text, null);
+  return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : text;
+}
+
 /** Parses `created_by` and any JSON columns named, and adds `author`. */
 function shape(row: Row, jsonColumns: Record<string, unknown> = {}): Row {
   const out: Row = { ...row };
@@ -48,17 +57,17 @@ export function clampLimit(raw: string | null): number {
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, m.title AS milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
-  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'closed') AS tasks_done,
-  (SELECT count(*) FROM discussions d WHERE d.issue_id = i.id) AS discussion_count
-FROM issues i LEFT JOIN remotes r ON r.id = i.remote ORDER BY i.id`;
+  (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
+  (SELECT count(*) FROM comments d WHERE d.issue_id = i.id) AS comment_count
+FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id ORDER BY i.id`;
 
 // A mirrored row's `remote` holds its remotes id (trustmybot/tmb#467); readers show the remote's
 // host/owner/name instead. The joined `remote` comes after `*`, so it replaces the stored id.
-const ISSUE_SQL = "SELECT i.*, r.url AS remote FROM issues i LEFT JOIN remotes r ON r.id = i.remote";
-const DISCUSSION_SQL = "SELECT d.*, r.url AS remote FROM discussions d LEFT JOIN remotes r ON r.id = d.remote";
+const ISSUE_SQL = "SELECT i.*, r.url AS remote, m.title AS milestone FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id";
+const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remotes r ON r.id = d.remote";
 
 const TASK_SQL = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
@@ -71,7 +80,8 @@ LEFT JOIN features f ON f.id = t.feature_id`;
 
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id) AS feature_id, f.name AS feature_name,
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.created_by, r.created_at
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.created_by, r.created_at
 FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
 LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id)`;
 
@@ -79,7 +89,71 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id`;
 
-const runRow = (r: Row) => shape(r, { cost: null });
+/** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
+type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** One model's tokens in a session or a day. */
+type ModelTokens = Tokens & { model: string };
+
+const noTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+function addUsage(into: Tokens, usage: ModelUsage): void {
+  into.input += usage.inputTokens;
+  into.output += usage.outputTokens;
+  into.cacheRead += usage.cacheReadTokens;
+  into.cacheWrite += usage.cacheWriteTokens;
+}
+
+/** A run's tokens summed over its models; null when it was not measured. */
+function tokensOf(cost: ModelUsage[] | null): Tokens | null {
+  if (cost === null) return null;
+  const total = noTokens();
+  for (const usage of cost) addUsage(total, usage);
+  return total;
+}
+
+/**
+ * Sums stored costs per model, in TypeScript over runCostOf so the v25 shape and the plugin's flat
+ * one both count. Each model once, by name.
+ */
+class TokensPerModel {
+  private readonly byModel = new Map<string, ModelTokens>();
+
+  add(cost: ModelUsage[] | null): void {
+    for (const usage of cost ?? []) {
+      let held = this.byModel.get(usage.model);
+      if (held === undefined) this.byModel.set(usage.model, (held = { model: usage.model, ...noTokens() }));
+      addUsage(held, usage);
+    }
+  }
+
+  rows(): ModelTokens[] {
+    return [...this.byModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+  }
+}
+
+const MINUTE_MS = 60_000;
+/** The furthest a time zone sits from UTC, in minutes: UTC+14:00. */
+export const TZ_OFFSET_MAX = 14 * 60;
+
+/** The calendar day a UTC instant falls on at `tzOffset` minutes east of UTC, as YYYY-MM-DD. */
+function dayAt(instant: string, tzOffset: number): string | null {
+  const ms = Date.parse(instant);
+  return Number.isNaN(ms) ? null : new Date(ms + tzOffset * MINUTE_MS).toISOString().slice(0, 10);
+}
+
+function durationMs(startedAt: unknown, endedAt: unknown): number | null {
+  if (typeof startedAt !== "string" || typeof endedAt !== "string") return null;
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function runRow(r: Row): Row {
+  const out = shape(r);
+  const cost = runCostOf(r.cost);
+  out.cost = cost;
+  out.tokens = tokensOf(cost);
+  return out;
+}
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
 /** The dashboard's reads of the record, on the read-only connection it is given. */
@@ -102,14 +176,14 @@ export class RecordQueries {
   issueDetail(id: string): Row | null {
     const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;
-    const discussions = this.all(`${DISCUSSION_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
-    const decision = [...discussions].reverse().find((d) => d.kind === "decision") ?? null;
+    const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
+    const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
       issue: shape(issue),
-      discussions,
+      comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map((r) => shape(r)),
-      milestones: this.all("SELECT DISTINCT milestone FROM issues WHERE milestone IS NOT NULL ORDER BY milestone").map((r) => r.milestone),
+      milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
 
@@ -120,8 +194,10 @@ export class RecordQueries {
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
+    const shaped = shape(task);
+    if ("spec" in shaped) shaped.spec = specOf(shaped.spec);
     return {
-      task: shape(task),
+      task: shaped,
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
     };
@@ -131,7 +207,7 @@ export class RecordQueries {
     return this.all(`SELECT f.*,
          (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS pr_url,
          (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id) AS task_count,
-         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'closed') AS open_task_count
+         (SELECT count(*) FROM tasks t WHERE t.feature_id = f.id AND t.state <> 'done') AS open_task_count
        FROM features f ORDER BY f.id`,
     ).map((r) => shape(r));
   }
@@ -140,12 +216,61 @@ export class RecordQueries {
     return this.all(`${RUN_SQL} ORDER BY r.id DESC LIMIT ?`, limit).map(runRow);
   }
 
+  /**
+   * One row per session, newest first: its runs, those with no cost, and its tokens per model, the
+   * session's own cost and its runs' summed.
+   */
+  sessionMeasures(limit: number): Row[] {
+    const sessions = this.all("SELECT id, role, host, started_at, ended_at, cost FROM sessions ORDER BY started_at DESC, id DESC LIMIT ?", limit);
+    if (sessions.length === 0) return [];
+    const marks = sessions.map(() => "?").join(", ");
+    const runs = this.all(`SELECT session_id, cost FROM runs WHERE session_id IN (${marks})`, ...sessions.map((s) => String(s.id)));
+    return sessions.map((s) => {
+      const tokens = new TokensPerModel();
+      tokens.add(runCostOf(s.cost));
+      let count = 0;
+      let unmeasured = 0;
+      for (const run of runs) {
+        if (run.session_id !== s.id) continue;
+        count += 1;
+        const cost = runCostOf(run.cost);
+        if (cost === null) unmeasured += 1;
+        tokens.add(cost);
+      }
+      return { id: s.id, role: s.role, host: s.host, started_at: s.started_at, ended_at: s.ended_at, runs: count, unmeasured, tokens: tokens.rows() };
+    });
+  }
+
+  /**
+   * One row per day a run started on, newest first, the day read at `tzOffset` minutes east of UTC:
+   * its runs, those with no cost, its tokens per model, and the summed duration of those that ended.
+   */
+  dayMeasures(tzOffset: number, limit: number): Row[] {
+    type Day = { day: string; runs: number; unmeasured: number; tokens: TokensPerModel; duration_ms: number };
+    const days = new Map<string, Day>();
+    for (const run of this.all("SELECT started_at, ended_at, cost FROM runs")) {
+      const day = dayAt(String(run.started_at), tzOffset);
+      if (day === null) continue;
+      let held = days.get(day);
+      if (held === undefined) days.set(day, (held = { day, runs: 0, unmeasured: 0, tokens: new TokensPerModel(), duration_ms: 0 }));
+      held.runs += 1;
+      const cost = runCostOf(run.cost);
+      if (cost === null) held.unmeasured += 1;
+      held.tokens.add(cost);
+      held.duration_ms += durationMs(run.started_at, run.ended_at) ?? 0;
+    }
+    return [...days.values()]
+      .sort((a, b) => b.day.localeCompare(a.day))
+      .slice(0, limit)
+      .map((d) => ({ day: d.day, runs: d.runs, unmeasured: d.unmeasured, tokens: d.tokens.rows(), duration_ms: d.duration_ms }));
+  }
+
   checkRuns(limit: number): Row[] {
     return this.all(`${CHECK_RUN_SQL} ORDER BY c.id DESC LIMIT ?`, limit).map(checkRow);
   }
 
-  guardDecisions(limit: number): Row[] {
-    return this.all("SELECT * FROM guard_decisions ORDER BY id DESC LIMIT ?", limit).map((r) => shape(r));
+  gateDecisions(limit: number): Row[] {
+    return this.all("SELECT * FROM gate_decisions ORDER BY id DESC LIMIT ?", limit).map((r) => shape(r));
   }
 
   /**

@@ -1,7 +1,7 @@
 // Every command tmb prints for its reader to run names the running program (trustmybot/tmb#268):
 // a program installed as tmb-dev tells its reader to run `tmb-dev init`, never `tmb init`. This
 // builds tmb as tmb-dev and runs it as a person would, through help, usage errors, a folder with
-// no project, init, onboard and a push the gate refuses, and fails on any printed `tmb <command>`.
+// no project, init and a push the gate refuses, and fails on any printed `tmb <command>`.
 import tailwind from "bun-plugin-tailwind";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -17,7 +18,7 @@ setDefaultTimeout(30_000);
 const REPO = REPO_ROOT;
 const WINDOWS = process.platform === "win32";
 const NAME = "tmb-dev";
-const COMMANDS = ["init", "onboard", "config", "remove", "purge", "role", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
+const COMMANDS = ["init", "config", "remove", "purge", "role", "issue", "note", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "feedback", "doctor", "help"];
 // A printed command of plain tmb: `tmb` (not part of a longer name or a path) then a command or a flag.
 const PLAIN = new RegExp(`(?<![\\w./-])tmb (?:(?:${[...COMMANDS, "mcp", "hook", "pre-push"].join("|")})\\b|--)`);
 
@@ -33,6 +34,8 @@ const env = {
   // installed tmb into the project instead of this build.
   TMB_HANDED_OVER: undefined,
   TMB_INSTALLED_FILE: undefined,
+  // A host sets this to its own project, which a hook reads before the project on stdin: the session start would show that project's record.
+  CLAUDE_PROJECT_DIR: undefined,
   HOME: home,
   USERPROFILE: home,
   TMB_STATE_DIR: path.join(root, "state"),
@@ -47,8 +50,8 @@ const env = {
 /** Every run's output, by the command that printed it, for the check at the end. */
 const printed: { run: string; text: string }[] = [];
 
-function run(cwd: string, args: string[], pathEnv?: string): string {
-  const result = spawnSync(program, args, { cwd, input: "", encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? process.env.PATH } });
+function run(cwd: string, args: string[], pathEnv?: string, input = ""): string {
+  const result = spawnSync(program, args, { cwd, input, encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? process.env.PATH } });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   printed.push({ run: `${NAME} ${args.join(" ")}`, text });
   return text;
@@ -98,14 +101,14 @@ describe(`a tmb installed as ${NAME}`, () => {
     const here = path.join(root, "bare");
     mkdirSync(here);
     git(here, "init", "-q");
-    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["onboard"], ["migrate"], ["doctor"]]) run(here, args);
+    for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["config"], ["doctor"]]) run(here, args);
     // No host on PATH but git's.
     const pathOnlyGit = path.join(root, "git-only");
     mkdirSync(pathOnlyGit);
     expect(run(here, ["init"], `${pathOnlyGit}${path.delimiter}${path.dirname(spawnSync(WINDOWS ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]!)}`)).toContain(`${NAME} init`);
   });
 
-  test.skipIf(WINDOWS)("init, onboard, doctor and a push the gate refuses name it", () => {
+  test.skipIf(WINDOWS)("init, doctor and a push the gate refuses name it", () => {
     const origin = path.join(root, "origin.git");
     const repo = path.join(root, "repo");
     mkdirSync(repo);
@@ -117,9 +120,14 @@ describe(`a tmb installed as ${NAME}`, () => {
     // A Claude Code on PATH that answers its version, so init finds a host.
     writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
     const withHost = `${bin}${path.delimiter}${process.env.PATH}`;
-    expect(run(repo, ["init"], withHost)).toContain(`${NAME} onboard`);
-    run(repo, ["onboard", "--base", "main", "--check", "true", "--yes"], withHost);
+    expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
+    writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);
+    // An ended session's entry gives doctor a finding, so the session start shows its heading.
+    mkdirSync(path.join(env.TMB_STATE_DIR, "sessions"), { recursive: true });
+    writeFileSync(path.join(env.TMB_STATE_DIR, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project: repo }));
+    const started = run(repo, ["hook", "session-start"], withHost, JSON.stringify({ session_id: "program-name", cwd: repo, hook_event_name: "SessionStart", source: "startup" }));
+    expect(started).toContain(`## What \`${NAME} doctor\` finds`);
     run(repo, ["task", "waive", "--help"], withHost);
     writeFileSync(path.join(repo, "f"), "x");
     git(repo, "add", "f");

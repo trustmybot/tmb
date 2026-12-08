@@ -60,7 +60,7 @@ Sources: **Spec** = the [Agent Skills specification](https://agentskills.io/spec
 | Id | Check | Source | Pass | Fail |
 |---|---|---|---|---|
 | E1 | Steps are numbered, with headings | Guide p.12, p.22 | `### Step 1: Read the task` | One paragraph |
-| E2 | Each tool call is ``Call MCP tool: `name` `` with `Parameters:` (where each value comes from) and `Wait for:` | Guide p.22 | `Parameters: id (from Step 1)` | "end it with task_drop" |
+| E2 | Each tool call is ``Call MCP tool: `name` `` with `Parameters:` (where each value comes from) and `Wait for:` | Guide p.22 | `Parameters: id (from Step 1)` | "end it with task_abandon" |
 | E3 | Tool names and refusal texts match the tools' own definitions exactly | Guide p.26 | `task_close` | `closeTask` |
 | E4 | The role the skill runs in may call each tool | tmb's permission table | The planner calls `task_start` | A worker's skill calls `task_start` |
 | E5 | A command is ``Run `whole command` `` with what a pass and a fail look like | Guide p.13 | ``Run `npm test` `` | "Check the tests" |

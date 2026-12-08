@@ -73,7 +73,7 @@ ${JSON_NOTE}`;
       case "concepts": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         return {
-          operation: "code_graph_concepts",
+          operation: "code_graph_concept_list",
           input: { query: positionals.length === 0 ? undefined : positionals.join(" "), repo: values.repo },
           json: values.json === true,
           format: formatConcepts,
@@ -82,7 +82,7 @@ ${JSON_NOTE}`;
       case "areas": {
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         if (positionals.length > 0) throw new UsageError("graph areas takes no arguments");
-        return { operation: "code_graph_areas", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
+        return { operation: "code_graph_area_list", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
       }
       default:
         throw this.actionError(action);
@@ -157,6 +157,53 @@ function refLines(title: string, refs: RefRow[], more: number): string[] {
   return lines;
 }
 
+/**
+ * May edges, apart from the must edges, each row with its label and rule: a caller with the lines it
+ * calls from, `paint  shapes.py:17  may, 1 of 2 (override)`; a callee with its file and the lines of
+ * the calls, `Circle.area  shapes.py  at 17  may, 1 of 2 (override)`.
+ */
+function mayLines(title: string, rows: SymbolCard["mayCallers"], more: number, side: "caller" | "callee"): string[] {
+  if (rows.length === 0) return [];
+  const where = (r: SymbolCard["mayCallers"][number]) => (side === "caller" ? `${r.path}:${linesText(r)}` : `${r.path}  at ${linesText(r)}`);
+  const lines = [`  ${title}:`, ...rows.map((r) => `    ${r.qualifiedName}  ${where(r)}  ${r.label} (${r.rule})`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
+/**
+ * The readers of the tables the symbol writes, each row with the table it was reached through and
+ * the lines of its reading statements: `countOrders  src/report.ts:12  table orders`.
+ */
+function tableReaderLines(rows: SymbolCard["tableReaders"], more: number): string[] {
+  if (rows.length === 0) return [];
+  const lines = ["  tables it writes are read by:", ...rows.map((r) => `    ${r.qualifiedName}  ${r.path}:${linesText(r)}  table ${r.table}`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
+/**
+ * The settings keys the symbol reads, each with its file and line and the lines where it is first read:
+ * `server.port  config/app.json:3  read at 12, 15`.
+ */
+function settingReadLines(rows: SymbolCard["settingsRead"], more: number): string[] {
+  if (rows.length === 0) return [];
+  const lines = ["  settings it reads:", ...rows.map((r) => `    ${r.name}  ${r.path}:${r.line ?? "?"}  read at ${linesText(r)}`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
+/**
+ * A setting's readers, each with the key it reads, the setting itself or one below it:
+ * `port  src/server.ts:7  key server.port`. With none, the card says no read is proven, since a read
+ * the graph cannot prove may still exist.
+ */
+function settingReaderLines(rows: SymbolCard["settingReaders"], more: number): string[] {
+  if (rows.length === 0) return ["  read by: no read of it or of a key below it is proven; code may still read it in a way the graph does not prove."];
+  const lines = ["  read by:", ...rows.map((r) => `    ${r.qualifiedName}  ${r.path}:${linesText(r)}  key ${r.key}`)];
+  if (more > 0) lines.push(`    …and ${more} more`);
+  return lines;
+}
+
 /** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252). */
 function callCountsText(calls: CallCounts): string {
   const total = calls.resolved + calls.external + calls.unresolved;
@@ -177,10 +224,19 @@ export function formatCard(card: IssuedCard): string {
   const lines = [`${s.kind} ${s.qualifiedName}  ${s.path}:${s.startLine ?? "?"}-${s.endLine ?? "?"}`];
   if (s.signature && s.kind !== NODE_LABELS.file) lines.push(`  ${s.signature}`);
   if (card.areas.length > 0) lines.push(`  areas: ${card.areas.join(", ")}`);
-  lines.push(...refLines("called by", card.callers, card.more.callers), ...refLines("imported by", card.importers, card.more.importers));
-  const calls = card.callees.filter((c) => c.edge !== "imports");
-  if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
-  if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
+  if (s.kind === NODE_LABELS.setting) {
+    // A key is no call's or import's target and calls nothing: its readers stand in those sections' place.
+    lines.push(...settingReaderLines(card.settingReaders, card.more.settingReaders));
+  } else {
+    lines.push(...refLines("called by", card.callers, card.more.callers), ...refLines("imported by", card.importers, card.more.importers));
+    const calls = card.callees.filter((c) => c.edge !== "imports");
+    if (calls.length > 0) lines.push("  calls:", ...calls.map((c) => `    ${c.name}  ${calleeWhere(c)}  at ${linesText(c)}`));
+    if (card.more.callees > 0) lines.push(`    …and ${card.more.callees} more`);
+    lines.push(...mayLines("may be called by", card.mayCallers, card.more.mayCallers, "caller"), ...mayLines("may call", card.mayCallees, card.more.mayCallees, "callee"));
+    // A settings file's card lists the readers of its keys; any other file or symbol has none.
+    if (card.settingReaders.length > 0) lines.push(...settingReaderLines(card.settingReaders, card.more.settingReaders));
+  }
+  lines.push(...tableReaderLines(card.tableReaders, card.more.tableReaders), ...settingReadLines(card.settingsRead, card.more.settingsRead));
   if (card.calls.resolved + card.calls.external + card.calls.unresolved > 0) lines.push(`  ${callCountsText(card.calls)}`);
   if (card.callsNote) lines.push(`  ${card.callsNote}`);
   if (card.tests.length > 0) lines.push("  tests:", ...card.tests.map((t) => `    ${t}`));

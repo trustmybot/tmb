@@ -16,7 +16,7 @@ Golden is earned, not a style. The cases are required because measuring is the o
 
 Each prompt does only its agent's job. It names what the agent receives, hands its output over in the shape the next agent expects, and never asks the agent to redo a check another agent owns: overlapping jobs duplicate work and blur who owns a miss. This holds for every agent, a new one included. An agent in tmb's code flow also matches its place in [`FLOWS.md`](../flows/FLOWS.md) and its row of the [quality layers](../flows/3_TASKS.md#quality-layers) table; where the flow and its prompt disagree, fix one of them in the same change so they do not drift.
 
-Each shipped prompt carries only the wiring that makes tmb work: who the agent is, what it does every turn, and pointers to the skills that hold procedures. Rubrics, checklists, persona and style guidance, and domain heuristics arrive as cheatcodes ([`4_EXTENDING.md`](../flows/4_EXTENDING.md#cheatcodes), Planned, trustmybot/tmb#112); a paragraph that teaches a technique instead of wiring a role belongs in one.
+Each shipped prompt carries only the wiring that makes tmb work: who the agent is, what it does every turn, and pointers to the skills that hold procedures. Rubrics, checklists, persona and style guidance, and domain heuristics arrive as published extensions ([`4_EXTENDING.md`](../flows/4_EXTENDING.md#published-extensions), Planned, trustmybot/tmb#112); a paragraph that teaches a technique instead of wiring a role belongs in one.
 
 ---
 
@@ -107,10 +107,10 @@ The row names the tool at both ends and says what its refusal leaves behind; it 
 
 The repo's current prompts are near-clean, so each pair below is `constructed`.
 
-**1. Emphasis on an ordinary rule** — `constructed`, fails G9
+**1. Emphasis with no check behind it** — `constructed`, fails G9
 
 - Before: `CRITICAL: You MUST ALWAYS run the linter before committing!!!`
-- After: `Run the linter before you commit.`
+- After: ``CRITICAL: Run `npm run lint` before you commit.`` The named command is the check the emphasis rests on; with none to name, drop the emphasis: `Run the linter before you commit.`
 
 **2. Bare prohibition** — `constructed`, fails G7
 

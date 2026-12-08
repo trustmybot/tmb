@@ -89,12 +89,17 @@ describe("empty settings", () => {
     withStore(() => {});
     const text = contextWith(false);
     expect(text).toContain(
-      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, review mode, checks. task_start is refused until the review mode is set. ` +
-        "Issue sync is not answered yet; until it is, it reads as open. `tmb onboard` changes the settings at any time.",
+      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, branching strategy, checks. task_start is refused until the branching strategy is set. ` +
+        "Issue sync is not answered yet; until it is, it reads as open. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
-    expect(text).toContain("- review modes: agile (one review of each feature branch as a whole; the fewer tokens) or truest (a review of every task before its push; more tokens, as every task is reviewed)");
+    expect(text).toContain(
+      "- branching strategies: Feature branch (`feature-branch`): one review of each feature branch as a whole; the fewer tokens; " +
+        "or GitHub Flow (`github-flow`): a review of every task before its pull request; more tokens, as every task is reviewed; " +
+        "or Trunk-based development (`trunk-based`): a review of every task before its pull request; more tokens, as every task is reviewed",
+    );
+    expect(section(text)).not.toContain("review mode");
     expect(text).toContain("- issue sync: open (only the issues open on the remote, and those that close later; fast, and a small record), or all (");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
@@ -106,12 +111,13 @@ describe("empty settings", () => {
     // The skill's meaning, not its wording: what the planner applies, what it shows, and what stays the Human's.
     expect(onboarding.prompt).toContain("`recommended`");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_set`");
-    expect(onboarding.prompt).toContain("Show the Human what you applied");
-    expect(onboarding.prompt).toContain("`tmb onboard` changes the settings at any time");
+    expect(onboarding.prompt).toContain("Tell the Human what you applied");
+    expect(onboarding.prompt).toContain("Say you change any value when they ask");
     expect(onboarding.prompt).toContain("In an unattended run, name each value");
     expect(onboarding.prompt).toContain("Call MCP tool: `settings_answer`");
-    expect(onboarding.prompt).toContain("Leave both unset");
-    expect(onboarding.prompt).toContain("`task_start` is refused until the Human runs `tmb onboard`");
+    expect(onboarding.prompt).toContain("Ask nothing and store no answer");
+    expect(onboarding.prompt).toContain("only the Human changes it");
+    expect(onboarding.prompt).not.toContain("tmb onboard");
     expect(onboarding.prompt).not.toContain("?");
   });
 
@@ -119,7 +125,7 @@ describe("empty settings", () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     withStore(() => {});
     const attended = section(contextWith(false));
-    expect(attended).toContain("Not set yet: base branch, review mode, checks.");
+    expect(attended).toContain("Not set yet: base branch, branching strategy, checks.");
     expect(section(contextWith(true))).toBe(attended);
   });
 
@@ -133,19 +139,19 @@ describe("empty settings", () => {
 
   test("name only the settings still empty", () => {
     withStore((store) => writeSetting(store, HUMAN, "base_branch", "main"));
-    expect(contextWith(false)).toContain("Not set yet: review mode, checks.");
+    expect(contextWith(false)).toContain("Not set yet: branching strategy, checks.");
   });
 
-  test("with only the review mode empty, name it and that task_start waits for it", () => {
+  test("with only the branching strategy empty, name it and that task_start waits for it", () => {
     withStore((store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
       writeSetting(store, HUMAN, "checks", []);
     });
-    expect(contextWith(false)).toContain("Not set yet: review mode. task_start is refused until the review mode is set.");
+    expect(contextWith(false)).toContain("Not set yet: branching strategy. task_start is refused until the branching strategy is set.");
   });
 
   test("with the review mode set, task_start is not said to wait", () => {
-    withStore((store) => writeSetting(store, HUMAN, "review_mode", "agile"));
+    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     const text = contextWith(false);
     expect(text).toContain("Not set yet: base branch, checks.");
     expect(text).not.toContain("task_start is refused");

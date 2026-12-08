@@ -1,9 +1,10 @@
-// The door to the commands, one per file. Other cli folders import this folder only through this file.
+// The entry point to the commands, one per file. Other cli folders import this folder only through this file.
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
 export { DoctorCommand } from "./doctor/index.ts";
 export { FeatureCommand } from "./feature.ts";
 export { FeedbackCommand } from "./feedback.ts";
+export { FreezeCommand, UnfreezeCommand } from "./freeze.ts";
 export { GraphCommand } from "./graph.ts";
 export { type CommandList, HelpCommand } from "./help.ts";
 export { HistoryCommand } from "./history.ts";
@@ -12,8 +13,6 @@ export { IndexCommand } from "./index-code.ts";
 export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
 export { McpCommand } from "./mcp.ts";
-export { MigrateCommand } from "./migrate.ts";
-export { OnboardCommand } from "./onboard.ts";
 export { PrePushCommand } from "./pre-push.ts";
 export { PurgeCommand, RemoveCommand } from "./remove.ts";
 export { RoleCommand } from "./role.ts";

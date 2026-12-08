@@ -1,7 +1,7 @@
 // The input schemas and result types of the feature branch review operations, and summaryOf,
 // which turns a recorded review into the summary a result shows.
 import type { Actor, Review } from "../../record/index.ts";
-import { type LocalMerge, PR_OPEN } from "./common.ts";
+import { type LocalMerge, PR_OPEN, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
@@ -22,11 +22,11 @@ export type ReviewSummary = {
   at: string;
 };
 
-/** A waiver of a feature branch's review; `by` is who waived it: the Human, or the planner on the Human's ask. */
+/** A waiver of a feature branch's review; `by` is who waived it: the Human, as only the Human waives. */
 export type Waiver = { id: string; feature: string; commit: string; reason: string; by: Actor; at: string };
 
-/** One task's commits on the feature branch, the group a reviewer judges it in. */
-export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string };
+/** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none. */
+export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string; doc?: TaskDoc };
 
 export type FeatureBrief = {
   name: string;
@@ -89,7 +89,7 @@ export const featureBriefSchema: InputSchema = {
   additionalProperties: false,
 };
 
-// --- review_feature ------------------------------------------------------------------------
+// --- feature_review ------------------------------------------------------------------------
 
 const FINDING_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 
@@ -140,6 +140,7 @@ export const featurePrSchema: InputSchema = {
     feature: FEATURE_FIELD,
     title: { type: "string", description: "Its title.", pattern: NOT_BLANK },
     body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
+    needed_by: { type: "string", description: "The branch that needs this code now, while a task on the feature branch is not done yet.", pattern: NOT_BLANK },
   },
   required: ["feature", "title"],
   additionalProperties: false,

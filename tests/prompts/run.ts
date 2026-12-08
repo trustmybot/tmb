@@ -13,10 +13,12 @@
 // under .claude/skills/. A triggering case passes when the skill loaded (load-<n>) or did not
 // (skip-<n>). A function case passes when its skill loaded and its check holds. A baseline run
 // removes the skill's folder from the project, so the session cannot load it, and its result is
-// shown beside the function case's without failing the run.
+// shown beside the function case's without failing the run. A skill a role preloads (its case file's
+// preloadedBy) also counts as loaded in a function case once the session starts that role's agent.
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { CODE_TOOLS, MODEL, Tmb, askClaude, bareOrigin, fail, fixtureProject, preflight, tempDir } from "../lib/driver.ts";
+import { writeSettings } from "../lib/config.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
@@ -25,10 +27,11 @@ import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
 import parallelSessions from "./tmb-parallel-sessions.ts";
 import planning from "./tmb-planning.ts";
+import programming from "./tmb-programming.ts";
 import recovery from "./tmb-recovery.ts";
 import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, parallelSessions, planning, recovery, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, parallelSessions, planning, programming, recovery, truest];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";
@@ -72,7 +75,7 @@ function prepare(setup: Setup, label: string): Tmb {
     }
   }
   tmb.shown(["init"], `tmb init failed in ${project}`);
-  if (setup !== "fresh") tmb.human(["onboard", "--yes", "--base", BASE, "--review-mode", setup, "--check", CHECK], `tmb onboard failed in ${project}`);
+  if (setup !== "fresh") writeSettings(project, { base_branch: BASE, branching_strategy: setup === "agile" ? "feature-branch" : "github-flow", checks: [CHECK] });
   return tmb;
 }
 
@@ -136,8 +139,14 @@ function session(c: Case, label: string, options: { skillOff?: boolean } = {}): 
   return { tmb, calls, loaded: skillsLoaded(calls), status, cutOff: cutOff(text), log };
 }
 
+/** Whether the session started the agent of the role that preloads the case's skill. */
+function startedPreloader(c: Case, calls: ToolCall[]): boolean {
+  const role = c.cases.preloadedBy;
+  return role !== undefined && calls.some((call) => (call.name === "Agent" || call.name === "Task") && call.input.subagent_type === role);
+}
+
 function judge(c: Case, run: Run): Verdict {
-  const loaded = run.loaded.includes(c.skill);
+  const loaded = run.loaded.includes(c.skill) || (c.kind === "function" && startedPreloader(c, run.calls));
   const others = run.loaded.filter((name) => name !== c.skill);
   const seen = `loaded: ${run.loaded.join(", ") || "none"}`;
   if (run.calls.length === 0 && run.status !== 0) return { ok: false, detail: `claude exited ${run.status} with no tool call (log ${run.log})` };

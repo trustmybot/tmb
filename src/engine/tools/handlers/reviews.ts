@@ -5,14 +5,17 @@
 // never reaches the base branch by a push either.
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
+import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, endReadyLine, localMergeCommand, OPEN, type OperationContext, PR_OPEN, READY } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
+import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { featureBriefOf, reviewLine } from "./review-brief.ts";
+import { featureBriefOf, requireTipHoldsBase, reviewLine } from "./review-brief.ts";
+import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal } from "./review-tree.ts";
 import {
   type FeatureBrief,
   featureBriefSchema,
@@ -26,8 +29,9 @@ import {
   summaryOf,
   type WaiveResult,
 } from "./review-inputs.ts";
-import { GH_PULL_REQUESTS, type PullRequests } from "./review-pull-requests.ts";
+import { GH_PULL_REQUESTS, headRemoteOf, pullRequestHead, pullRequestTargetOf, type PullRequests } from "./review-pull-requests.ts";
 import { validateInput } from "../input.ts";
+import { issueRemoteOf, presetOf, readSettings } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -49,7 +53,7 @@ export class FeatureReviewService {
 
   record(input: unknown): ReviewRecordResult {
     const { store, actor } = this;
-    const given = validateInput<ReviewRecordInput>("review_feature", reviewRecordSchema, input);
+    const given = validateInput<ReviewRecordInput>("feature_review", reviewRecordSchema, input);
     // The permission table lets only the reviewer, an agent, record a review.
     if (actor.kind !== "agent") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} feature waive <name> --reason <text>\``);
@@ -67,6 +71,7 @@ export class FeatureReviewService {
     if (given.verdict === "fail" && blocking.length === 0) throw new HandlerError("invalid_input", "a fail names at least one blocking finding");
 
     const feature = this.requireOpenFeature(given.feature, "it takes no review");
+    refuseReviewWithOpenTasks(store, feature);
     const dir = featureDir(store, this.context.projectDir, feature);
     const tip = featureTip(dir, feature);
     const resolved = runGit(dir, ["rev-parse", "--verify", "--quiet", `${given.commit}^{commit}`]);
@@ -76,6 +81,12 @@ export class FeatureReviewService {
         `the feature branch ${feature.name} is at ${tip}, not at the commit reviewed (${given.commit}); read feature_brief again and review the branch at its tip`,
       );
     }
+    // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
+    const underReview = featureReviewFolder(dir, feature, tip);
+    requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
+    requireTipTmbMade(store, feature, tip);
+    requireTipHoldsBase(dir, feature, tip, "the verdict was not recorded");
+    refuseReviewerWhoWrote(store, actor, feature);
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
     // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
@@ -99,7 +110,7 @@ export class FeatureReviewService {
     const next = covered
       ? hasOrigin(dir)
         ? `the pull request may open: the planner calls feature_pr for ${feature.name}`
-        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it ready for the Human to merge locally`
+        : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it approved for the Human to merge locally`
       : `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again`;
     return { review, feature: feature.name, covered, next, mark };
   }
@@ -110,6 +121,7 @@ export class FeatureReviewService {
     const feature = this.requireOpenFeature(given.feature, "there is no review to waive");
     const dir = featureDir(store, this.context.projectDir, feature);
     const commit = featureTip(dir, feature);
+    requireTipTmbMade(store, feature, commit, WAIVER_NOT_RECORDED);
     const reason = given.reason.trim();
     const id = store.recordWaiver(actor, { featureId: feature.id, commitSha: commit, reason, detail: { feature: feature.name } });
     const waiver = store.getWaiver(id)!;
@@ -119,14 +131,23 @@ export class FeatureReviewService {
 
   pr(input: unknown): FeaturePrResult {
     const { store, actor } = this;
-    const given = validateInput<{ feature: string; title: string; body?: string }>("feature_pr", featurePrSchema, input);
+    const given = validateInput<{ feature: string; title: string; body?: string; needed_by?: string }>("feature_pr", featurePrSchema, input);
+    requireNotFrozen(store, "feature_pr");
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}, so its pull request does not open again`);
     }
+    const neededBy = given.needed_by?.trim();
+    if (neededBy === undefined) refuseOpenTasks(store, feature);
+    // An early pull request keeps the branch that needed it, in its body and in the record's event.
+    const early = neededBy === undefined ? {} : { needed_by: neededBy };
     const brief = featureBriefOf(store, this.context.projectDir, feature);
+    const dir = featureDir(store, this.context.projectDir, feature);
+    requireTipTmbMade(store, feature, brief.tip, PR_NOT_OPENED);
+    // An early pull request (needed_by) merges into the base branch too, so it must hold the base as well.
+    requireTipHoldsBase(dir, feature, brief.tip, "its pull request does not open");
     if (brief.coveredBy === null) {
       const newest = brief.reviews.at(-1);
       const why =
@@ -141,14 +162,13 @@ export class FeatureReviewService {
       );
     }
 
-    const dir = featureDir(store, this.context.projectDir, feature);
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
-      store.updateFeature(actor, feature.id, { state: READY });
+      store.updateFeature(actor, feature.id, { state: APPROVED }, early);
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
-    const push = pushFeature(dir, feature.name, actor);
+    const push = pushFeature(dir, feature.name, actor, replacedTip(store, feature.name));
     if (push.result !== "pushed") throw new HandlerError("refused", `the pull request of ${feature.name} needs the branch on origin, and the push did not happen: ${push.detail}`);
     // The push puts the reviewed commit on GitHub, so a mark GitHub refused before can be sent now.
     trySendPendingMarks(store, actor, dir);
@@ -161,15 +181,18 @@ export class FeatureReviewService {
     if (feature.state === PR_OPEN && feature.prUrl !== null) {
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
-    const body = [given.body?.trim() ?? "", how].filter((part) => part !== "").join("\n\n");
-    let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", feature.name, "--title", given.title, "--body", body]);
+    const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
+    const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
+    // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
+    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
+    let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
-      const existing = this.pullRequests.existing(dir, feature.name);
+      const existing = this.pullRequests.existing(dir, feature.name, target);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip });
+    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
   }
 
@@ -185,9 +208,88 @@ export class FeatureReviewService {
   /** A feature branch that takes work: open, or with its pull request open, where fix tasks land (trustmybot/tmb#168). */
   private requireOpenFeature(name: string, doing: string): Feature {
     const feature = this.requireFeature(name);
-    if (feature.state !== OPEN && feature.state !== PR_OPEN && feature.state !== READY) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
+    if (feature.state !== FEATURE_OPEN && feature.state !== PR_OPEN && feature.state !== APPROVED) throw new HandlerError("refused", `the feature branch ${name} is ${feature.state}, so ${doing}`);
     return feature;
   }
+}
+
+/**
+ * Refuses the pull request of `feature` while a task on it is not done or abandoned: the pull request
+ * opens when the topic is done, unless another branch needs the code now (needed_by).
+ */
+function refuseOpenTasks(store: Store, feature: Feature): void {
+  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
+  if (open.length === 0) return;
+  throw new HandlerError(
+    "refused",
+    `${open.length} task(s) on ${feature.name} are not done yet (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
+  );
+}
+
+/** The Human's waiver of a tip tmb did not make: the planner settles the commit first. */
+const WAIVER_NOT_RECORDED: TipRefusal = {
+  notDone: "the waiver was not recorded",
+  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then the Human waives the review again",
+};
+
+/** The pull request of a tip tmb did not make. */
+const PR_NOT_OPENED: TipRefusal = {
+  notDone: "its pull request does not open",
+  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then has the branch reviewed or waived again",
+};
+
+/**
+ * Refuses a review of `feature` while a task on it is not done or abandoned: the reviewer reads the
+ * whole branch once, when its work is done, never mid-way.
+ */
+function refuseReviewWithOpenTasks(store: Store, feature: Feature): void {
+  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
+  if (open.length === 0) return;
+  throw new HandlerError(
+    "refused",
+    `${open.length} task(s) on ${feature.name} are not done or abandoned (${open.map((task) => `${task.id} ${task.state}`).join(", ")}), so the verdict was not recorded: the branch is reviewed once its work is done, never mid-way. The planner closes or abandons each one, then starts the reviewer again`,
+  );
+}
+
+/**
+ * Refuses a reviewer acting in a session that ran one of the branch's tasks: a worker run in it, or the
+ * task made in it. A reviewer whose session is unknown is not refused. Nor is one in a planner's session:
+ * on a host whose subagents share their planner's session, the record cannot tell
+ * the reviewer subagent from the worker subagents there, and their runs are each a run of their own.
+ */
+function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): void {
+  const session = actor.kind === "agent" ? actor.session : undefined;
+  if (session === undefined) return;
+  if (store.getSession(session)?.role === PLANNER_ROLE) return;
+  const wrote = store
+    .listFeatureTasks(feature.id)
+    .filter((task) => task.state !== ABANDONED)
+    .filter(
+      (task) =>
+        store.sessionOfTask(task.id)?.id === session ||
+        store.listTaskRuns(task.id).some((run) => run.role !== "reviewer" && run.createdBy.kind === "agent" && run.createdBy.session === session),
+    );
+  if (wrote.length === 0) return;
+  throw new HandlerError(
+    "refused",
+    `the reviewer acts in the session that wrote ${wrote.map((task) => task.id).join(", ")} on ${feature.name}, and a branch is reviewed by an agent that wrote none of its tasks, so the verdict was not recorded. The planner starts the reviewer in another session with the ${reviewLine(feature.name)} line in its prompt`,
+  );
+}
+
+// The role of a session whose subagents share it; see refuseReviewerWhoWrote.
+const PLANNER_ROLE = "planner";
+
+/** Each merge style as 3_WORKFLOW.md names it. */
+const MERGE_STYLE_NAMES: Readonly<Record<"squash" | "merge" | "rebase", string>> = { squash: "squash", merge: "merge commit", rebase: "rebase" };
+
+/**
+ * The pull request body's line naming how to merge it, from the merge style of the preset work in
+ * `repo` follows: the Human merges, so the body says how (3_WORKFLOW.md, "Branching strategies").
+ * Empty while no preset is chosen.
+ */
+export function mergeStyleLine(store: Store, repo: string | null): string {
+  const preset = presetOf(readSettings(store), repo);
+  return preset === null ? "" : `Merge with: ${MERGE_STYLE_NAMES[preset.mergeStyle]} (${preset.name}).`;
 }
 
 // The operations as the operation table and the command line call them.

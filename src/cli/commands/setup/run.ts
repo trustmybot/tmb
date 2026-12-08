@@ -1,11 +1,12 @@
-// What init and onboard share: the project they work on, where they write, and their way into the
+// What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { chooseReviewMode, HandlerError, indexProject, notReadSummary, openProjectStore, projectSubagentRoles, readSettings, type Repo, repoDirOf, type RepoPolicy, type ReviewModeChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseBranchingStrategy, foreignHooks, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
-import { type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
+import { wiredProgramAt } from "../../updates/index.ts";
+import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
-export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+export const NO_SETTINGS: Settings = { host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null };
 
 export abstract class SetupRun {
   protected readonly projectDir: string;
@@ -44,7 +45,7 @@ export abstract class SetupRun {
   }
 
   /** Records each answer that differs from the stored one; returns how many it recorded. `via` is the command the Human answered in. */
-  protected storeAnswers(answers: Partial<SettingValues>, via: ReviewModeChooser): number {
+  protected storeAnswers(answers: Partial<SettingValues>, via: BranchingStrategyChooser): number {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot store the settings: ${opened.error.message}`);
     try {
@@ -55,8 +56,8 @@ export abstract class SetupRun {
           const value = answers[name];
           if (value === undefined) continue;
           const wrote =
-            name === "review_mode"
-              ? chooseReviewMode(opened.store, HUMAN, value, via)
+            name === "branching_strategy"
+              ? chooseBranchingStrategy(opened.store, HUMAN, value, via)
               : name === "repos"
                 ? writeRepos(opened.store, HUMAN, value, via)
                 : writeSetting(opened.store, HUMAN, name, value);
@@ -67,12 +68,6 @@ export abstract class SetupRun {
     } finally {
       opened.store.close();
     }
-  }
-
-  /** Has each host's adapter rewrite the project's role files, so each role runs on the model the record sets for it. */
-  protected writeRoles(adapters: readonly HostAdapter[]): void {
-    const roles = projectSubagentRoles(this.projectDir);
-    for (const adapter of adapters) for (const line of adapter.writeRoles?.(this.projectDir, roles) ?? []) this.out(line);
   }
 
   /** Hands the project's shared folders to each host's adapter, so the worktrees the host makes link them too. */
@@ -112,6 +107,24 @@ export abstract class SetupRun {
     } finally {
       opened.store.close();
     }
+  }
+
+  /**
+   * A pre-push hook that is another tool's, as husky and lefthook write, leaves the push gate off
+   * (trustmybot/tmb#184). On the Human's yes, `init --add-push-gate`, tmb adds its one line first in
+   * each. A hook in another language is left alone: tmb says how to call the gate from it.
+   */
+  protected gateForeignHooks(repos: RepoPolicies | null): void {
+    const { projectDir, out } = this;
+    const hooks = foreignHooks(projectDir, repos);
+    if (hooks.length === 0) return;
+    const program = this.tiedProgramName() ?? this.options.program?.name ?? DEFAULT_PROGRAM_NAME;
+    for (const hook of hooks) out(addToForeignHook(hook, program, projectDir));
+  }
+
+  /** The program the project's wiring calls, by name, as the line tmb adds to another tool's hook calls it. */
+  private tiedProgramName(): string | null {
+    return wiredProgramAt(this.projectDir, this.options.adapters)?.program ?? null;
   }
 
   /** A workspace repo as the code graph indexes it. */

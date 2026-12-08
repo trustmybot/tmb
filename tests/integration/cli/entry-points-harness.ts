@@ -1,0 +1,162 @@
+// What the entry-point tests share: tmb run from source as separate processes in a scratch folder, the
+// way a host and the Human use it, the command line and the tool server over stdio. Each test file
+// calls openScratch before its tests and removeScratch after them.
+import { expect } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathWithFakeClaude } from "../../lib/fake-host.ts";
+import { asHuman } from "../../lib/as-human.ts";
+import { writeSettings } from "../../lib/config.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+
+const ROOT = REPO_ROOT;
+export const CLI = path.join(ROOT, "src", "cli", "index.ts");
+export const TOOLS = [
+  "issue_create",
+  "issue_list",
+  "issue_get",
+  "issue_update",
+  "issue_note",
+  "issue_search",
+  "issue_history",
+  "issue_form_list",
+  "doc",
+  "settings_get",
+  "settings_set",
+  "settings_questions",
+  "settings_answer",
+  "branching_strategy_scan",
+  "team_role_list",
+  "team_role_change",
+  "team_role_create",
+  "team_role_delete",
+  "feature_start",
+  "feature_update",
+  "feature_abandon",
+  "feature_list",
+  "feature_brief",
+  "feature_review",
+  "feature_waive",
+  "feature_pr",
+  "task_start",
+  "task_brief",
+  "task_close",
+  "task_abandon",
+  "task_list",
+  "task_review",
+  "task_waive",
+  "task_pr",
+  "task_history",
+  "run_list",
+  "check_dry_run",
+  "code_graph_map",
+  "code_graph_find",
+  "code_graph_symbol",
+  "code_graph_scope",
+  "code_graph_concept_set",
+  "code_graph_concept_list",
+  "code_graph_area_set",
+  "code_graph_area_remove",
+  "code_graph_area_list",
+  "code_graph_database_set",
+  "code_graph_database_remove",
+  "code_graph_database_list",
+  "code_graph_database_diagram",
+  "code_graph_feedback",
+  "feedback_draft",
+  "feedback_send",
+  "skill_eval",
+  "skill_eval_report",
+];
+
+export let scratch: string;
+export let env: Record<string, string>;
+
+export function openScratch(): void {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-entry-points-")));
+  // Keep the machine's global git ignore rules out of the project under test.
+  env = {
+    ...(process.env as Record<string, string>),
+    XDG_CONFIG_HOME: path.join(scratch, "no-xdg"),
+    GIT_CONFIG_GLOBAL: path.join(scratch, "no-gitconfig"),
+    PATH: pathWithFakeClaude(scratch),
+  };
+  delete env.CLAUDE_PROJECT_DIR;
+  // A handed-over tmb (one running the checks at a task's close) would hand the call to the installed tmb, not the code under test.
+  delete env.TMB_HANDED_OVER;
+  delete env.TMB_INSTALLED_FILE;
+}
+
+export function removeScratch(): void {
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+export function run(args: string[], cwd: string, input?: string) {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, input, env, encoding: "utf8", timeout: 30_000 });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** Runs a tmb command that must succeed and returns its stdout. */
+/** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
+export function human(args: string[], cwd: string): string {
+  const result = asHuman(process.execPath, [CLI, ...args], { cwd, env });
+  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.output}`);
+  return result.output;
+}
+
+export function tmb(args: string[], cwd: string): string {
+  const result = run(args, cwd);
+  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
+  return result.stdout;
+}
+
+export function tmbJson<T = any>(args: string[], cwd: string): T {
+  return JSON.parse(tmb([...args, "--json"], cwd)) as T;
+}
+
+export function newGitProject(): string {
+  const project = mkdtempSync(path.join(scratch, "project-"));
+  const init = spawnSync("git", ["init", "-q"], { cwd: project, env, timeout: 10_000 });
+  expect(init.status).toBe(0);
+  return project;
+}
+
+/** Sets the project's base branch to the branch it is on, in its config file, as the Human does after init. */
+export function writeBaseBranch(project: string): void {
+  const branch = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: project, env, encoding: "utf8", timeout: 10_000 });
+  expect(branch.status).toBe(0);
+  writeSettings(project, { base_branch: branch.stdout.trim() });
+}
+
+export function readJson(file: string): any {
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+/** A connected MCP client on `tmb mcp --host test --project <dir>`: connecting sends initialize. */
+export async function connect(project: string): Promise<Client> {
+  const client = new Client({ name: "entry-points-test", version: "0.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [CLI, "mcp", "--host", "test", "--project", project],
+    env,
+    stderr: "pipe",
+  });
+  await client.connect(transport);
+  return client;
+}
+
+export type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
+
+export async function call(client: Client, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  return (await client.callTool({ name, arguments: args })) as ToolResult;
+}
+
+export async function callJson<T = any>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
+  const result = await call(client, name, args);
+  if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`);
+  return JSON.parse(result.content[0]!.text) as T;
+}

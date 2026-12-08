@@ -65,16 +65,16 @@ describe("tmb role grant and revoke, after the change is recorded", () => {
   test("a throw reading the settings or roles exits 0, prints the change and says the agent files were not rewritten", async () => {
     let rewrites = 0;
     const host = fakeHost(() => (rewrites++, []));
-    const granted = await role(UnreadableSettingsRoleCommand, [host], ["grant", "worker", "task.drop"]);
+    const granted = await role(UnreadableSettingsRoleCommand, [host], ["grant", "worker", "task.abandon"]);
     expect(granted.code).toBe(0);
-    expect(granted.out).toContain("Granted task.drop to worker.");
+    expect(granted.out).toContain("Granted task.abandon to worker.");
     expect(granted.err).toHaveLength(1);
     expect(granted.err[0]).toMatch(/^tmb role: the change is recorded, but the agent files were not rewritten: the role changes are unreadable\. Run `\S+ init` to write them again\.$/);
     expect(rewrites).toBe(0);
 
-    const revoked = await role(UnreadableSettingsRoleCommand, [host], ["revoke", "worker", "task.drop"]);
+    const revoked = await role(UnreadableSettingsRoleCommand, [host], ["revoke", "worker", "task.abandon"]);
     expect(revoked.code).toBe(0);
-    expect(revoked.out).toContain("Revoked task.drop from worker.");
+    expect(revoked.out).toContain("Revoked task.abandon from worker.");
     expect(revoked.err[0]).toContain("the agent files were not rewritten");
   });
 
@@ -82,16 +82,16 @@ describe("tmb role grant and revoke, after the change is recorded", () => {
     const host = fakeHost(() => {
       throw new Error("disk full");
     });
-    const result = await role(RoleCommand, [host], ["grant", "worker", "task.drop"]);
+    const result = await role(RoleCommand, [host], ["grant", "worker", "task.abandon"]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain("Granted task.drop to worker.");
+    expect(result.out).toContain("Granted task.abandon to worker.");
     expect(result.err).toHaveLength(1);
     expect(result.err[0]).toMatch(/^tmb role: the change is recorded, but Fake Host's agent files were not rewritten: disk full\. Run `\S+ init` to write them again\.$/);
   });
 
   test("a successful rewrite prints the files it rewrote, not the ones that already matched", async () => {
     const host = fakeHost(() => ["Wrote .fake/agents/worker.md.", ".fake/agents/planner.md: nothing to change."]);
-    const result = await role(RoleCommand, [host], ["grant", "worker", "task.drop"]);
+    const result = await role(RoleCommand, [host], ["grant", "worker", "task.abandon"]);
     expect(result.code).toBe(0);
     expect(result.err).toEqual([]);
     expect(result.out).toContain("Wrote .fake/agents/worker.md.");

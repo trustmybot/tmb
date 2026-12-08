@@ -1,7 +1,7 @@
 // Truest mode's review coverage of a task: its reviews, the Human's waivers and the carries a
 // rebase made, and which of the task's commits a pass or a waiver covers.
 import type { Actor, Review, Store, Task } from "../../record/index.ts";
-import { OPEN, TRUEST } from "./common.ts";
+import { IN_PROGRESS, TRUEST } from "./common.ts";
 import { type ReviewSummary, summaryOf } from "./review-inputs.ts";
 
 /** A Human waiver of one task's review at a commit; `carriedFrom` names the waiver a rebase carried to it. */
@@ -90,6 +90,16 @@ function coverageRecords(store: Store, taskId: string, audits: AuditCoverage = a
  * pass, or a waiver or a review a rebase carried to it. A waiver is the Human's call, so a later
  * fail does not undo it; a fail on a commit undoes a pass or a waiver carried to it.
  */
+/** The id of the review or the waiver that covers the task's commit, the newest when several do; null when none does. */
+export function coveringRecordOf(store: Store, task: Task): string | null {
+  const commit = task.commitSha;
+  const coveredBy = truestReviewOf(store, task).coveredBy;
+  if (commit === null || coveredBy === null) return null;
+  const records = coverageRecords(store, task.id);
+  if (coveredBy === "waiver") return records.waivers.filter((waiver) => waiver.commit === commit).at(-1)?.id ?? null;
+  return records.reviews.filter((review) => review.commitSha === commit && review.verdict === "pass").at(-1)?.id ?? null;
+}
+
 function coverageAt(records: TaskCoverage, commit: string): "review" | "waiver" | null {
   const onCommit = (carried: boolean) => ({
     waived: records.waivers.some((waiver) => waiver.commit === commit && (waiver.carriedFrom !== null) === carried),
@@ -106,10 +116,10 @@ function coverageAt(records: TaskCoverage, commit: string): "review" | "waiver" 
 
 export function truestReviewOf(store: Store, task: Task): TruestReview {
   const records = coverageRecords(store, task.id);
-  const coveredBy = task.commitSha === null || task.state === OPEN ? null : coverageAt(records, task.commitSha);
+  const coveredBy = task.commitSha === null || task.state === IN_PROGRESS ? null : coverageAt(records, task.commitSha);
   return {
     from: task.baseCommit,
-    to: task.state === OPEN ? null : task.commitSha,
+    to: task.state === IN_PROGRESS ? null : task.commitSha,
     reviews: records.reviews.map(summaryOf),
     waivers: records.waivers,
     carries: records.carries,

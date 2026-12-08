@@ -53,7 +53,7 @@ describe("two open tasks share a file", () => {
       const refused = await callRefused(client, "task_close", { id: d.id, role: "worker" });
       expect(refused).toContain("conflicts in");
       expect(refused).toContain(SHARED);
-      expect(await callJson(client, "task_brief", { id: d.id })).toMatchObject({ state: "open", commitSha: null });
+      expect(await callJson(client, "task_brief", { id: d.id })).toMatchObject({ state: "in_progress", commitSha: null });
       expect(git(d.worktree, "rev-parse", "HEAD")).toBe(dHead);
       expect(readFileSync(path.join(d.worktree, SHARED), "utf8")).toContain("three = 300");
     } finally {

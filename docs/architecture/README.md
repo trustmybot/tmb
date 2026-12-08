@@ -15,7 +15,7 @@ flowchart TD
     C --> E
     subgraph E["Engine"]
         W["Harness"]
-        T["Trajectory"]
+        T["Record"]
         G["Code graph"]
     end
     E --> Git["git, checks, pull requests"]
@@ -31,7 +31,7 @@ tmb harnesses the agents a host runs. It is one compiled program per platform, n
 | **Host adapter** | The only part that knows a host ([ADAPTERS.md](ADAPTERS.md)). |
 | **Engine** | Holds the three parts below. |
 | Harness | The workflow and the gate that enforces it. It briefs the agents and gates the outcome. |
-| Trajectory | Records what the agents do. |
+| Record | Records what the agents do. |
 | Code graph | Maps the code. |
 
 ## Three layers of knowledge
@@ -46,7 +46,7 @@ tmb keeps each fact in exactly one of three layers: the lowest layer that can ho
 
 - **Example.** A rule that a check can enforce goes in code. A relationship that the code graph can derive goes in the code graph. Only the design and its reasons stay in these docs.
 - **Edge case 1.** A page here starts naming symbols. The detail has drifted into the wrong layer: move it down, do not copy it.
-- **Exception 1.** A generated page guarded by a freshness test: the schema tables in [TRAJECTORY.md](TRAJECTORY.md#details-schema) and [CODE_GRAPH.md](CODE_GRAPH.md#details), and the keys in [CONFIG.md](CONFIG.md#keys).
+- **Exception 1.** A table that names code, kept by hand and checked against the code in both directions by a freshness test: the schema tables in [TRAJECTORY.md](TRAJECTORY.md#details-schema) and [CODE_GRAPH.md](CODE_GRAPH.md#details), and the keys in [CONFIG.md](CONFIG.md#keys). The test fails naming each row that drifted.
 - **Exception 2.** The install and debugging sections of a detail page may name what a user types or sees: commands, settings, environment variables, messages and file locations. They never name internal functions or tables.
 - **Where the rule comes from.** Our experience of design and code drifting apart, not research evidence that it prevents that drift.
 
@@ -105,20 +105,26 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | From | Word | Meaning |
 |---|---|---|
 | This page | Harness | The workflow and the gate that enforces it, inside the engine. It briefs the agents and gates the outcome. It is not the program that runs the model; that is the host. |
-| This page | Engine | tmb without its adapters: the harness, the trajectory and the code graph. |
-| [PRINCIPLES](PRINCIPLES.md) | Gate | What stops a step that the workflow does not allow. |
-| [ENGINE](ENGINE.md) | Checkpoint | A point where the engine judges an outcome: an agent's start, a task's close, the review, a push. |
+| This page | Engine | tmb without its adapters: the harness, the record and the code graph. |
+| [ENGINE](ENGINE.md) | Gate | A point where the engine judges an outcome, such as an agent's start, a task's close, the review or a push, and stops a step the workflow does not allow. |
+| [Contributing](../contributing/README.md) | Entry point | A folder's one `index.ts`. Code outside the folder imports only it. |
 | [ROLES](ROLES.md) | The Human | The developer tmb works for. |
 | [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the Human: the host's main agent. It is addressed as bro in conversation. |
 | [ROLES](ROLES.md) | Worker | The role that carries out one task, of any kind. |
 | [ROLES](ROLES.md) | Reviewer | The role that judges a diff and records a verdict. It edits nothing. |
-| [ROLES](ROLES.md) | Lane | One of several sessions working in a project at once, with the work it took. tmb keeps no lane record. |
-| [PERMISSIONS](PERMISSIONS.md) | Action | A named step a role may take, such as closing a task. Each role holds a set of them. |
+| [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb keeps no record of them. |
+| [ROLES](ROLES.md) | Consultant | A created agent that advises: it writes analyses as notes on the issue and cannot write workflow state. |
+| [PERMISSIONS](PERMISSIONS.md) | Permission | A named step a role may take, such as closing a task. Each role holds a set of them. |
 | [ADAPTERS](ADAPTERS.md) | Host | An agent program, such as Claude Code, that runs the agents. |
 | [ADAPTERS](ADAPTERS.md) | Host adapter | The one part of tmb that knows a host: its file formats, its events and its limits. |
-| [TRAJECTORY](TRAJECTORY.md) | Trajectory | The record of the work. The term is used in agent research for the sequence of an agent's steps. |
+| [TRAJECTORY](TRAJECTORY.md) | Record | The record of the work: what was asked, decided, done and judged, kept as events in one file per workspace. |
+| [TRAJECTORY](TRAJECTORY.md) | Run | One start of a worker or the reviewer, from the gate's allow to its end, finished or stopped. |
+| [TRAJECTORY](TRAJECTORY.md#when-the-syncer-runs) | Syncer | The part that reads the remote's issues, comments, milestones and pull requests into the record. |
+| [ADAPTERS](ADAPTERS.md) | Brief | What the engine gives an agent to start from: a task's spec and worktree, or a feature branch's tasks and their commits. |
 | [CODE_GRAPH](CODE_GRAPH.md) | Code graph | The index of a project's files, its symbols and the edges between them. |
+| [CODE_GRAPH](CODE_GRAPH.md) | Overlay | A snapshot of the code graph laid on top of the base branch's, for an open task's commit or a feature branch's tip. |
+| [4_EXTENDING](../flows/4_EXTENDING.md) | Extension | What a project adds to its team: a project skill, a created agent or a published extension (a published skill, tool server or host plugin). |
 | [CODE_GRAPH](CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner. "tests" is built in. |
 | [CODE_GRAPH](CODE_GRAPH.md) | Concept | One flow or rule of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by an agent. It may cross areas. |
-| [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the discussion and decisions that shaped it. |
+| [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the comments and decisions that shaped it. |
 | [ISSUES](ISSUES.md) | Milestone | A group of issues the Human wants to ship together. It can hold several topics. |

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkIssueLabels, DEFAULT_LABEL_LIST, type LabelList, labelListInForce, labelListOf, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
-import { configFilePath } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, withGraphAreas, withTriageMark } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -124,13 +124,13 @@ describe("the labels setting", () => {
     expect(inForce.default).toBe(true);
     expect(inForce.problem).toContain('"theme/Bad Name" in the group theme breaks the naming rule');
     expect(labelListOf(settings)).toEqual(DEFAULT_LABEL_LIST);
-    expect(settingLines(settings).at(-1)).toEndWith("(tmb's default: the list set fails the rules)");
+    expect(settingLines(settings).find((line) => line.startsWith("labels: "))).toEndWith("(tmb's default: the list set fails the rules)");
   });
 
   test("the command line shows a set list, and the default marked as such", () => {
-    const none: Settings = { host: null, host_roles: null, base_branch: null, review_mode: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
-    expect(settingLines({ ...none, labels: OWN }).at(-1)).toBe("labels: area: area/billing, area/login; severity (at most 1): severity/minor, severity/major; mapping Billing Bug as area/billing");
-    expect(settingLines(none).at(-1)).toEndWith("area: (none) (tmb's default, not set)");
+    const none: Settings = { account: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+    expect(settingLines({ ...none, labels: OWN }).find((line) => line.startsWith("labels: "))).toBe("labels: area: area/billing, area/login; severity (at most 1): severity/minor, severity/major; mapping Billing Bug as area/billing");
+    expect(settingLines(none).find((line) => line.startsWith("labels: "))).toEndWith("area: (none) (tmb's default, not set)");
   });
 });
 
@@ -174,5 +174,60 @@ describe("the label check", () => {
     expect(checkIssueLabels(OWN, facts(["area/login"], { hasPriority: false })).needsTriage).toBe(true);
     expect(checkIssueLabels(OWN, facts(["severity/minor"])).needsTriage).toBe(true);
     expect(checkIssueLabels(OWN, facts([]))).toEqual({ refusals: [], needsTriage: true });
+  });
+});
+
+describe("the area labels in force", () => {
+  const AREAS = [
+    { name: "tests", purpose: "Test code." },
+    { name: "billing", purpose: "Invoices and refunds." },
+  ];
+
+  test("a list that names no area label takes area/<name> for each code-graph area, with its purpose as the description", () => {
+    const list = withGraphAreas(DEFAULT_LABEL_LIST, () => AREAS);
+    expect(list.groups.area!.labels).toEqual({ "area/tests": "Test code.", "area/billing": "Invoices and refunds." });
+    expect(list.groups.theme).toEqual(DEFAULT_LABEL_LIST.groups.theme!);
+    expect(checkIssueLabels(list, { labels: ["area/unknown"], hasType: true, hasPriority: true, fromRemote: [] }).refusals).toEqual([
+      "the label area/unknown is not in the project's list; the group area allows area/tests, area/billing",
+    ]);
+    // A list with no area group at all names no area label either.
+    expect(withGraphAreas({ groups: {} }, () => AREAS).groups.area!.labels).toHaveProperty("area/billing");
+  });
+
+  test("a list that names its own area labels keeps exactly those, and the graph is not read", () => {
+    let read = false;
+    const list = withGraphAreas(OWN, () => {
+      read = true;
+      return AREAS;
+    });
+    expect(list).toEqual(OWN);
+    expect(read).toBe(false);
+  });
+});
+
+describe("the triage mark", () => {
+  const facts = (labels: string[], more: Partial<{ hasType: boolean; hasPriority: boolean }> = {}) => ({ labels, hasType: true, hasPriority: true, ...more });
+  const LIST: LabelList = { groups: { ...DEFAULT_LABEL_LIST.groups, area: { labels: { "area/billing": "Billing." } } } };
+
+  test("status/triage is added while the issue lacks a type, a priority or an area, and taken off once it has all three", () => {
+    expect(withTriageMark(LIST, facts(["area/billing"], { hasType: false }))).toEqual(["area/billing", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["area/billing"], { hasPriority: false }))).toEqual(["area/billing", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["theme/regression"]))).toEqual(["theme/regression", "status/triage"]);
+    expect(withTriageMark(LIST, facts(["status/triage", "area/billing"]))).toEqual(["area/billing"]);
+    expect(withTriageMark(LIST, facts(["status/triage"], { hasType: false }))).toEqual(["status/triage"]);
+  });
+
+  test("the mark is added only while its group has room under its at_most, and taken off as before", () => {
+    const FULL: LabelList = { groups: { status: { at_most: 1, labels: { "status/triage": "Needs triage.", "status/blocked": "Blocked." } } } };
+    expect(withTriageMark(FULL, facts(["status/blocked"]))).toEqual(["status/blocked"]);
+    expect(withTriageMark(FULL, facts([]))).toEqual(["status/triage"]);
+    expect(withTriageMark(FULL, facts(["status/triage", "status/blocked"]))).toEqual(["status/blocked"]);
+    const ROOMY: LabelList = { groups: { status: { at_most: 2, labels: FULL.groups.status!.labels } } };
+    expect(withTriageMark(ROOMY, facts(["status/blocked"]))).toEqual(["status/blocked", "status/triage"]);
+  });
+
+  test("a list without status/triage marks nothing and leaves the labels as they are", () => {
+    expect(withTriageMark(OWN, facts([], { hasType: false }))).toEqual([]);
+    expect(withTriageMark(OWN, facts(["status/triage", "area/login"]))).toEqual(["status/triage", "area/login"]);
   });
 });

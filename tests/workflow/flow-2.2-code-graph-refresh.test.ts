@@ -89,10 +89,10 @@ describe("the code graph over the tool server", () => {
       commitFile(project, "discount.ts", "export function discountFor(total: number) {\n  return total;\n}\n", "rename");
       const found = await callJson(client, "code_graph_find", { query: "discountFor" });
       expect(found.hits[0]).toMatchObject({ kind: "symbol", path: "discount.ts" });
-      const concepts = await callJson(client, "code_graph_concepts", {});
+      const concepts = await callJson(client, "code_graph_concept_list", {});
       expect(concepts.concepts[0]).toMatchObject({ name: "Cart discount", status: "broken" });
 
-      expect(await callJson(client, "code_graph_miss", { lookup: "code_graph_find", query: "tax", detail: "not there yet" })).toEqual({ recorded: true });
+      expect(await callJson(client, "code_graph_feedback", { lookup: "code_graph_find", query: "tax", detail: "not there yet" })).toEqual({ recorded: true });
     } finally {
       await client.close();
     }

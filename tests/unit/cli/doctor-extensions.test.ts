@@ -5,7 +5,7 @@ import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { missingSkillsLine } from "../../../src/cli/commands/hook.ts";
-import { extensionDrift, installProjectSkill, markMissingProjectSkills, type ProjectSkillHost, type TeamFilesHost } from "../../../src/engine/index.ts";
+import { extensionDrift, installProjectSkill, markMissingProjectSkills, type ProjectSkillHost, publishedSkillSource, shellWord, type TeamFilesHost } from "../../../src/engine/index.ts";
 import { env, HUMAN, of, PLANNER, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -81,6 +81,27 @@ describe("tmb doctor's extensions check", () => {
     const details = extensions()[0]!.details!.join("\n");
     expect(details).toContain("skill tidy-css is recorded as broken: the agent file write failed");
     expect(details).toContain("tool server lint-server is recorded as broken");
+    expect(details).toContain("restore it and run `tmb skill install tidy-css --role <role>`, or run `tmb skill remove tidy-css`");
+  });
+
+  test("advises remove, then vet and install again, for a broken published skill", () => {
+    const sha = "a".repeat(40);
+    withStore(project, (store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `file:///repo#skills/pdf-forms@${sha}`, attachments: [{ roles: ["worker"], commit: sha, sha256: "b".repeat(64) }], broken: true }, HUMAN));
+    const line = extensions()[0]!.details!.find((detail) => detail.includes("pdf-forms"))!;
+    expect(line).toContain("skill pdf-forms is recorded as broken");
+    expect(line).toContain(`the published skill from file:///repo#skills/pdf-forms@${sha}`);
+    expect(line).toContain("run `tmb skill remove pdf-forms`, then `tmb skill vet --from file:///repo --path skills/pdf-forms --ref " + sha + "`");
+    expect(line).not.toContain("skill install pdf-forms --role");
+  });
+
+  test("quotes the url and path of a broken published skill as one shell word each, as vet's install line does", () => {
+    const sha = "a".repeat(40);
+    const url = "file:///my repo/it's";
+    const folder = "skills/pdf forms";
+    withStore(project, (store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: publishedSkillSource(url, folder, sha), attachments: [{ roles: ["worker"], commit: sha, sha256: "b".repeat(64) }], broken: true }, HUMAN));
+    const line = extensions()[0]!.details!.find((detail) => detail.includes("pdf-forms"))!;
+    expect(line).toContain(`\`tmb skill vet --from ${shellWord(url)} --path ${shellWord(folder)} --ref ${sha}\``);
+    expect(line).toContain(`--from 'file:///my repo/it'\\''s' --path 'skills/pdf forms'`);
   });
 });
 

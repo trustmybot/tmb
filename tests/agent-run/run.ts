@@ -7,6 +7,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN). Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { MODEL, Tmb, agentLog, askClaude, fail, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
 // prompts/wake-up.txt is Human-authored: never edit it to make this test pass.
@@ -23,14 +24,15 @@ try {
   fail(`git init failed in ${project}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--review-mode", "agile"], `tmb onboard failed in ${project}`);
+// The project's branch is its base, as the Human would set it.
+writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), branching_strategy: "feature-branch" });
 
-// With no terminal, onboard takes each default, the host and the project's branch, and the review mode it was given.
-const settings = tmb.text(["config"], `tmb config failed after onboard in ${project}`);
+// tmb reads the host init set up, and the base branch and review mode written to the config file.
+const settings = tmb.text(["config"], `tmb config failed after the settings were written in ${project}`);
 for (const line of [/^host: \S/m, /^base branch: \S/m, /^review mode: agile$/m]) {
-  if (!line.test(settings)) fail(`tmb config after onboard has no line matching '${line.source}'; it showed:\n${settings}`);
+  if (!line.test(settings)) fail(`tmb config after the settings were written has no line matching '${line.source}'; it showed:\n${settings}`);
 }
-console.log(`tmb config after onboard:\n${settings.trimEnd()}`);
+console.log(`tmb config after the settings were written:\n${settings.trimEnd()}`);
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
 const status = askClaude(project, prompt, log);

@@ -1,7 +1,7 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
-// task_list, task_close and task_drop.
-import { CLOSED, DROPPED, IN_REVIEW, OPEN, READY } from "./common.ts";
-import { type InputSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
+// task_list, task_close and task_abandon.
+import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 
 /** Who writes a task: a worker writes code, the planner writes docs. The planner names it at start. */
@@ -24,10 +24,20 @@ export type TaskSummary = {
   files: string[];
   /** The pull request a truest task opened; null until then. */
   prUrl: string | null;
-  /** Why the task was dropped; null unless it is. */
-  dropReason: string | null;
-  /** The dropped task this one replaces; null when it replaces none. */
+  /** Why the task was abandoned; null unless it is. */
+  abandonReason: string | null;
+  /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
+  /**
+   * A truest task in review only: the files its commit changed since its base commit, repo-relative
+   * and sorted; empty when git could not tell.
+   */
+  changedFiles?: string[];
+  /**
+   * A truest task in review only: its review group, numbered from 1 by each group's oldest task.
+   * Tasks in review in one repo that share a changed file, directly or through another, share a group.
+   */
+  reviewGroup?: number;
 };
 
 // --- task_start ---------------------------------------------------------------------------
@@ -37,52 +47,71 @@ const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 export const taskStartSchema: InputSchema = {
   type: "object",
   properties: {
-    issue_id: { type: "string", description: "The open issue the task serves.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "Open issue id, or owner/repo#N.", pattern: ISSUE_REF },
     kind: {
       type: "string",
-      description: "code: a worker writes it; docs: only docs or prompts, no behaviour, and you write it.",
+      description: "code: a worker writes it; docs: no behaviour, you write it.",
       enum: TASK_KINDS,
     },
     feature: {
       type: "string",
-      description: "The feature branch to cut from; omit when only one is open, and in truest mode.",
+      description: "Omit if one is open, or for branch per task.",
       pattern: NOT_BLANK,
     },
     repo: {
       type: "string",
-      description: "The repo, in a workspace; agile takes the feature branch's.",
+      description: "In a workspace; agile takes the feature branch's.",
       pattern: NOT_BLANK,
     },
-    intent: { type: "string", description: "What it changes and why, in full.", pattern: NOT_BLANK },
+    intent: { type: "string", description: "What and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",
-      description: "Files and folders it may touch, from the root.",
+      description: "Paths it may touch.",
       items: TEXT_ITEM,
       minItems: 1,
     },
-    criteria: { type: "array", description: "One success criterion per item.", items: TEXT_ITEM, minItems: 1 },
+    criteria: { type: "array", description: "One per item.", items: TEXT_ITEM, minItems: 1 },
     checks: {
       type: "array",
-      description: "Shell commands it adds to the project's checks.",
+      description: "Added to the project's checks.",
       items: TEXT_ITEM,
     },
     replaces: {
       type: "string",
-      description: "A dropped task it redoes another way.",
+      description: "An abandoned task it redoes.",
       pattern: RECORD_ID,
     },
+    reopen: {
+      type: "string",
+      description: "A task in review, failed or in progress to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
+      pattern: RECORD_ID,
+    },
+    note: { type: "string", description: "Why.", pattern: NOT_BLANK },
     doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
   },
-  required: ["issue_id", "kind", "intent", "files", "criteria"],
+  // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.
+  required: [],
   additionalProperties: false,
 };
+
+/** The fields a new task needs; a reopen keeps the task's own. */
+export const NEW_TASK_FIELDS = ["issue_id", "kind", "intent", "files", "criteria"] as const;
+/** The fields a reopen refuses: the task keeps its own issue, kind, feature branch, repo, replaced task and design doc. */
+export const NOT_ON_REOPEN = ["issue_id", "kind", "feature", "repo", "replaces", "doc"] as const;
 
 /** sharedFiles names the open tasks that already hold one of this task's files, as information. */
 /**
  * `notLinked` names the shared folders the repo's main folder lacks, so the task's worktree has no
  * link to them: the main folder's dependencies are not installed (trustmybot/tmb#286).
  */
-export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[] };
+/**
+ * `areaWarnings` names each code graph area of the task's files that another feature branch holds
+ * open, as information: the task still starts (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
+ */
+export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[]; areaWarnings?: AreaWarning[] };
+
+/** An area of the task's files that the feature branch `feature`, not the task's own, holds; `message` says what to do. */
+export type AreaWarning = { area: string; feature: string; message: string };
 
 
 // --- task_brief ---------------------------------------------------------------------------
@@ -96,13 +125,13 @@ export const taskBriefSchema: InputSchema = {
 
 // --- task_list ----------------------------------------------------------------------------
 
-export const TASK_LIST_STATES = [OPEN, IN_REVIEW, READY, CLOSED, DROPPED, "all"] as const;
+export const TASK_LIST_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, FAILED, DONE, ABANDONED, "all"] as const;
 export type TaskListState = (typeof TASK_LIST_STATES)[number];
 
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "open by default; in_review: truest tasks awaiting review or a pull request; ready: local merge.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "Default in_progress; in_review: truest, awaiting review or pull request; approved: local merge.", enum: TASK_LIST_STATES },
   },
   required: [],
   additionalProperties: false,
@@ -114,27 +143,32 @@ export const taskCloseSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why; the planner must give it for a worker's task." },
+    reason: { type: "string", description: "The planner's, for a worker's task." },
+    failed: { type: "string", description: "Mark it failed instead; no check runs, the worktree stays. Needs detail.", enum: FAILURE_CAUSES },
+    detail: { type: "string", description: "What failed.", pattern: NOT_BLANK },
   },
   required: ["id"],
   additionalProperties: false,
 };
 
-// --- task_drop ----------------------------------------------------------------------------
+// --- task_abandon ----------------------------------------------------------------------------
 
 export const taskDropSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
-    reason: { type: "string", description: "Why it is dropped.", pattern: NOT_BLANK },
+    reason: { type: "string", description: "Why.", pattern: NOT_BLANK },
   },
   required: ["id", "reason"],
   additionalProperties: false,
 };
 
+/** task_close with failed: the task as it is now, failed, with the cause and the detail its move carries. */
+export type TaskFailResult = { brief: TaskBrief; failed: string; detail: string };
+
 export type TaskDropResult = {
   brief: TaskBrief;
-  /** What could not be cleaned up; the task stays dropped. */
+  /** What could not be cleaned up; the task stays abandoned. */
   cleanupProblems: string[];
   /** What the cleanup dropped with the task's worktree: files git ignores, one line. */
   cleanedUp: string[];

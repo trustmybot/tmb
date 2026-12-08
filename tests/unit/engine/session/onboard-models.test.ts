@@ -11,13 +11,12 @@ setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("the questions on each role's model", () => {
-  const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, ADVICE).questions;
+  const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: ADVICE }).questions;
   const modelQuestion = (role: string, settings?: Settings) => withAdvice(settings).find((question) => question.id === `role_model:${role}`)!;
 
   test("follow issue sync, one per role the host offers models for, the recommended pair first, then the others, then the session's", () => {
-    expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "review_mode", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
-    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), ADVICE)).questions.map((question) => question.id)).toEqual([
-      "review_mode",
+    expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
+    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE })).questions.map((question) => question.id)).toEqual([
       "issue_sync",
       "role_model:worker",
       "role_model:reviewer",
@@ -40,7 +39,7 @@ describe("the questions on each role's model", () => {
   test("are not asked without the host's advice, nor for a role it offers nothing for", () => {
     expect(questions().some((question) => question.id.startsWith("role_model"))).toBe(false);
     const workerOnly: ModelAdvice = { choices: (role) => (role === "worker" ? ADVICE.choices(role) : []), startOn: "" };
-    expect(onboardQuestionnaire(project, readSettings(store), workerOnly).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
+    expect(onboardQuestionnaire(project, readSettings(store), { models: workerOnly }).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
   });
 
   test("on a second run put the stored pair first, a typed pair too, and the session's when it is stored; a role with none stores nothing", () => {

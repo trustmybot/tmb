@@ -4,7 +4,18 @@
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type PullRequestRefresher, clampLimit, type RecordQueries } from "../record/index.ts";
+import { type PullRequestRefresher, clampLimit, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+
+/** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
+function tzOffsetOf(req: Request): number {
+  const raw = param(req, "tz_offset");
+  if (raw === null || raw === "") return 0;
+  const offset = Number(raw);
+  if (!Number.isInteger(offset) || Math.abs(offset) > TZ_OFFSET_MAX) {
+    throw new HttpError(400, "invalid_input", `tz_offset must be whole minutes east of UTC, from -${TZ_OFFSET_MAX} to ${TZ_OFFSET_MAX}, got ${JSON.stringify(raw)}`);
+  }
+  return offset;
+}
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
@@ -50,8 +61,10 @@ export class DashboardRoutes {
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read(() => refreshed(() => q.features())),
       "/api/runs": this.read((req) => q.runs(limit(req))),
+      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req))),
+      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req))),
       "/api/checks": this.read((req) => q.checkRuns(limit(req))),
-      "/api/guard-decisions": this.read((req) => q.guardDecisions(limit(req))),
+      "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req))),
       "/api/audit": this.read((req) => q.audit(limit(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
@@ -59,10 +72,20 @@ export class DashboardRoutes {
         const repos = workspaceRepos(this.store);
         return { repos: repos === null ? [] : workingRepos(repos) };
       }),
+      // The commit the graph is at and whether a read is rebuilding it: answered at once, never
+      // behind that read, so the page can say what it waits for.
+      "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
+      // The whole layer's files and the proven edges between them, which the page lays out itself.
+      "/api/graph/files": this.graph.route((graph) => graph.files()),
       "/api/graph/file": this.graph.route((graph, req) => graph.file(param(req, "path") ?? "")),
+      "/api/graph/function": this.graph.route((graph, req) => graph.functionByName(param(req, "path") ?? "", param(req, "name") ?? "")),
       "/api/graph/function/:id": this.graph.route((graph, req) => (/^\d+$/.test(req.params.id!) ? graph.functionView(Number(req.params.id)) : null)),
       "/api/graph/search": this.graph.route((graph, req) => ({ hits: graph.search(param(req, "q") ?? "") })),
+      // The named SQL databases, and one database's entity-relationship diagram; no name, or a
+      // blank one, reads the tables in no named database.
+      "/api/graph/databases": this.graph.route((graph) => graph.databases()),
+      "/api/graph/database": this.graph.route((graph, req) => graph.diagram(param(req, "name")?.trim() || undefined)),
       "/api/issues/:id/edit": {
         POST: this.write((id, body) => update(id, pick(body, ["title", "body", "milestone"])), { fresh: true }),
       },

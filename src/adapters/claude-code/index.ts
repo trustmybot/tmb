@@ -1,18 +1,19 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
+import path from "node:path";
 import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
-import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
-import { SettingsFile } from "./settings.ts";
+import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
-import { usageOfTranscriptFile } from "./usage.ts";
+import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
@@ -33,10 +34,27 @@ export function defaultParts(): ClaudeCodeParts {
     settings,
     roleFiles: new RoleFiles(),
     skillFiles: new SkillFiles(),
-    hooks: new HookTranslator(settings, usageOfTranscriptFile),
+    hooks: new HookTranslator(settings, usageOfTranscriptFile, subagentTranscriptFile),
     worktreeLinks: new WorktreeLinks(),
   };
 }
+
+/**
+ * How long a hook's start or renew holds the session listener's lease. Claude Code has no
+ * session-timeout setting a hook can read: checked in its settings, env-var and hooks docs on
+ * 2026-12-06, where the nearest, CLAUDE_CODE_EXIT_AFTER_STOP_DELAY, is for SDK runs. So the lease
+ * is tmb's own guess, kept here in the adapter.
+ */
+export const LISTENER_LEASE_MS = 30 * 60_000;
+
+/** The session listener's hooks, typed against Claude Code's own hook names. */
+const SESSION_LISTENER = {
+  start: ["session-start"],
+  // The Human's prompt, a guarded tool call and a subagent's stop each show the session is still in use.
+  renew: ["user-prompt-submit", "pre-tool-use", "subagent-stop"],
+  stop: ["session-end"],
+  leaseMs: LISTENER_LEASE_MS,
+} as const satisfies { start: readonly HookName[]; renew: readonly HookName[]; stop: readonly HookName[]; leaseMs: number };
 
 const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${events.length > 1 ? "s" : ""}`;
 
@@ -75,6 +93,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
     return id === undefined || id === "" ? null : id;
   }
 
+  /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
+  readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
+
   /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
     return detectProgram(HOST_COMMAND, searchPath);
@@ -83,6 +104,13 @@ export class ClaudeCodeAdapter implements HostAdapter {
   sessionProject(stdinText: string): string | null {
     return this.parts.hooks.projectOf(stdinText);
   }
+
+  sessionId(stdinText: string): string | null {
+    return this.parts.hooks.sessionIdOf(stdinText);
+  }
+
+  /** SessionStart starts it; UserPromptSubmit, PreToolUse and SubagentStop renew it; SessionEnd stops it; a 30-minute lease. */
+  readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
   sessionTitle(stdinText: string): string | null {
     // Claude Code passes `session_title` at a session start when the Human named the session (`--name` or `/rename`).
@@ -122,6 +150,15 @@ export class ClaudeCodeAdapter implements HostAdapter {
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  /** tmb's agent and skill files, its .mcp.json when tmb made it, and the settings file when it wires tmb's hooks. */
+  ownFiles(projectDir: string): string[] {
+    const { toolServer, settings, roleFiles, skillFiles } = this.parts;
+    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)];
+    if (toolServer.tmbMade(projectDir)) files.push(toolServer.path(projectDir));
+    if (settings.wiresTmb(projectDir)) files.push(settings.path(projectDir));
+    return files.map((file) => path.relative(projectDir, file).split(path.sep).join("/"));
   }
 
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
@@ -188,16 +225,3 @@ export const adapter = new ClaudeCodeAdapter();
 /** The shipped adapter's own parts, for code that works on one of Claude Code's files alone. */
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
 
-// The migration from the plugin tmb replaces, which ran on Claude Code only.
-export {
-  findPluginDb,
-  type MigrationCounts,
-  MigrationError,
-  type MigrationResult,
-  migratePluginProject,
-  migratePluginWorkspace,
-  PLUGIN_DB_RELATIVE,
-  PLUGIN_IMPORT,
-  PLUGIN_SCHEMA_VERSION,
-  type WorkspaceMigration,
-} from "./migrate-plugin/index.ts";

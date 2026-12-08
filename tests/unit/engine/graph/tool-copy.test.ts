@@ -273,7 +273,9 @@ describe("a build: whose copy built the layer", () => {
     await build();
     const db = openGraphDb(project, null);
     try {
-      expect(baseLanguages(db)).toEqual(["rust"]);
+      // Cargo.toml is read for its keys; as a settings format, it has no row of `tmb tools`.
+      expect(baseLanguages(db)).toEqual(["rust", "toml"]);
+      expect(toolRows(baseLanguages(db), places()).map((row) => row.language)).toEqual(["rust"]);
     } finally {
       db.close();
     }
@@ -316,5 +318,11 @@ describe("tmb tools: each language with its tool and whose copy", () => {
     expect(lines[2]).toContain("the user's copy");
     expect(lines[2]).toContain(mine);
     expect(lines[3]).toContain("missing");
+  });
+
+  test("a settings format holds keys and no code: it has no row, so no line says it has no language tool", () => {
+    const rows = toolRows(["bash", "dotenv", "ini", "json", "toml", "yaml"], places());
+    expect(rows.map((row) => row.language)).toEqual(["bash"]);
+    expect(rows.map(toolLine).join("\n")).not.toMatch(/(dotenv|ini|json|toml|yaml): no language tool/);
   });
 });

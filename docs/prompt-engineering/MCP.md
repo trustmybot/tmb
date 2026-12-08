@@ -35,9 +35,9 @@ Each alone falls short. With tools and no skill, the agent has access but does n
 
 | The need | Goes to | In tmb |
 |---|---|---|
-| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close in agile mode: run the checks, fold the commit, remove the worktree, push |
+| Steps that always run in the same order | One tool that runs them all, so they land together or not at all | A close on a feature branch: run the checks, fast-forward merge the commit, remove the worktree, push |
 | A check with a yes or no answer | The tool that does the step | A close refuses when a check fails |
-| A choice that depends on the case | A skill | Whether to resume a stalled task or drop it |
+| A choice that depends on the case | A skill | Whether to resume a stalled task or abandon it |
 | Steps in an order that depends on the case | A skill over tools | The recovery skill: what failed, then which tool |
 | A read of the record a step needs: a task's past closes, the runs that never ended, why the gate said no | A read tool, with the filters the step needs | The recovery skill reads a task's history with `task_history` to see whether it failed twice for one cause |
 
@@ -48,7 +48,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 - **Example 1.** Problem first: the planning skill. The goal is a task with a sound spec; the skill walks from `code_graph_scope` to `task_start`.
 - **Example 2.** Tool first: the code graph knowledge skill. The planner already has the area and concept tools; the skill says when an area is worth writing.
 - **Edge case 1.** A skill's steps have no judgment left between them. It is a tool waiting to be written: file it, and the skill shrinks to the one call.
-- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the code graph knowledge skill proposes the project's areas to the Human and writes only the ones they keep with `code_graph_area_set`.
+- **Edge case 2.** A tool needs a judgment before it can run, such as the Human's choice. The tool stays simple and the skill holds the wait: the onboarding skill shows the Human the cards `settings_questions` lays out and passes only their own answers to `settings_answer`.
 - **Example 3.** A skill step needs the checks that failed on a task's last two closes. Constructed bad: "query the check runs table for this task". Good: "call `task_history` with the task's id".
 - **Edge case 3.** A skill needs a read no tool gives. File the read tool as an issue; until it is built, the skill says the step cannot be done yet, and the agent asks the Human.
 
@@ -68,7 +68,7 @@ The guide names two ways in. Start from the problem ("the planner must scope a t
 A tool's description, its field descriptions and its refusal messages are prompt text too: the model picks a tool from its description and acts on a refusal from its message. They are written with the care of a prompt body (rule 11 in [`PROMPT_RESEARCH.md`](PROMPT_RESEARCH.md#skill), G15 in [the guide](PROMPT_ENGINEERING.md#7-word-every-line)).
 
 - **Example 1.** A close refused on a conflict undoes its rebase and names the files and how to settle them. The recovery skill's row for it only says who settles it and that the close is called again.
-- **Example 2.** `task_start` answers with the open tasks that share a file. The planning skill says what that answer is for: "as information: git settles an overlap at the fold."
+- **Example 2.** `task_start` answers with the open tasks that share a file. The planning skill says what that answer is for: "as information: git settles an overlap at the fast-forward merge."
 - **Edge case.** A refusal message is vague, so a skill grows a paragraph that explains it. Fix the message, then cut the paragraph.
 
 ## 4. Patterns, and finding which side failed

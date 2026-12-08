@@ -43,7 +43,8 @@ const METHOD = "method";
 const FIELD = "field";
 const FILE_DATA = "global_variable";
 const DATA_SOURCE = "data_source";
-const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FIELD, FILE_DATA, DATA_SOURCE];
+const SETTING = "setting";
+const COMMON: readonly string[] = [FILE, TYPE, FUNCTION, METHOD, FIELD, FILE_DATA, DATA_SOURCE, SETTING];
 
 // One program per language, each with a type of each shape the language has, a function, a method,
 // a constructor, an accessor where the language has one, and global variables.
@@ -153,6 +154,9 @@ const FILES: Record<string, string> = {
     "SELECT id FROM baskets;",
     "CREATE TRIGGER basket_added AFTER INSERT ON baskets BEGIN DELETE FROM baskets WHERE id < 0; END;",
   ),
+  // A key of a settings file is a setting ("Settings keys").
+  "cfg/.env": lines("SHOP_SIZE=small"),
+  "cfg/shop.ini": lines("[shelf]", "rows = 3"),
 };
 
 /** Every named node's kind, by its file and qualified name. */
@@ -241,6 +245,10 @@ describe("the node labels", () => {
       "pl/shop.pl#LIMIT": FILE_DATA,
       // An SQL trigger is a function.
       "sql/shop.sql#basket_added": FUNCTION,
+      // A key of a .env or INI file, and an INI section, are settings.
+      "cfg/.env#SHOP_SIZE": SETTING,
+      "cfg/shop.ini#shelf": SETTING,
+      "cfg/shop.ini#shelf.rows": SETTING,
     };
     const got = Object.fromEntries(Object.keys(expected).map((key) => [key, kinds.get(key) ?? "(no node)"]));
     expect(got).toEqual(expected);

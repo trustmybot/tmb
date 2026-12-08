@@ -1,6 +1,6 @@
 ---
 name: tmb-planning
-description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), or for writing a docs task once it is started (use tmb-docs instead).
+description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, and whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?". Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, and the review and pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), for writing a docs task once it is started (use tmb-docs instead), or for the review and pull request on GitHub Flow or trunk-based development, where each task gets its own (use tmb-truest instead).
 metadata:
   mcp-server: tmb
 ---
@@ -14,6 +14,14 @@ The worker and the reviewer judge the work from the spec alone, not from this co
 ### Phase 1: Before the task
 
 #### Step 1: Read the goal
+When the goal has no issue yet, record it first:
+Call MCP tool: `issue_form_list`
+Parameters: none
+Wait for: the project's issue forms and their fields
+Call MCP tool: `issue_create`
+Parameters: title (in the Human's words); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
+
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
 Wait for: its text and decisions. The newest decision is the one in force and beats the issue's first text.
@@ -54,7 +62,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
-Call MCP tool: `code_graph_miss`
+Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
@@ -67,6 +75,7 @@ When the task adds a module, a file or a folder, say in the intent which existin
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: the Human's words quoted, or the decision on the issue. A criterion with no source is an assumption: move it there or ask the Human. |
+| `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
 | `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, and the type check or lint where the project has one. Prefer the project's own scripts. |
 
 Split the task when it would pass 8 files, 8 checks, 5 criteria or about 5,000 characters of intent, so one worker run finishes it; each part's intent names the parts beside it. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
@@ -79,9 +88,9 @@ The project's checks pass on the tip, and each new check runs and fails only for
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks (from Step 5), replaces (a dropped task this one takes over)
-Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fold.
-A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
+Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over)
+Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
+A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
 
@@ -89,7 +98,7 @@ A code task: start the worker with the brief's `task_id=<id>` line at the head o
 Call MCP tool: `task_brief`
 Parameters: id (from Step 7)
 Wait for: the task's state and its commit, if any.
-Call MCP tool: `trajectory_runs`
+Call MCP tool: `run_list`
 Parameters: task_id (from Step 7)
 Wait for: the task's runs and whether each is still running
 A run still going: wait for the worker's report; a close it is still fixing is the worker's. No run going and the task still open: the tmb-recovery skill. Never read the worker's files by hand.
@@ -113,7 +122,8 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer may also judge the branch mid-way, before the topic is done.
+Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
+On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
 
 #### Step 13: Open the pull request
 One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code:
@@ -127,7 +137,7 @@ Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
-2. Phase 2: `task_brief` shows the task open with no commit yet: wait.
+2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
 
@@ -152,7 +162,7 @@ Result: you ask the Human for the steps and the Safari version that fail.
 
 Example 3: checking on a worker
 User says: "is the export task done yet?"
-Actions: `task_brief` shows the task open with no commit; `trajectory_runs` shows its worker's run still going.
+Actions: `task_brief` shows the task in progress with no commit; `run_list` shows its worker's run still going.
 Result: you tell the Human it is in progress; no action yet.
 
 ## Troubleshooting
@@ -166,14 +176,22 @@ Cause: it does not test the new work.
 Solution: point it at the test the worker will write, or add a criterion it proves.
 
 Error: `no feature branch is open, and every task is cut from one; …`
-Cause: `task_start` in agile mode with no open feature branch.
+Cause: `task_start` under a branching strategy with feature branches, and no open feature branch.
 Solution: `feature_start` with a name for the work, then start the task.
 
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
 
-Error: `no review mode is chosen, and it is the Human's choice, …`
+Error: `feature_pr` is refused: `<n> task(s) on <feature> are not done yet`
+Cause: the topic is not done; a pull request opens when it is.
+Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name. The tip still needs a pass or the Human's waiver; with a task open, only the waiver can hold it.
+
+Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
+Cause: one planner session carries one topic at a time in each repo.
+Solution: add the work to that branch as its next task, or finish it first; separate work in parallel goes to another session.
+
+Error: `no branching strategy is set; …`
 Cause: onboarding is not done.
 Solution: the tmb-onboarding skill.
 

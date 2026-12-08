@@ -2,6 +2,8 @@
 // as the groups to review in, its reviews and waivers, and whether one covers the tip.
 import { runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
+import { docOf } from "./common.ts";
+import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
@@ -28,8 +30,16 @@ export function featureNameInPrompt(prompt: string): string | null {
  * upper case, or null when it names none.
  */
 export function reviewTaskIdInPrompt(prompt: string): string | null {
-  const match = /(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/u.exec(prompt);
-  return match ? match[1]!.toUpperCase() : null;
+  return reviewTaskIdsInPrompt(prompt)[0] ?? null;
+}
+
+/**
+ * Every distinct task id a reviewer's start prompt names with review_task=<id> lines, upper case,
+ * in the order they first appear; two or more make a group review (trustmybot/tmb#442).
+ */
+export function reviewTaskIdsInPrompt(prompt: string): string[] {
+  const lines = prompt.matchAll(/(?<![0-9A-Za-z_])review_task=([0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25})(?![0-9A-Za-z])/gu);
+  return [...new Set([...lines].map((match) => match[1]!.toUpperCase()))];
 }
 
 /**
@@ -51,7 +61,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha! });
+      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task) });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.
@@ -70,6 +80,20 @@ function mergeBaseOf(projectDir: string, feature: Feature, tip: string): string 
   const onOrigin = runGit(projectDir, ["rev-parse", "--verify", "--quiet", remoteBase]).ok;
   const merged = runGit(projectDir, ["merge-base", onOrigin ? remoteBase : feature.baseBranch, tip]);
   return merged.ok ? merged.stdout : feature.baseCommit;
+}
+
+/**
+ * Refuses when `tip` does not hold the tip of the feature's base branch: its fetched copy on origin,
+ * or the local base branch when there is no origin copy or the local one is ahead, as the brief's
+ * holdsBase reads it. `doing` names what was refused. A base branch git cannot read refuses with git's reason.
+ */
+export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, doing: string): void {
+  const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+  if (isAncestor(dir, base, tip)) return;
+  throw new HandlerError(
+    "refused",
+    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. The planner runs feature_update for ${feature.name} to take the base in, then the branch is reviewed again at its new tip`,
+  );
 }
 
 /** The brief of a feature branch; `projectDir` is the project's folder, and git runs in the feature's repo. */

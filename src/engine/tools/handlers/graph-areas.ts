@@ -1,4 +1,5 @@
-// The area tools: write, remove and list the project's areas, the named parts files belong to.
+// The area tools: write, remove and list the project's areas, the named parts that files, and
+// functions and classes placed by name, belong to (CODE_GRAPH.md, "Areas").
 import { type Area, listAreas, removeArea, TESTS_AREA, unplacedFiles, upsertArea } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -15,28 +16,64 @@ export const graphAreaUpsertSchema: InputSchema = {
     purpose: { type: "string", description: "What this part does, in one line.", pattern: NOT_BLANK },
     include: {
       type: "array",
-      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one.",
+      description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one. Needed unless placements are given.",
       items: { type: "string", pattern: NOT_BLANK },
+    },
+    placements: {
+      type: "array",
+      description: "Functions and classes it holds by name: the file's path and the qualified name, as code_graph_find prints them. A method follows its class unless placed itself.",
+      items: {
+        type: "object",
+        properties: { path: { type: "string", pattern: NOT_BLANK }, name: { type: "string", pattern: NOT_BLANK } },
+        required: ["path", "name"],
+        additionalProperties: false,
+      },
     },
     exclude: { type: "array", description: "Path patterns to leave out of it.", items: { type: "string", pattern: NOT_BLANK } },
     parent: { type: "string", description: "The area it is part of; areas nest one level deep." },
     repo: REPO,
   },
-  required: ["name", "purpose", "include"],
+  required: ["name", "purpose"],
   additionalProperties: false,
 };
 
-export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ area: Area }>> {
-  const { name, purpose, include, exclude = [], parent, repo } = validateInput<{ name: string; purpose: string; include: string[]; exclude?: string[]; parent?: string; repo?: string }>(
+/** The start of upsertArea's refusal of a placement that names no symbol; the tool adds how to find the name. */
+const NO_SYMBOL_REFUSAL = "these placements name no symbol";
+
+export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ area: AreaAnswer }>> {
+  const {
+    name,
+    purpose,
+    include = [],
+    exclude = [],
+    placements = [],
+    parent,
+    repo,
+  } = validateInput<{ name: string; purpose: string; include?: string[]; exclude?: string[]; placements?: { path: string; name: string }[]; parent?: string; repo?: string }>(
     "code_graph_area_set",
     graphAreaUpsertSchema,
     input,
   );
+  const placed = placements.map((p) => ({ path: p.path.trim().replace(/^\.\//, ""), qualifiedName: p.name.trim() }));
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertArea(view.db, actor, { name: name.trim(), purpose, include, exclude, parent }, view.freshness.commit);
-    if ("reason" in result) throw new HandlerError("refused", result.reason);
-    return result;
+    const result = upsertArea(view.db, actor, { name: name.trim(), purpose, include, exclude, parent, placements: placed }, view.freshness.commit);
+    if ("reason" in result) {
+      const next = result.reason.startsWith(NO_SYMBOL_REFUSAL) ? "; look each name up with code_graph_find and pass the path and qualified name it prints" : "";
+      throw new HandlerError("refused", `${result.reason}${next}`);
+    }
+    return { area: areaAnswer(result.area) };
   }, true);
+}
+
+/**
+ * An area as the area tools answer it: each placement as code_graph_area_set takes it, marked gone
+ * when the last re-check did not find its symbol, and how many symbols it places by name.
+ */
+export type AreaAnswer = Omit<Area, "placements"> & { placements: { path: string; name: string; gone?: true }[]; placed: number };
+
+function areaAnswer(area: Area): AreaAnswer {
+  const placements = area.placements.map((p) => ({ path: p.path, name: p.qualifiedName, ...(p.present ? {} : { gone: true as const }) }));
+  return { ...area, placements, placed: placements.length };
 }
 
 // --- code_graph_area_remove --------------------------------------------------------------------
@@ -60,7 +97,7 @@ export async function graphAreaRemove(store: Store, actor: Actor, input: unknown
   }, true);
 }
 
-// --- code_graph_areas --------------------------------------------------------------------------
+// --- code_graph_area_list --------------------------------------------------------------------------
 
 export const graphAreasSchema: InputSchema = {
   type: "object",
@@ -77,7 +114,7 @@ export async function graphAreas(
   actor: Actor,
   input: unknown,
   context: OperationContext,
-): Promise<GraphAnswer<{ areas: Area[]; unplaced: { count: number; files: string[] } }>> {
-  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("code_graph_areas", graphAreasSchema, input);
-  return withView(store, actor, context, { repo }, (view) => ({ areas: listAreas(view.db), unplaced: unplacedFiles(view.db, view.layer, unplaced) }));
+): Promise<GraphAnswer<{ areas: AreaAnswer[]; unplaced: { count: number; files: string[] } }>> {
+  const { unplaced = 50, repo } = validateInput<{ unplaced?: number; repo?: string }>("code_graph_area_list", graphAreasSchema, input);
+  return withView(store, actor, context, { repo }, (view) => ({ areas: listAreas(view.db).map(areaAnswer), unplaced: unplacedFiles(view.db, view.layer, unplaced) }));
 }

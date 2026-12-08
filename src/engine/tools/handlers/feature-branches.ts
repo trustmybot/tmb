@@ -4,7 +4,7 @@ import { runningName } from "../../platform/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { CLOSED_UNMERGED, OPEN, PR_OPEN, READY } from "./common.ts";
+import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 
@@ -15,7 +15,7 @@ function howToStart(): string {
 /** The commit the base branch is at now, or a refusal naming why it cannot be read. */
 export function baseBranchTip(projectDir: string, baseBranch: string, cutting: string): string {
   // A leading dash would reach git as an option, and no branch name starts with one.
-  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; set another with \`${runningName()} onboard --base <branch>\``);
+  if (baseBranch.startsWith("-")) throw new HandlerError("refused", `the base branch ${baseBranch} is not a branch name; the planner sets another with settings_set, or the Human sets base_branch in .tmb/config.toml`);
   const resolved = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${baseBranch}^{commit}`]);
   if (!resolved.ok) {
     const why = resolved.stderr === "" ? `it names no commit in the git repository at ${projectDir}` : gitFailure(resolved);
@@ -71,17 +71,17 @@ export function featureTip(projectDir: string, feature: Feature): string {
  * several open, and a name the record does not hold open or closed.
  */
 export function featureForTask(store: Store, name: string | undefined, repo?: string): Feature {
-  const open = store.listFeatures(OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
+  const open = store.listFeatures(FEATURE_OPEN).filter((feature) => name !== undefined || repo === undefined || feature.repo === repo);
   const names = open.map((feature) => feature.name).join(", ");
   if (name !== undefined) {
     const feature = store.findFeature(name);
     if (!feature) {
       throw new HandlerError("not_found", `no feature branch ${name} in the record; ${open.length === 0 ? howToStart() : `the open ones are ${names}`}`);
     }
-    if (feature.state !== OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== READY) {
+    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
       throw new HandlerError(
         "refused",
-        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one ready for a local merge, or one whose pull request closed without a merge`,
+        `the feature branch ${name} is ${feature.state}; a task starts only on an open one, one whose pull request is open, one approved for a local merge, or one whose pull request closed without a merge`,
       );
     }
     return feature;
@@ -94,6 +94,6 @@ export function featureForTask(store: Store, name: string | undefined, repo?: st
 /** The refusal when the repo work is cut in has no base branch. */
 export function noBaseBranch(repo: string | null): string {
   return repo === null
-    ? `no base branch is set: the planner sets it with settings_set, or the Human with \`${runningName()} onboard --base <branch>\`; in a project where \`${runningName()} init\` has not run, run it first`
-    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the Human with \`${runningName()} onboard --repo ${repo} --base <branch>\``;
+    ? `no base branch is set: the planner sets it with settings_set, or the Human sets base_branch in .tmb/config.toml; in a project where \`${runningName()} init\` has not run, run it first`
+    : `the repo ${repo} has no base branch set: the planner sets it in repos with settings_set, or the Human sets repos.${JSON.stringify(repo)}.base_branch in .tmb/config.toml`;
 }

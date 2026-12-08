@@ -19,8 +19,8 @@ describe("--fix", () => {
   test("with no terminal it changes nothing and says so", async () => {
     const old = path.join(stateDir, "builds", "1.1.0");
     mkdirSync(old, { recursive: true });
-    const { err, io: doors } = io(null);
-    await runDoctorCommand(["--fix"], env(), doors);
+    const { err, io: streams } = io(null);
+    await runDoctorCommand(["--fix"], env(), streams);
     expect(existsSync(old)).toBe(true);
     expect(err.join("\n")).toContain("nothing was changed");
   });
@@ -28,8 +28,8 @@ describe("--fix", () => {
   test("a check that throws looks like tmb's bug and names `tmb feedback`", async () => {
     const throwing = env({ gh: () => { throw new Error("boom"); } });
     const bugs: Finding[] = [];
-    const { io: doors } = io(null);
-    expect(await runDoctorCommand([], throwing, { ...doors, keepBug: (finding) => bugs.push(finding) })).toBe(1);
+    const { io: streams } = io(null);
+    expect(await runDoctorCommand([], throwing, { ...streams, keepBug: (finding) => bugs.push(finding) })).toBe(1);
     expect(bugs).toHaveLength(1);
     expect(bugs[0]!.fix!.say).toContain("tmb feedback");
     expect(findingsJson(bugs)).toContain('"bug": true');
@@ -47,6 +47,19 @@ describe("the planner's session start", () => {
     const answer = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => line });
     expect(answer.context).toContain(DOCTOR_HEADING);
     expect(answer.context).toContain("2 things need a look");
+  });
+
+  // The chain's step 15 (trustmybot/tmb#644): a session started and ended, then the next one starts.
+  // The session start opens its own session before doctor runs, and that session is not stuck.
+  test("does not count the session that is starting as one with no end", () => {
+    const start = (hostSessionId: string) =>
+      handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId, doctor: (_dir, session) => sessionStartLine(env(), session) });
+    start("first");
+    handleEvent({ type: "session-end", projectDir: project, host: "claude-code", hostSessionId: "first" });
+    expect(start("next").context).not.toContain(DOCTOR_HEADING);
+    // A session the start did not open, still with no end, is still counted.
+    withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "other", role: "planner" }));
+    expect(start("next").context).toContain("1 thing needs a look");
   });
 
   test("says nothing when doctor finds nothing", () => {
@@ -79,7 +92,7 @@ describe("a folder of repos the record does not name", () => {
       writeSetting(store, HUMAN, "host", "claude-code");
       writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
       writeSetting(store, HUMAN, "base_branch", "dev");
-      writeSetting(store, HUMAN, "review_mode", "agile");
+      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
   });

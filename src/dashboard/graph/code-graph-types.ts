@@ -1,5 +1,5 @@
 // The code graph page's data types: what each of CodeGraphView's reads returns.
-import type { CallCounts, LanguageCount, SymbolCard } from "../../engine/index.ts";
+import type { CallCounts, DatabaseDiagram, LanguageCount, SymbolCard } from "../../engine/index.ts";
 
 /**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
@@ -20,6 +20,15 @@ export type TreeArea = { name: string; purpose: string; parent: string | null; s
  * is empty below it.
  */
 export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[]; languages: LanguageCount[] };
+
+/** The kinds of a proven edge between two files: the call edges and imports. */
+export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantiates";
+
+/** `src` and `dst` index `files`; `weight` counts the proven edges of `kind` from one file to the other. */
+export type FileGraphEdge = { src: number; dst: number; kind: FileEdgeKind; weight: number };
+
+/** Every file of the layer, its main area as its purpose ("" when none), and the edges between files. */
+export type FileGraphResult = { files: { path: string; purpose: string }[]; edges: FileGraphEdge[] };
 
 export type FileSymbol = {
   id: number;
@@ -61,6 +70,8 @@ export type FunctionResult = {
   name: string;
   unnamed: boolean;
   parent: number | null;
+  /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
+  parentName: string | null;
   card: SymbolCard;
   /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
   callers: NodeRef[];
@@ -73,3 +84,6 @@ export type FunctionResult = {
 };
 
 export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+
+/** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
+export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };

@@ -7,7 +7,8 @@ import type { Node, Parser, Tree } from 'web-tree-sitter';
  * The node labels, one set for every language (CODE_GRAPH.md, "Node labels"): each language
  * module maps its own syntax to them, so no kind is one language's word. A constructor and an
  * accessor are methods; an unnamed function is a function or a method marked `unnamed`. A data
- * source is the engine's own, made from the edges that reach one.
+ * source is the engine's own, made from the edges that reach one. A setting is a key of a settings
+ * file, named by its path in the file, with no value (CODE_GRAPH.md, "Settings keys").
  */
 export const NODE_LABELS = {
   file: 'file',
@@ -17,6 +18,7 @@ export const NODE_LABELS = {
   field: 'field',
   globalVariable: 'global_variable',
   dataSource: 'data_source',
+  setting: 'setting',
 } as const;
 
 export type NodeLabel = (typeof NODE_LABELS)[keyof typeof NODE_LABELS];
@@ -104,9 +106,16 @@ export interface FunctionParams {
   returns: string | null;
 }
 
+/**
+ * The hint of a 'writes_data' edge whose statement creates the data source it writes, such as SQL's
+ * `CREATE TABLE` or `CREATE VIEW`: the write that defines the table, apart from those that change it.
+ */
+export const CREATING_WRITE = 'creates';
+
 // src indexes Extraction.symbols. hint is the import specifier of an
 // 'imports' edge, or the receiver of a member call: its class when the file
-// types it (`C` for `obj: C` in obj.fn()), else its text (`obj`).
+// types it (`C` for `obj: C` in obj.fn()), else its text (`obj`); on a
+// 'writes_data' edge, CREATING_WRITE when the write creates its data source.
 export interface ExtractedEdge {
   src: number;
   kind: EdgeType;
@@ -145,6 +154,11 @@ export interface ExtractedEdge {
   // whether it is a call, and one it does not answer as a call is dropped; with no tool to ask, it
   // is a call that is unresolved, and no edge is made from it.
   inMacro?: 1;
+  // On a 'reads_config' edge (CODE_GRAPH.md, "Settings keys"): the path of the key the code reads,
+  // outermost part first, in the settings file `hint` names as an import of that file writes it.
+  // dst_name is the path's name as a setting is named. The build resolves it to that key of the
+  // file, else the deepest key above it that is one; with neither, no edge is made.
+  key?: string[];
 }
 
 // Where a call's lookup ends outside the file's own definitions (trustmybot/tmb#252):
@@ -194,6 +208,27 @@ export type ExtractedExport =
   | { kind: 'namespace'; name: string; source: string }
   | { kind: 'all'; names: string[] | null };
 
+/**
+ * One column of a table's shape, as a statement states it (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"): its name as the language gives it, its type as written ('' when
+ * none is), whether it says NOT NULL, and whether it is part of the primary key.
+ */
+export type ShapeColumn = { name: string; type: string; notnull: boolean; primary: boolean };
+
+/** A foreign key a statement states: its own columns, the table it references and the columns it references there, [] when none are written. */
+export type ShapeForeignKey = { columns: string[]; table: string; referred: string[] };
+
+/**
+ * What one statement states about a table's shape, at `line` of its file: a creating statement's
+ * columns in order and its foreign keys, or the columns and foreign keys an alteration adds, and
+ * whether it also changes the table in a way not given (`reshapes`). It is no symbol and no edge:
+ * the build stores it apart, for the diagram of a database.
+ */
+export type ExtractedShape = { line: number } & (
+  | { op: 'create'; table: string; columns: ShapeColumn[]; foreign: ShapeForeignKey[] }
+  | { op: 'alter'; table: string; columns: ShapeColumn[]; foreign: ShapeForeignKey[]; reshapes: boolean }
+);
+
 export interface Extraction {
   symbols: ExtractedSymbol[];
   edges: ExtractedEdge[];
@@ -202,6 +237,8 @@ export interface Extraction {
   // Statements the language's parser could not read, each of which gave no edge (CODE_GRAPH.md,
   // "Data sources"); absent when there are none.
   statementsNotRead?: number;
+  // The table shapes the file's statements state, in the order they are written; absent when there are none.
+  shapes?: ExtractedShape[];
 }
 
 // Gathers one file's symbols and references as a language's rules find them.
@@ -209,6 +246,7 @@ export class Collector {
   readonly symbols: ExtractedSymbol[] = [];
   readonly edges: ExtractedEdge[] = [];
   readonly exports: ExtractedExport[] = [];
+  readonly shapes: ExtractedShape[] = [];
   statementsNotRead = 0;
   private readonly byKey = new Map<string, number>();
 
@@ -223,9 +261,10 @@ export class Collector {
     return this.symbols.length - 1;
   }
 
-  // An edge to a data source of this kind and name ('' when the code does not state it).
-  dataLink(src: number, kind: EdgeType, data: string, name: string, line: number): void {
-    this.edges.push({ src, kind, dst_name: name, line, hint: null, data });
+  // An edge to a data source of this kind and name ('' when the code does not state it). `hint` is
+  // the edge's detail: CREATING_WRITE on a write whose statement creates the data source.
+  dataLink(src: number, kind: EdgeType, data: string, name: string, line: number, hint: string | null = null): void {
+    this.edges.push({ src, kind, dst_name: name, line, hint, data });
   }
 
   // `at` is where a use that is no call writes its name; a call's place is in `call`.
@@ -252,8 +291,19 @@ export class Collector {
     });
   }
 
+  // A read of the key `key` of the settings file the specifier `file` names (ExtractedEdge.key);
+  // `name` is the key's name as a setting is named, `at` where the read is written.
+  settingRead(src: number, file: string, key: readonly string[], name: string, line: number, at: number): void {
+    this.edges.push({ src, kind: 'reads_config', dst_name: name, line, hint: file, pos: at, key: [...key] });
+  }
+
   export(e: ExtractedExport): void {
     this.exports.push(e);
+  }
+
+  // A table's shape a statement at `line` states (ExtractedShape).
+  shape(s: ExtractedShape): void {
+    this.shapes.push(s);
   }
 }
 
@@ -295,6 +345,9 @@ export interface LanguageModule {
   // from, which keeps every line and column of the file's own text.
   parse?(parser: Parser, src: string): { tree: Tree; src: string } | null;
   extract(file: SourceFile, out: Collector): void;
+  // 1 on a settings format, whose files hold keys and no code (CODE_GRAPH.md, "Settings keys"): no
+  // call of its files waits on a tool, so no note names it a language with no tool.
+  keysOnly?: 1;
   // The language's own tool, which makes the edges of its calls when a repo asks for it (type-based resolution,
   // trustmybot/tmb#311); absent for a language with no tool, whose edges are always made by
   // name-based resolution. Languages that share one tool name the same object, so one program reads them all.
@@ -337,7 +390,25 @@ export interface ToolInput {
 // its index in ToolInput.nodes, of the declarations the language proves the call can go to, one or
 // more (trustmybot/tmb#344); else external, or unresolved. For a name in a macro's input
 // (ToolCall.inMacro), `{ call: false }` says the tool does not answer it as a call: it is dropped.
-export type ToolAnswer = { nodes: readonly [number, ...number[]] } | { state: 'external' | 'unresolved' } | { call: false };
+// `may` lists the call's may edges (CODE_GRAPH.md, "Edges on proof"): each node, by its index in
+// ToolInput.nodes, that the code allows as a target and no proof picks, grouped by the rule that
+// made them, one group per rule. Beside must edges, or on a call that stays unresolved, never on an
+// external one; absent when the call has none.
+export type ToolAnswer = ({ nodes: readonly [number, ...number[]] } & MayEdges) | ({ state: 'external' | 'unresolved' } & MayEdges) | { call: false };
+
+// The name of a rule that makes may edges (CODE_GRAPH.md, "Edges on proof"), which each may edge it
+// makes carries. Each language's tool names its own rules, a framework's among them, so this
+// contract lists none: a tool checks its rules' names are not empty and are unique when it starts.
+export type MayEdgeRule = string;
+
+// The may edges one rule made at a call: each node, by its index in ToolInput.nodes, at least one.
+export type MayEdgeGroup = { rule: MayEdgeRule; nodes: readonly [number, ...number[]] };
+
+// A call's may edges, by the rule that made them; absent when it has none.
+export type MayEdges = { may?: readonly MayEdgeGroup[] };
+
+// How many may edges a call has: each node one of its groups names, counted once.
+export const mayCandidates = (may: readonly MayEdgeGroup[]): number => new Set(may.flatMap((g) => g.nodes)).size;
 
 // A language's own tool, opened for one repo with the copy the find order found (CODE_GRAPH.md,
 // "Where a language's tool comes from"); one that cannot run in the repo says why. Opening may wait
@@ -429,9 +500,18 @@ export type ToolRelease = { version: string; page: string; assets: Partial<Recor
  */
 export type ReleaseAsset = { url: string; archive: { format: 'gzip' } | { format: 'zip' | 'tgz'; from: string; to: string } } & ({ sha256: string } | { sha512: string });
 
+// A node a tool finds that the parser cannot (CODE_GRAPH.md, "Type-based resolution per language"):
+// a function only a macro's expansion defines. With `node`, the parser's node at that index of
+// ToolInput.nodes, the macro call read as a function, takes the tool's name and kind, on its own
+// lines; else a new node in the file `path`, over its lines from 1. Its name is qualified with `.`.
+export type MadeNode =
+  | { node: number; name: string; kind: 'function' | 'method' }
+  | { path: string; name: string; kind: 'function' | 'method'; start: number; end: number; signature: string };
+
 // A tool that runs may still tell the reader something its answers rest on, such as a setting of
 // the repo it could not follow: `note` adds it to the answer's freshness. `readFrom` names the
 // places it read the repo's installed packages from, which LanguageTool.builtWith reads again.
+// `made` gives the nodes it found that the parser cannot (MadeNode), which the type-based layer holds.
 // A tool that runs as its own program, talked to while it works, answers later: `answer` may return
 // a promise. A tool that learns only from the commit's settings that it cannot run, such as pyright
 // finding no Python environment the project's config allows, answers `unavailable` with why: it
@@ -442,6 +522,7 @@ export type OpenedTool =
         input: ToolInput,
         note: (text: string) => void,
         readFrom: (places: readonly string[]) => void,
+        made?: (nodes: readonly MadeNode[]) => void,
       ): ToolAnswer[] | { unavailable: string } | Promise<ToolAnswer[] | { unavailable: string }>;
     }
   | { unavailable: string };

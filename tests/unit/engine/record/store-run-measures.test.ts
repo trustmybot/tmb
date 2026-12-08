@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HOST_ID } from "../../../../src/adapters/claude-code/host.ts";
-import { toolsOfTranscript, toolsOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { subagentTranscriptFile, toolsOfTranscript } from "../../../../src/adapters/claude-code/usage.ts";
 import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -89,7 +89,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null })));
       // No row changed, so no event was written.
@@ -161,7 +161,7 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
     expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "stuck", stopDetail: "no progress" });
   });
 
-  test("task_drop ends the task's runs killed, with the drop's reason", () => {
+  test("task_abandon ends the task's runs canceled, with the drop's reason", () => {
     git(project, "init", "-q", "-b", "main");
     git(project, "config", "user.name", "t");
     git(project, "config", "user.email", "t@example.com");
@@ -172,14 +172,14 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
     withProject((s) => {
       writeSetting(s, HUMAN, "base_branch", "main");
       writeSetting(s, HUMAN, "checks", ["echo check"]);
-      writeSetting(s, HUMAN, "review_mode", "agile");
+      writeSetting(s, HUMAN, "branching_strategy", "feature-branch");
       const context = { projectDir: project };
       featureStart(s, HUMAN, { name: "feat/goal" }, context);
       const issueId = issueCreate(s, HUMAN, { title: "The goal" }).id;
       const started = taskStart(s, PLANNER, { issue_id: issueId, kind: "code", intent: "Add it", files: ["src/a"], criteria: ["SC1: it works"] }, context);
       const run = s.appendRun(WORKER, { taskId: started.id, role: "worker" });
       taskDrop(s, PLANNER, { id: started.id, reason: "  the approach is wrong  " }, context);
-      expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "killed", stopDetail: "the approach is wrong" });
+      expect(s.getRun(run)).toMatchObject({ outcome: "stopped", stopCause: "canceled", stopDetail: "the approach is wrong" });
     }, true);
   });
 
@@ -234,14 +234,14 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
   test("gives no count for a transcript with no message, or a file that cannot be read", () => {
     expect(toolsOfTranscript("")).toBeNull();
     expect(toolsOfTranscript("not json")).toBeNull();
-    expect(toolsOfTranscriptFile(undefined)).toBeNull();
-    expect(toolsOfTranscriptFile(path.join(project, "missing.jsonl"))).toBeNull();
+    expect(subagentTranscriptFile(undefined).tools).toBeNull();
+    expect(subagentTranscriptFile(path.join(project, "missing.jsonl")).tools).toBeNull();
     expect(toolsOfTranscript(JSON.stringify({ type: "user", message: { content: "hi" } }))).toEqual({ toolCalls: 0, tools: {} });
   });
 
   test("a worker's stop writes the transcript's usage source, tool calls and tools onto its run", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
-    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     expect(decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` }).decision).toBe("allow");
     const transcript = path.join(project, "agent.jsonl");
     writeFileSync(transcript, TRANSCRIPT);
@@ -261,10 +261,19 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
 
   test("a stop with no transcript writes not_measured and no tool counts", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
-    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "open", worktree }), true);
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
     adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker" }), { unattended: false });
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
+  });
+
+  test("a stop whose transcript file is missing writes not_measured and no tool counts", () => {
+    const worktree = mkdtempSync(path.join(project, "wt-"));
+    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
+    decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
+    const missing = path.join(project, "missing.jsonl");
+    adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker", agent_transcript_path: missing }), { unattended: false });
+    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ outcome: "stopped", usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
   });
 });
 

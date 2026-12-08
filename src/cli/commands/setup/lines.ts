@@ -1,7 +1,7 @@
 // The words setup says that depend only on what they are given: lists, host names and the lines on
-// the review mode.
+// the branching strategy.
 import type { HostAdapter } from "../../../adapters/index.ts";
-import { AVAILABLE_REVIEW_MODES, type HostRole, type RepoPolicies, type ReviewMode, runningName, workingRepos } from "../../../engine/index.ts";
+import { type BranchingStrategy, FIRST_COMMIT_EXAMPLE, type HostRole, type RepoPolicies, workingRepos } from "../../../engine/index.ts";
 
 /** "A", "A and B", "A, B and C". */
 export function listed(items: readonly string[]): string {
@@ -12,37 +12,39 @@ export function supportedHosts(adapters: readonly HostAdapter[]): string {
   return listed(adapters.map((adapter) => `${adapter.name} (${adapter.id})`));
 }
 
-export function hostName(adapters: readonly HostAdapter[], id: string): string {
-  return adapters.find((adapter) => adapter.id === id)?.name ?? id;
+/**
+ * Init's line for a repo with no commit yet (trustmybot/tmb#464): the project's own repo when `repo`
+ * is null, else the workspace repo it names. Its how-to is the task_start refusal's.
+ */
+export function noCommitYetLine(repo: string | null): string {
+  const which = repo === null ? "This project's repo" : `The repo ${repo}`;
+  return `${which} has no commit yet, so work starts after its first commit, which the Human makes, ${FIRST_COMMIT_EXAMPLE}.`;
 }
 
-export const notInitialised = () => `tmb is not set up in this project; run ${runningName()} init first`;
-
-/** The refusal every task start meets until the review mode is chosen, said where the Human can act on it. */
-export const noReviewModeLine = () =>
-  "No review mode is chosen, so no task starts yet: it is your choice, as it decides how many tokens the project uses. " +
-  `Run ${runningName()} onboard, or ${runningName()} onboard --review-mode <${AVAILABLE_REVIEW_MODES.join("|")}>, on a terminal.`;
+/** The project's config file, where the Human sets a value outside a session. */
+export const CONFIG_FILE = ".tmb/config.toml";
 
 /**
- * Whether some repo tmb works in has no review mode: none for the project, and in a workspace,
- * a repo that is not exempt with no mode of its own either (trustmybot/tmb#263).
+ * Whether some repo tmb works in has no branching strategy: none for the project, and in a workspace,
+ * a repo that is not exempt with no strategy of its own either (trustmybot/tmb#263).
  */
-export function reviewModeMissing(reviewMode: ReviewMode | null, repos: RepoPolicies | null | undefined): boolean {
-  if (reviewMode !== null) return false;
+export function branchingStrategyMissing(strategy: BranchingStrategy | null, repos: RepoPolicies | null | undefined): boolean {
+  if (strategy !== null) return false;
   if (repos === null || repos === undefined) return true;
-  return workingRepos(repos).some((name) => repos[name]!.review_mode === undefined);
+  return workingRepos(repos).some((name) => repos[name]!.branching_strategy === undefined);
 }
 
-/** Who fills the empty settings when the Human does not, except the review mode, which is the Human's (howReviewModeIsChosen). */
+/** Who fills the empty settings when the Human does not; the branching strategy has its own line (howBranchingStrategyIsChosen). */
 export function howEmptySettingsFill(role: HostRole): string {
   return role === "planner" ? "bro applies the ones it recommends" : "the planner's host applies the ones it recommends at its first session";
 }
 
 /**
- * Who chooses the review mode while none is: always the Human, as it decides how many tokens the
- * project uses (trustmybot/tmb#114). A planner host asks them before the first task.
+ * How the branching strategy gets set while none is: the planner applies the preset it recommends at the
+ * first session and says which and why; the Human changes it by asking or by editing `config`, the
+ * config file as the line shows it (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
  */
-export function howReviewModeIsChosen(role: HostRole, onboard: string): string {
-  const who = role === "planner" ? `bro asks you among its onboarding questions at the first session, or run ${onboard}` : `run ${onboard}`;
-  return `No review mode is chosen yet: it is your choice, as it decides how many tokens the project uses. To choose it, ${who}; no task starts until it is set.`;
+export function howBranchingStrategyIsChosen(role: HostRole, config: string): string {
+  const planner = role === "planner" ? "bro" : "the planner";
+  return `No branching strategy is set yet: ${planner} applies the preset it recommends at the first session and tells you which and why; to change it, ask ${planner} or edit ${config}. No task starts until it is set.`;
 }

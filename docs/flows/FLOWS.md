@@ -6,13 +6,13 @@ Every flow of tmb, in the order it runs. A flow is a sequence with its own start
 flowchart LR
     G1["1. Install"] --> G2["2. Cold start"]
     G2 --> G3["3. Agent task handling"]
-    G3 --> C["Checkpoints: task close, review, merge gate"]
+    G3 --> C["Gates: task close, review, merge"]
     C --> M["Human merges"]
     G4["4. Extending the team (Planned)"] -.-> G3
     G5["5. Reporting tmb bugs"]
 ```
 
-The three checkpoints are in [ENGINE.md](../architecture/ENGINE.md), and who owns each check is in [3_TASKS.md](3_TASKS.md).
+The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each check is in [3_TASKS.md](3_TASKS.md).
 
 ## 1. A flow exists when it has a line here
 
@@ -20,7 +20,7 @@ The three checkpoints are in [ENGINE.md](../architecture/ENGINE.md), and who own
 
 - **Example 1.** A pull request changes what a task close requires. It also edits the line of flow 3.1 in the table below, and the steps in [3_TASKS.md](3_TASKS.md).
 - **Example 2.** A pull request adds a flow. It adds the flow's line and its chart here, and its steps to a steps page.
-- **Example 3.** A checkpoint, a mode, a command or a workspace shape is not a flow, so it has no line here. The push gate and multi-repo workspaces are sections of [3_GIT.md](3_GIT.md), a task's failures of [3_TASKS.md](3_TASKS.md#retry-and-escalation), a project with no remote of [3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote), cleanup of [1_INSTALL.md](1_INSTALL.md#debugging), parallel lanes of [ROLES.md](../architecture/ROLES.md#parallel-lanes) and the unattended run of [ENGINE.md](../architecture/ENGINE.md#unattended-mode).
+- **Example 3.** A gate, a mode, a command or a workspace shape is not a flow, so it has no line here. The push gate and multi-repo workspaces are sections of [3_GIT.md](3_GIT.md), a task's failures of [3_TASKS.md](3_TASKS.md#retry-and-escalation), a project with no remote of [3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote), cleanup of [1_INSTALL.md](1_INSTALL.md#debugging), parallel sessions of [ROLES.md](../architecture/ROLES.md#parallel-sessions) and the unattended run of [ENGINE.md](../architecture/ENGINE.md#unattended-mode).
 - **Edge case.** A flow's line here and its steps page disagree. The question goes to the Human, and both are changed to agree ([docs/README.md](../README.md#when-two-things-disagree)).
 
 ## 2. The ideal case is here, every other case is in the steps page
@@ -36,7 +36,7 @@ The three checkpoints are in [ENGINE.md](../architecture/ENGINE.md), and who own
 **Flows are grouped by when they run and numbered inside their group. Other pages cite a flow by its number, so the number does not change.**
 
 - **Example 1.** "Flow 1.1" is Install and session start: group 1, first flow.
-- **Example 2.** [3_WORKFLOW.md](3_WORKFLOW.md) writes "flows 3.9 and 3.10" to point at the two review modes.
+- **Example 2.** [3_WORKFLOW.md](3_WORKFLOW.md) writes "flows 3.9 and 3.10" to point at the two built paths, a feature branch and one branch per task.
 - **Edge case.** A flow is removed. The flows after it keep their numbers, so every citation still points at the same flow. Its number stays unused: there is no flow 3.2.
 
 ## 4. An unbuilt flow is marked Planned
@@ -44,7 +44,7 @@ The three checkpoints are in [ENGINE.md](../architecture/ENGINE.md), and who own
 **A flow that is designed but not built has "Planned" and its GitHub issue in the State column. A built flow says "Built" and names no issue.**
 
 - **Example 1.** Flow 3.1, the task, is Built.
-- **Example 2.** Flow 3.5, Pull request comment triage, is Planned (trustmybot/tmb#70).
+- **Example 2.** Flow 4.1, Published extension lifecycle, is Planned (trustmybot/tmb#112).
 - **Edge case.** A whole group can be Planned: every flow of group 4 is.
 
 ## 5. One test per flow
@@ -60,14 +60,14 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | # | Flow | What happens | State | Steps |
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
-| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while a task is open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
-| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and asks the Human for the review mode. No task starts before the answer. Planned (a local issue, not on GitHub yet): one card recommends a workflow from a scan of the repo ([The workflow card](2_ONBOARD.md#the-workflow-card)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
+| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while one of its own tasks is open, or while other sessions' tasks are open and the new build would reshape the record. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
+| 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the branching strategy it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the branching strategy](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [2_CODE_GRAPH.md](2_CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
-| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Planned (trustmybot/tmb#70) | [3_TASKS.md](3_TASKS.md) |
-| 3.9 | [Agile mode](#39-agile-mode) | Tasks close on their checks and fold into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| 3.10 | [Truest mode](#310-truest-mode) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| 4.1 | [Cheatcode lifecycle](#41-cheatcode-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
+| 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Built | [3_TASKS.md](3_TASKS.md) |
+| 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 3.10 | [One branch per task](#310-one-branch-per-task) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
+| 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 
@@ -94,7 +94,7 @@ flowchart LR
     A["Session start, at most once an hour, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
     C --> D["Install at the session's end, or on tmb update"]
-    D --> E["A running session moves at its next tool call, once no task is open"]
+    D --> E["A running session moves at its next tool call, once none of its own tasks is open; with other sessions' tasks open, only to a build that keeps the record's schema"]
     E --> F["Next session start with no task open: the project's wiring is refreshed and the refresh recorded"]
 ```
 
@@ -104,8 +104,8 @@ flowchart LR
 flowchart LR
     A["Session start: settings are not set"] --> B["Engine tells the planner what is not set and what it found in the project"]
     B --> C["Planner follows the onboarding skill: applies the base branch and the checks tmb suggests, and shows them"]
-    C --> D["Planner asks the Human for the review mode, agile recommended"]
-    D --> E["Human's answer stored, with who chose it"]
+    C --> D["Planner applies the branching strategy tmb's scan recommends and tells the Human which and why"]
+    D --> E["Branching strategy stored, with the way it was set"]
     E --> F["Tasks can start"]
 ```
 
@@ -127,7 +127,7 @@ flowchart LR
     B --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
     C --> D["A worker implements and closes; a docs task the planner writes itself"]
     D --> E["Checks pass on the task's commit"]
-    E --> F["Review, per the review mode: 3.9 or 3.10"]
+    E --> F["Review, per the branching strategy: 3.9 or 3.10"]
     F --> G["Merge gate: the pull request opens on the covered commit"]
     G --> H["Human merges"]
 ```
@@ -142,14 +142,14 @@ flowchart LR
     D --> E["New tip reviewed, then pushed to the same pull request"]
 ```
 
-### 3.9 Agile mode
+### 3.9 Feature branch
 
 ```mermaid
 flowchart LR
     A["Planner names a topic's feature branch"] --> B["Engine cuts it from the base branch"]
     B --> C["Planner starts a task off it"]
     C --> D["Worker implements, or the planner writes docs"]
-    D --> E["Checks pass: task closes with no review and folds in"]
+    D --> E["Checks pass: task closes with no review and is fast-forward merged"]
     E --> F["Feature branch pushed as a backup, no pull request"]
     F --> C
     F --> S["Topic done: base branch merged in"]
@@ -160,7 +160,7 @@ flowchart LR
     K -.-> G
 ```
 
-### 3.10 Truest mode
+### 3.10 One branch per task
 
 ```mermaid
 flowchart LR
@@ -173,7 +173,7 @@ flowchart LR
     G -.-> C
 ```
 
-### 4.1 Cheatcode lifecycle
+### 4.1 Published extension lifecycle
 
 ```mermaid
 flowchart LR

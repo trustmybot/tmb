@@ -8,7 +8,7 @@ import { openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/index.ts";
 import { FILE_ISSUES_MAX } from "../../../../src/engine/tools/handlers/file-issues.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -45,9 +45,10 @@ function newIssue(title: string): string {
 }
 
 /** A task of the issue that names the commit and ends in `state`, closed by default. */
-function taskOn(issueId: string, commitSha: string, state = "closed"): string {
-  const id = store.appendTask(PLANNER, { issueId, title: "work", state: "open", commitSha: null });
-  store.updateTask(PLANNER, id, { state, commitSha });
+function taskOn(issueId: string, commitSha: string, state = "done"): string {
+  const id = store.appendTask(PLANNER, { issueId, title: "work", state: "in_progress", commitSha: null });
+  const move: TaskMove = state === "done" ? { cause: "folded", causeRef: null } : { cause: "reopened", causeRef: id, note: "the test keeps the task in progress" };
+  store.updateTask(PLANNER, id, { state, move, commitSha });
   return id;
 }
 
@@ -73,7 +74,7 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "review_mode", "agile");
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["true"]);
 });
 
@@ -137,7 +138,7 @@ describe("code_graph_symbol names the issues that changed the symbol's file", ()
 
   test("only closed tasks count", async () => {
     const open = newIssue("Still open");
-    taskOn(open, changeFile(CHARGE), "open");
+    taskOn(open, changeFile(CHARGE), "in_progress");
     expect(await issuesOfCharge()).toEqual([]);
   });
 
@@ -202,7 +203,7 @@ describe("a project folder below its repo's top", () => {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(store, HUMAN, "checks", ["true"]);
   });
 

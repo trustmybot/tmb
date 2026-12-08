@@ -1,13 +1,15 @@
-// The door to the engine's hook entry points: what answers the host's hooks and git's pre-push hook.
+// The entry point to the engine's hook entry points: what answers the host's hooks and git's pre-push hook.
 // hooks/ is the top engine layer; only the engine's entry, src/engine/index.ts, imports it, and only through this file.
 export { type Decision, decide, MAIN_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "./decide.ts";
 export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.ts";
 export {
   AWAITING_REVIEW_HEADING,
+  CLOSED_ISSUE_TASKS_HEADING,
   DOCTOR_HEADING,
   EMPTY_SETTINGS_HEADING,
   HOST_FILES_HEADING,
   HOST_NOTE_HEADING,
+  MERGED_FEATURE_TASKS_HEADING,
   PULL_REQUESTS_ENDED_HEADING,
   plannerRole,
   reviewerRole,

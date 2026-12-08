@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
 import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFiles, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, type SpanSymbol, symbolsInFile } from "../../graph/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
@@ -36,11 +36,36 @@ function changedPaths(worktree: string, base: string, head: string): string[] {
   return nulSeparated(gitOut(worktree, ["diff", "--name-only", "--no-renames", "-z", base, head]));
 }
 
+/** The repo whose code graph says which of a close's files are tests: `repo` null for the project folder's own graph. */
+export type TestGraph = { projectDir: string; repo: string | null };
+
+/**
+ * The paths, relative to the project, that are test files by the repo's code graph: its "tests" area,
+ * the built-in test rule with the area's patterns. With no graph for the repo, or one that cannot be
+ * read, the built-in rule alone: a close never fails on what only informs its reports. The graph is
+ * opened read-only, so a close neither upgrades an older graph nor waits long on another's lock;
+ * a graph of another schema version answers by the built-in rule until an ordinary read upgrades it.
+ */
+export function testFilesAtClose(graph: TestGraph, paths: readonly string[]): Set<string> {
+  const byRule = () => new Set(paths.filter((file) => laneOf(file) === "test"));
+  try {
+    if (!existsSync(graphDbPath(graph.projectDir, graph.repo))) return byRule();
+    const db = openGraphDbReadOnly(graph.projectDir, graph.repo);
+    try {
+      return testFilesOf(db, paths);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return byRule();
+  }
+}
+
 /**
  * True when a code task's commit changes a file that is neither docs nor a test, in a repo with a
  * CHANGELOG.md at its root at that commit, and leaves that changelog untouched.
  */
-export function changelogUntouched(task: Task, base: string, head: string, repoDir: string): boolean {
+export function changelogUntouched(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): boolean {
   if (task.kind !== "code") return false;
   const worktree = task.worktree!;
   if (!runGit(worktree, ["cat-file", "-e", `${head}:${CHANGELOG}`]).ok) return false;
@@ -48,8 +73,9 @@ export function changelogUntouched(task: Task, base: string, head: string, repoD
   if (touched.includes(CHANGELOG)) return false;
   const prefix = projectPrefix(repoDir);
   // The test convention is the code graph's, on paths relative to the project as existingTestsChanged reads them.
-  const isTest = (file: string) => laneOf(prefix === "" ? file : path.posix.relative(prefix, file)) === "test";
-  return touched.some((file) => !isDocsFile(file) && !isTest(file));
+  const ofProject = (file: string) => (prefix === "" ? file : path.posix.relative(prefix, file));
+  const tests = testFilesAtClose(graph, touched.map(ofProject));
+  return touched.some((file) => !isDocsFile(file) && !tests.has(ofProject(file)));
 }
 
 /** The old side of each path the commit deleted or renamed. */
@@ -184,17 +210,48 @@ function baseSide(store: Store, task: Task): { feature: string } | null {
   return feature === null || feature.state === MERGED || feature.state === CLOSED ? null : { feature: feature.name };
 }
 
-function withCallers(db: Database, layer: string, symbol: SpanSymbol, removed: boolean, outside: ReadonlySet<string>): SymbolCallers | null {
-  const callers = callerFiles(db, layer, symbol.id, outside);
-  if (callers.length === 0) return null;
-  return {
-    symbol: symbol.qualifiedName,
-    kind: symbol.kind,
-    path: symbol.path,
-    removed,
-    callers: callers.slice(0, CALLER_FILES_SHOWN),
-    moreCallers: Math.max(0, callers.length - CALLER_FILES_SHOWN),
-  };
+/** The symbols of one file with a caller outside `outside`, in their order, each with its first caller files; one graph read for all of them. */
+function withCallers(db: Database, layer: string, symbols: readonly SpanSymbol[], removed: boolean, outside: ReadonlySet<string>): SymbolCallers[] {
+  const callersOf = callerFilesOf(db, layer, symbols.map((symbol) => symbol.id), outside);
+  return symbols.flatMap((symbol) => {
+    const callers = callersOf.get(symbol.id) ?? [];
+    if (callers.length === 0) return [];
+    return [
+      {
+        symbol: symbol.qualifiedName,
+        kind: symbol.kind,
+        path: symbol.path,
+        removed,
+        callers: callers.slice(0, CALLER_FILES_SHOWN),
+        moreCallers: Math.max(0, callers.length - CALLER_FILES_SHOWN),
+      },
+    ];
+  });
+}
+
+/**
+ * How long a close waits for the callers report's graph read. A cold read can build layers for
+ * minutes (trustmybot/tmb#439), and the report only informs the reviewer, so the close goes on.
+ */
+export const CALLERS_READ_BOUND_MS = 30_000;
+/** The callers report's why when the read outlasts its bound. */
+export const CALLERS_READ_TOO_LONG = "the graph took too long";
+
+/** The bound on the callers read, and the opener of each graph view, which a test may replace. */
+export type CallersReadOptions = { boundMs?: number; open?: typeof openView };
+
+/**
+ * `work`'s result, or `onTimeout()`'s once `ms` pass first. The timer is cleared when `work`
+ * settles first. A promise cannot be cancelled: `work` keeps running after a timeout, and its late
+ * result or error is dropped, never an unhandled rejection.
+ */
+export function withBound<T>(work: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(onTimeout()), ms);
+  });
+  work.catch(() => {});
+  return Promise.race([work, timedOut]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -202,10 +259,23 @@ function withCallers(db: Database, layer: string, symbol: SpanSymbol, removed: b
  * or imports, from the code graph at the task's commit. Changed: a named symbol at the commit whose
  * span the diff touches. Removed: one the file had at the base, on the task's feature branch or else
  * the base branch, that the file at the commit has no longer, by kind and qualified name. Never
- * throws: a graph that cannot answer gives null callers and why.
+ * throws: a graph that cannot answer, or does not within the bound, gives null callers and why.
  */
-export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string): Promise<CallersReport> {
+export async function downstreamCallers(store: Store, task: Task, base: string, head: string, projectDir: string, options: CallersReadOptions = {}): Promise<CallersReport> {
   if (task.kind !== "code") return { callers: [], why: null, unread: [] };
+  const read = { abandoned: false };
+  return withBound(readCallers(store, task, base, head, projectDir, options.open ?? openView, read), options.boundMs ?? CALLERS_READ_BOUND_MS, () => {
+    read.abandoned = true;
+    return { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
+  });
+}
+
+/**
+ * downstreamCallers' read. Once `read.abandoned`, a view that opens late is closed by the finally
+ * blocks without being read, and what it returns is dropped by withBound.
+ */
+async function readCallers(store: Store, task: Task, base: string, head: string, projectDir: string, open: typeof openView, read: { abandoned: boolean }): Promise<CallersReport> {
+  const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
     const unindexed = notIndexed(projectDir, repo.name);
@@ -214,16 +284,18 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);
     const outside = new Set(changed);
-    const atHead = await openView(projectDir, store, { taskId: task.id });
+    const atHead = await open(projectDir, store, { taskId: task.id });
     try {
+      if (read.abandoned) return abandoned;
       const feature = baseSide(store, task);
-      const atBase = feature === null ? null : await openView(projectDir, store, feature);
+      const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {
+        if (read.abandoned) return abandoned;
         const baseDb = atBase?.db ?? atHead.db;
         const baseLayer = atBase?.layer ?? BASE_LAYER;
         const found: SymbolCallers[] = [];
         const unread: string[] = [];
-        const read = () => {
+        const readAll = () => {
           for (const file of changed) {
             const unreadFile = notReadNote(atHead.db, atHead.layer, file).unreadFile;
             if (unreadFile !== undefined) {
@@ -232,21 +304,15 @@ export async function downstreamCallers(store: Store, task: Task, base: string, 
             }
             const now = symbolsInFile(atHead.db, atHead.layer, file);
             const touches = touched.get(file) ?? [];
-            for (const symbol of now.filter((candidate) => spanTouched(candidate, touches))) {
-              const entry = withCallers(atHead.db, atHead.layer, symbol, false, outside);
-              if (entry !== null) found.push(entry);
-            }
+            found.push(...withCallers(atHead.db, atHead.layer, now.filter((candidate) => spanTouched(candidate, touches)), false, outside));
             const kept = new Set(now.map((symbol) => `${symbol.kind}\0${symbol.qualifiedName}`));
-            for (const symbol of symbolsInFile(baseDb, baseLayer, file)) {
-              if (kept.has(`${symbol.kind}\0${symbol.qualifiedName}`)) continue;
-              const entry = withCallers(baseDb, baseLayer, symbol, true, outside);
-              if (entry !== null) found.push(entry);
-            }
+            const gone = symbolsInFile(baseDb, baseLayer, file).filter((symbol) => !kept.has(`${symbol.kind}\0${symbol.qualifiedName}`));
+            found.push(...withCallers(baseDb, baseLayer, gone, true, outside));
           }
         };
         // One transaction per graph file connection, so each read sees one build of each layer.
-        if (atBase === null) atHead.db.transaction(read).deferred();
-        else atBase.db.transaction(() => atHead.db.transaction(read).deferred()).deferred();
+        if (atBase === null) atHead.db.transaction(readAll).deferred();
+        else atBase.db.transaction(() => atHead.db.transaction(readAll).deferred()).deferred();
         if (found.length === 0 && unread.length > 0) return { callers: null, why: `the code graph does not read the language of ${unread.join(", ")}`, unread };
         return { callers: found, why: null, unread };
       } finally {

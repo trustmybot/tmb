@@ -1,7 +1,7 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, DETAILS_QUERY, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemPath, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
+import { DETAILS_BATCH, DETAILS_QUERY, DETAILS_QUERY_WITHOUT_LINKS, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemPath, lacksIssueLinkFields, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
@@ -295,7 +295,9 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
  * rejected id; a split that ends with ids neither answered nor rejected, as when the halves
  * answer, ends the asking as a failure. Any other failure, or a wait the remote asks for, ends the
  * asking too: what came before it is kept, and every id not answered nor rejected is handed back
- * as missed. Never throws.
+ * as missed. A remote that rejects the query because Issue has no parent or blocked-by field, as a
+ * GitHub Enterprise Server without them does, is asked the batch again once without those two
+ * fields, and so is every later batch of this call; its issues' links are then left out. Never throws.
  */
 export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date }): Promise<DetailsAnswer> {
   const { repo, ask } = options;
@@ -305,14 +307,19 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
+  let query = DETAILS_QUERY;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: DETAILS_QUERY, variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query, variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null) return { refusal, whole: false };
       const read = graphqlNodes(answer as Extract<Answer, { sent: true }>, now);
+      if ("lacksLinkFields" in read && read.lacksLinkFields && query !== DETAILS_QUERY_WITHOUT_LINKS) {
+        query = DETAILS_QUERY_WITHOUT_LINKS;
+        return await askOnce(batch);
+      }
       if ("nodes" in read) {
         for (const id of batch) answered.add(id);
         for (const node of read.nodes) {
@@ -376,9 +383,10 @@ function splitAsksMax(size: number): number {
  * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
  * nodes at all is a failure; `whole` says the remote rejected the query whole, which an answer
- * that is not JSON is not.
+ * that is not JSON is not. `lacksLinkFields` says the errors name an issue link field the remote does
+ * not have.
  */
-function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean } {
+function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; lacksLinkFields: boolean } {
   let body: Raw | null;
   try {
     body = JSON.parse(answer.body) as Raw;
@@ -388,13 +396,13 @@ function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nod
   const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
   if (errors.some((error) => error?.type === "RATE_LIMITED")) {
     const waitUntil = waitAsked({ ...answer, status: 403, headers: { "x-ratelimit-remaining": "0", ...answer.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
-    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, whole: false };
+    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, whole: false, lacksLinkFields: false };
   }
   const nodes = body?.data?.nodes;
   if (!Array.isArray(nodes)) {
     const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
-    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole };
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, lacksLinkFields: lacksIssueLinkFields(errors) };
   }
   return { nodes };
 }

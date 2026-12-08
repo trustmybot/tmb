@@ -43,22 +43,22 @@ describe("closing a task", () => {
       const stillWrong = commitValue(started.worktree, "still wrong");
       const refused = await callRefused(client, "task_close", worker);
       expect(refused).toContain(`\`${CHECK}\` exited 1`);
-      expect(refused).toContain(`task ${started.id} stays open`);
-      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "open", commitSha: null });
+      expect(refused).toContain(`task ${started.id} stays in progress`);
+      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "in_progress", commitSha: null });
       expect((await callJson<any[]>(client, "task_list", {})).map((task) => task.id)).toEqual([started.id]);
 
       // 2. The fix is committed: the close succeeds and records the commit it checked.
       const fix = commitValue(started.worktree, "right");
       expect(fix).not.toBe(stillWrong);
       const closed = await callJson(client, "task_close", worker);
-      expect(closed.brief).toMatchObject({ state: "closed", commitSha: fix });
+      expect(closed.brief).toMatchObject({ state: "done", commitSha: fix });
       expect(closed.checks).toMatchObject([{ command: CHECK, status: "passed", exitCode: 0 }]);
-      expect(await callJson(client, "task_list", { state: "closed" })).toMatchObject([{ id: started.id, state: "closed", commitSha: fix }]);
+      expect(await callJson(client, "task_list", { state: "done" })).toMatchObject([{ id: started.id, state: "done", commitSha: fix }]);
 
       // 3. A second close of the same task is refused, and the record keeps the first.
       const again = await callRefused(client, "task_close", worker);
-      expect(again).toContain(`task ${started.id} is closed; only an open task closes`);
-      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "closed", commitSha: fix });
+      expect(again).toContain(`task ${started.id} is done; only a task in progress closes`);
+      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "done", commitSha: fix });
     } finally {
       await client.close();
     }

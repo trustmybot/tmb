@@ -42,13 +42,13 @@ describe("the API reads the record", () => {
     expect(s.tasks_by_state).toEqual([{ state: "open", count: 1 }]);
     expect(s.open_features).toBe(1);
     expect(s.open_runs).toBe(1);
-    expect(s.recent_runs).toHaveLength(2);
+    expect(s.recent_runs).toHaveLength(3);
   });
 
   test("issues and one issue in full", async () => {
     const list = await api("issues");
     const issue = list.find((i: any) => i.id === ids.issueId);
-    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, discussion_count: 3, author: "planner" });
+    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner" });
     expect(list.find((i: any) => i.id === ids.closedIssueId)).toMatchObject({ state: "closed", author: "human" });
     // A mirrored issue names the remote account that opened it, and its age is the remote's.
     expect(list.find((i: any) => i.id === ids.mirroredIssueId)).toMatchObject({ author: SEED.mirroredAuthor, remote_url: SEED.mirroredUrl, opened_at: SEED.mirroredOpened });
@@ -56,11 +56,11 @@ describe("the API reads the record", () => {
     expect(list.find((i: any) => i.id === ids.mirroredIssueId).remote).toBe("github.com/o/r");
     const mirrored = await api(`issues/${ids.mirroredIssueId}`);
     expect(mirrored.issue.remote).toBe("github.com/o/r");
-    expect(mirrored.discussions.map((d: any) => d.remote)).toEqual(["github.com/o/r"]);
+    expect(mirrored.comments.map((d: any) => d.remote)).toEqual(["github.com/o/r"]);
     const detail = await api(`issues/${ids.issueId}`);
     expect(detail.issue.body).toBe(SEED.issueBody);
     expect(detail.issue.remote).toBeNull();
-    expect(detail.discussions.map((d: any) => d.body)).toEqual([SEED.note, SEED.oldDecision, SEED.decision]);
+    expect(detail.comments.map((d: any) => d.body)).toEqual([SEED.note, SEED.oldDecision, SEED.decision]);
     expect(detail.decision_in_force).toBe(ids.decisionId);
     expect(detail.tasks.map((t: any) => t.title)).toEqual([SEED.taskTitle]);
     expect(detail.milestones).toEqual([SEED.milestone]);
@@ -85,14 +85,83 @@ describe("the API reads the record", () => {
   test("features, runs, checks, gate decisions and the audit log", async () => {
     expect((await api("features"))[0]).toMatchObject({ id: ids.featureId, name: SEED.featureName, task_count: 1, open_task_count: 1 });
     const runs = await api("runs");
-    expect(runs.map((r: any) => r.role).sort()).toEqual(["planner", "worker"]);
+    expect(runs.map((r: any) => r.role).sort()).toEqual(["planner", "reviewer", "worker"]);
     // A worker's run names its feature branch through its task (trustmybot/tmb#135).
     expect(runs.find((r: any) => r.role === "worker")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api("runs?limit=1")).toHaveLength(1);
     expect((await api("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed" });
-    expect((await api("guard-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
+    expect((await api("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
     expect((await api("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: SEED.auditDetail, author: "human" });
     expect(typeof (await api("version")).data_version).toBe("number");
+  });
+});
+
+describe("the API reads the run measures (trustmybot/tmb#256)", () => {
+  const sonnet = { model: "sonnet", input: 400, output: 40, cacheRead: 4, cacheWrite: 0 };
+  const haiku = { model: "haiku", input: 50, output: 5, cacheRead: 0, cacheWrite: 0 };
+  const workerOpus = { model: "opus", input: 1000, output: 200, cacheRead: 5000, cacheWrite: 300 };
+
+  test("each run with its model, runner, tool calls, stop cause and tokens summed over its models", async () => {
+    const runs = await api("runs");
+    const by = (role: string) => runs.find((r: any) => r.role === role);
+    // A v25 cost: one entry per model, summed.
+    expect(by("worker")).toMatchObject({
+      model: SEED.workerModel,
+      runner: SEED.workerRunner,
+      tool_calls: SEED.workerToolCalls,
+      stop_cause: "max_turns",
+      usage_source: "transcript",
+      host: "claude-code",
+      tokens: { input: 1050, output: 205, cacheRead: 5000, cacheWrite: 300 },
+    });
+    expect(by("worker").cost).toEqual(SEED.workerCost);
+    // The plugin migration's flat cost reads as one model's usage, a missing count as 0.
+    expect(by("reviewer").cost).toEqual([{ model: "sonnet", inputTokens: 400, outputTokens: 40, cacheReadTokens: 4, cacheWriteTokens: 0 }]);
+    expect(by("reviewer").tokens).toEqual({ input: 400, output: 40, cacheRead: 4, cacheWrite: 0 });
+    // A run with no cost is unmeasured, never zero tokens.
+    expect(by("planner")).toMatchObject({ cost: null, tokens: null, model: null, runner: null, tool_calls: null, stop_cause: null });
+  });
+
+  test("per session: its runs, the unmeasured ones, and the session's own tokens with its runs' per model", async () => {
+    const sessions = await api("run-measures/sessions");
+    expect(sessions).toHaveLength(1);
+    const [session] = sessions;
+    expect(session).toMatchObject({ id: ids.sessionId, role: "worker", host: "claude-code", runs: 2, unmeasured: 0 });
+    expect(typeof session.started_at).toBe("string");
+    expect(typeof session.ended_at).toBe("string");
+    expect(session.tokens).toEqual([haiku, { model: "opus", input: 1010, output: 201, cacheRead: 5100, cacheWrite: 305 }, sonnet]);
+    expect(await api("run-measures/sessions?limit=1")).toHaveLength(1);
+  });
+
+  test("per day in UTC: every run, the unmeasured one, tokens per model and the ended runs' duration", async () => {
+    expect(await api("run-measures/days")).toEqual(await api("run-measures/days?tz_offset=0"));
+    expect(await api("run-measures/days?tz_offset=0")).toEqual([
+      { day: "2026-01-01", runs: 3, unmeasured: 1, tokens: [haiku, workerOpus, sonnet], duration_ms: 900_000 },
+    ]);
+  });
+
+  test("per day an hour east of UTC: the 23:30 run moves to the next day, newest day first", async () => {
+    expect(await api("run-measures/days?tz_offset=60")).toEqual([
+      { day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [sonnet], duration_ms: 600_000 },
+      { day: "2026-01-01", runs: 2, unmeasured: 1, tokens: [haiku, workerOpus], duration_ms: 300_000 },
+    ]);
+    expect(await api("run-measures/days?tz_offset=60&limit=1")).toHaveLength(1);
+  });
+
+  test("per day ten hours west of UTC: the 09:00 run moves to the day before", async () => {
+    const days = await api("run-measures/days?tz_offset=-600");
+    expect(days.map((d: any) => [d.day, d.runs, d.unmeasured])).toEqual([
+      ["2026-01-01", 2, 0],
+      ["2025-12-31", 1, 1],
+    ]);
+  });
+
+  test("refuses a tz_offset that is not whole minutes within a day of UTC", async () => {
+    for (const offset of ["abc", "1.5", "901", "-841"]) {
+      const res = await realFetch(new URL(`api/run-measures/days?tz_offset=${offset}`, base));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as any).error).toBe("invalid_input");
+    }
   });
 });
 
@@ -121,8 +190,13 @@ describe("the API reads the code graph", () => {
     expect(found.hits.map((h: any) => h.qualifiedName)).toEqual(["toggleTheme"]);
   });
 
+  test("a project with no SQL table: no database named, no table in none, and an empty diagram", async () => {
+    expect(await api("graph/databases")).toMatchObject({ databases: [], tablesInNoDatabase: 0, baseBranch: "main" });
+    expect(await api("graph/database")).toMatchObject({ database: null, diagram: { tables: [], links: [] }, mermaid: "erDiagram\n" });
+  });
+
   test("answers 404 to a path or function the graph does not hold", async () => {
-    for (const route of ["graph/tree?path=nope", "graph/file?path=nope.ts", "graph/function/999999", "graph/function/abc"]) {
+    for (const route of ["graph/tree?path=nope", "graph/file?path=nope.ts", "graph/function/999999", "graph/function/abc", "graph/database?name=nope"]) {
       const res = await realFetch(new URL(`api/${route}`, base));
       expect(res.status).toBe(404);
     }

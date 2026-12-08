@@ -14,7 +14,7 @@ Ordered by when they run, cheapest first.
 |---|---|---|---|
 | Lint | [tests/lint](lint/README.md) | Static checks on code, docs and prompts. | Type errors, broken links, a test file with no timeout. |
 | Unit | [tests/unit](unit/README.md) | One engine rule at a time, called directly. | A wrong rule, a wrong record shape. |
-| Integration | [tests/integration](integration/README.md) | The real engine process through a real door: the tool server, the command line, a host event passed through the adapter. | A rule that is right but unreachable: a tool the host cannot call, an event the adapter mistranslates. |
+| Integration | [tests/integration](integration/README.md) | The real engine process through a real entry point: the tool server, the command line, a host event passed through the adapter. | A rule that is right but unreachable: a tool the host cannot call, an event the adapter mistranslates. |
 | Workflow simulation | [tests/workflow](workflow/README.md) | A whole flow as a scripted sequence of tool calls, with no model. | A workflow step that can be skipped or done out of order. |
 | Install | [tests/install](install/README.md) | The published compiled file, downloaded and started on a clean machine of each platform. | A file that does not download, start or update. |
 | Agent run | [tests/agent-run](agent-run/README.md) | A real host agent given one prompt in a prepared project. | An agent that does not do what its prompt and tools should lead it to. |
@@ -50,6 +50,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, and a new repo with its first commit |
+| [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the Human sets them |
 | [env.ts](lib/env.ts) | An environment variable set for one test and put back after it |
 | [tmb-processes.ts](lib/tmb-processes.ts) | tmb, its tool server and its hooks run as separate processes on a prepared project |
 | [fake-host.ts](lib/fake-host.ts), [fake-gh.ts](lib/fake-gh.ts), [github-stand-in.ts](lib/github-stand-in.ts) | A fake Claude Code on PATH, a fake `gh` that logs its calls, and a stand-in for GitHub's API |

@@ -5,7 +5,9 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { OPEN, TRUEST } from "./common.ts";
+import { docOf, IN_PROGRESS, type TaskDoc, TRUEST } from "./common.ts";
+
+export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
@@ -49,18 +51,27 @@ export type TaskBrief = {
   startLine: string;
   /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
   review?: TruestReview;
-  /** Why the task was dropped; null unless it is. */
-  dropReason: string | null;
-  /** The dropped task this one replaces; null when it replaces none. */
+  /** Why the task was abandoned; null unless it is. */
+  abandonReason: string | null;
+  /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
   /** The tasks started to replace this one, oldest first. */
   replacedBy: string[];
   /** The design doc the task implements; absent when it names none. */
   doc?: TaskDoc;
+  /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
+  commitsSinceBase?: CommitsSinceBase;
 };
 
-/** The design doc a task names, as its brief shows it. */
-export type TaskDoc = { id: string; title: string; location: string };
+/** The commits earlier runs left on the task, so a worker builds on them rather than redoing them. */
+export type CommitsSinceBase = {
+  resume: string;
+  /** Oldest first, each "<short sha> <subject>", capped with a closing "…and N more" line. */
+  commits: string[];
+};
+
+export const MAX_BRIEF_COMMITS = 20;
+const RESUME_LINE = "Earlier runs on this task left these commits: read them and build on them, without redoing their work.";
 
 /** The line that names a task to the gate when a worker starts on it. */
 export function taskStartLine(id: string): string {
@@ -88,7 +99,7 @@ function isDirectory(dir: string): boolean {
 
 /** Whether the task is open and its worktree is on disk, so a worker can start on it. */
 export function worktreeReady(task: Task): boolean {
-  return task.state === OPEN && task.worktree !== null && isDirectory(task.worktree);
+  return task.state === IN_PROGRESS && task.worktree !== null && isDirectory(task.worktree);
 }
 
 export function requireTask(store: Store, id: string): Task {
@@ -175,17 +186,26 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     checks: [...repoChecks(store, task.repo), ...spec.checks],
     startLine: taskStartLine(task.id),
     ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task) } : {}),
-    dropReason: task.dropReason,
+    abandonReason: task.abandonReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),
+    ...commitsSinceBaseOf(task),
   };
 }
 
-/** The brief's `doc` field: the design doc the task names, or nothing when it names none. */
-function docOf(store: Store, task: Task): { doc?: TaskDoc } {
-  const doc = task.docId === null ? null : store.getDoc(task.docId);
-  return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
+/**
+ * The commits in the task's worktree past its base commit, oldest first. A missing worktree or a
+ * git error leaves them out: the brief never fails over git.
+ */
+function commitsSinceBaseOf(task: Task): { commitsSinceBase?: CommitsSinceBase } {
+  if (task.baseCommit === null || task.worktree === null || !isDirectory(task.worktree)) return {};
+  const log = runGit(task.worktree, ["log", "--reverse", "--format=%h %s", `${task.baseCommit}..HEAD`]);
+  if (!log.ok || log.stdout === "") return {};
+  const lines = log.stdout.split("\n");
+  const shown = lines.slice(0, MAX_BRIEF_COMMITS);
+  const more = lines.length - shown.length;
+  return { commitsSinceBase: { resume: RESUME_LINE, commits: more > 0 ? [...shown, `…and ${more} more`] : shown } };
 }
 
 /**

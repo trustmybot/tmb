@@ -1,32 +1,38 @@
-// The checks of the work the record holds: the settings, unfinished work, closed tasks'
-// checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
+// The checks of the work the record holds: the settings, unfinished work, done and
+// abandoned tasks' checkouts, the code graph and the remote's sync (trustmybot/tmb#160). Each reads only; a fix
 // runs only after the Human's yes.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewModeOf, type Settings, type Store, type SyncRow, type Task, tasksToCleanUp, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
-const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", review_mode: "review mode" };
+const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", branching_strategy: "branching strategy" };
 
-/** In a workspace whose repos follow different review modes, each repo's (trustmybot/tmb#216); else nothing. */
-function repoModes(settings: Settings): string {
+/** In a workspace whose repos follow different branching strategies, each repo's preset (trustmybot/tmb#216); else nothing. */
+function repoStrategies(settings: Settings): string {
   if (settings.repos === null) return "";
   const working = workingRepos(settings.repos);
-  const modes = working.map((repo) => `${repo} ${reviewModeOf(settings, repo)}`);
-  return new Set(working.map((repo) => reviewModeOf(settings, repo))).size > 1 ? `; review mode per repo: ${modes.join(", ")}` : "";
+  const ids = working.map((repo) => presetOf(settings, repo)?.id ?? null);
+  if (new Set(ids).size <= 1) return "";
+  const strategies = working.map((repo) => {
+    const preset = presetOf(settings, repo);
+    return `${repo} ${preset === null ? "none" : presetLabel(preset.id)}`;
+  });
+  return `; branching strategy per repo: ${strategies.join(", ")}`;
 }
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   const empty = emptySettings(settings);
-  const onboard = { say: `\`${env.program.name} onboard\`` };
+  const setIt = { say: `ask the planner to set it, or edit ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}` };
   const findings: Finding[] = [];
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
-  const others = empty.filter((name) => name !== "review_mode");
-  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: onboard }));
+  const others = empty.filter((name) => name !== "branching_strategy");
+  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const labels = labelListInForce(settings);
   if (labels.problem !== null) {
     findings.push(finding("settings", {
@@ -35,16 +41,16 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
       fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
-  if (empty.includes("review_mode")) findings.push(finding("settings", { status: "warn", summary: "the review mode is not chosen, so no task starts", fix: onboard }));
-  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the review mode included${repoModes(settings)}` }));
+  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));
+  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the branching strategy included${repoStrategies(settings)}` }));
   return findings;
 }
 
-/** How long a guard decision may stay `asked` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
-export const UNANSWERED_GUARD_AFTER_MS = 10 * 60 * 1000;
+/** How long a gate decision may stay `pending` before doctor names it: longer than a host gives a hook (trustmybot/tmb#445). */
+export const UNANSWERED_GATE_AFTER_MS = 10 * 60 * 1000;
 
-/** The type of the event a guard decision was asked for, or its text when it is not an event object. */
-function guardEventType(event: string): string {
+/** The type of the event a gate decision was asked for, or its text when it is not an event object. */
+function gateEventType(event: string): string {
   try {
     const parsed = JSON.parse(event) as unknown;
     if (parsed !== null && typeof parsed === "object" && typeof (parsed as { type?: unknown }).type === "string") return (parsed as { type: string }).type;
@@ -55,47 +61,68 @@ function guardEventType(event: string): string {
 }
 
 /**
- * Runs and check runs with a start and no end, open code tasks no run is on, and guard decisions
+ * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and gate decisions
  * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
- * no run, as the planner writes it itself (trustmybot/tmb#460).
+ * no run, as the planner writes it itself (trustmybot/tmb#460). `startingSession`, the record's id
+ * of a session whose start is asking, is left out: it has just started, so it is not stuck.
  */
-export function unfinishedWork(store: Store, now: Date = new Date()): string[] {
+export function unfinishedWork(store: Store, now: Date = new Date(), startingSession: string | null = null): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
     ...store.unendedRuns().map((run) => `run ${run.id} (${run.role}${run.taskId === null ? "" : `, task ${run.taskId}`}) started ${run.startedAt} and has no end`),
+    ...store
+      .unendedSessions()
+      .filter((session) => session.id !== startingSession)
+      .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
-      .listTasks("open")
+      .listTasks("in_progress")
       .filter((task) => task.kind !== "docs" && !withRuns.has(task.id))
-      .map((task) => `task ${task.id} "${task.title}" is open and no agent run is on it`),
+      .map((task) => `task ${task.id} "${task.title}" is in progress and no agent run is on it`),
     ...store
-      .unansweredGuardDecisions(new Date(now.getTime() - UNANSWERED_GUARD_AFTER_MS).toISOString())
-      .map((guard) => `guard decision ${guard.id} for ${guardEventType(guard.event)} was asked at ${guard.createdAt} and never answered`),
+      .unansweredGateDecisions(new Date(now.getTime() - UNANSWERED_GATE_AFTER_MS).toISOString())
+      .map((guard) => `gate decision ${guard.id} for ${gateEventType(guard.event)} has been pending since ${guard.createdAt} and was never answered`),
   ];
   return lines;
 }
 
-export function unfinishedCheck(store: Store): Finding {
-  const lines = unfinishedWork(store);
-  if (lines.length === 0) return finding("unfinished work", { status: "ok", summary: "every run has an end, and every open code task has a run" });
+export function unfinishedCheck(store: Store, startingSession: string | null = null): Finding {
+  const lines = unfinishedWork(store, new Date(), startingSession);
+  if (lines.length === 0) return finding("unfinished work", { status: "ok", summary: "every run and session has an end, and every open code task has a run" });
   return finding("unfinished work", {
     status: "warn",
-    summary: `${lines.length} run${lines.length === 1 ? " or task has" : "s or tasks have"} a start and no end: still running, or stuck`,
+    summary: `${lines.length} run${lines.length === 1 ? ", session or task has" : "s, sessions or tasks have"} a start and no end: still running, or stuck`,
     details: lines,
     fix: { say: "shown only: the planner decides whether to leave, resume or drop each" },
+  });
+}
+
+/**
+ * What changed under each task in progress, in review, approved or failed since its newest run, the same
+ * lines the session start gives, all of them (trustmybot/tmb#69). Reads only: it changes no task.
+ */
+export function openTasksCheck(projectDir: string, store: Store): Finding {
+  const found = taskDrift(store, projectDir);
+  if (found.length === 0) return finding("open tasks", { status: "ok", summary: "nothing changed under any unfinished task since its newest run" });
+  const act = found.some((drift) => drift.changes.some((change) => change.act));
+  return finding("open tasks", {
+    status: act ? "warn" : "ok",
+    summary: `${found.length} unfinished task${found.length === 1 ? "" : "s"} changed since ${found.length === 1 ? "its" : "their"} newest run`,
+    details: taskDriftLines(found, found.length).map((line) => line.replace(/^- /, "")),
+    fix: { say: "shown only: the planner decides whether to continue each, reopen it or abandon it with task_abandon" },
   });
 }
 
 export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
   const byRepo = new Map<string | null, Task[]>();
   // A migrated task's branch and worktree, and those in a repo tmb does no work in, are not tmb's to remove.
-  for (const task of tasksToCleanUp(store, [...store.listTasks("closed"), ...store.listTasks("dropped")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
+  for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
   const findings: Finding[] = [];
   for (const [repo, tasks] of byRepo) {
     const repoDir = repoDirOf(projectDir, repo);
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
-      findings.push(finding("closed tasks", {
+      findings.push(finding("done tasks", {
         status: "warn",
         summary: `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`,
         fix: {
@@ -110,7 +137,7 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
       }));
     }
   }
-  if (findings.length === 0) findings.push(finding("closed tasks", { status: "ok", summary: "no closed or dropped task left a worktree or a branch on disk" }));
+  if (findings.length === 0) findings.push(finding("done tasks", { status: "ok", summary: "no done or abandoned task left a worktree or a branch on disk" }));
   return findings;
 }
 
@@ -133,7 +160,10 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const layer = db.query("SELECT commit_sha, extractor, files FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);
-      const unparsed = (db.query("SELECT path FROM files WHERE layer = ? AND parse_error IS NOT NULL AND parse_error != ? ORDER BY path").all(BASE_LAYER, MINIFIED) as { path: string }[]).map((row) => row.path);
+      // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
+      const unparsed = (
+        db.query("SELECT path FROM files WHERE layer = ? AND parse_error IS NOT NULL AND parse_error NOT IN (?, ?) ORDER BY path").all(BASE_LAYER, MINIFIED, TOO_LARGE) as { path: string }[]
+      ).map((row) => row.path);
       const problems: string[] = [];
       if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
@@ -153,9 +183,23 @@ function syncFix(error: string): Finding["fix"] {
   return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
 }
 
-/** When the remote was last read whole into the record, from its sync_state rows: the newest `synced_at`, or null when never. */
+/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start. */
+function listenerFix(error: string): Finding["fix"] {
+  // listener.ts keeps no reason code: a missing gh reads "<pull request url>: gh is not installed",
+  // so that text, or a no_client reason, is the no_client-like one.
+  if (error.startsWith("no_client") || error.includes("gh is not installed")) return syncFix("no_client");
+  return { say: "shown only: the next session start tries again" };
+}
+
+/** The poll's rows: every sync_state row but the session listener's, whose times and error are the listener's own. */
+const pollRows = (rows: readonly SyncRow[]): SyncRow[] => rows.filter((row) => row.list !== LISTENER_ROW);
+
+/**
+ * When the remote was last read whole into the record, from its sync_state rows: the newest `synced_at`, or null when never.
+ * The session listener's row is left out: its `synced_at` is when the listener started, not a read.
+ */
 export function lastSynced(rows: readonly SyncRow[]): string | null {
-  return rows.map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
+  return pollRows(rows).map((row) => row.syncedAt).filter((at): at is string => at !== null).sort().at(-1) ?? null;
 }
 
 /**
@@ -166,18 +210,28 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
   if (!issueSyncOn(settings)) return [finding("remote sync", { status: "ok", summary: "issue sync is off: the remote's changes are not brought in" })];
   const repos = settings.repos === null ? [{ label: "the project", dir: projectDir }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name) }));
   const now = env.now().toISOString();
-  return repos.map(({ label, dir }) => {
+  return repos.flatMap(({ label, dir }) => {
     const repo = githubRepoOf(dir);
-    if (repo === null) return finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` });
+    if (repo === null) return [finding("remote sync", { status: "ok", summary: `${label}: origin names no GitHub repository, so the record is all there is` })];
     const remote = `${repo.host}/${repo.owner}/${repo.name}`;
-    const rows = store.mirror.syncRows(remote);
+    const all = store.mirror.syncRows(remote);
+    const rows = pollRows(all);
+    const listenerError = all.find((row) => row.list === LISTENER_ROW)?.lastError ?? null;
+    // A listener is optional and polling carries on without it, so its failure is ok, only named.
+    const listener =
+      listenerError === null
+        ? []
+        : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
     const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
     const last = synced === null ? "never synced" : `last synced ${synced}`;
-    if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
-    if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
-    if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
-    return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
+    const poll = (() => {
+      if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
+      if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
+      if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
+      return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
+    })();
+    return [poll, ...listener];
   });
 }

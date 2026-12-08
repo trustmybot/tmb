@@ -1,13 +1,13 @@
 ---
 name: tmb-truest
-description: Runs a task in truest review mode from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's review mode is truest, or the Human asks for "a PR per task" or "review every task". Not for agile mode, where tasks fold into a feature branch the reviewer reviews as a whole; not for a refused close, which is the tmb-recovery skill.
+description: Runs a task on its own branch from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's branching strategy is GitHub Flow or trunk-based, or the Human asks for "a PR per task" or "review every task". Do NOT use for the Feature branch strategy, where the reviewer reviews a feature branch as a whole (use tmb-planning instead), or a refused close (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
 
-# Truest mode: a review and a pull request per task
+# One branch per task: a review and a pull request per task
 
-In truest mode every task is cut from the base branch, with no feature branch, so each one stands alone through its own review and its own pull request.
+With GitHub Flow or trunk-based development every task is cut from the base branch, with no feature branch, so each one stands alone through its own review and its own pull request.
 
 ## Instructions
 
@@ -19,11 +19,13 @@ Wait for: the task id and the brief's `task_id=<id>` line. Start the worker with
 
 ### Step 2: The worker closes it
 The worker calls `task_close` itself.
-Wait for: the task waits in review at its commit; nothing is folded or pushed.
+Wait for: the task waits in review at its commit; nothing is merged or pushed.
 
 ### Step 3: Start the reviewer
-Start the reviewer with the brief's `review_task=<id>` line at the head of its prompt.
-Wait for: its verdict, recorded with `review_task` at the task's commit.
+Start the reviewer with the `review_task=<id>` line at the head of its prompt: `task_close` returns it, and `task_brief` with the task's id shows it again.
+Wait for: its verdict, recorded with `task_review` at the task's commit.
+With several tasks in review, call `task_list` with state `in_review`: tasks that changed the same files share a `reviewGroup`. Start one reviewer per group, all at once, each with one `review_task=<id>` line per task in its group. Split a group too large to read in one run, and say why; never join two groups in one reviewer, as tmb refuses the verdicts of the second.
+On a pass, judge the design fit against the task's `doc` in `task_brief` before Step 5.
 
 ### Step 4: On a fail
 The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3.
@@ -38,7 +40,7 @@ Wait for: the pull request's link, which you give the Human. The Human merges it
 
 Example 1: a one-line fix
 User says: "fix the typo in the signup email, PR per task as usual"
-Actions: `task_start` → worker → `task_close` → reviewer → `review_task` pass → `task_pr`.
+Actions: `task_start` → worker → `task_close` → reviewer → `task_review` pass → `task_pr`.
 Result: one pull request holding only that fix.
 
 Example 2: a fail, then rework
@@ -48,14 +50,14 @@ Result: the pull request opens on the reworked commit.
 
 ## Troubleshooting
 
-Error: `task_pr`: the patch changed on the moved base branch
+Error: `rebasing task <id> onto <branch> at <tip> changed its patch, so the review of <commit> does not carry over. …`
 Cause: the base moved under the task.
 Solution: back to Step 3: review the new patch.
 
-Error: `task_pr`: the task reopened on a conflict
+Error: `… Task <id> is open again for its worker; its close sends it back to review.`
 Cause: the base branch touched the same lines.
 Solution: back to Step 4, with the conflicting files in the worker's prompt.
 
-Error: `task_pr`: no pass or waiver
+Error: `the pull request of task <id> opens only after the reviewer passes it at <commit>, or the Human waives the review: …`
 Cause: the review did not pass.
 Solution: Step 4, or ask the Human for a waiver only if they want one.

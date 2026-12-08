@@ -1,18 +1,21 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
+import { hasNoCommit } from "../../graph/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
-import { type Actor, CLOSED, MERGED, OPEN, type Role } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
-/** `feedback` is the feedback program's environment, given by the door that runs the planner's tools. */
-/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the door, which wires the syncer. */
-/** `questionUi` is the host's own way to ask the Human, given by the door from the host's adapter; without it a questionnaire goes out as tmb words it. */
-/** `modelAdvice` is the host's advice on the models its subagents run on, given by the door from the host's adapter; without it no role's model is asked. */
-/** `skillEvaluator` runs a skill's evaluation, given by the door from the host's adapter; without it the skill_eval tools refuse. */
+/** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
+/** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
+/** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
+/** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
+/** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -22,6 +25,8 @@ export type OperationContext = {
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
+  hostOwnFiles?: (projectDir: string) => string[];
+  hostCheckVariables?: readonly string[];
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
@@ -70,12 +75,28 @@ export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState } | { ok: fa
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
 
-// OPEN, CLOSED and MERGED (a feature branch whose pull request merged: final, trustmybot/tmb#131) are the record's.
-export { CLOSED, MERGED, OPEN };
+// The task states and the feature branch states are the record's (values.ts); a task is in_progress
+// where a feature branch is open, and a task is done where a feature branch is merged or closed.
+/** A task being worked on: its worktree is cut and a worker may run on it. */
+export { IN_PROGRESS };
+/** A task whose work is done: folded into its feature branch, or merged. */
+export { DONE };
+/** A feature branch that takes tasks. */
+export const FEATURE_OPEN = OPEN;
+/** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
+export { MERGED };
 /** A truest task whose checks passed at its commit and that waits for the reviewer, or for its pull request once passed. */
 export const IN_REVIEW = "in_review";
-/** A task the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
-export const DROPPED = "dropped";
+/** A task or a feature branch the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
+export { ABANDONED };
+/**
+ * A task whose worker stopped on a broken environment or a contradictory spec, through task_close
+ * (trustmybot/tmb#438). Not final: the planner reopens it or abandons it.
+ */
+export const FAILED = "failed";
+/** The causes task_close's `failed` takes: what stopped the worker. */
+export const FAILURE_CAUSES = ["environment_broken", "spec_contradictory"] as const;
+export type FailureCause = (typeof FAILURE_CAUSES)[number];
 /** A feature branch whose pull request is open; it still takes fix tasks (trustmybot/tmb#168). */
 export const PR_OPEN = "pr_open";
 /** A feature branch whose pull request closed without a merge; a task or a new pull request reopens it (trustmybot/tmb#152). */
@@ -83,22 +104,50 @@ export const CLOSED_UNMERGED = CLOSED;
 /**
  * A feature branch, or a truest task, in a repo with no remote whose review passed or was waived:
  * nothing was pushed and no pull request opened; the Human merges it locally (trustmybot/tmb#183).
- * It moves on once the local base branch holds its tip: a feature to merged, a task to closed.
+ * It moves on once the local base branch holds its tip: a feature to merged, a task to done.
  */
-export const READY = "ready";
+export { APPROVED };
 /** The commands the Human runs, in `dir`, to merge `branch` into `base` locally. */
 export function localMergeCommand(base: string, branch: string): string {
   return `git switch ${base} && git merge --no-ff ${branch}`;
 }
-/** A ready branch the Human will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
+/** An approved branch the Human will merge locally (trustmybot/tmb#183), with how to end it when tmb cannot see that merge (trustmybot/tmb#214). */
 export type LocalMerge = { dir: string; command: string; otherwise: string };
 /**
- * What to do with a ready branch tmb does not record merged: tmb sees a merge, a squash or a
+ * What to do with an approved branch tmb does not record merged: tmb sees a merge, a squash or a
  * rebase by hand, but not one after which the base changed the same lines again.
  */
 export function endReadyLine(kind: "feature" | "task", name: string): string {
-  return `If its work reached the base branch another way and tmb still shows it ready, the planner ends ${name} with ${kind}_drop, its reason saying where the work went`;
+  return `If its work reached the base branch another way and tmb still shows it approved, the planner abandons ${name} with ${kind}_abandon, its reason saying where the work went`;
 }
 export const TRUEST = "truest";
 /** Task branches live under this prefix, so no feature branch may take it. */
 export const TASK_BRANCH_PREFIX = "tmb/";
+
+/** How the Human makes a repo's first commit, as the refusal and init's line say it (trustmybot/tmb#464). */
+export const FIRST_COMMIT_EXAMPLE = 'for example `git commit --allow-empty -m "first commit"`, or a commit of the files there';
+
+/**
+ * Refuses work in a repo with no commit yet: there is nothing to cut a branch from, and tmb
+ * commits nothing in the Human's repo itself (trustmybot/tmb#464).
+ */
+export function requireFirstCommit(repo: { name: string | null; dir: string }): void {
+  if (!hasNoCommit(repo.dir)) return;
+  const which = repo.name === null ? `the repo at ${repo.dir}` : `the repo ${repo.name}`;
+  throw new HandlerError(
+    "refused",
+    `${which} has no commit yet, so there is no first commit to cut branches from. The Human makes one, ${FIRST_COMMIT_EXAMPLE}; tmb commits nothing itself. Then start the work again.`,
+  );
+}
+
+/** The design doc a task names, as its brief and its feature's review groups show it. */
+export type TaskDoc = { id: string; title: string; location: string };
+
+/**
+ * The `doc` field of a task's brief or review group: the design doc the task names, retired or
+ * not, or nothing when it names none.
+ */
+export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
+  const doc = task.docId === null ? null : store.getDoc(task.docId);
+  return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
+}

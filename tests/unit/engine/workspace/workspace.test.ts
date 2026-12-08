@@ -8,7 +8,7 @@ import { graphDbPath } from "../../../../src/engine/graph/database/db.ts";
 import { settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, readSettings, removePushGates } from "../../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../../src/engine/workspace/repos.ts";
-import { runInit, runOnboard } from "../../../../src/cli/commands/setup.ts";
+import { runInit } from "../../../../src/cli/commands/setup.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { git } from "../../../lib/git.ts";
 import { a, b, hookOf, makeRepo, PLANNER, refusal, scratch, setUpEachTest, setupOptions, withStore, workspace } from "./workspace-fixtures.ts";
@@ -62,19 +62,6 @@ describe("init in a workspace", () => {
     expect(existsSync(hookOf("a"))).toBe(false);
     expect(existsSync(hookOf("b"))).toBe(false);
   });
-
-  test("onboard sets one repo by --repo, and refuses --base without one", async () => {
-    await expect(runOnboard(setupOptions({ base: "release" }))).rejects.toThrow("name the one --base, --check, --shared-folder or --exempt sets with --repo");
-    await runOnboard(setupOptions({ repo: "b", base: "release", checks: ["true"] }));
-    expect(withStore((store) => readSettings(store).repos)).toEqual({
-      a: { base_branch: "dev", checks: ["touch checked-in-a"] },
-      b: { base_branch: "release", checks: ["true"] },
-      notes: { git: false },
-    });
-    await expect(runOnboard(setupOptions({ repo: "notes", base: "main" }))).rejects.toThrow("the folder notes is not a repo");
-    await runOnboard(setupOptions({ repo: "b", exempt: true }));
-    expect(withStore((store) => readSettings(store).repos?.b?.exempt)).toBe(true);
-  });
 });
 
 describe("settings in a workspace", () => {
@@ -87,7 +74,7 @@ describe("settings in a workspace", () => {
       expect(set.changed).toEqual(["repos"]);
       expect(set.settings.repos).toEqual({ a: { base_branch: "dev", checks: ["touch checked-in-a"] }, b: { base_branch: "main", checks: ["true"] }, notes: { git: false } });
       expect(refusal(() => settingsSet(store, PLANNER, { repos: { notes: { base_branch: "main" } } }, context)).message).toContain("the folder notes is not a repo");
-      expect(set.empty).toEqual(["review_mode"]);
+      expect(set.empty).toEqual(["branching_strategy"]);
     });
   });
 });
@@ -147,8 +134,7 @@ describe("one rule for where the record is", () => {
       }
     };
     walk(src);
-    // migrate-plugin/plugin-db.ts names the plugin's own database, which is not tmb's record; the dashboard's help
-    // copy names the file to the Human and opens nothing.
-    expect(offenders.sort()).toEqual(["adapters/claude-code/migrate-plugin/plugin-db.ts", "dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
+    // The dashboard's help copy names the file to the Human and opens nothing.
+    expect(offenders.sort()).toEqual(["dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
   });
 });

@@ -3,7 +3,7 @@
 // repos, and a push typed by hand stays allowed. It also holds the project finding, the count
 // wording and the project's repos the other use checks share.
 import path from "node:path";
-import { detectBaseBranch, inGitWorkTree, parseRemoteUrl, repoDirOf, runGit, scanRepos, type Settings, type Store, workingRepos } from "../../../engine/index.ts";
+import { inGitWorkTree, parseRemoteUrl, repoBaseBranch, repoDirOf, runGit, scanRepos, type Settings, skippedGateLine, skippedGates, type Store, workingRepos } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
 export const finding = (check: string, rest: Omit<Finding, "check" | "scope">): Finding => ({ check, scope: "project", ...rest });
@@ -17,11 +17,6 @@ export function reposOf(projectDir: string, settings: Settings): (string | null)
   if (settings.repos !== null) return workingRepos(settings.repos);
   if (!inGitWorkTree(projectDir)) return scanRepos(projectDir);
   return [null];
-}
-
-function baseOf(projectDir: string, settings: Settings, repo: string | null): string | null {
-  const set = repo === null ? settings.base_branch : (settings.repos?.[repo]?.base_branch ?? null);
-  return set ?? detectBaseBranch(repoDirOf(projectDir, repo));
 }
 
 /** owner/name of a repo's origin, lower-cased; null when origin names no GitHub repository. */
@@ -52,14 +47,14 @@ export const WALK_CAP = 5000;
 
 /**
  * The commits the record holds as its own in a repo: tasks' recorded commits, and what each feature
- * branch not dropped holds over its base. A project with no remote merges locally (trustmybot/tmb#183),
+ * branch not abandoned holds over its base. A project with no remote merges locally (trustmybot/tmb#183),
  * so a pull request number alone would not prove it.
  */
 function recordedCommits(store: Store, repoDir: string, repo: string | null): Set<string> {
   const own = new Set<string>();
   for (const task of store.listTasks()) if (task.repo === repo && task.commitSha !== null) own.add(task.commitSha);
   for (const feature of store.listFeatures()) {
-    if (feature.repo !== repo || feature.state === "dropped") continue;
+    if (feature.repo !== repo || feature.state === "abandoned") continue;
     const held = runGit(repoDir, ["rev-list", `refs/heads/${feature.name}`, `^${feature.baseCommit}`, "--"]);
     if (held.ok && held.stdout !== "") for (const sha of held.stdout.split("\n")) own.add(sha);
   }
@@ -88,7 +83,7 @@ export function workAroundCheck(env: DoctorEnv, projectDir: string, store: Store
   for (const repo of reposOf(projectDir, settings)) {
     const dir = repoDirOf(projectDir, repo);
     const name = repo ?? path.basename(projectDir);
-    const base = baseOf(projectDir, settings, repo);
+    const base = repoBaseBranch(projectDir, settings, repo);
     if (base === null) continue;
     const origin = originOf(dir);
     const ours = origin === null ? new Set<number>() : (recorded.get(origin) ?? new Set<number>());
@@ -137,4 +132,31 @@ export function workAroundCheck(env: DoctorEnv, projectDir: string, store: Store
     details,
     fix: { say: "shown only: work the planner starts gets a task; a push typed by hand is still allowed, and the record does not hold it" },
   });
+}
+
+/** How many skipped gates the health check names; a project that used GitHub before tmb has hundreds. */
+const SKIPPED_GATES_SHOWN = 10;
+
+/**
+ * Pull requests the record holds as merged into a repo's base branch whose head commit holds no
+ * passing review and no waiver: a review gate that was skipped (trustmybot/tmb#70). Read from the
+ * record's mirrored pull requests, reviews and waivers alone, never from the remote.
+ */
+export function skippedGateCheck(projectDir: string, store: Store, settings: Settings): Finding {
+  const repos = new Set(reposOf(projectDir, settings));
+  const gates = skippedGates(store, (repo) => (repos.has(repo) ? repoBaseBranch(projectDir, settings, repo) : null));
+  if (gates.length === 0) return finding("skipped review gate", { status: "ok", summary: "every pull request the record holds as merged into a base branch had a passing review or a waiver on its head" });
+  return finding("skipped review gate", {
+    status: "warn",
+    summary: `${plural(gates.length, "pull request")} merged into a base branch with no passing review or waiver on ${gates.length === 1 ? "its" : "their"} head`,
+    details: skippedGateDetails(gates.map(skippedGateLine)),
+    fix: { say: "shown only: review or waive the next change through tmb; the merge is the Human's, and the record keeps it as it is" },
+  });
+}
+
+/** The newest skipped gates' lines, from `lines` oldest first, and one line counting the older ones left out. */
+function skippedGateDetails(lines: string[]): string[] {
+  if (lines.length <= SKIPPED_GATES_SHOWN) return lines;
+  const older = lines.length - SKIPPED_GATES_SHOWN;
+  return [...lines.slice(-SKIPPED_GATES_SHOWN), `…and ${older} older ${older === 1 ? "one" : "ones"}`];
 }

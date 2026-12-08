@@ -1,4 +1,4 @@
-// The door to what an agent can call: the tool server and its handlers. Other engine folders import this folder only through this file.
+// The entry point to what an agent can call: the tool server and its handlers. Other engine folders import this folder only through this file.
 export { ANSWER_CUT_FIELD, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 export { HandlerError } from "./errors.ts";
 export { OPERATIONS } from "./handlers/index.ts";

@@ -99,8 +99,8 @@ async function bringForward(
   return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats };
 }
 
-/** A task's work is laid on the graph while it is open, or in review in truest mode, where the reviewer reads it. */
-const LAYERED_STATES = new Set(["open", "in_review"]);
+/** A task's work is laid on the graph while it is in progress, or in review in truest mode, where the reviewer reads it. */
+const LAYERED_STATES = new Set(["in_progress", "in_review"]);
 
 /** A feature branch keeps its layer until it is merged or closed. */
 const ENDED_FEATURE_STATES = new Set([MERGED, CLOSED]);

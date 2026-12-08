@@ -7,6 +7,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
@@ -100,7 +101,7 @@ describe("the push gate", () => {
       ]);
 
       expect(startSubagent(project, "reviewer", "feature=feat/greet")).toBeNull();
-      await callJson(client, "review_feature", { feature: "feat/greet", commit: tip, verdict: "pass", role: "reviewer" });
+      await callJson(client, "feature_review", { feature: "feat/greet", commit: tip, verdict: "pass", role: "reviewer" });
       const allowed = push(project, "origin", BASE_BRANCH);
       expect(allowed.stderr).not.toContain("tmb refused");
       expect(allowed.status).toBe(0);
@@ -112,7 +113,7 @@ describe("the push gate", () => {
 
   test("truest: a task branch pushes freely unreviewed, and only a covered task commit reaches the base branch", async () => {
     const project = setUpProject("true", undefined, { origin: true });
-    human(["onboard", "--base", BASE_BRANCH, "--review-mode", "truest", "--check", "true", "--yes"], project);
+    writeSettings(project, { branching_strategy: "github-flow" });
     const remoteBase = git(project, "rev-parse", `origin/${BASE_BRANCH}`);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");
@@ -137,7 +138,7 @@ describe("the push gate", () => {
       expect(push(project, "origin", `:${BASE_BRANCH}`).stderr).toContain("tmb never lets the base branch go");
 
       expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
-      await callJson(client, "review_task", { id: task.id, commit, verdict: "pass", role: "reviewer" });
+      await callJson(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
       const allowed = push(task.worktree, "origin", `HEAD:refs/heads/${BASE_BRANCH}`);
       expect(allowed.stderr).not.toContain("tmb refused");
       expect(allowed.status).toBe(0);

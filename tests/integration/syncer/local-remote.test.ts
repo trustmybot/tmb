@@ -65,7 +65,7 @@ describe("the syncer against a local remote", () => {
       expect(store.mirror.findMirrored("pull_request", `PR_${pullRequest}`)).toMatchObject({ url: `https://github.com/example/project/pull/${pullRequest}`, author: REMOTE_ACCOUNT });
       for (const issue of issues) expect(store.history(issue.id).map((event) => event.actor)).toEqual([{ kind: "tmb", source: "syncer", remote: REMOTE_ACCOUNT }]);
       const held = issues.find((issue) => issue.title === "Mirror the remote")!;
-      expect(store.listDiscussions(held.id).map((discussion) => discussion.body)).toEqual(["first words"]);
+      expect(store.listComments(held.id).map((comment) => comment.body)).toEqual(["first words"]);
       // Every list keeps its tag; the batched ask's own row keeps none.
       const lists = store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
       expect(lists).toHaveLength(LISTS.length);
@@ -107,7 +107,7 @@ describe("the syncer against a local remote", () => {
       expect(heldIssue(closing)).toMatchObject({ state: "closed", state_reason: "completed" });
       // The batched ask names the account that closed it on the close's own event.
       expect(store.history(String(heldIssue(closing)!.id)).at(-1)).toMatchObject({ actor: { kind: "tmb", source: "syncer", remote: REMOTE_ACCOUNT }, data: { state: "closed" } });
-      expect(store.listDiscussions(String((heldIssue(talked)!.id))).map((discussion) => [discussion.body, discussion.remoteAuthor])).toEqual([["a new comment", REMOTE_ACCOUNT]]);
+      expect(store.listComments(String((heldIssue(talked)!.id))).map((comment) => [comment.body, comment.remoteAuthor])).toEqual([["a new comment", REMOTE_ACCOUNT]]);
     });
   });
 
@@ -145,7 +145,8 @@ describe("the syncer against a local remote", () => {
     expect(eventCount()).toBe(before);
     expect(heldIssue(number)).toMatchObject({ state: "open" });
     withStore((store) => {
-      const rows = store.mirror.syncRows(REMOTE);
+      // The lists' rows; the batched ask's own row is not reached by a poll whose lists fail.
+      const rows = store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) expect(row.lastError).toStartWith("no_network: error connecting to api.github.com");
     });

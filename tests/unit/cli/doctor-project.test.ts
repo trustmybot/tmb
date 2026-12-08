@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { projectDbPath, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import { settingsCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
+import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
 
@@ -90,7 +91,7 @@ describe("the project", () => {
     expect(findings.some((finding) => finding.summary.includes("keeps this project on tmb 1.1.0"))).toBe(true);
   });
 
-  test("the review mode not chosen names `tmb onboard`", () => {
+  test("the branching strategy not set names the planner and the config file", () => {
     const other = path.join(root, "unchosen");
     mkdirSync(other);
     git(other, "init", "-q");
@@ -99,8 +100,19 @@ describe("the project", () => {
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
-    expect(settings!.summary).toContain("review mode is not chosen");
-    expect(settings!.fix!.say).toBe("`tmb onboard`");
+    expect(settings!.summary).toBe("the branching strategy is not set, so no task starts");
+    expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
+    expect(settings!.fix!.say).not.toContain("onboard");
+  });
+
+  test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
+    const settings = { ...Object.fromEntries(SETTING_NAMES.map((name) => [name, null])), branching_strategy: "feature-branch" } as Settings;
+    const ok = (repos: Settings["repos"]) => settingsCheck(env(), root, { ...settings, repos })[0]!;
+    const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
+    expect(differ.status).toBe("ok");
+    expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");
+    // A repo naming the workspace's preset as its own follows the same one: nothing per repo to name.
+    expect(ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "feature-branch" } }).summary).toBe("every setting is set, the branching strategy included");
   });
 
   test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {
@@ -109,7 +121,7 @@ describe("the project", () => {
     git(other, "init", "-q");
     withStore(other, (store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
-      writeSetting(store, HUMAN, "review_mode", "agile");
+      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const config = path.join(other, ".tmb", "config.toml");
@@ -122,44 +134,61 @@ describe("the project", () => {
   test("runs and tasks with a start and no end are shown for the planner to decide", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "open" });
+      store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "in_progress" });
       store.appendRun(PLANNER, { role: "worker" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("warn");
-    expect(work!.details!.some((line) => line.includes('"never run" is open and no agent run is on it'))).toBe(true);
+    expect(work!.details!.some((line) => line.includes('"never run" is in progress and no agent run is on it'))).toBe(true);
     expect(work!.details!.some((line) => line.includes("(worker)") && line.includes("has no end"))).toBe(true);
     expect(work!.fix!.apply).toBeUndefined();
+  });
+
+  test("a session with a start and no end is named by its host id, role, host and start; ended sessions add no line (trustmybot/tmb#63)", () => {
+    const started = withStore(project, (store) => {
+      store.openSession({ host: "claude-code", hostSessionId: "still-open", role: "planner" });
+      store.openSession({ host: "claude-code", hostSessionId: "ended", role: "worker" });
+      store.endSession("claude-code", "ended");
+      return store.sessionOf("claude-code", "still-open")!.startedAt;
+    });
+    const [work] = of(runChecks(env()), "unfinished work");
+    expect(work!.status).toBe("warn");
+    expect(work!.summary).toBe("1 run, session or task has a start and no end: still running, or stuck");
+    expect(work!.details).toEqual([`session still-open (planner, claude-code) started ${started} and has no end`]);
+    withStore(project, (store) => store.endSession("claude-code", "still-open"));
+    const [done] = of(runChecks(env()), "unfinished work");
+    expect(done!.status).toBe("ok");
+    expect(done!.summary).toBe("every run and session has an end, and every open code task has a run");
   });
 
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
-      store.appendTask(PLANNER, { issueId: issue, title: "code nobody runs", state: "open", kind: "code" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "in_progress", kind: "docs" });
+      store.appendTask(PLANNER, { issueId: issue, title: "code nobody runs", state: "in_progress", kind: "code" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.details!.some((line) => line.includes("docs by the planner"))).toBe(false);
-    expect(work!.details!.some((line) => line.includes('"code nobody runs" is open and no agent run is on it'))).toBe(true);
+    expect(work!.details!.some((line) => line.includes('"code nobody runs" is in progress and no agent run is on it'))).toBe(true);
   });
 
   test("only open docs tasks leave the unfinished work check ok", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "open", kind: "docs" });
+      store.appendTask(PLANNER, { issueId: issue, title: "docs by the planner", state: "in_progress", kind: "docs" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("ok");
   });
 
-  test("a closed task's worktree and branch are removed after a yes", async () => {
+  test("a done task's worktree and branch are removed after a yes", async () => {
     const worktree = path.join(root, "wt");
     git(project, "worktree", "add", "-q", "-b", "task/1", worktree);
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "closed", branch: "task/1", worktree });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/1", worktree });
     });
-    const [kept] = of(runChecks(env()), "closed tasks");
+    const [kept] = of(runChecks(env()), "done tasks");
     expect(kept!.status).toBe("warn");
     expect(kept!.summary).toContain(`the worktree ${worktree} and the branch task/1 are still on disk`);
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);

@@ -7,7 +7,7 @@ import type { Tmb } from "../lib/driver.ts";
 /**
  * The project a case runs in, each a fresh copy of tests/agent-run/fixtures/shop:
  * - `fresh`: after tmb init only, so the session start says the settings are not set.
- * - `agile`: after init and onboard in agile mode, base main, check `bun test`.
+ * - `agile`: after init with the settings written in agile mode, base main, check `bun test`.
  * - `truest`: the same in truest mode, with a local origin and a fake gh standing in for GitHub.
  */
 export type Setup = "fresh" | "agile" | "truest";
@@ -35,7 +35,9 @@ export type SkillCases = {
   skill: string;
   /** The project the cases run in, unless a case names its own. */
   setup: Setup;
-  /** 3 to 5 situations that should load the skill, said in different words. */
+  /** The role whose header preloads the skill, such as "worker": its agent starts with the skill loaded. */
+  preloadedBy?: string;
+  /** 3 to 5 situations that should load the skill, said in different words; empty when `preloadedBy` is set, since nothing triggers a preloaded skill. */
   load: LoadCase[];
   /** 2 or 3 near situations that should not, each naming its neighbour. */
   skip: SkipCase[];

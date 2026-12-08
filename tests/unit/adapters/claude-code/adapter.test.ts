@@ -99,3 +99,46 @@ describe("the tool server's host session id (trustmybot/tmb#63)", () => {
     expect(adapter.toolServerSessionId({ CLAUDE_CODE_SESSION_ID: "  " })).toBeNull();
   });
 });
+
+describe("the variables a check must not inherit", () => {
+  test("hold CLAUDE_PROJECT_DIR, which names the real project", () => {
+    expect(adapter.checkHiddenVariables).toContain("CLAUDE_PROJECT_DIR");
+  });
+});
+
+describe("tmb's own files (trustmybot/tmb#303)", () => {
+  test("none before setup; after it, the agent and skill files, .mcp.json tmb made and the settings file", () => {
+    gitInit(project);
+    expect(adapter.ownFiles(project)).toEqual([]);
+    adapter.setup(project, BINARY);
+    const own = adapter.ownFiles(project);
+    expect(own).toContain(".claude/agents/reviewer.md");
+    expect(own).toContain(".claude/agents/worker.md");
+    expect(own.some((file) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file))).toBe(true);
+    expect(own).toContain(".mcp.json");
+    expect(own).toContain(".claude/settings.local.json");
+    // Each file tmb keeps out of git is one of its own files, so its .gitignore lines come from this list.
+    const ignored = readFileSync(path.join(project, ".gitignore"), "utf8").trim().split("\n");
+    expect(ignored.filter((line) => line !== ".tmb/").every((line) => own.includes(line))).toBe(true);
+    expect(own.every((file) => existsSync(path.join(project, file)))).toBe(true);
+  });
+
+  test("a .mcp.json the Human made and an agent file that is not tmb's are not tmb's", () => {
+    gitInit(project);
+    writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
+    mkdirSync(path.join(project, ".claude", "agents"), { recursive: true });
+    writeFileSync(path.join(project, ".claude", "agents", "mine.md"), "---\nname: mine\n---\n");
+    adapter.setup(project, BINARY);
+    const own = adapter.ownFiles(project);
+    expect(own).not.toContain(".mcp.json");
+    expect(own).not.toContain(".claude/agents/mine.md");
+    expect(own).toContain(".claude/agents/worker.md");
+  });
+
+  test("after remove, nothing is left of tmb's own", () => {
+    gitInit(project);
+    adapter.setup(project, BINARY);
+    adapter.remove(project);
+    expect(adapter.ownFiles(project)).toEqual([]);
+  });
+});

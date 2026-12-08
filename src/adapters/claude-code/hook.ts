@@ -1,11 +1,11 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
-import { type ToolCounts, toolsOfTranscriptFile } from "./usage.ts";
-import { type HookName, type SettingsFile, TASK_NAMING_TOOLS } from "./settings.ts";
+import type { SubagentTranscript } from "./usage.ts";
+import { type HookName, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
  * Each guarded tool: the tmb event its call raises, the tool input field that names the
@@ -51,10 +51,16 @@ function addedText(context: string, hookEventName = "SessionStart"): string {
   return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: context } });
 }
 
+/** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */
+function denyOutput(answer: Decision): string {
+  if (answer.decision === "allow") return "";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason } });
+}
+
 /** Reads the tokens a subagent's transcript holds, or null when it cannot. */
 export type UsageReader = (transcriptFile: string | undefined) => ModelUsage[] | null;
-/** Reads the tool calls a subagent's transcript holds, or null when it cannot. */
-export type ToolReader = (transcriptFile: string | undefined) => ToolCounts | null;
+/** Reads a subagent's transcript once for its stop: its tokens, tool calls and first prompt, each null when it cannot. */
+export type StopTranscriptReader = (transcriptFile: string | undefined) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -71,7 +77,7 @@ export class HookTranslator {
   constructor(
     private readonly settings: SettingsFile,
     private readonly readUsage: UsageReader,
-    private readonly readTools: ToolReader = toolsOfTranscriptFile,
+    private readonly readStopTranscript: StopTranscriptReader,
   ) {}
 
   /**
@@ -95,32 +101,32 @@ export class HookTranslator {
   /**
    * A worker naming its task with one of tmb's tools: inside a worker Claude Code gives the folder
    * it works in as the input's cwd, which is the worktree Claude Code made for it. The engine adopts
-   * that worktree as the task's; the call itself always goes on.
+   * that worktree as the task's. A close says so, and only the engine's deny of one from inside
+   * another open task's worktree reaches Claude Code. Any other call goes on, whatever else the engine
+   * answers: a record it cannot read or a decision it cannot record must not stop a worker's brief,
+   * and task_close's own handler reports a record problem itself.
    */
-  private workerInFolder(input: JsonObject, toolInput: JsonObject): string {
+  private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
     const task = stringField(toolInput, "id");
     if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return "";
-    decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase() });
-    return "";
+    const closing = toolName === TASK_CLOSE_TOOL;
+    const answer = decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
   }
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
   private preToolUse(input: JsonObject): string {
     const toolName = stringField(input, "tool_name");
     if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
-      return this.workerInFolder(input, isObject(input.tool_input) ? input.tool_input : {});
+      return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
     }
     const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
     if (!tool) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...this.startFacts(tool.roleField, role, toolInput) };
-    const answer = decide(event);
-    if (answer.decision === "allow") return "";
-    return JSON.stringify({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: answer.reason },
-    });
+    return denyOutput(decide(event));
   }
 
   /**
@@ -157,11 +163,17 @@ export class HookTranslator {
     const agentType = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (agentType === undefined) return "";
-    // The subagent's own transcript holds its usage and tool calls; the input's transcript_path is the main session's.
+    // The subagent's own transcript holds its usage, tool calls and start prompt; the input's transcript_path is the main session's.
+    // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
-    const cost = this.readUsage(transcript);
-    const tools = this.readTools(transcript);
-    decide({ ...eventOf(input, "after-agent-stop", agentType), cost, ...(cost === null ? {} : { usageSource: "transcript" as const }), ...(tools ?? {}) });
+    const { usage: cost, tools, prompt } = this.readStopTranscript(transcript);
+    decide({
+      ...eventOf(input, "after-agent-stop", agentType),
+      cost,
+      ...(cost === null ? {} : { usageSource: "transcript" as const }),
+      ...(tools ?? {}),
+      ...(prompt === null ? {} : { prompt }),
+    });
     return "";
   }
 
@@ -191,6 +203,16 @@ export class HookTranslator {
     try {
       const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
       return projectDirOf(isObject(input) ? input : {});
+    } catch {
+      return null;
+    }
+  }
+
+  /** Claude Code's own id for the session a hook's input comes from; null when it names none or is no JSON. */
+  sessionIdOf(stdinText: string): string | null {
+    try {
+      const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
+      return (isObject(input) ? hostSessionIdOf(input) : undefined) ?? null;
     } catch {
       return null;
     }

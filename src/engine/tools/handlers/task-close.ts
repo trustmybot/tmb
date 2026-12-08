@@ -1,12 +1,10 @@
 // A task's close short of its fold: the committed head, the checks run on it, what the close
 // finds beyond the checks, and the result it returns.
-import { runningName } from "../../platform/index.ts";
 import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
-import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf } from "../../workspace/index.ts";
+import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import { languageOf } from "../../linguist/index.ts";
-import { laneOf } from "../../graph/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
@@ -23,6 +21,8 @@ import {
   type StaleDoc,
   staleDocs,
   type SymbolCallers,
+  type TestGraph,
+  testFilesAtClose,
 } from "./close-reports.ts";
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
@@ -131,7 +131,7 @@ function refuseNonDocsFiles(task: Task, base: string, head: string): void {
   const more = refused.length > DIRTY_LINES_SHOWN ? `\n…and ${refused.length - DIRTY_LINES_SHOWN} more` : "";
   throw new HandlerError(
     "refused",
-    `task ${task.id} is a docs task, but its change touches files that are not prose, data or images, so it stays open. A docs task may change ${DOCS_EXTENSIONS.join(" ")} files and files named ${DOCS_FILENAMES.join(", ")}; move the rest to a code task:\n${shown}${more}`,
+    `task ${task.id} is a docs task, but its change touches files that are not prose, data or images, so it stays in progress. A docs task may change ${DOCS_EXTENSIONS.join(" ")} files and files named ${DOCS_FILENAMES.join(", ")}; move the rest to a code task:\n${shown}${more}`,
   );
 }
 
@@ -147,11 +147,11 @@ function filesOutsideSpec(task: Task, base: string, head: string, repoDir: strin
 }
 
 /**
- * The test files, by the code graph's test-path convention, that existed at the base and lost or
+ * The test files, by the code graph's "tests" area, that existed at the base and lost or
  * changed a line by the head, relative to the project; empty unless the same change also touches a
  * path that is not a test. Lines only added to tests, new test files and binary files are not counted.
  */
-function existingTestsChanged(task: Task, base: string, head: string, repoDir: string): string[] {
+function existingTestsChanged(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): string[] {
   const prefix = projectPrefix(repoDir);
   // With -z and no renames, each record is "added<TAB>deleted<TAB>path"; a binary file shows "-" for both counts.
   const records = gitIn(task.worktree!, ["diff", "--numstat", "--no-renames", "-z", base, head]).split("\0").filter((record) => record !== "");
@@ -160,7 +160,8 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
     const file = rest.join("\t");
     return { file: prefix === "" ? file : path.posix.relative(prefix, file), deleted };
   });
-  const isTest = (file: string) => laneOf(file) === "test";
+  const tests = testFilesAtClose(graph, changes.map((change) => change.file));
+  const isTest = (file: string) => tests.has(file);
   if (!changes.some((change) => !isTest(change.file))) return [];
   return changes.filter((change) => isTest(change.file) && change.deleted !== "-" && Number(change.deleted) > 0).map((change) => change.file);
 }
@@ -175,8 +176,9 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
  */
 export async function closeFindings(store: Store, task: Task, head: string, repoDir: string, projectDir: string): Promise<CloseFindings> {
   const outsideSpec = task.baseCommit === null ? [] : filesOutsideSpec(task, task.baseCommit, head, repoDir);
-  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, repoDir);
-  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir);
+  const graph: TestGraph = { projectDir, repo: repoOfRow(store, projectDir, task).name };
+  const testsChanged = task.baseCommit === null ? [] : existingTestsChanged(task, task.baseCommit, head, repoDir, graph);
+  const changelog = task.baseCommit === null ? false : changelogUntouched(task, task.baseCommit, head, repoDir, graph);
   const stale = task.baseCommit === null ? [] : staleDocs(task, task.baseCommit, head);
   const callers =
     task.baseCommit === null
@@ -211,10 +213,10 @@ export function recordFindings(task: Task, projectDir: string): void {
 /** `onWhat` names the commit the checks ran on when it is not the worktree's own. */
 function failureMessage(task: Task, results: readonly CheckCommandResult[], onWhat: string): string {
   const failed = results.find((result) => result.status !== "passed");
-  if (!failed) return `the checks did not pass${onWhat}, so task ${task.id} stays open`;
+  if (!failed) return `the checks did not pass${onWhat}, so task ${task.id} stays in progress`;
   const how = failed.exitCode !== null ? `exited ${failed.exitCode}` : (failed.reason ?? "did not pass");
   const tail = failed.outputTail.trimEnd();
-  return `\`${failed.command}\` ${how}${onWhat}, so task ${task.id} stays open.${tail === "" ? " It printed nothing." : `\nThe end of its output:\n${tail}`}`;
+  return `\`${failed.command}\` ${how}${onWhat}, so task ${task.id} stays in progress.${tail === "" ? " It printed nothing." : `\nThe end of its output:\n${tail}`}`;
 }
 
 export type CheckRunOutcome = { id: string; results: CheckCommandResult[] };
@@ -233,7 +235,7 @@ export async function checkCommit(
   let results: CheckCommandResult[];
   try {
     // The checks run in the project folder, which may be below the top of the worktree's repo.
-    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+    results = await runChecks(commands, projectInWorktree(task, repoDirOf(context.projectDir, task.repo)), context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, context.hostCheckVariables);
   } catch (error) {
     const reason = `the checks could not run: ${error instanceof Error ? error.message : String(error)}`;
     store.endCheckRun(actor, checkRunId, { result: "not_run", commands: commands.map((command) => ({ command, status: "not_run", reason })) });
@@ -279,8 +281,8 @@ export function closeChecks(store: Store, task: Task): string[] {
     throw new HandlerError(
       "refused",
       task.repo === null
-        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; add the project's with \`${runningName()} onboard --check <command>\``
-        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; add the repo's with \`${runningName()} onboard --repo ${task.repo} --check <command>\``,
+        ? `no checks are set, neither the project's nor the task's, and a task never closes unchecked; the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml`
+        : `no checks are set, neither the repo ${task.repo}'s nor the task's, and a task never closes unchecked; the planner sets the repo's in repos with settings_set, or the Human sets repos.${JSON.stringify(task.repo)}.checks in .tmb/config.toml`,
     );
   }
   return commands;

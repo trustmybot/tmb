@@ -6,8 +6,8 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
-import { reviewModeChosenVia } from "../../../../src/engine/workspace/review-mode-choice.ts";
-import { HUMAN, PLANNER, dbPath, dir, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { branchingStrategyChosenVia } from "../../../../src/engine/workspace/branching-strategy-choice.ts";
+import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -112,7 +112,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const all = db.query("SELECT * FROM events ORDER BY id").all();
@@ -167,7 +167,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
       ["web", null, '"truest"', "planner"],
     ]);
     expect(s.newestSettingChange("review_mode", null, true)!.newValue).toBe('"agile"');
-    expect(reviewModeChosenVia(s)).toBe("planner");
+    expect(branchingStrategyChosenVia(s)).toBe("planner");
 
     // The program tie: wired, moved with the tie unchanged, then refreshed to the new version.
     const program = s.listSettingChanges("program");
@@ -204,5 +204,27 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
+  });
+});
+
+describe("the freeze in force (trustmybot/tmb#64)", () => {
+  test("activeFreeze is null until a freeze is recorded, names who, when and why while it is in force, and is null again once it is lifted", () => {
+    store = openTestStore();
+    const s = store;
+    expect(s.activeFreeze()).toBeNull();
+
+    const id = s.recordFreeze(HUMAN, { reason: "the release is out" });
+    const active = s.activeFreeze();
+    expect(active).toEqual({ id, reason: "the release is out", createdBy: HUMAN, createdAt: expect.any(String) });
+    expect(Number.isNaN(Date.parse(active!.createdAt))).toBe(false);
+
+    s.liftFreeze(HUMAN, id, "2026-12-01T10:00:00.000Z");
+    expect(s.activeFreeze()).toBeNull();
+    expect(peek((db) => db.query("SELECT lifted_by, lifted_at FROM freezes WHERE id = ?").get(id))).toEqual({ lifted_by: JSON.stringify(HUMAN), lifted_at: "2026-12-01T10:00:00.000Z" });
+
+    // A later freeze is the one in force; the lifted one stays in the record.
+    const next = s.recordFreeze(HUMAN, { reason: "again" });
+    expect(s.activeFreeze()?.id).toBe(next);
+    expect(peek((db) => db.query("SELECT COUNT(*) AS n FROM freezes").get())).toEqual({ n: 2 });
   });
 });

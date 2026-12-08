@@ -81,4 +81,10 @@ test("each read names its repo and reads that repo's own graph", async () => {
 test("a read that names no repo, or one the workspace does not have, is refused, never guessed", async () => {
   expect((await get("graph/tree?path=.")).status).toBeGreaterThanOrEqual(400);
   expect((await get("graph/tree?path=.&repo=nope")).status).toBe(404);
+  // The databases' reads answer as the code graph's do.
+  for (const route of ["graph/databases", "graph/database"]) {
+    expect((await get(route)).status).toBe((await get("graph/tree?path=.")).status);
+    expect((await get(`${route}?repo=nope`)).status).toBe(404);
+  }
+  expect((await get("graph/databases?repo=shop")).status).toBe(200);
 });

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HandlerError, OPERATIONS, openProjectStore, type RemoteIssueWriter, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { type Answer, type Ask, type Change, type Changes, Folder, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type Change, type Changes, createIssue, Folder, type Send, writeIssue, createComment } from "../../../src/syncer/index.ts";
 import { ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -249,7 +249,7 @@ describe("a local issue", () => {
       session.close();
     }
     expect(remote.sent).toEqual([]);
-    expect(store.listDiscussions(id).map((one) => one.kind)).toEqual(["decision"]);
+    expect(store.listComments(id).map((one) => one.kind)).toEqual(["decision"]);
   });
 });
 
@@ -266,5 +266,106 @@ describe("the write through gh", () => {
       "-",
       "repos/o/r/issues/1",
     ]);
+  });
+});
+
+describe("creating a local issue on its remote (trustmybot/tmb#409)", () => {
+  const repo = { host: "github.com", owner: "trustmybot", name: "tmb" };
+  const now = new Date("2026-11-28T00:00:00Z");
+  const create = (send: Send, ask: Ask = async () => printed(200, []), milestone: { remoteId: string } | null = null, more: { labels?: string[]; assignees?: string[] } = {}) =>
+    createIssue({ ask, send, repo, issue: { title: "Publish me", body: "the body", milestone, labels: more.labels ?? [], assignees: more.assignees ?? [] }, now });
+
+  test("POSTs the title and body only, and answers the new issue's node id, number and url", async () => {
+    const sent: Change[] = [];
+    const answer = await create(async (change) => (sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "https://github.com/trustmybot/tmb/issues/9" })));
+    expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues", method: "POST", fields: { title: "Publish me", body: "the body" } }]);
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "https://github.com/trustmybot/tmb/issues/9", number: 9, labels: [], assignees: [] } });
+  });
+
+  test("labels go by name and assignees by login, and the answer names the ones the created issue shows", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (
+      sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "u", labels: [{ id: 1, name: "bug" }, { id: 2, name: "area/cli" }], assignees: [{ login: "octocat" }] })
+    );
+    const answer = await create(send, undefined, null, { labels: ["bug", "area/cli"], assignees: ["octocat", "ghost"] });
+    expect(sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", labels: ["bug", "area/cli"], assignees: ["octocat", "ghost"] });
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "I_9", remoteUrl: "u", number: 9, labels: ["bug", "area/cli"], assignees: ["octocat"] } });
+  });
+
+  test("an answer with no label or assignee lists, or odd entries in them, shows none", async () => {
+    const bare = await create(async () => printed(201, { node_id: "I_9", number: 9, html_url: "u" }), undefined, null, { labels: ["bug"] });
+    expect(bare).toMatchObject({ ok: true, published: { labels: [], assignees: [] } });
+    const odd = await create(async () => printed(201, { node_id: "I_9", number: 9, html_url: "u", labels: ["bug", null, { name: 3 }], assignees: {} }), undefined, null, { labels: ["bug"] });
+    expect(odd).toMatchObject({ ok: true, published: { labels: [], assignees: [] } });
+  });
+
+  test("a milestone is sent by its number, found by its id; one gone from the remote stops the create", async () => {
+    const sent: Change[] = [];
+    const ask: Ask = async () => printed(200, [{ node_id: "M2", number: 2 }]);
+    const send: Send = async (change) => (sent.push(change), printed(201, { node_id: "I_9", number: 9, html_url: "u" }));
+    expect((await create(send, ask, { remoteId: "M2" })).ok).toBe(true);
+    expect(sent[0]?.fields).toEqual({ title: "Publish me", body: "the body", milestone: 2 });
+    expect(await create(send, ask, { remoteId: "M9" })).toEqual({ ok: false, why: "the milestone is gone from GitHub; the next sync brings that in" });
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a refusal names its cause: no gh, no sign-in, no repository, no write access, a throw", async () => {
+    expect(await create(async () => ({ sent: false, why: "no_client", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("is not installed") });
+    expect(await create(async () => ({ sent: false, why: "no_sign_in", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("not signed in") });
+    expect(await create(async () => printed(404, { message: "Not Found" }))).toMatchObject({ ok: false, why: expect.stringContaining("does not show trustmybot/tmb to your account") });
+    expect(await create(async () => printed(403, { message: "Forbidden" }))).toMatchObject({ ok: false, why: expect.stringContaining("no write access") });
+    expect(await create(async () => printed(410, { message: "Issues are disabled" }))).toMatchObject({ ok: false, why: "issues are turned off in trustmybot/tmb on GitHub" });
+    expect(
+      await create(async () => {
+        throw new Error("spawn failed");
+      }),
+    ).toEqual({ ok: false, why: "gh failed: spawn failed" });
+  });
+
+  test("an answer that names no issue says the issue may be on the remote already", async () => {
+    const answer = await create(async () => printed(201, { message: "odd" }));
+    expect(answer).toMatchObject({ ok: false, why: expect.stringContaining("may have been created on trustmybot/tmb") });
+  });
+
+  test("sends the fields as JSON on stdin with POST, never as flags", () => {
+    expect(ghSendArgs({ host: "github.com", path: "repos/o/r/issues", method: "POST", fields: { title: "-f x" } })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "POST", "--input", "-", "repos/o/r/issues"]);
+  });
+});
+
+describe("posting a note or a decision as a comment on its published issue (trustmybot/tmb#409)", () => {
+  const now = new Date("2026-12-01T00:00:00Z");
+  const COMMENT_URL = `${URL1}#issuecomment-42`;
+  const post = (send: Send, url: string | null = URL1, remote = REMOTE) => createComment({ send, target: { remote, url }, body: "**the** note\n\nas written", now });
+
+  test("POSTs the body unchanged to the issue's comments, and answers the comment's node id and url", async () => {
+    const sent: Change[] = [];
+    const answer = await post(async (change) => (sent.push(change), printed(201, { node_id: "IC_42", html_url: COMMENT_URL })));
+    expect(sent).toEqual([{ host: "github.com", path: "repos/trustmybot/tmb/issues/1/comments", method: "POST", fields: { body: "**the** note\n\nas written" } }]);
+    expect(answer).toEqual({ ok: true, published: { remote: REMOTE, remoteId: "IC_42", remoteUrl: COMMENT_URL } });
+  });
+
+  test("an issue with no address on the remote sends nothing", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (sent.push(change), printed(201, {}));
+    expect(await post(send, null)).toEqual({ ok: false, why: "the record holds no address for its issue on the remote" });
+    expect(await post(send, URL1, "not-a-remote")).toEqual({ ok: false, why: "the record holds no address for its issue on the remote" });
+    expect(sent).toEqual([]);
+  });
+
+  test("a refusal names its cause: no gh, no sign-in, a deleted issue, no write access, a throw", async () => {
+    expect(await post(async () => ({ sent: false, why: "no_client", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("is not installed") });
+    expect(await post(async () => ({ sent: false, why: "no_sign_in", said: "" }))).toMatchObject({ ok: false, why: expect.stringContaining("not signed in") });
+    expect(await post(async () => printed(404, { message: "Not Found" }))).toMatchObject({ ok: false, why: expect.stringContaining("does not show this issue to your account") });
+    expect(await post(async () => printed(403, { message: "Forbidden" }))).toMatchObject({ ok: false, why: expect.stringContaining("no write access") });
+    expect(await post(async () => printed(410, { message: "Gone" }))).toEqual({ ok: false, why: "the issue was deleted on GitHub" });
+    expect(
+      await post(async () => {
+        throw new Error("spawn failed");
+      }),
+    ).toEqual({ ok: false, why: "gh failed: spawn failed" });
+  });
+
+  test("an answer that names no comment says the comment may be on the remote already", async () => {
+    expect(await post(async () => printed(201, { message: "odd" }))).toMatchObject({ ok: false, why: expect.stringContaining("may have been created on trustmybot/tmb#1") });
   });
 });

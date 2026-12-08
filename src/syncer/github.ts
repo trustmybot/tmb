@@ -151,17 +151,17 @@ export const GRAPHQL_PATH = "graphql";
 /** The most ids GitHub takes in one `nodes(ids:)`. */
 export const DETAILS_BATCH = 100;
 
-/**
- * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an
- * issue, and who merged or closed a pull request, the issues it closes, its review decision and
- * the state of the checks on its head commit.
- */
-export const DETAILS_QUERY = `query($ids: [ID!]!) {
+/** An issue's link fields: its parent and its first 50 blocked-by issues, with whether the list goes on past them. */
+const ISSUE_LINK_FIELDS = `
+      parent { id }
+      blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }`;
+
+const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on Issue {
       id
       state
-      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
+      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }${issueLinks}
     }
     ... on PullRequest {
       id
@@ -175,6 +175,34 @@ export const DETAILS_QUERY = `query($ids: [ID!]!) {
   }
 }`;
 
+/**
+ * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an
+ * issue, its parent and the issues it is blocked by, and who merged or closed a pull request, the issues it closes, its review decision and
+ * the state of the checks on its head commit.
+ */
+export const DETAILS_QUERY = detailsQuery(ISSUE_LINK_FIELDS);
+
+/** DETAILS_QUERY without an issue's parent and blocked-by, for a GitHub Enterprise Server that has neither field; the issues' links are then left as they are. */
+export const DETAILS_QUERY_WITHOUT_LINKS = detailsQuery("");
+
+/** The issue fields a GitHub Enterprise Server may not have; asking one there rejects the whole query. */
+const ISSUE_LINK_FIELD_NAMES = new Set(["parent", "blockedBy"]);
+
+/**
+ * Whether a GraphQL answer's errors say Issue has no `parent` or `blockedBy` field, as a GitHub
+ * Enterprise Server without them answers: by the error's `extensions`, or by its message.
+ */
+export function lacksIssueLinkFields(errors: readonly unknown[]): boolean {
+  return errors.some((error) => {
+    if (error === null || typeof error !== "object") return false;
+    const raw = error as Json;
+    const extensions = raw.extensions;
+    if (extensions?.code === "undefinedField" && extensions.typeName === "Issue" && ISSUE_LINK_FIELD_NAMES.has(extensions.fieldName)) return true;
+    const said = typeof raw.message === "string" ? /^Field '(\w+)' doesn't exist on type 'Issue'/.exec(raw.message) : null;
+    return said !== null && ISSUE_LINK_FIELD_NAMES.has(said[1]!);
+  });
+}
+
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
 const word = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value.toLowerCase() : null);
 
@@ -183,6 +211,19 @@ const lastCloser = (node: Json): string | null => {
   return Array.isArray(events) && events.length > 0 ? login(events[events.length - 1]?.actor) : null;
 };
 
+/**
+ * An issue node's parent and blocked-by issues, by remote id; a field the answer leaves out is left
+ * out, so its links are left as they are. A blocked-by list the remote cut off, with more past its
+ * nodes, is left out too: the fold would otherwise remove the links past the cut as gone.
+ */
+function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy"> {
+  const links: Pick<RemoteDetails, "parent" | "blockedBy"> = {};
+  if (raw.parent !== undefined) links.parent = raw.parent === null ? null : textOrNull(raw.parent.id);
+  const blockers = raw.blockedBy?.nodes;
+  if (Array.isArray(blockers) && raw.blockedBy?.pageInfo?.hasNextPage !== true) links.blockedBy = blockers.map((one) => text(one?.id)).filter((id) => id !== "");
+  return links;
+}
+
 /** One node of the batched answer as the reader's plain value; null for a node that is not an issue or a pull request. */
 export function toDetails(node: unknown): RemoteDetails | null {
   if (node === null || typeof node !== "object") return null;
@@ -190,7 +231,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;

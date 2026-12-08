@@ -4,12 +4,14 @@ import path from "node:path";
 import { projectRootOf, runningName } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
+import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
+import { AREA_LESS_CHECK, areaLessCheck } from "./area-less-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
-import { checkoutChecks, graphChecks, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
+import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
-import { workAroundCheck } from "./use.ts";
+import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
-import { costCheck, pluginHistoryCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
+import { costCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
 import { hostFilesChecks, programTieCheck, wiredCommand } from "./wiring-checks.ts";
 
 /** Runs one check; a check that throws becomes a failure that looks like tmb's own bug. */
@@ -27,6 +29,9 @@ export function runEach<Context>(checks: readonly Check<Context>[], scope: Findi
   return checks.filter((check) => !skip.has(check.name)).flatMap((check) => guarded(check.name, scope, () => check.run(context)));
 }
 
+/** The name of the check of runs, sessions and tasks with a start and no end. */
+export const UNFINISHED_CHECK = "unfinished work";
+
 /** The checks that read the project's record, in the order they print. */
 const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host files", run: ({ env, projectDir, store, settings }) => hostFilesChecks(env, projectDir, { store, settings }) },
@@ -34,13 +39,19 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
-  { name: "unfinished work", run: ({ store }) => unfinishedCheck(store) },
-  { name: "closed tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
+  { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
+  { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
+  { name: "done tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
+  // The rules only GitHub can enforce on a Feature branch base; a report only, never a failure.
+  { name: GITHUB_GUARD_CHECK, run: ({ env, projectDir, settings }) => githubGuardCheck(env, projectDir, settings) },
+  // The open feature branches no area holds; a report only, never a failure.
+  { name: AREA_LESS_CHECK, run: ({ store, settings }) => areaLessCheck(store, settings) },
   // Whether tmb is used and its record is whole (trustmybot/tmb#257).
   { name: "work around tmb", run: ({ env, projectDir, store, settings }) => workAroundCheck(env, projectDir, store, settings) },
-  { name: "plugin history", run: ({ env, projectDir, store, settings }) => pluginHistoryCheck(env, projectDir, store, settings) },
+  // A merged pull request whose head no review passed and no waiver names (trustmybot/tmb#70).
+  { name: "skipped review gate", run: ({ projectDir, store, settings }) => skippedGateCheck(projectDir, store, settings) },
   { name: "run costs", run: ({ store }) => costCheck(store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },

@@ -2,7 +2,7 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, type ExtensionDiskHost, noDrift, type Settings, type Store } from "../../../engine/index.ts";
+import { extensionDrift, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -15,6 +15,27 @@ function diskHostOf(env: DoctorEnv, settings: Settings): ExtensionDiskHost | nul
   return { skills: adapter.projectSkills, files: adapter.teamFiles };
 }
 
+/** The vet command for a published skill's recorded source, `<url>#<path>@<sha>`, at its commit, quoted as vet's install line is. */
+function vetCommandOf(tmb: string, source: string): string {
+  const at = source.lastIndexOf("@");
+  const hash = source.lastIndexOf("#", at);
+  if (at === -1 || hash === -1) return `${tmb} skill vet --from <git url>`;
+  const folder = source.slice(hash + 1, at);
+  return `${tmb} skill vet --from ${shellWord(source.slice(0, hash))}${folder === "" ? "" : ` --path ${shellWord(folder)}`} --ref ${source.slice(at + 1)}`;
+}
+
+/**
+ * What settles a broken skill row. A project skill is restored and installed again; a published one
+ * cannot be, as an install refuses a published skill without its source: it is removed, then vetted
+ * and installed again from its source.
+ */
+function brokenSkillAdvice(tmb: string, store: Store, name: string): string {
+  const row = store.listExtensions({ kind: "skill", state: "broken" }).find((extension) => extension.name === name);
+  const source = row?.source ?? PROJECT_SKILL_SOURCE;
+  if (source === PROJECT_SKILL_SOURCE) return `restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\``;
+  return `it is the published skill from ${source}: run \`${tmb} skill remove ${name}\`, then \`${vetCommandOf(tmb, source)}\` and the install command it prints`;
+}
+
 /** Names each place the record and the disk disagree, with what settles it; ok when they agree. */
 export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding {
   const drift = extensionDrift(store, projectDir, diskHostOf(env, settings));
@@ -23,7 +44,7 @@ export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store
   const shown = (file: string) => path.relative(projectDir, file);
   const details = [
     ...drift.missingSkills.map(({ name, file }) => `project skill ${name} is installed but ${shown(file)} is missing: restore the folder, or run \`${tmb} skill remove ${name}\``),
-    ...drift.broken.map(({ kind, name, detail }) => `${kind.replace("_", " ")} ${name} is recorded as broken${detail === null ? "" : `: ${detail}`}${kind === "skill" ? `; restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\`` : ""}`),
+    ...drift.broken.map(({ kind, name, detail }) => `${kind.replace("_", " ")} ${name} is recorded as broken${detail === null ? "" : `: ${detail}`}${kind === "skill" ? `; ${brokenSkillAdvice(tmb, store, name)}` : ""}`),
     ...drift.untrackedSkills.map(({ name, file }) => `${shown(file)} is a project skill the record does not hold, so no work is routed to it: run \`${tmb} skill install ${name} --role <role>\`, or delete the folder`),
     ...drift.untrackedAgents.map(({ name, file }) => `${shown(file)} is an agent file tmb did not write and no created role names, so no work is routed to it: have the planner create the ${name} role with team_role_create, or delete the file`),
   ];

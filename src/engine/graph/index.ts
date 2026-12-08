@@ -1,12 +1,27 @@
-// The door to the code graph. Other engine folders import this folder only through this file.
-export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, removeArea, TESTS_AREA, UnknownAreaError, unplacedFiles, upsertArea } from "./knowledge/index.ts";
-export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith } from "./build.ts";
-export { type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
+// The entry point to the code graph. Other engine folders import this folder only through this file.
+export { type Area, type AreaFlags, areaFilter, areaFlags, areasOf, listAreas, mainAreasOfPaths, removeArea, TESTS_AREA, testFilesOf, UnknownAreaError, unplacedFiles, upsertArea } from "./knowledge/index.ts";
+export { buildLayer, type BuildStats, EXTRACTOR_VERSION, FUNCTION_KINDS, MINIFIED, stillBuiltWith, TOO_LARGE } from "./build.ts";
+export { type Lane, type LanguageCount, languageCounts, laneOf } from "./knowledge/index.ts";
+export { areasOfSymbols, lanesOfSymbols, type Placement, symbolAreaFilter } from "./knowledge/index.ts";
 export { type Concept, CONCEPT_KINDS, type ConceptKind, getConcept, listConcepts, parseAnchor, upsertConcept } from "./knowledge/index.ts";
-export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, taskLayer } from "./database/index.ts";
-export { baseCommit, resolveCommit } from "./git-source.ts";
+export { BASE_LAYER, dropLayer, featureLayer, graphDbPath, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, READ_ONLY_BUSY_TIMEOUT_MS, taskLayer } from "./database/index.ts";
+export {
+  type DatabaseDiagram,
+  databaseDiagram,
+  type DatabaseOverview,
+  databaseOverview,
+  type DatabaseSummary,
+  type DiagramColumn,
+  type DiagramLink,
+  type DiagramMark,
+  DIAGRAM_MARKS,
+  diagramMermaid,
+  type DiagramTable,
+} from "./diagrams.ts";
+export { type DatabaseRefusal, getDatabase, listDatabases, type NamedDatabase, removeDatabase, UnknownDatabaseError, upsertDatabase } from "./knowledge/index.ts";
+export { baseCommit, hasNoCommit, resolveCommit } from "./git-source.ts";
 export { languageNamed, machinePlaces, NODE_LABELS } from "./languages/index.ts";
-export { type CalleeRow, type CallCounts, type CallerFile, callerFiles, countsOf, find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type NearName, nearestNames, type PathFilter, projectMap, recordMiss, type RefRow, scope, type ScopeResult, type SpanSymbol, type SymbolCard, symbolCard, symbolsInFile } from "./lookups.ts";
+export { CALL_EDGES, type CalleeRow, type CallCounts, type CallerFile, callerFilesOf, countsOf, find, FIND_MAX, type Hit, lookupSymbol, type MapResult, type MayEdgeRow, type NearName, nearestNames, type AreaFilters, type PathFilter, projectMap, recordMiss, type RefRow, scope, type ScopeResult, type SpanSymbol, type SymbolCard, symbolCard, symbolsInFile } from "./lookups.ts";
 export { layerNotRead, notReadLines, notReadNote, type NotReadNote, notReadSummary } from "./not-read.ts";
 export type { CallState } from "./resolve.ts";
 export { UNTRUSTED_NOTE } from "./summary.ts";

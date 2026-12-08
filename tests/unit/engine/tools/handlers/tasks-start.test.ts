@@ -89,7 +89,7 @@ describe("task_start", () => {
     expect(store.getTask(started.id)).toMatchObject({
       issueId,
       title: "Add the feature",
-      state: "open",
+      state: "in_progress",
       branch: started.branch,
       worktree: started.worktree,
       baseCommit: tip,
@@ -126,7 +126,7 @@ describe("task_start", () => {
       expect(error.code).toBe("refused");
       expect(error.message).toContain("no base branch is set");
       expect(error.message).toContain("tmb init");
-      expect(opened.store.listTasks("open")).toEqual([]);
+      expect(opened.store.listTasks("in_progress")).toEqual([]);
     } finally {
       opened.store.close();
     }
@@ -137,6 +137,21 @@ describe("task_start", () => {
     await issueUpdate(store, HUMAN, { id: issueId, state: "closed" });
     expect(refusal(() => taskStart(store, PLANNER, spec(), context())).message).toContain("is closed");
     expect(refusal(() => taskStart(store, PLANNER, spec({ issue_id: newId() }), context())).code).toBe("not_found");
+    expectNothingWritten();
+  });
+
+  test("takes a published issue's reference, owner/repo#N or #N, for the issue the record id names", () => {
+    store.publishIssue(HUMAN, issueId, { remote: "github.com/acme/app", remoteId: "I_12", remoteUrl: "https://github.com/acme/app/issues/12" });
+    const byRef = taskStart(store, PLANNER, spec({ issue_id: "acme/app#12" }), context());
+    const byNumber = taskStart(store, PLANNER, spec({ issue_id: "#12", files: ["src/b"] }), context());
+    expect(store.getTask(byRef.id)?.issueId).toBe(issueId);
+    expect(store.getTask(byNumber.id)?.issueId).toBe(issueId);
+  });
+
+  test("refuses a reference no issue holds as not found, writing nothing", () => {
+    const refused = refusal(() => taskStart(store, PLANNER, spec({ issue_id: "acme/app#404" }), context()));
+    expect(refused.code).toBe("not_found");
+    expect(refused.message).toContain("acme/app#404");
     expectNothingWritten();
   });
 
@@ -187,7 +202,7 @@ describe("task_start", () => {
     if (!fresh.ok) throw fresh.error;
     try {
       writeSetting(fresh.store, HUMAN, "base_branch", "main");
-      writeSetting(fresh.store, HUMAN, "review_mode", "agile");
+      writeSetting(fresh.store, HUMAN, "branching_strategy", "feature-branch");
       const id = issueCreate(fresh.store, HUMAN, { title: "x" }).id;
       const none = refusal(() => taskStart(fresh.store, PLANNER, spec({ issue_id: id }), context()));
       expect(none.code).toBe("refused");
@@ -255,6 +270,21 @@ describe("task_start", () => {
     }
     expectNothingWritten();
   });
+
+  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", () => {
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
+    const error = refusal(() => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_start is refused and nothing was done");
+    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expectNothingWritten();
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    const started = taskStart(store, PLANNER, spec(), context());
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
+  });
 });
 
 
@@ -274,5 +304,64 @@ describe("spec paths and the start line", () => {
     expect(taskIdInPrompt(`task_id=${id}9`)).toBeNull();
     expect(taskIdInPrompt(`my_task_id=${id}`)).toBeNull();
     expect(taskIdInPrompt("task_id=42")).toBeNull();
+  });
+});
+
+describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
+  for (const mode of ["agile", "truest"]) {
+    test(`refuses in ${mode} mode before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
+      try {
+        git(dir, "init", "-q", "-b", "main");
+        writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+        const opened = openProjectStore(dir, { create: true });
+        if (!opened.ok) throw opened.error;
+        try {
+          writeSetting(opened.store, HUMAN, "base_branch", "main");
+          writeSetting(opened.store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
+          const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
+          const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
+          expect(error.code).toBe("refused");
+          expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
+          expect(error.message).toContain("no first commit to cut branches from");
+          expect(error.message).toContain('The Human makes one, for example `git commit --allow-empty -m "first commit"`');
+          expect(error.message).toContain("tmb commits nothing itself");
+          expect(opened.store.listTasks()).toEqual([]);
+          expect(git(dir, "for-each-ref", "refs/heads")).toBe("");
+          expect(existsSync(path.join(dir, ".tmb", "worktrees"))).toBe(false);
+        } finally {
+          opened.store.close();
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test("in a workspace, a task named for the repo with no commit is refused, naming it", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-ws-")));
+    try {
+      for (const name of ["api", "web"]) {
+        mkdirSync(path.join(dir, name));
+        git(path.join(dir, name), "init", "-q", "-b", "main");
+        writeFileSync(path.join(dir, name, "a.ts"), "export const a = 1;\n");
+      }
+      git(path.join(dir, "api"), "add", ".");
+      git(path.join(dir, "api"), "commit", "-q", "-m", "first");
+      const opened = openProjectStore(dir, { create: true });
+      if (!opened.ok) throw opened.error;
+      try {
+        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });
+        writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
+        const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
+        const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue, repo: "web" }), { projectDir: dir }));
+        expect(error.message).toContain("the repo web has no commit yet");
+        expect(opened.store.listTasks()).toEqual([]);
+      } finally {
+        opened.store.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,75 +1,54 @@
-// The folder level of the Code page: a folder's parts, their areas and the edges between them.
-import { useMemo } from 'react';
-import type { ElementDefinition } from 'cytoscape';
-import { FileCodeIcon, FileDirectoryIcon } from '@primer/octicons-react';
-import { AREA_TINTS, GraphCanvas } from './GraphCanvas.tsx';
+// The folder level of the Code page, after the TMB plugin's Project Map: the repo's folder tree on
+// the left, the folder's subfolders and files on the right as a list or a treemap, and below them
+// the dependency graph of the repo's files.
+import { useState } from 'react';
+import { DepGraph } from './DepGraph.tsx';
+import { FolderListing } from './FolderListing.tsx';
+import { FolderTree } from './FolderTree.tsx';
+import { FolderTreemap } from './FolderTreemap.tsx';
+import { ancestors, TOP } from './folders.ts';
 import { LanguageCounts } from './LanguageCounts.tsx';
-import { COSE, width } from './layout.ts';
-import { Breadcrumb, LINK, open, placeHref, plural } from './navigation.tsx';
+import { Breadcrumb, plural } from './navigation.tsx';
+import { type Segment, SegmentedControl } from './SegmentedControl.tsx';
 import type { TreeData } from './types.ts';
 
-/** An area's box on the canvas; its id cannot be a path, which never starts with a colon. */
-const areaNode = (name: string) => `:area:${name}`;
+type Layout = 'list' | 'treemap';
 
-export function FolderLevel({ data }: { data: TreeData }) {
-  const elements = useMemo<ElementDefinition[]>(
-    () => [
-      // Each area is a tinted box around the children whose main area it is.
-      ...data.areas.map((a, i) => ({ data: { id: areaNode(a.name), kind: 'area', tint: i % AREA_TINTS, label: a.status === 'ok' ? a.name : `${a.name} (${a.status})` } })),
-      ...data.children.map((c) => ({
-        data: {
-          id: c.path,
-          kind: c.kind,
-          ...(c.area === null ? {} : { parent: areaNode(c.area) }),
-          label: c.kind === 'dir' ? `${c.name}/\n${plural(c.functions, 'function')}` : `${c.name}\n${c.notParsed ? 'not parsed' : plural(c.functions, 'function')}`,
-          notParsed: c.kind === 'file' && c.notParsed !== null,
-        },
-      })),
-      ...data.edges.map((l) => ({ data: { id: `${l.from}→${l.to}`, source: l.from, target: l.to, kind: l.calls > 0 ? 'calls' : 'imports', width: width(l.calls + l.imports) } })),
-    ],
-    [data],
-  );
-  const kinds = new Map(data.children.map((c) => [c.path, c.kind]));
+const LAYOUTS: readonly Segment<Layout>[] = [
+  { value: 'list', label: 'List' },
+  { value: 'treemap', label: 'Treemap' },
+];
+
+export function FolderLevel({ data, repo }: { data: TreeData; repo: string | null }) {
+  const [layout, setLayout] = useState<Layout>('list');
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(ancestors(data.path)));
+  const [shownPath, setShownPath] = useState(data.path);
+  // The page moved to another folder: the tree opens down to it.
+  if (shownPath !== data.path) {
+    setShownPath(data.path);
+    setExpanded((s) => new Set([...s, ...ancestors(data.path)]));
+  }
+  const toggle = (path: string) =>
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
   return (
     <>
       <Breadcrumb path={data.path} />
-      <p className="text-sm text-fg-muted">
-        {plural(data.functions, 'function')} under this folder. Arrows are proven calls (solid) and imports (dashed) between its parts. Click a folder or a file to open it.
-      </p>
-      {data.areas.length > 0 && (
-        <p className="text-sm text-fg-muted" aria-label="Areas">
-          Boxes are the project's areas: {data.areas.map((a) => `${a.name} (${a.purpose})`).join('; ')}.
-        </p>
-      )}
-      <GraphCanvas
-        label={`The parts of ${data.path}`}
-        elements={elements}
-        layout={COSE}
-        onTap={(id) => {
-          const kind = kinds.get(id);
-          if (kind !== undefined) open(kind === 'dir' ? { dir: id } : { file: id });
-        }}
-      />
-      {data.path === '.' && <LanguageCounts counts={data.languages} />}
-      <ul aria-label="Folder contents" className="divide-y divide-(--borderColor-muted) rounded-md border border-border-default text-sm">
-        {data.children.map((c) => (
-          <li key={c.path} className="flex items-center gap-2 px-3 py-1.5">
-            {c.kind === 'dir' ? <FileDirectoryIcon size={16} className="text-fg-muted" aria-hidden="true" /> : <FileCodeIcon size={16} className="text-fg-muted" aria-hidden="true" />}
-            <a className={LINK} href={c.kind === 'dir' ? placeHref({ dir: c.path }) : placeHref({ file: c.path })}>
-              {c.name}
-              {c.kind === 'dir' ? '/' : ''}
-            </a>
-            {c.area !== null && (
-              <span className="rounded-full border border-border-default px-1.5 text-xs text-fg-muted" data-area={c.area}>
-                {c.area}
-              </span>
-            )}
-            <span className="ml-auto text-fg-muted" data-functions={c.functions}>
-              {c.kind === 'file' && c.notParsed ? <span className="text-fg-danger">not parsed: {c.notParsed}</span> : plural(c.functions, 'function')}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <p className="text-sm text-fg-muted">{plural(data.functions, 'function')} under this folder. Click a folder or a file to open it.</p>
+      <div className="grid gap-4 md:grid-cols-[280px_minmax(0,1fr)] [&>*]:min-w-0">
+        <nav aria-label="Folder tree" className="overflow-x-auto py-1 pr-1 pl-2">
+          <FolderTree repo={repo} current={data.path} expanded={expanded} onToggle={toggle} />
+        </nav>
+        <div className="space-y-4">
+          <SegmentedControl label="Folder view" segments={LAYOUTS} value={layout} onChange={setLayout} />
+          {layout === 'treemap' ? <FolderTreemap data={data} repo={repo} /> : <FolderListing data={data} repo={repo} />}
+        </div>
+      </div>
+      {data.path === TOP && <LanguageCounts counts={data.languages} />}
+      <DepGraph repo={repo} />
     </>
   );
 }

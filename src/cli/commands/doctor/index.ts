@@ -5,7 +5,8 @@ import { Database } from "bun:sqlite";
 import { keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
 import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
 import { MACHINE_CHECKS } from "./machine.ts";
-import { projectFindings, runEach } from "./project.ts";
+import { projectFindings, runEach, UNFINISHED_CHECK } from "./project.ts";
+import { unfinishedCheck } from "./state-checks.ts";
 import { type DoctorEnv, type Finding, SLOW_CHECKS, type Status } from "./types.ts";
 
 export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
@@ -14,9 +15,9 @@ export { lastSynced } from "./state-checks.ts";
 export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             Check this machine and this project: the program and its old
                             builds, its update, the state folder, the record, the host files,
-                            the settings, unfinished work, closed tasks' checkouts, the code
-                            graph, gh, work that went around tmb, plugin history left behind,
-                            runs with no cost, tasks with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
+                            the settings, unfinished work, done tasks' checkouts, the code
+                            graph, gh, work that went around tmb, runs with no cost, tasks
+                            with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
                             when a check failed. Changes nothing. --json prints the same as
                             data. --fix asks about each fix in turn and does only what you say
                             yes to; with no terminal it changes nothing`;
@@ -131,12 +132,15 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
 /**
  * The line a planner's session start shows: at most one, "N things need a look", so its context
  * stays small; a push gate that is off is said in words first. GitHub is not asked: the quick
- * checks use git alone (trustmybot/tmb#257). Null when there is nothing to say. Never throws.
+ * checks use git alone (trustmybot/tmb#257). `startingSession` is the record's id of the session
+ * that is starting, which unfinished work leaves out (trustmybot/tmb#644). Null when there is
+ * nothing to say. Never throws.
  */
-export function sessionStartLine(env: DoctorEnv): string | null {
+export function sessionStartLine(env: DoctorEnv, startingSession: string | null = null): string | null {
   try {
     const { mergedPulls: _asked, ...quick } = env;
-    const findings = runChecks(quick, SLOW_CHECKS).filter((finding) => finding.status !== "ok");
+    const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(store, startingSession)]);
+    const findings = [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished].filter((finding) => finding.status !== "ok");
     if (findings.length === 0) return null;
     const unnamed = fromRecord(env, 0, (store) => unnamedRepos(projectRootOf(env.cwd), readSettings(store).repos).length);
     // The gate being off is said in words, not only counted: the Human may think the project is guarded (trustmybot/tmb#258).

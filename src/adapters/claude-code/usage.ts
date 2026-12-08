@@ -3,7 +3,8 @@
 // several lines that each repeat its usage, so each message is counted once, by its id. The same
 // transcript gives the run's tool calls, per tool with the characters of their results
 // (trustmybot/tmb#256), each counted once by its block's id. The format is Claude Code's own and
-// may change: anything unreadable gives no cost and no count, never an error.
+// may change: anything unreadable gives no cost and no count, never an error. Its first user line
+// gives the prompt the subagent started with, which its stop is matched to its run by.
 import { readFileSync } from "node:fs";
 import type { ModelUsage, ToolUse } from "../../engine/index.ts";
 import { isObject } from "../common/index.ts";
@@ -96,16 +97,6 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   return { toolCalls: nameOfCall.size, tools };
 }
 
-/** The tool calls in the transcript at `file`, or null when it cannot be read. */
-export function toolsOfTranscriptFile(file: string | undefined): ToolCounts | null {
-  if (file === undefined) return null;
-  try {
-    return toolsOfTranscript(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 /** The tokens per model in the transcript at `file`, or null when it cannot be read. */
 export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | null {
   if (file === undefined) return null;
@@ -114,4 +105,55 @@ export function usageOfTranscriptFile(file: string | undefined): ModelUsage[] | 
   } catch {
     return null;
   }
+}
+
+/** The text of a user message's content: the content as text, or its text parts joined by line; empty when it holds none. */
+function promptText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(isObject)
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text as string)
+    .join("\n");
+}
+
+/**
+ * The prompt a subagent started with: the text of its transcript's first user line, which names
+ * what its start prompt named, such as its task. Null when the text holds no user line with text.
+ */
+export function firstPromptOfTranscript(text: string): string | null {
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(entry) || entry.type !== "user" || !isObject(entry.message)) continue;
+    const prompt = promptText(entry.message.content);
+    return prompt.trim() === "" ? null : prompt;
+  }
+  return null;
+}
+
+/** What a subagent's stop reads from its transcript: its tokens per model, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; tools: ToolCounts | null; prompt: string | null };
+
+/**
+ * The tokens, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
+ * Each is null when the file cannot be read.
+ */
+export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
+  const unread = { usage: null, tools: null, prompt: null };
+  if (file === undefined) return unread;
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return unread;
+  }
+  return { usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

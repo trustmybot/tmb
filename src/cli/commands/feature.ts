@@ -1,5 +1,5 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
-// opens and drops them, with its tools.
+// opens and abandons them, with its tools.
 import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, markLine, markRequiredLine, type WaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
@@ -50,8 +50,8 @@ ${JSON_NOTE}`;
 function featureLine(feature: FeatureSummary): string {
   const tasks = feature.tasks.length === 0 ? "no tasks" : `tasks: ${feature.tasks.join(", ")}`;
   const repo = feature.repo ? ` in ${feature.repo}` : "";
-  const ended = feature.dropReason === null ? "" : `\n  dropped: ${feature.dropReason}`;
-  const ready = feature.state === "ready" ? `\n  ${endReadyLine("feature", feature.name)}` : "";
+  const ended = feature.abandonReason === null ? "" : `\n  abandoned: ${feature.abandonReason}`;
+  const ready = feature.state === "approved" ? `\n  ${endReadyLine("feature", feature.name)}` : "";
   return `${feature.name}  ${feature.state.padEnd(6)}${repo}  from ${feature.baseBranch} at ${feature.baseCommit}\n  ${tasks}${ready}${ended}`;
 }
 

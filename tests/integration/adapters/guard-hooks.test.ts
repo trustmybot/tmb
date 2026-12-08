@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -42,10 +43,10 @@ afterAll(() => {
 function setUpProject(): string {
   const project = mkdtempSync(path.join(scratch, "project-"));
   expect(spawnSync("git", ["init", "-q"], { cwd: project, env, timeout: 10_000 }).status).toBe(0);
-  for (const command of [["init"], ["onboard", "--yes"]]) {
-    const result = spawnSync(process.execPath, [CLI, ...command], { cwd: project, env, encoding: "utf8", timeout: 30_000 });
-    expect(result.status).toBe(0);
-  }
+  const result = spawnSync(process.execPath, [CLI, "init"], { cwd: project, env, encoding: "utf8", timeout: 30_000 });
+  expect(result.status).toBe(0);
+  const branch = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: project, env, encoding: "utf8", timeout: 10_000 }).stdout.trim();
+  writeSettings(project, { base_branch: branch });
   return project;
 }
 
@@ -101,7 +102,7 @@ describe("tmb hook pre-tool-use", () => {
 
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
-    const recorded = opened.store.listGuardDecisions();
+    const recorded = opened.store.listGateDecisions();
     // The actor names the sessions row of the payload's session_id (trustmybot/tmb#63).
     const session = opened.store.sessionOf("claude-code", "guard")?.id;
     opened.store.close();
@@ -131,7 +132,7 @@ describe("tmb hook pre-tool-use", () => {
       expect(runPreToolUse(project, "Agent", { subagent_type: "Explore", prompt: "look" }, { cwd: sub })).toEqual({ status: 0, stdout: "", stderr: "" });
       const opened = openProjectStore(project, { create: false });
       if (!opened.ok) throw opened.error;
-      const recorded = opened.store.listGuardDecisions();
+      const recorded = opened.store.listGateDecisions();
       opened.store.close();
       expect(recorded.map((decision) => JSON.parse(decision.event))).toEqual([{ type: "before-agent-start", role: "Explore", action: "look" }]);
 

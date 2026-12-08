@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { roleCreate, roleDelete } from "../../../../src/engine/tools/handlers/roles.ts";
-import { CAPABILITIES, createdSubagentRole, effectiveActions, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../../src/engine/index.ts";
+import { CAPABILITIES, createdSubagentRole, effectivePermissions, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, ROLES } from "../../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
@@ -112,16 +112,16 @@ describe("each role's own model", () => {
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {
-      roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: ["issue.note"] });
-      opened.store.recordRoleChange(HUMAN, { role: "worker", action: "task.start", change: "grant" });
-      opened.store.recordRoleChange(HUMAN, { role: "reviewer", action: "review.record", change: "revoke" });
+      roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: ["issue.note"] });
+      opened.store.recordRoleChange(HUMAN, { role: "worker", permission: "task.start", change: "grant" });
+      opened.store.recordRoleChange(HUMAN, { role: "reviewer", permission: "review.record", change: "revoke" });
       const changes = opened.store.listRoleChanges();
-      const actionsOf = (name: string) => [...(subagentRolesOf(opened.store).find((entry) => entry.name === name)!.actions ?? [])].sort();
-      for (const name of ["worker", "reviewer", "designer"]) expect(actionsOf(name)).toEqual([...effectiveActions(name, changes)].sort());
-      expect(actionsOf("worker")).toContain("task.start");
-      expect(actionsOf("reviewer")).not.toContain("review.record");
-      expect(actionsOf("designer")).toContain("issue.note");
-      expect(actionsOf("designer")).toContain("code_graph.read");
+      const permissionsOf = (name: string) => [...(subagentRolesOf(opened.store).find((entry) => entry.name === name)!.permissions ?? [])].sort();
+      for (const name of ["worker", "reviewer", "designer"]) expect(permissionsOf(name)).toEqual([...effectivePermissions(name, changes)].sort());
+      expect(permissionsOf("worker")).toContain("task.start");
+      expect(permissionsOf("reviewer")).not.toContain("review.record");
+      expect(permissionsOf("designer")).toContain("issue.note");
+      expect(permissionsOf("designer")).toContain("code_graph.read");
     } finally {
       opened.store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -133,7 +133,7 @@ describe("each role's own model", () => {
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {
-      roleCreate(opened.store, HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs.", actions: [] });
+      roleCreate(opened.store, HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs.", permissions: [] });
       writeSetting(opened.store, HUMAN, "role_models", { "docs-writer": { model: "m1" }, reviewer: { model: "m3", effort: "low" } });
       roleDelete(opened.store, HUMAN, { name: "docs-writer" });
       expect(readSettings(opened.store).role_models).toEqual({ reviewer: { model: "m3", effort: "low" } });
@@ -141,7 +141,7 @@ describe("each role's own model", () => {
       expect(writeSetting(opened.store, HUMAN, "role_models", { worker: { model: "m2" } })).toBe(true);
       expect(readSettings(opened.store).role_models).toEqual({ worker: { model: "m2" } });
       // A role with no pair is deleted without a setting change.
-      roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", actions: [] });
+      roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
       const changes = opened.store.listSettingChanges().length;
       roleDelete(opened.store, HUMAN, { name: "designer" });
       expect(opened.store.listSettingChanges()).toHaveLength(changes);

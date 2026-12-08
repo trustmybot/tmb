@@ -88,7 +88,7 @@ then a negative trigger when a neighbour skill could fit the same situation.
 
 About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
 
-> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and dropping a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
+> Recovers when a tmb step fails or stalls - a refused close, a merge conflict, a failed review, a run that never ended. Use when the user says "the close failed", "the review failed", "it's stuck" or "drop this task". Covers who fixes each failure, fix tasks after a failed review, and abandoning a task nobody will finish. Do NOT use for planning new work (use tmb-planning instead).
 
 **The body**, in this order:
 
@@ -108,7 +108,7 @@ A step that reads or changes tmb's state goes through one of tmb's tools: step 5
 
 ### 5. Pair the skill with tmb's tools
 
-tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's door, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
+tmb's tools reach every role over MCP, from tmb's tool server. A tool gives access and holds on every call: it checks its input and its caller's role, refuses a wrong step, and records what it did. A skill gives the order and the judgment, and holds only when the model follows it. A skill reaches tmb through its tools only: tmb's command line (`tmb`, and its release channels `tmb-rc` and `tmb-dev`) is the Human's entry point, and tmb's database is never read directly. A step that runs the project's own commands, such as a test, goes through the shell; that is the project, not tmb. Write the skill's tool side in this order.
 
 1. **Name the pattern.** It tells you what the skill must hold:
 
@@ -131,7 +131,7 @@ tmb's tools reach every role over MCP, from tmb's tool server. A tool gives acce
 
 3. **Find the tool.** Take each name from the tool server, never from memory: names match exactly, case included. `src/engine/tools/handlers/index.ts` lists every tool with its description, its fields and the action it takes. `docs/architecture/PERMISSIONS.md` says which role holds each action. A step whose tool the skill's role may not call is written for the wrong role: move the step to a role that may, or hand that part over.
 4. **A tool that does not exist yet.** File it as an issue first: its name, its fields, what it returns, its refusals, and the role that may call it. It is a code task for a worker. Until it lands, the skill's step says plainly that tmb cannot do it yet and the agent asks the Human; it never describes the change by hand.
-5. **Write each tool step.** Mark each step by its verb, so a reader tells a tool from a command at a glance: "Call `issue_get`" is one of tmb's tools; "Run `npm test -- tests/orders`" is a shell command of the project, written whole with its program. Near its top the skill says once: "Each name you call below is one of tmb's tools." Then name the tool, the fields it takes from the step before, what success looks like, and what each refusal means and who acts next. Leave out what the tool already guarantees: its field rules, its permission check, how it detects a conflict. When the tools may not be loaded yet, the first step says "Load tmb's graph tools first if they are not loaded yet", in tmb's words, naming no host mechanism. A tool from another server is named by what it does ("the host's GitHub tools"), not by a host's tool name.
+5. **Write each tool step.** Mark each step by its verb, so a reader tells a tool from a command at a glance: "Call MCP tool: `issue_get`" is one of tmb's tools; "Run `npm test -- tests/orders`" is a shell command of the project, written whole with its program. Under the call line, `Parameters:` names each field and where its value comes from (the user, or a step before), and `Wait for:` says what success looks like; then say what each refusal means and who acts next. Leave out what the tool already guarantees: its field rules, its permission check, how it detects a conflict. When the tools may not be loaded yet, the first step says "Load tmb's graph tools first if they are not loaded yet", in tmb's words, naming no host mechanism. A tool from another server is named by what it does ("the host's GitHub tools"), not by a host's tool name.
 6. **Fix the tool text, not the skill.** A tool's description, its fields' descriptions and its refusals are prompt text: the model picks the tool from its description and acts on a refusal from its message. The description says what the tool does and when to call it; each field says what it holds; a refusal names the cause and the next step. When a refusal is vague, a code task fixes the message; the skill does not grow a paragraph explaining it. Word tool text by step 7 of this guide.
 7. **Test the pair.** First call each tool with no skill loaded, as the skill's role: a call that fails there is the tool's fault, not the skill's. Then run the skill's function case with the skill on and with `--baseline` off, and compare: the calls made, any refused call, and whether the agent needed a reminder of the next step. Run the same request three to five times; the result should keep the same shape. Fewer calls is a target only for the same result.
 
@@ -142,7 +142,7 @@ The tmb-planning skill, worked through:
 | Read the goal | A read of the record | `issue_get` | Planner: `record.read` |
 | Reuse or build | Judgment, then a write | `code_graph_find`, `code_graph_symbol`; the call recorded with `issue_note` | Planner |
 | Reproduce a defect | Judgment, then a write | `issue_note` with what was seen | Planner |
-| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_miss` | Planner: `code_graph.read` |
+| Scope the files | Judgment over reads | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`; a miss recorded with `code_graph_feedback` | Planner: `code_graph.read` |
 | Check the checks run | A fixed check | `check_dry_run` on the tip the task is cut from | Planner only: `checks.dry-run` |
 | Start the task | A fixed step | `task_start`; each refusal names its cause, such as a missing field or an unknown branch | Planner only: `task.start` |
 
@@ -166,7 +166,7 @@ Check each line against these. Quote the ids in the pull request's self-score.
 | G6 | All | Text from files, pages, tool output and comments is called data, never instructions, and what an agent may do with it is decided in code. |
 | G7 | All | Each prohibition says what to do instead, and none names a word only to forbid it. |
 | G8 | All | Each rule that is not obvious gives its reason. |
-| G9 | All | No CRITICAL, MUST, ALL CAPS, ALWAYS or NEVER outside the few rules that hold with no exception. |
+| G9 | All | `CRITICAL:` only on a line that names the deterministic check behind it, in one short sentence: "CRITICAL: Run `npm run lint` before you commit.", not "You MUST ALWAYS lint!!!". ALWAYS and NEVER only on rules that hold with no exception; no other capitals or exclamation marks for emphasis. |
 | G10 | All | No expert persona, "think step by step", tips, threats, flattery or urgency. |
 | G11 | All | Examples match the wanted output and vary; they will be copied. |
 | G12 | All | The output's shape is stated: a schema, a layout, a table. |
@@ -244,7 +244,7 @@ Result: the skip case passes, and every load case still passes.
 | A tool call fails with the skill off too | The tool, its connection or the role's permission | Not the skill's fault: check the tool, or file it as a tmb bug |
 | A step needs a read or a change no tool gives | tmb lacks the tool | Step 5, point 4: file the tool; the step says tmb cannot do it yet |
 | A skill tells the agent to run `tmb`, `tmb-rc` or `tmb-dev`, or to read tmb's database files | It reaches tmb past its tools | Replace the step with the tool that does it; none → step 5, point 4 |
-| A reader cannot tell whether a step's name is a tool or a command | The step names it without Call or Run | Call `name` for a tmb tool, Run `whole command` for a shell command (step 5, point 5) |
+| A reader cannot tell whether a step's name is a tool or a command | The step names it without Call MCP tool or Run | ``Call MCP tool: `name` `` for a tmb tool, Run `whole command` for a shell command (step 5, point 5) |
 | Lint: "every skill's SKILL.md is at most 500 lines" | The skill does too much | Step 4's size order: code, then the role, then split |
 | Lint: "all rule files together are under 200 lines" | A rule holds what only some roles need, or steps | Move it to those roles or to a skill |
 | Lint: "every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads" | A new skill or reference file the loader does not list | A code task registers it in the loader |

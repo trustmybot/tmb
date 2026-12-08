@@ -12,7 +12,7 @@ import { BASE, PROGRAM, type RepoName, type Result, type World } from "../world.
 function refusedPushes(world: World): number {
   const db = new Database(path.join(world.project, ".tmb", "trajectory.db"), { readonly: true });
   try {
-    return (db.query("SELECT count(*) AS n FROM guard_decisions WHERE decision = 'deny' AND event LIKE '%before-push%'").get() as { n: number }).n;
+    return (db.query("SELECT count(*) AS n FROM gate_decisions WHERE decision = 'deny' AND event LIKE '%before-push%'").get() as { n: number }).n;
   } finally {
     db.close();
   }

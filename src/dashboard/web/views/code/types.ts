@@ -43,6 +43,14 @@ export type FileData = Base & {
   edges: { from: number; to: number; count: number }[];
 };
 
+/** The kinds of a proven edge between two files. */
+export type FileEdgeKind = 'calls' | 'imports' | 'runs' | 'sources' | 'instantiates';
+/** Every file of the repo with its main area as its purpose ('' when none), and the edges between files; `src` and `dst` index `files`. */
+export type FileGraph = Base & {
+  files: { path: string; purpose: string }[];
+  edges: { src: number; dst: number; kind: FileEdgeKind; weight: number }[];
+};
+
 /** One caller or callee, listed once with its lines: the first few, and a count of the rest. */
 export type NodeRef = { id: number | null; qualifiedName: string; kind: string; path: string; lines: number[]; moreLines: number };
 export type FunctionData = Base & {
@@ -50,6 +58,8 @@ export type FunctionData = Base & {
   name: string;
   unnamed: boolean;
   parent: number | null;
+  /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
+  parentName: string | null;
   card: {
     symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string };
     calls: CallCounts;
@@ -63,3 +73,18 @@ export type FunctionData = Base & {
 };
 
 export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+
+/** A database the planner named: its purpose, how many tables its statements create, and whether its patterns hold no creating statement. */
+export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; tables: number; noCreatingStatement: boolean };
+export type DatabasesData = Base & { databases: DatabaseSummary[]; tablesInNoDatabase: number };
+
+/** The marks a table of a diagram may carry, as the engine names them. */
+export const DIAGRAM_MARKS = { notDefined: 'not_defined_in_repo', reshaped: 'reshaped', statedDifferently: 'stated_differently' } as const;
+export type DiagramMark = (typeof DIAGRAM_MARKS)[keyof typeof DIAGRAM_MARKS];
+export type DiagramColumn = { name: string; type: string; notNull: boolean; primaryKey: boolean };
+export type DiagramTable = { name: string; defined: boolean; columns: DiagramColumn[]; marks: DiagramMark[] };
+/** A foreign key: the table that holds it and its columns, the table it references and the columns there ([] when none are written). */
+export type DiagramLink = { from: string; columns: string[]; to: string; referred: string[] };
+export type Diagram = { tables: DiagramTable[]; links: DiagramLink[] };
+/** One database's diagram; `database` is null for the tables in no named database. */
+export type DiagramData = Base & { database: string | null; diagram: Diagram; mermaid: string };

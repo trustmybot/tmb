@@ -4,6 +4,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
@@ -33,7 +34,7 @@ function setUpSubfolderProject(): { repo: string; project: string } {
   git(repo, "remote", "add", "origin", origin);
   git(repo, "push", "-q", "-u", "origin", BASE_BRANCH);
   tmb(["init"], project);
-  human(["onboard", "--base", BASE_BRANCH, "--review-mode", "agile", "--check", "test -f pkg-marker", "--yes"], project);
+  writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: ["test -f pkg-marker"] });
   return { repo, project };
 }
 

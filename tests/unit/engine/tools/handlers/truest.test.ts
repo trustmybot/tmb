@@ -2,7 +2,7 @@
 // starts, a task is cut from the base branch, its close waits for review, and what covers its
 // commit for the push gate. The whole flow with origin and the push hook is in tests/workflow.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -18,6 +18,8 @@ import {
   truestCoveredCommits,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { PullRequests } from "../../../../../src/engine/tools/handlers/review-pull-requests.ts";
+import { TruestService } from "../../../../../src/engine/tools/handlers/truest.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -64,7 +66,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "review_mode", "truest");
+  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
 
@@ -95,8 +97,8 @@ function review(id: string, sha: string, verdict: "pass" | "fail") {
 describe("truest mode", () => {
   test("a task is cut from the base branch, and no feature branch exists", async () => {
     const main = git(project, "rev-parse", "main");
-    expect((await refusal(() => featureStart(store, HUMAN, { name: "feat/x" }, context()))).message).toContain("truest");
-    expect((await refusal(() => taskStart(store, PLANNER, { ...spec(), feature: "feat/x" }, context()))).message).toContain("truest");
+    expect((await refusal(() => featureStart(store, HUMAN, { name: "feat/x" }, context()))).message).toContain("the project follows github-flow, which has no feature branches");
+    expect((await refusal(() => taskStart(store, PLANNER, { ...spec(), feature: "feat/x" }, context()))).message).toContain("the project follows github-flow, which has no feature branches");
     const started = taskStart(store, PLANNER, spec(), context());
     expect(store.getTask(started.id)).toMatchObject({ reviewMode: "truest", featureId: null, baseCommit: main });
   });
@@ -110,7 +112,7 @@ describe("truest mode", () => {
 
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
-    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "open", covered: false });
+    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });
     expect(truestCoveredCommits(store)).toEqual([]);
     const rework = commit(task.worktree, "a.txt", "better\n");
     await taskClose(store, WORKER, { id: task.id }, context());
@@ -133,10 +135,12 @@ describe("truest mode", () => {
     expect(truestCoveredCommits(store)).toEqual([task.sha]);
   });
 
-  test("the planner waives through the tool on the Human's ask, and the record names the planner", async () => {
+  test("only the Human waives: the planner's task_waive is refused, the Human's runs, and the record names the Human", async () => {
     const task = await inReview();
-    const waived = await OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context());
-    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: PLANNER });
+    expect((await refusal(() => OPERATIONS.task_waive.run(store, PLANNER, { id: task.id, reason: "the Human said: small" }, context()))).message).toContain("only the Human waives a review");
+    const HUMAN: Actor = { kind: "human" };
+    const waived = await OPERATIONS.task_waive.run(store, HUMAN, { id: task.id, reason: "small" }, context());
+    expect(waived).toMatchObject({ task: task.id, commit: task.sha, by: HUMAN });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).review).toMatchObject({ covered: true, coveredBy: "waiver" });
   });
 
@@ -146,17 +150,137 @@ describe("truest mode", () => {
     expect((await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()))).message).toContain("no reviewer has reviewed it");
     review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null, push: expect.stringContaining("no remote named origin") });
-    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("ready");
+    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
+  });
+
+  test("task_pr leaves the task in review with its worktree and records its pull request; after a reopen and a new reviewed commit it updates the same one (trustmybot/tmb#458)", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const URL = "https://github.com/o/r/pull/5";
+      let open = 0;
+      // GitHub opens one pull request per branch: a second create fails, and the open one is found.
+      const pullRequests: PullRequests = {
+        open: () => (open++ === 0 ? { ok: true, url: URL } : { ok: false, why: "a pull request already exists" }),
+        existing: () => (open > 0 ? URL : null),
+      };
+      const service = new TruestService(store, PLANNER, context(), pullRequests);
+      const task = await inReview();
+      review(task.id, task.sha, "pass");
+      const first = await service.pr({ id: task.id, title: "x" });
+      expect(first).toMatchObject({ url: URL, commit: task.sha, cleanedUp: [], cleanupProblems: [] });
+      expect(store.getTask(task.id)).toMatchObject({ state: "in_review", worktree: task.worktree, prUrl: URL });
+      expect(existsSync(task.worktree)).toBe(true);
+      expect(store.history(task.id).some((event) => (event.data as { cause?: string }).cause === "merged")).toBe(false);
+
+      taskStart(store, PLANNER, { reopen: task.id, note: "a review comment asks for a fix" }, context());
+      const fix = commit(task.worktree, "a.txt", "work, fixed\n");
+      await taskClose(store, WORKER, { id: task.id }, context());
+      review(task.id, fix, "pass");
+      const second = await service.pr({ id: task.id, title: "x" });
+      expect(second).toMatchObject({ url: URL, commit: fix });
+      expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(fix);
+      expect(store.getTask(task.id)).toMatchObject({ state: "in_review", prUrl: URL });
+      expect(store.mirror.openerOf(URL)).toEqual({ featureId: null, taskId: task.id });
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
+  test("task_pr's body names the GitHub Flow merge style after the caller's body, before tmb's review line", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const bodies: string[] = [];
+      const pullRequests: PullRequests = {
+        open: (_dir, args) => {
+          bodies.push(args[args.indexOf("--body") + 1]!);
+          return { ok: true, url: "https://github.com/o/r/pull/6" };
+        },
+        existing: () => null,
+      };
+      const task = await inReview();
+      review(task.id, task.sha, "pass");
+      await new TruestService(store, PLANNER, context(), pullRequests).pr({ id: task.id, title: "x", body: "What it does." });
+      const parts = bodies[0]!.split("\n\n");
+      expect(parts.slice(0, 2)).toEqual(["What it does.", "Merge with: merge commit (GitHub Flow)."]);
+      expect(parts[2]).toStartWith("Reviewed by the tmb reviewer: pass at");
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
+  test("task_pr on a fork opens on the issue repository with the head on origin's owner, finds an open one there, and keeps the arguments as before otherwise (trustmybot/tmb#411)", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      // origin is the Human's copy on GitHub, rewritten to the local bare repository so nothing goes on the network.
+      git(project, "remote", "add", "origin", "https://github.com/me/r.git");
+      git(project, "config", `url.${origin}.insteadOf`, "https://github.com/me/r.git");
+      git(project, "remote", "add", "upstream", "https://github.com/up/r.git");
+      git(project, "push", "-q", "origin", "main");
+      const calls: { args: readonly string[]; target: unknown }[] = [];
+      const listed: { branch: string; target: unknown }[] = [];
+      const pullRequests: PullRequests = {
+        open: (_dir, args, target) => (calls.push({ args, target }), { ok: false, why: "a pull request already exists" }),
+        existing: (_dir, branch, target) => (listed.push({ branch, target }), "https://github.com/up/r/pull/7"),
+      };
+      const service = new TruestService(store, PLANNER, context(), pullRequests);
+
+      const plain = await inReview();
+      review(plain.id, plain.sha, "pass");
+      await service.pr({ id: plain.id, title: "x" });
+      expect(calls[0]!.target).toEqual({});
+      expect(calls[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", plain.branch]);
+      expect(listed[0]).toEqual({ branch: plain.branch, target: {} });
+
+      writeSetting(store, HUMAN, "issue_remote", "upstream");
+      const task = await inReview("c.txt");
+      review(task.id, task.sha, "pass");
+      expect(await service.pr({ id: task.id, title: "x" })).toMatchObject({ url: "https://github.com/up/r/pull/7" });
+      const upstream = { repo: { host: "github.com", owner: "up", name: "r" }, headOwner: "me" };
+      expect(calls[1]!.target).toEqual(upstream);
+      expect(calls[1]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${task.branch}`]);
+      expect(listed[1]).toEqual({ branch: task.branch, target: upstream });
+      expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(task.sha);
+      expect(store.getTask(task.id)).toMatchObject({ prUrl: "https://github.com/up/r/pull/7" });
+      expect(store.mirror.pullRequestAt("https://github.com/up/r/pull/7")).toMatchObject({ task_id: task.id, head_remote: "github.com/me/r" });
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
   });
 
   test("the mode is fixed at the task's start: an agile task stays agile when the mode changes", async () => {
-    writeSetting(store, HUMAN, "review_mode", "agile");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureStart(store, HUMAN, { name: "feat/a" }, context());
     const agile = taskStart(store, PLANNER, spec(["b.txt"]), context());
-    writeSetting(store, HUMAN, "review_mode", "truest");
+    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     commit(agile.worktree, "b.txt", "b\n");
     await taskClose(store, WORKER, { id: agile.id }, context());
-    expect(store.getTask(agile.id)?.state).toBe("closed");
-    expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("agile mode");
+    expect(store.getTask(agile.id)?.state).toBe("done");
+    expect((await refusal(() => taskWaive(store, HUMAN, { id: agile.id, reason: "x" }, context()))).message).toContain("was started on a feature branch");
+  });
+
+  test("while the project is frozen, task_pr refuses naming who froze it, when, why and unfreeze, changing nothing; reviews and waivers still work; after unfreeze it goes through (trustmybot/tmb#64)", async () => {
+    const task = await inReview();
+    const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
+    const at = store.activeFreeze()!.createdAt;
+    expect(review(task.id, task.sha, "pass")).toMatchObject({ state: "in_review", covered: true });
+    expect(taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id });
+
+    const error = await refusal(() => OPERATIONS.task_pr.run(store, PLANNER, { id: task.id, title: "x" }, context()));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("task_pr is refused and nothing was done");
+    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
+    expect(error.message).toContain("`tmb unfreeze`");
+    expect(store.getTask(task.id)!.state).toBe("in_review");
+
+    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
+    expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
+    expect(store.getTask(task.id)!.state).toBe("approved");
   });
 });

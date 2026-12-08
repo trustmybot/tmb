@@ -73,7 +73,7 @@ describe("setting changes and imports name their repo by repo_id (trustmybot/tmb
     store = result.store;
 
     const pathOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 29 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
       for (const table of ["setting_changes", "imports"]) {
         const columns = (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
         expect(columns).toContain("repo_id");
@@ -186,7 +186,7 @@ describe("tmb init makes a repos row for every repo (trustmybot/tmb#466)", () =>
   }
 
   const init = () =>
-    runInit({ projectDir: workspace, tmbCommand: ["tmb"], adapters: [host], supportedHostIds: ["a"], flags: {}, ask: null, out: (line) => output.push(line) });
+    runInit({ projectDir: workspace, tmbCommand: ["tmb"], adapters: [host], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line) });
 
   function repoPaths(): string[] {
     const db = new Database(projectDbPath(workspace), { readonly: true });

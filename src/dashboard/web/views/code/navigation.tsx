@@ -1,8 +1,10 @@
 // The Code page's shared text helpers and navigation: links to a place, the breadcrumb and the search box.
 import { useState, type ReactNode } from 'react';
 import { SearchIcon } from '@primer/octicons-react';
-import { query, useApi } from '../../api/index.ts';
+import { useApi } from '../../api/index.ts';
 import { FIELD, hrefWith, useHashParam } from '../../shared/index.ts';
+import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
+import { rootName } from './folders.ts';
 import type { CallCounts, Hit } from './types.ts';
 
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -10,17 +12,13 @@ export const lines = (start: number | null, end: number | null) => (start === nu
 export const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + c.unresolved, 'call')} written: ${c.resolved} resolved, ${c.external} external, ${c.unresolved} unresolved`;
 export const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 
-/**
- * The query of a graph read: its own params, and the repo the address names. In a workspace the
- * page names one; in a project of one repo there is none to name.
- */
-export const graphQuery = (params: Record<string, string>, repo: string | null) => query(repo === null ? params : { ...params, repo });
+export { functionAddress, functionPlace, functionRead, graphQuery, placeParams, refPlace, type FunctionAddress, type Place } from './address.ts';
 
-/** The link to a place on the page: a folder, a file or one function, in the repo the address names. */
-export const placeHref = (place: { dir?: string; file?: string; fn?: number }) =>
-  hrefWith({ dir: place.dir ?? null, file: place.file ?? null, fn: place.fn === undefined ? null : String(place.fn) }, 'code');
 
-export function open(place: { dir?: string; file?: string; fn?: number }) {
+/** The link to a place on the page, in the repo the address names. */
+export const placeHref = (place: Place) => hrefWith(placeParams(place), 'code');
+
+export function open(place: Place) {
   window.location.hash = placeHref(place);
 }
 
@@ -40,7 +38,7 @@ export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
         </span>
       )}
       <a className={LINK} href={placeHref({ dir: '.' })}>
-        {repo ?? '(project)'}
+        {rootName(repo)}
       </a>
       {parts.map((part, i) => {
         const at = parts.slice(0, i + 1).join('/');
@@ -76,7 +74,7 @@ export function Search({ repo }: { repo: string | null }) {
           {hits.data.hits.length === 0 && <li className="px-3 py-2 text-fg-muted">No function by that name.</li>}
           {hits.data.hits.map((h) => (
             <li key={h.id}>
-              <a className="block px-3 py-1.5 hover:bg-(--bgColor-muted)" href={placeHref({ fn: h.id })} onClick={() => setText('')}>
+              <a className="block px-3 py-1.5 hover:bg-(--bgColor-muted)" href={placeHref(functionPlace(h))} onClick={() => setText('')}>
                 <span className={h.unnamed ? 'italic' : 'font-semibold'}>{h.name}</span>
                 <span className="block truncate text-xs text-fg-muted">
                   {h.path}

@@ -286,10 +286,14 @@ describe("nodes", () => {
         // A struct, an enum (items/structs.html, items/enumerations.html) is a type; it starts at its doc
         // comment, before its attributes; a derive is an attribute and no node.
         { kind: "type", qualified_name: "Bed", start_line: 14, end_line: 18, parent: LIB },
+        // A struct's named field is a field of its type (trustmybot/tmb#312); a tuple struct's and a variant's are none.
+        { kind: "field", qualified_name: "Bed.width", start_line: 17, end_line: 17, parent: "Bed" },
         { kind: "type", qualified_name: "Seed", start_line: 20, end_line: 20, parent: LIB },
         { kind: "type", qualified_name: "Season", start_line: 22, end_line: 26, parent: LIB },
         // An associated function (items/associated-items.html) is a method of the type its impl is for,
         // held by that type and named through it; a plain comment above it does not move its start.
+        // An associated constant is a field of the type, held as its methods are (items/associated-items.html).
+        { kind: "field", qualified_name: "Bed.SIZE", start_line: 29, end_line: 29, parent: "Bed" },
         { kind: "method", qualified_name: "Bed.new", start_line: 31, end_line: 34, parent: "Bed" },
         { kind: "method", qualified_name: "Bed.water", start_line: 37, end_line: 41, parent: "Bed" },
         // A trait (items/traits.html) is an interface; its function with no body is a node.
@@ -316,10 +320,10 @@ describe("nodes", () => {
         { kind: "function", qualified_name: "tools", start_line: 111, end_line: 113, parent: LIB },
       ];
       expect(named).toEqual(expect.arrayContaining(want));
-      // Nothing else is a node: no field, enum variant, associated constant (a field of its type, not
-      // yet a node), `use`, extern function (its code is elsewhere), parameter or local.
+      // Nothing else is a node: no tuple struct's or variant's field, enum variant, `use`, extern
+      // function (its code is elsewhere), parameter or local.
       expect(named).toHaveLength(want.length);
-      for (const none of ["width", "Spring", "Fall", "Winter", "SIZE", "Bed.SIZE", "HashMap", "abs", "names", "n", "t"]) expect(rows.map((r) => r.qualified_name)).not.toContain(none);
+      for (const none of ["width", "heat", "Season.Fall", "Fall.heat", "Spring", "Fall", "Winter", "SIZE", "HashMap", "abs", "names", "n", "t"]) expect(rows.map((r) => r.qualified_name)).not.toContain(none);
       // A closure (expressions/closure-expr.html) is an unnamed function, held and owned by the function it is written in.
       const unnamed = rows.filter((r) => r.unnamed === 1);
       expect(unnamed.map(({ kind, qualified_name, start_line, end_line, parent, owner }) => ({ kind, qualified_name, start_line, end_line, parent, owner }))).toEqual([

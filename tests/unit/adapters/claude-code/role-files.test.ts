@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { adapter, roleFiles, settingsFile, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
-import { type Action, ACTIONS, defaultActions, SKILLS, type SubagentRole, SUBAGENT_ROLES, toolsOutOfReach, withRoleModels } from "../../../../src/engine/index.ts";
+import { type Permission, PERMISSIONS, defaultPermissions, SKILLS, type SubagentRole, SUBAGENT_ROLES, toolsOutOfReach, withRoleModels } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,7 +83,7 @@ describe("role files", () => {
     const hostTools = (text: string) => deniedIn(text).filter((name) => !name.startsWith("mcp__"));
     expect(hostTools(roleFileText(FIXTURE))).toEqual([]);
     expect(hostTools(roleFileText(PLAIN))).toEqual(["Edit", "Write", "NotebookEdit", "Bash"]);
-    const holdsAll: SubagentRole = { ...FIXTURE, actions: Object.keys(ACTIONS) as Action[] };
+    const holdsAll: SubagentRole = { ...FIXTURE, permissions: Object.keys(PERMISSIONS) as Permission[] };
     expect(roleFileText(holdsAll)).not.toContain("disallowedTools");
   });
 
@@ -93,39 +93,42 @@ describe("role files", () => {
     for (const role of ["worker", "reviewer"]) {
       const denied = deniedIn(readFileSync(roleFiles.filePath(project, role), "utf8"));
       const tmbDenied = denied.filter((name) => name.startsWith("mcp__")).sort();
-      expect(tmbDenied).toEqual(toolsOutOfReach(defaultActions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
+      expect(tmbDenied).toEqual(toolsOutOfReach(defaultPermissions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
     }
     const worker = deniedIn(readFileSync(roleFiles.filePath(project, "worker"), "utf8"));
-    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concepts", "code_graph_areas"]) {
+    for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list"]) {
       expect(worker).not.toContain(`mcp__tmb__${kept}`);
     }
     expect(worker).toContain("mcp__tmb__feature_pr");
-    expect(worker).toContain("mcp__tmb__review_feature");
+    expect(worker).toContain("mcp__tmb__feature_review");
     const reviewer = deniedIn(readFileSync(roleFiles.filePath(project, "reviewer"), "utf8"));
-    for (const kept of ["review_feature", "review_task", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
+    for (const kept of ["feature_review", "task_review", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
     expect(reviewer).toContain("mcp__tmb__task_close");
     expect(reviewer).toContain("mcp__tmb__feature_pr");
   });
 
-  test("a role's own actions decide its tmb tools: a granted action keeps its tool, and an input-dependent tool stays for any action it can need", () => {
+  test("a role's own permissions decide its tmb tools: a granted permission keeps its tool, and an input-dependent tool stays for any permission it can need", () => {
     const worker = SUBAGENT_ROLES[0]!;
     const plain = deniedIn(roleFileText(worker, { hostWorktree: true, toolServer: { kind: "project" } }));
     expect(plain).toContain("mcp__tmb__settings_set");
     expect(plain).toContain("mcp__tmb__settings_answer");
     expect(plain).toContain("mcp__tmb__task_start");
-    const granted: SubagentRole = { ...worker, actions: [...defaultActions("worker"), "settings.review-mode", "task.start"] };
+    const granted: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker"), "settings.branching-strategy", "task.start"] };
     const text = deniedIn(roleFileText(granted, { hostWorktree: true, toolServer: { kind: "project" } }));
     expect(text).not.toContain("mcp__tmb__settings_set");
-    expect(text).not.toContain("mcp__tmb__settings_answer");
+    // settings_answer sets no review mode, so settings.review-mode does not reach it.
+    expect(text).toContain("mcp__tmb__settings_answer");
+    const settable: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker"), "settings.set"] };
+    expect(deniedIn(roleFileText(settable, { hostWorktree: true, toolServer: { kind: "project" } }))).not.toContain("mcp__tmb__settings_answer");
     expect(text).not.toContain("mcp__tmb__task_start");
-    const revoked: SubagentRole = { ...worker, actions: [...defaultActions("worker")].filter((action) => action !== "task.close") };
+    const revoked: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker")].filter((action) => action !== "task.close") };
     expect(deniedIn(roleFileText(revoked, { hostWorktree: true, toolServer: { kind: "project" } }))).toContain("mcp__tmb__task_close");
   });
 
   test("denied tmb tools are named as the server is installed: the project server, a plugin, or both forms when not known", () => {
     const reviewer = SUBAGENT_ROLES[1]!;
     const tmbDenied = (toolServer: ToolServerInstall) => deniedIn(roleFileText(reviewer, { hostWorktree: true, toolServer })).filter((name) => name.startsWith("mcp__"));
-    const out = toolsOutOfReach(defaultActions("reviewer"));
+    const out = toolsOutOfReach(defaultPermissions("reviewer"));
     expect(tmbDenied({ kind: "project" })).toEqual(out.map((tool) => `mcp__tmb__${tool}`));
     expect(tmbDenied({ kind: "plugin", plugin: "tmbeval" })).toEqual(out.map((tool) => `mcp__plugin_tmbeval_tmb__${tool}`));
     expect(tmbDenied({ kind: "unknown" })).toEqual(out.flatMap((tool) => [`mcp__tmb__${tool}`, `mcp__plugin_tmbeval_tmb__${tool}`]));

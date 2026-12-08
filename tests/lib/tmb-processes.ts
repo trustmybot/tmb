@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { asHuman } from "./as-human.ts";
+import { writeSettings } from "./config.ts";
 import { pathWithFakeClaude } from "./fake-host.ts";
 import { REPO_ROOT } from "./paths.ts";
 
@@ -14,6 +15,8 @@ const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
 export const BASE_BRANCH = "main";
 const CALL_TOOL = path.join(ROOT, "tests", "lib", "call-tool.ts");
+/** The host session id the hook helpers send when a test names none. */
+const DEFAULT_SESSION = "workflow";
 
 export type ToolResult = { isError?: boolean; content: { type: string; text: string }[] };
 
@@ -111,7 +114,7 @@ export function tmbProcesses(prefix: string) {
       git(project, "push", "-q", "-u", "origin", BASE_BRANCH);
     }
     tmb(["init"], project);
-    human(["onboard", "--base", BASE_BRANCH, "--review-mode", "agile", "--check", check, "--yes"], project);
+    writeSettings(project, { base_branch: BASE_BRANCH, branching_strategy: "feature-branch", checks: [check] });
     return project;
   }
 
@@ -143,10 +146,11 @@ export function tmbProcesses(prefix: string) {
 
   /**
    * What a new host session in the project is told: its session start event, answered by each
-   * `tmb hook` the project's settings wire to it, role first, as one text.
+   * `tmb hook` the project's settings wire to it, role first, as one text. `sessionId` names the
+   * host session, so two starts with different ids are two sessions.
    */
-  function sessionStart(project: string): string {
-    const event = JSON.stringify({ session_id: "workflow", hook_event_name: "SessionStart", source: "startup", cwd: project });
+  function sessionStart(project: string, sessionId = DEFAULT_SESSION): string {
+    const event = JSON.stringify({ session_id: sessionId, hook_event_name: "SessionStart", source: "startup", cwd: project });
     const texts = ["session-start-role", "session-start"].map((name) => {
       const result = spawnSync(process.execPath, [CLI, "hook", name], { cwd: project, env, input: event, encoding: "utf8", timeout: 30_000 });
       if (result.status !== 0 || result.stderr !== "") throw new Error(`tmb hook ${name} exited ${result.status}: ${result.stderr}`);
@@ -155,23 +159,23 @@ export function tmbProcesses(prefix: string) {
     return texts.filter((text) => text !== "").join("\n\n");
   }
 
-  /** Runs a host hook as the host would, with `input` as its JSON event; the hook's stdout, empty for an allow. */
-  function hook(project: string, event: string, input: Record<string, unknown>): string {
-    const json = JSON.stringify({ session_id: "workflow", cwd: project, ...input });
+  /** Runs a host hook as the host would, in the session `sessionId`, with `input` as its JSON event; the hook's stdout, empty for an allow. */
+  function hook(project: string, event: string, input: Record<string, unknown>, sessionId = DEFAULT_SESSION): string {
+    const json = JSON.stringify({ session_id: sessionId, cwd: project, ...input });
     const result = spawnSync(process.execPath, [CLI, "hook", event], { cwd: project, env, input: json, encoding: "utf8", timeout: 30_000 });
     if (result.status !== 0 || result.stderr !== "") throw new Error(`tmb hook ${event} exited ${result.status}: ${result.stderr}`);
     return result.stdout.trim();
   }
 
   /** Starts a subagent of the role through the host's hook, as the planner's Agent call would; returns the deny reason, or null when allowed. */
-  function startSubagent(project: string, role: string, prompt: string): string | null {
-    const out = hook(project, "pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: role, prompt } });
+  function startSubagent(project: string, role: string, prompt: string, sessionId = DEFAULT_SESSION): string | null {
+    const out = hook(project, "pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: role, prompt } }, sessionId);
     return out === "" ? null : (JSON.parse(out).hookSpecificOutput.permissionDecisionReason as string);
   }
 
   /** Ends a subagent of the role through the host's hook. */
-  function stopSubagent(project: string, role: string): void {
-    hook(project, "subagent-stop", { hook_event_name: "SubagentStop", agent_type: role });
+  function stopSubagent(project: string, role: string, sessionId = DEFAULT_SESSION): void {
+    hook(project, "subagent-stop", { hook_event_name: "SubagentStop", agent_type: role }, sessionId);
   }
 
   /**

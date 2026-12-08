@@ -62,6 +62,9 @@ export function prepareInstall(oldBinary: string, extraEnv: Record<string, strin
   const inherited: Record<string, string> = { ...(process.env as Record<string, string>) };
   delete inherited.TMB_NO_UPDATE;
   delete inherited.TMB_UPDATE_FILE;
+  // A handed-over tmb (one running the checks at a task's close) would make the build under test update the installed one.
+  delete inherited.TMB_HANDED_OVER;
+  delete inherited.TMB_INSTALLED_FILE;
   const env: Record<string, string> = { ...inherited, HOME: home, USERPROFILE: home, TMB_STATE_DIR: stateDir, ...extraEnv };
   return { scratch, installed, env, project, stateDir, sessions: new Set() };
 }
@@ -183,12 +186,12 @@ export function openTask(scenario: Scenario): () => void {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   const issueId = store.createIssue(HUMAN, { title: "Work in progress" });
-  const taskId = store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "open" });
+  const taskId = store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
   store.close();
   return () => {
     const again = openProjectStore(scenario.project, { create: false });
     if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "closed" });
+    again.store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "folded", causeRef: null } });
     again.store.close();
   };
 }

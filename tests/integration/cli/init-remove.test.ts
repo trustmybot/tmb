@@ -217,7 +217,7 @@ describe("tmb remove and tmb purge name the project they run in", () => {
     const result = asHuman(process.execPath, [CLI, "purge", path.basename(project)], { cwd: sub, env: withParentClimb(env) });
     expect(result.status).toBe(0);
     expect(result.output).toContain(`Project folder: ${project}. Its record there cannot be recovered.`);
-    expect(result.output).toContain("its trajectory cannot be recovered");
+    expect(result.output).toContain("it cannot be recovered");
     expect(existsSync(path.join(project, ".tmb"))).toBe(false);
     expect(existsSync(path.join(project, MCP_JSON))).toBe(false);
     noTmbHookLeft(project);

@@ -1,19 +1,24 @@
-// The code graph's own database file, beside the record. Everything in it but the concepts and
-// the areas is derived from git and can be rebuilt; those are written by agents and kept.
+// The code graph's own database file, beside the record. Everything in it but the concepts, the
+// areas and the named databases is derived from git and can be rebuilt; those are written by agents and kept.
 //
 // The graph is held in layers: `base` is the base branch's commit, and `task:<id>` is an
 // open task's commit laid on top, so a worker sees its change and its base together.
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
-import { NODE_LABELS, type NodeLabel } from "../languages/index.ts";
+import { type MayEdgeRule, NODE_LABELS, type NodeLabel } from "../languages/index.ts";
 import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 18;
+export const GRAPH_SCHEMA_VERSION = 23;
 const BUSY_TIMEOUT_MS = 30_000;
+/**
+ * How long a read-only open waits on a lock another process holds: a read that only informs, such as
+ * a close's reports, answers without the graph rather than wait out a long write.
+ */
+export const READ_ONLY_BUSY_TIMEOUT_MS = 1_000;
 
 export const BASE_LAYER = "base";
 /** The area every project has: the test files. Its patterns add to and take from the built-in test rule. */
@@ -55,6 +60,73 @@ CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
 CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
 CREATE INDEX IF NOT EXISTS edges_name ON edges(layer, dst_name);
 `;
+
+/**
+ * The may edges table (CODE_GRAPH.md, "Edges on proof"): one row per may edge, a target the code
+ * allows that no proof picks, from the call at `line` and `pos` to `dst_id`. `candidates` is the
+ * number of may edges of that call site; `rule` names the rule that made it (MayEdgeRule). Apart from `edges`, so
+ * no lookup, count or score of must edges counts a may edge.
+ */
+const MAY_EDGES_TABLE = `
+CREATE TABLE IF NOT EXISTS may_edges (
+  layer      TEXT NOT NULL,
+  src_id     INTEGER NOT NULL,
+  dst_id     INTEGER NOT NULL,
+  kind       TEXT NOT NULL,
+  line       INTEGER,
+  pos        INTEGER,
+  candidates INTEGER NOT NULL CHECK (candidates >= 1),
+  rule       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS may_edges_src ON may_edges(src_id);
+CREATE INDEX IF NOT EXISTS may_edges_dst ON may_edges(dst_id);
+`;
+
+/**
+ * The tables of what statements state about a table's shape (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), apart from nodes and edges, so no lookup of the code graph counts
+ * them: a column is no symbol and a foreign key is no edge. `table_shapes` holds one row per statement
+ * that states a shape, at its file and line: `op` 'create' for a creating statement with a column
+ * list, 'alter' for one that alters a table, `reshapes` 1 on an alteration that also drops, renames or
+ * retypes. `shape_columns` holds its columns in order, and `shape_foreign_keys` its foreign keys, each
+ * list of columns as a JSON array of names. Each row names its layer, so a layer is dropped whole.
+ */
+const SHAPE_TABLES = `
+CREATE TABLE IF NOT EXISTS table_shapes (
+  id         INTEGER PRIMARY KEY,
+  layer      TEXT NOT NULL,
+  path       TEXT NOT NULL,
+  line       INTEGER NOT NULL,
+  op         TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  reshapes   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS table_shapes_table ON table_shapes(layer, table_name);
+CREATE TABLE IF NOT EXISTS shape_columns (
+  shape_id    INTEGER NOT NULL,
+  layer       TEXT NOT NULL,
+  ordinal     INTEGER NOT NULL,
+  name        TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  not_null    INTEGER NOT NULL,
+  primary_key INTEGER NOT NULL,
+  PRIMARY KEY (shape_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS shape_columns_layer ON shape_columns(layer);
+CREATE TABLE IF NOT EXISTS shape_foreign_keys (
+  shape_id       INTEGER NOT NULL,
+  layer          TEXT NOT NULL,
+  ordinal        INTEGER NOT NULL,
+  columns        TEXT NOT NULL,
+  referred_table TEXT NOT NULL,
+  referred       TEXT NOT NULL,
+  PRIMARY KEY (shape_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS shape_foreign_keys_layer ON shape_foreign_keys(layer);
+`;
+
+/** The rules that make may edges, as the language tools name them (MayEdgeRule in languages/contract.ts). */
+export type { MayEdgeRule };
 
 /** The layers table: one row per layer, with the strategy it was asked to be built by and why a language fell back to name-based resolution. */
 const LAYERS_TABLE = `
@@ -128,6 +200,8 @@ CREATE INDEX IF NOT EXISTS symbols_path ON symbols(layer, path);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_id);
 CREATE INDEX IF NOT EXISTS symbols_named ON symbols(named_id);
 ${EDGES_TABLE}
+${MAY_EDGES_TABLE}
+${SHAPE_TABLES}
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(symbol_id UNINDEXED, layer UNINDEXED, terms, doc);
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
 CREATE VIRTUAL TABLE IF NOT EXISTS dirs_fts USING fts5(layer UNINDEXED, path UNINDEXED, terms, summary);
@@ -179,6 +253,25 @@ CREATE TABLE IF NOT EXISTS areas (
   updated_by    TEXT NOT NULL,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS area_placements (
+  area_id        TEXT NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+  ordinal        INTEGER NOT NULL,
+  path           TEXT NOT NULL,
+  qualified_name TEXT NOT NULL,
+  present        INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (area_id, ordinal)
+);
+CREATE TABLE IF NOT EXISTS databases (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  purpose    TEXT NOT NULL,
+  include    TEXT NOT NULL,
+  exclude    TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS misses (
   id     INTEGER PRIMARY KEY,
@@ -381,6 +474,41 @@ const SCHEMA_16_TO_17 = ["ALTER TABLE concepts ADD COLUMN design_page TEXT"];
 const SCHEMA_17_TO_18_COLUMNS = ["ALTER TABLE files ADD COLUMN language TEXT", "ALTER TABLE files ADD COLUMN language_type TEXT"];
 const SCHEMA_17_TO_18 = ["UPDATE layers SET extractor = 0"];
 
+/**
+ * Schema 19 stores may edges in a table of their own, `may_edges` (CODE_GRAPH.md, "Edges on proof"),
+ * which the schema makes. A layer built before it holds none, so every layer is marked as built by
+ * an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_18_TO_19 = ["UPDATE layers SET extractor = 0"];
+
+/**
+ * Schema 21 stores what statements state about a table's shape, in tables of their own,
+ * `table_shapes`, `shape_columns` and `shape_foreign_keys` (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), which the schema makes. A layer built before it holds none, so every
+ * layer is marked as built by an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_20_TO_21 = ["UPDATE layers SET extractor = 0"];
+
+/*
+ * Schema 22 lets the planner name a project's SQL databases and say by path patterns where each one's
+ * creating statements are written, in a table of their own, `databases` (CODE_GRAPH.md, "A database's
+ * entity-relationship diagram"), which the schema makes. A graph written before it names none, and no
+ * layer needs a rebuild, so no statement runs.
+ */
+
+/*
+ * Schema 23 writes each file's lane from the "tests" area, its patterns included, not from the test
+ * rule alone. A layer built before it holds a stale lane only when "tests" has patterns of its own,
+ * so then every layer is marked as built by an older extractor and the next read rebuilds it.
+ */
+const SCHEMA_22_TO_23 = ["UPDATE layers SET extractor = 0 WHERE EXISTS (SELECT 1 FROM areas WHERE builtin = 1 AND (include <> '[]' OR exclude <> '[]'))"];
+
+/*
+ * Schema 20 lets an area place functions and classes by name, in a table of their own,
+ * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
+ * written before it places none, and no layer needs a rebuild, so no statement runs.
+ */
+
 /** The graph file of the project folder (repo null), or of one repo of a workspace. */
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
@@ -441,9 +569,40 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         const hasLanguage = (db.query("SELECT 1 FROM pragma_table_info('files') WHERE name = 'language'").get() ?? null) !== null;
         if (version >= 1 && version <= 17 && !hasLanguage) for (const statement of SCHEMA_17_TO_18_COLUMNS) db.run(statement);
         if (version >= 1 && version <= 17) for (const statement of SCHEMA_17_TO_18) db.run(statement);
+        if (version >= 1 && version <= 18) for (const statement of SCHEMA_18_TO_19) db.run(statement);
+        if (version >= 1 && version <= 20) for (const statement of SCHEMA_20_TO_21) db.run(statement);
+        if (version >= 1 && version <= 22) for (const statement of SCHEMA_22_TO_23) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/**
+ * Opens an existing graph file, the project's or a repo's, for reading only: it never makes the file,
+ * never changes its journal mode and never upgrades its schema, and waits at most
+ * READ_ONLY_BUSY_TIMEOUT_MS on a lock. Refuses a missing file, one that is not a readable database,
+ * and one of another schema version, older or newer, which the next ordinary open upgrades or refuses.
+ *
+ * The connection is read-write without create, made query-only, not a SQLite read-only one: a read-only
+ * connection cannot open a WAL database whose -wal and -shm files are absent, as SQLite leaves it after
+ * the last connection closes unless persistent WAL is on, and these may be created beside the file.
+ */
+export function openGraphDbReadOnly(projectDir: string, repo: string | null = null): Database {
+  const file = graphDbPath(projectDir, repo);
+  if (!existsSync(file)) throw new Error(`no code graph at ${file}`);
+  const db = new Database(file, { readwrite: true, create: false, strict: true });
+  try {
+    db.run("PRAGMA query_only = ON");
+    db.run(`PRAGMA busy_timeout = ${READ_ONLY_BUSY_TIMEOUT_MS}`);
+    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+    if (version !== GRAPH_SCHEMA_VERSION) {
+      throw new Error(`the code graph at ${file} has schema ${version}, not ${GRAPH_SCHEMA_VERSION}; an ordinary open upgrades an older one, and a newer one needs a newer tmb`);
     }
     return db;
   } catch (error) {
@@ -465,6 +624,10 @@ export function ensureTestsArea(db: Database): void {
 /** Removes every row of one layer. */
 export function dropLayer(db: Database, layer: string): void {
   db.run("DELETE FROM edges WHERE layer = ?", [layer]);
+  db.run("DELETE FROM may_edges WHERE layer = ?", [layer]);
+  db.run("DELETE FROM table_shapes WHERE layer = ?", [layer]);
+  db.run("DELETE FROM shape_columns WHERE layer = ?", [layer]);
+  db.run("DELETE FROM shape_foreign_keys WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols WHERE layer = ?", [layer]);
   db.run("DELETE FROM symbols_fts WHERE layer = ?", [layer]);
   db.run("DELETE FROM files WHERE layer = ?", [layer]);

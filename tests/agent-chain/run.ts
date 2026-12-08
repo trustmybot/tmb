@@ -6,6 +6,7 @@
 // Needs a logged-in claude (or CLAUDE_CODE_OAUTH_TOKEN). Exits 0 PASS, 1 FAIL, 2 when it cannot run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { writeSettings } from "../lib/config.ts";
 import { MODEL, Tmb, askClaude, fail, git, preflight, readPrompt, show, tempDir } from "../lib/driver.ts";
 
 // prompts/record.txt and prompts/resume.txt are Human-authored, in a user's words: never edit
@@ -25,7 +26,8 @@ try {
   fail(`git init failed in ${project}`);
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
-tmb.human(["onboard", "--yes", "--review-mode", "agile"], `tmb onboard failed in ${project}`);
+// The project's branch is its base, as the Human would set it.
+writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), branching_strategy: "feature-branch" });
 
 // Each session is a new claude with tmb's tools allowed.
 const recordLog = path.join(logs, "record.log");

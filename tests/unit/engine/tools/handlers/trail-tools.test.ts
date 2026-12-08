@@ -1,4 +1,4 @@
-// The record-read tools and the checks' dry run: trajectory_runs, task_history and check_dry_run. Each
+// The record-read tools and the checks' dry run: run_list, task_history and check_dry_run. Each
 // reads the record through its repositories, and the dry run leaves no worktree and no record
 // behind. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -10,7 +10,7 @@ import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/t
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import { unfinishedWork } from "../../../../../src/cli/commands/doctor/state-checks.ts";
-import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -41,7 +41,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["echo project check"]);
-  writeSetting(store, HUMAN, "review_mode", "agile");
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   featureStart(store, HUMAN, { name: FEATURE }, context());
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
@@ -89,7 +89,7 @@ function dryRunFolders(): string[] {
   return existsSync(dir) ? readdirSync(dir).filter((name) => name.startsWith("dry-run-")) : [];
 }
 
-describe("trajectory_runs", () => {
+describe("run_list", () => {
   test("an empty record lists no runs", () => {
     expect(runList(store, PLANNER, {})).toEqual({ runs: [], total: 0 });
     expect(runList(store, PLANNER, { state: "stale" })).toEqual({ runs: [], total: 0 });
@@ -135,6 +135,22 @@ describe("trajectory_runs", () => {
     for (const id of stale) expect(named.some((line) => line.includes(id))).toBe(true);
   });
 
+  test("lists a run that tmb migrate brought over with the old plugin's flat cost", () => {
+    // The plugin migration wrote one flat object, not the v25 array of per-model usage.
+    const migrated = store.appendRun(WORKER, { role: "worker" });
+    const flatCost = { tokens_in: 10, tokens_out: 20, cache_read_tokens: 30, cache_creation_tokens: 40, model: "model-old", effort: "high", tool_uses: 5, duration_ms: 600 };
+    store.endRun(WORKER, migrated, { outcome: "finished", cost: flatCost as unknown as Run["cost"] });
+    const noCounts = store.appendRun(WORKER, { role: "worker" });
+    store.endRun(WORKER, noCounts, { outcome: "finished", cost: { model: "model-old", effort: "high" } as unknown as Run["cost"] });
+
+    const runs = runList(store, PLANNER, {}).runs;
+    expect(runs.find((run) => run.id === migrated)).toMatchObject({
+      models: ["model-old"],
+      cost: [{ model: "model-old", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }],
+    });
+    expect(runs.find((run) => run.id === noCounts)).toMatchObject({ models: [], cost: null });
+  });
+
   test("pages like issue_list", () => {
     for (let i = 0; i < 5; i += 1) store.appendRun(REVIEWER, { role: "reviewer" });
     const first = runList(store, PLANNER, { limit: 2 });
@@ -152,7 +168,7 @@ describe("trajectory_runs", () => {
   });
 
   test("every role reads it", () => {
-    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.trajectory_runs.run(store, actor, {})).toEqual({ runs: [], total: 0 });
+    for (const actor of [PLANNER, WORKER, REVIEWER]) expect(OPERATIONS.run_list.run(store, actor, {})).toEqual({ runs: [], total: 0 });
   });
 });
 
@@ -165,7 +181,7 @@ describe("task_history", () => {
   test("a task with nothing done holds its start alone", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const history = taskHistory(store, PLANNER, { id: started.id });
-    expect(history).toMatchObject({ id: started.id, state: "open" });
+    expect(history).toMatchObject({ id: started.id, state: "in_progress" });
     expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
     expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
   });
@@ -173,13 +189,13 @@ describe("task_history", () => {
   test("holds the start, failed and passed close attempts with their output, the close, push, runs, reviews, denials and replacement, oldest first", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const run = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
-    store.appendGuardDecision(WORKER, {
+    store.appendGateDecision(WORKER, {
       event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id.toLowerCase()}` }),
       decision: "deny",
       reason: "the worktree is missing",
     });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
-    store.appendGuardDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${started.id}` }), decision: "allow", reason: "ok" });
+    store.appendGateDecision(WORKER, { event: JSON.stringify({ type: "before-agent-start", role: "worker", action: `task_id=${UNKNOWN_ID}` }), decision: "deny", reason: "other" });
     commitWork(started.worktree);
 
     writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);
@@ -214,8 +230,8 @@ describe("task_history", () => {
     const replacement = taskStart(store, PLANNER, spec({ replaces: started.id }), context());
 
     const trail = taskHistory(store, REVIEWER, { id: started.id }).trail;
-    const drop = trail.find((entry) => entry.what === "drop") as { detail: Record<string, unknown> };
-    expect(drop.detail).toEqual({ state: "dropped", drop_reason: "the approach is wrong" });
+    const drop = trail.find((entry) => entry.what === "abandon") as { detail: Record<string, unknown> };
+    expect(drop.detail).toEqual({ state: "abandoned", cause: "abandoned", cause_ref: null, note: "the approach is wrong", abandon_reason: "the approach is wrong" });
     expect(trail.at(-1)).toMatchObject({ what: "replaced_by", task: replacement.id });
   });
 });

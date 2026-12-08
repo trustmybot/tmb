@@ -1,8 +1,9 @@
 // Step 17: the end check. Reads the whole record once the chain has run: every agent run ended
-// and kept its measures, no task is left open, and each feature branch ended where it should.
+// and kept its measures, no task is left unfinished, and each feature branch ended where it should.
 // Uses no model, so it runs on every pull request too, where it finds no session's work.
-import type { Step } from "../chain.ts";
+import { type Step, sessionStepsRan } from "../chain.ts";
 import { features, RECORD_BUGS, runs, show, strandedRuns, tasks } from "../record.ts";
+import { SESSION_STEPS } from "./session.ts";
 
 type Cost = { model?: string; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; toolCalls?: number };
 
@@ -11,7 +12,7 @@ export const endCheck: Step = {
   name: "The end check: every run ended and kept its measures; no work is left open",
   model: false,
   covers: [150, 256],
-  run(world, checks) {
+  run(world, checks, ran) {
     // The worker runs a failed start left open (trustmybot/tmb#285) are a known fault, kept apart.
     const stranded = strandedRuns(runs(world));
     if (stranded.length > 0) checks.known(RECORD_BUGS.strandedStart, "no worker run is left open by a failed start", false, show(stranded));
@@ -37,17 +38,22 @@ export const endCheck: Step = {
     }
 
     const allTasks = tasks(world);
-    const stillOpen = allTasks.filter((task) => task.state === "open");
-    checks.ok("no task is left open", stillOpen.length === 0, show(stillOpen));
-    const allFeatures = features(world);
-    if (allFeatures.length === 0) {
+    const stillOpen = allTasks.filter((task) => ["in_progress", "in_review", "approved", "failed"].includes(task.state));
+    checks.ok("no task is left unfinished", stillOpen.length === 0, show(stillOpen));
+    // Without the session steps (no --with-model) there is no session's feature branch to check.
+    // The skip follows what ran, here or in the state the run was opened from, not what the record
+    // holds: session steps whose branches all ended abandoned must fail the checks below, not skip them.
+    if (!sessionStepsRan(ran, SESSION_STEPS)) {
       console.log("   no session step ran, so there is no feature branch to check");
       return;
     }
-    const byRepo = (repo: string) => allFeatures.filter((feature) => feature.repo === repo);
+    // The branching strategy step abandons its probe feature branch in api, so abandoned ones are left
+    // out of the counts.
+    const liveFeatures = features(world).filter((feature) => feature.state !== "abandoned");
+    const byRepo = (repo: string) => liveFeatures.filter((feature) => feature.repo === repo);
     checks.ok("api's feature branch ended merged, by its pull request", byRepo("api").length > 0 && byRepo("api").every((feature) => feature.state === "merged" && feature.pr_url !== null), show(byRepo("api")));
     checks.ok("notes' feature branch ended merged, by the Human's local merge", byRepo("notes").length > 0 && byRepo("notes").every((feature) => feature.state === "merged" && feature.pr_url === null), show(byRepo("notes")));
-    const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "dropped");
+    const tools = allTasks.filter((task) => task.repo === "tools" && task.state !== "abandoned");
     checks.ok("tools' task waits on its pull request", tools.length > 0 && tools.every((task) => task.pr_url !== null), show(tools));
   },
 };

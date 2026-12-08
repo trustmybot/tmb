@@ -3,13 +3,30 @@
 // and one function with its callers and what it calls. Nothing here draws every function at
 // once, and nothing here writes: the page reads the same graph the agents' lookups read.
 import type { Database } from "bun:sqlite";
-import { areasOf, type CallCounts, type CallState, countsOf, FUNCTION_KINDS, languageCounts, listAreas, NODE_LABELS, symbolCard } from "../../engine/index.ts";
-import type { FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import {
+  areasOf,
+  CALL_EDGES,
+  type CallCounts,
+  type CallState,
+  countsOf,
+  databaseDiagram,
+  type DatabaseOverview,
+  databaseOverview,
+  diagramMermaid,
+  FUNCTION_KINDS,
+  languageCounts,
+  listAreas,
+  NODE_LABELS,
+  symbolCard,
+  UnknownDatabaseError,
+} from "../../engine/index.ts";
+import { HttpError } from "../http/index.ts";
+import type { DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 const KIND_LIST = [...FUNCTION_KINDS];
 const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
 /** The edges drawn between folders and files: proven calls and proven imports. */
-const CALL_KINDS = ["calls", "instantiates", "runs", "sources"];
+const CALL_KINDS = CALL_EDGES;
 const EDGE_KINDS = [...CALL_KINDS, "imports"];
 export const SEARCH_MAX = 30;
 
@@ -141,6 +158,32 @@ export class CodeGraphView {
     return { path, functions: total, children, edges: [...drawn.values()], areas, languages: path === "." ? languageCounts(db, layer) : [] };
   }
 
+  /**
+   * Every file of the layer with its main area as its purpose, and the proven edges between files:
+   * one per source file, target file and kind, weighed by how many edges of that kind join them.
+   */
+  files(): FileGraphResult {
+    const { db, layer } = this;
+    const paths = (db.query("SELECT path FROM files WHERE layer = ? ORDER BY path").all(layer) as { path: string }[]).map((r) => r.path);
+    const areas = areasOf(db, paths);
+    const index = new Map(paths.map((p, i) => [p, i]));
+    const rows = db
+      .query(
+        `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
+           JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${EDGE_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
+          GROUP BY s.path, d.path, e.kind ORDER BY s.path, d.path, e.kind`,
+      )
+      .all(layer, ...EDGE_KINDS) as { src: string; dst: string; kind: FileEdgeKind; n: number }[];
+    const edges: FileGraphEdge[] = [];
+    for (const r of rows) {
+      const src = index.get(r.src);
+      const dst = index.get(r.dst);
+      if (src !== undefined && dst !== undefined) edges.push({ src, dst, kind: r.kind, weight: r.n });
+    }
+    return { files: paths.map((path) => ({ path, purpose: areas.get(path)?.[0] ?? "" })), edges };
+  }
+
   /** One file: its types and functions, each inside its container, with the proven calls between them. */
   file(filePath: string): FileResult | null {
     const { db, layer } = this;
@@ -218,6 +261,18 @@ export class CodeGraphView {
     return row?.id ?? null;
   }
 
+  /**
+   * One symbol found by its file and qualified name, the address that outlives a rebuild of the
+   * graph: the first named one by id, as `idOf` picks, or null when the file holds none by that name.
+   */
+  functionByName(path: string, qualifiedName: string): FunctionResult | null {
+    const { db, layer } = this;
+    const row = db
+      .query(`SELECT id FROM symbols WHERE layer = ? AND path = ? AND qualified_name = ? AND unnamed = 0 AND kind <> '${NODE_LABELS.file}' ORDER BY id LIMIT 1`)
+      .get(layer, path, qualifiedName) as { id: number } | null;
+    return row === null ? null : this.functionView(row.id);
+  }
+
   /** One symbol with its callers and what it calls: the same card the agents' lookup gives, with ids to open each. */
   functionView(id: number): FunctionResult | null {
     const { db, layer } = this;
@@ -235,12 +290,14 @@ export class CodeGraphView {
         lines: c.lines,
         moreLines: c.moreLines,
       }));
-    const parentRow = row.parent_id === null ? null : (db.query("SELECT kind FROM symbols WHERE id = ?").get(row.parent_id) as { kind: string } | null);
+    const parentRow = row.parent_id === null ? null : (db.query("SELECT kind, qualified_name, unnamed FROM symbols WHERE id = ?").get(row.parent_id) as { kind: string; qualified_name: string; unnamed: number } | null);
+    const hasParent = parentRow !== null && parentRow.kind !== NODE_LABELS.file;
     return {
       id: row.id,
       name: row.unnamed === 1 ? row.qualified_name : row.name,
       unnamed: row.unnamed === 1,
-      parent: parentRow !== null && parentRow.kind !== NODE_LABELS.file ? row.parent_id : null,
+      parent: hasParent ? row.parent_id : null,
+      parentName: hasParent && parentRow.unnamed === 0 ? parentRow.qualified_name : null,
       card,
       callers,
       callees,
@@ -271,5 +328,24 @@ export class CodeGraphView {
       line: r.start_line,
       unnamed: r.unnamed === 1,
     }));
+  }
+
+  /** The project's named databases with their table counts, and how many tables are in no named database. */
+  databases(): DatabaseOverview {
+    return databaseOverview(this.db, this.layer);
+  }
+
+  /**
+   * One database's entity-relationship diagram with its Mermaid text; with no name, that of the
+   * tables in no named database, which is every table while none is named. An unknown name is a 404.
+   */
+  diagram(name: string | undefined): DiagramResult {
+    try {
+      const diagram = databaseDiagram(this.db, this.layer, name);
+      return { database: name ?? null, diagram, mermaid: diagramMermaid(diagram) };
+    } catch (error) {
+      if (error instanceof UnknownDatabaseError) throw new HttpError(404, "not_found", error.message);
+      throw error;
+    }
   }
 }

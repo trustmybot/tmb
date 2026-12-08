@@ -1,18 +1,22 @@
 // skill_eval on Claude Code: runs a skill's cases with `claude plugin eval`, twice, in plugins of
 // one name that both declare tmb's server, one with the skill and one without, so the baseline is
 // tmb without the skill rather than no tmb at all (trustmybot/tmb#614). Each case runs in a fresh,
-// initialized and onboarded tmb copy of the project's base-branch tree. A run is detached and
+// initialized tmb copy of the project's base-branch tree, with the project's base branch, review
+// mode and checks written into the copy's config file. A run is detached and
 // writes its results into its own folder in tmb's state; `read` looks at that folder.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type BranchingStrategy,
+  configFileContents,
+  configFilePath,
+  DEFAULT_HOST_ROLE,
   HandlerError,
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
-  reviewModeOf,
   type SkillEvalCase,
   type SkillEvalStart,
   type SkillEvalState,
@@ -22,8 +26,8 @@ import {
 import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import type { McpJsonFile } from "./mcp-json.ts";
 
-/** The project settings a case's scaffold onboards its copy with. */
-type ScaffoldSettings = { baseBranch: string; reviewMode: string; checks: readonly string[] };
+/** The project settings a case's scaffold writes into its copy's config file. */
+type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrategy; checks: readonly string[] };
 
 /** What a run's folder records of it, for `read`. */
 type RunRecord = { startedAt: string; skill: string; arms: string[] };
@@ -34,6 +38,9 @@ const ERROR_TAIL_LINES = 20;
 function refuse(message: string): never {
   throw new HandlerError("refused", `skill_eval: ${message}`);
 }
+
+/** The line that ends the config file's text in the scaffold script. */
+const CONFIG_END = "TMB_CONFIG_END";
 
 function shellQuote(word: string): string {
   return `'${word.replace(/'/g, `'\\''`)}'`;
@@ -56,17 +63,17 @@ function tmbServer(projectDir: string, toolServer: McpJsonFile): { entry: { comm
   return { entry: { command, args: [...args] }, tmbCommand: [command, ...args.slice(0, -serverSuffix.length)] };
 }
 
-/** The base branch, review mode and checks, read from the project's record. */
+/** The base branch, branching strategy and checks, read from the project's record. */
 function scaffoldSettings(projectDir: string): ScaffoldSettings {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) refuse(`the project's tmb record cannot be opened (${opened.error.message}); run \`tmb init\` in the project, then evaluate again`);
   try {
     const settings = readSettings(opened.store);
-    const reviewMode = reviewModeOf(settings, null);
-    if (settings.base_branch === null || reviewMode === null) {
-      refuse("the project's base branch or review mode is not set; set them with settings_set or `tmb onboard`, then evaluate again");
+    const branchingStrategy = settings.branching_strategy;
+    if (settings.base_branch === null || branchingStrategy === null) {
+      refuse("the project's base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in .tmb/config.toml, then evaluate again");
     }
-    return { baseBranch: settings.base_branch, reviewMode, checks: settings.checks ?? [] };
+    return { baseBranch: settings.base_branch, branchingStrategy, checks: settings.checks ?? [] };
   } finally {
     opened.store.close();
   }
@@ -76,10 +83,18 @@ function scaffoldSettings(projectDir: string): ScaffoldSettings {
 function scaffoldScript(projectDir: string, tmbCommand: readonly string[], settings: ScaffoldSettings, ownScript: string | null): string {
   const tmb = tmbCommand.map(shellQuote).join(" ");
   const base = shellQuote(settings.baseBranch);
-  const onboard = ["onboard", "--yes", "--base", settings.baseBranch, "--review-mode", settings.reviewMode, ...settings.checks.flatMap((check) => ["--check", check])];
+  // The copy's whole config file, written by the engine's own writer: the host and its role as init
+  // records them, and the project's base branch, branching strategy and checks.
+  const config = configFileContents({
+    host: HOST_ID,
+    host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
+    base_branch: settings.baseBranch,
+    branching_strategy: settings.branchingStrategy,
+    checks: [...settings.checks],
+  });
   const lines = [
     "#!/usr/bin/env bash",
-    "# Written by tmb skill_eval: builds an initialized, onboarded tmb copy of the project's base-branch tree, then runs the case's own scaffold.",
+    "# Written by tmb skill_eval: builds an initialized tmb copy of the project's base-branch tree with the project's settings, then runs the case's own scaffold.",
     "set -eu",
     'here="$(cd "$(dirname "$0")" && pwd)"',
     `git -C ${shellQuote(projectDir)} archive --format=tar ${base} | tar -xf -`,
@@ -87,10 +102,10 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     "git add -A",
     "git -c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'",
     `${tmb} init --host ${shellQuote(HOST_ID)}`,
-    // The copy is fresh, with no review mode set, and the mode copies the Human's own choice, so
-    // its onboard is the one Human-only step an unattended run may take with no terminal. The
-    // variable is set on this command alone, never for the case's own scaffold.
-    `${UNATTENDED_VARIABLE}=1 ${tmb} ${onboard.map(shellQuote).join(" ")}`,
+    `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
+    // The branching strategy copies the one set for the project, so the copy takes it as written.
+    `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
+    `${config}${CONFIG_END}`,
   ];
   if (ownScript !== null) lines.push(path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`);
   return `${lines.join("\n")}\n`;
@@ -172,8 +187,8 @@ const armFiles = (runDir: string, arm: string) => ({
   exit: path.join(runDir, `${arm}.exit`),
 });
 
-/** The variables of tmb's own session that the eval and its cases must not inherit: unattended
- * mode is the onboard line's alone, and each case's project is its scaffold's copy, not this one. */
+/** The variables of tmb's own session that the eval and its cases must not inherit: tmb's unattended
+ * mode is its session's own, and each case's project is its scaffold's copy, not this one. */
 const NOT_INHERITED = [UNATTENDED_VARIABLE, "CLAUDE_PROJECT_DIR"] as const;
 
 /** The server's environment without the variables the eval must not inherit. */
