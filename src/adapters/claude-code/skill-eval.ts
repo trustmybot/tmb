@@ -35,8 +35,20 @@ type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrate
 /** A workspace's settings a case's scaffold copies: no base branch of its own, its repos as recorded instead. */
 type WorkspaceScaffoldSettings = { branchingStrategy: BranchingStrategy; checks: readonly string[] | null; repos: RepoPolicies };
 
-/** Folders under a workspace root its scaffold never copies, wherever they are: git's own and installed dependencies. */
-const NEVER_COPIED = [".git", "node_modules"] as const;
+/**
+ * Names under a workspace root its scaffold never copies, wherever they are: git's own, installed
+ * dependencies, tmb's records, and env files that hold secrets.
+ */
+const NEVER_COPIED = [".git", "node_modules", PROJECT_DIR_NAME, ".env", ".env.*"] as const;
+
+/** Paths in a .claude folder, at any depth, the scaffold never copies: the user's local settings, hooks and worktrees. */
+const NEVER_COPIED_CLAUDE = ["settings.local.json", "hooks", "worktrees"] as const;
+
+/** The root's MCP config file, which the scaffold copies without its servers' env and headers values. */
+const MCP_JSON = ".mcp.json";
+
+/** The line that ends the sanitized .mcp.json's text in the workspace scaffold script. */
+const MCP_JSON_END = "TMB_MCP_JSON_END";
 
 /** What a run's folder records of it, for `read`. */
 type RunRecord = { startedAt: string; skill: string; arms: string[] };
@@ -105,9 +117,44 @@ function ownScriptLine(ownScript: string): string {
   return path.isAbsolute(ownScript) ? `bash ${shellQuote(ownScript)}` : `bash "$here"/${shellQuote(ownScript)}`;
 }
 
+/** A path as a `find -path` pattern that matches it alone: its glob characters escaped. */
+function literalFindPath(file: string): string {
+  return file.replace(/[*?[\]\\]/g, "\\$&");
+}
+
+/**
+ * The root's .mcp.json with every server entry's env and headers removed, so no token reaches the
+ * copy; null when it is missing or not valid JSON, so the copy goes without it.
+ */
+function mcpJsonWithoutSecrets(projectDir: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path.join(projectDir, MCP_JSON), "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const file = parsed as Record<string, unknown>;
+  const servers = file.mcpServers;
+  if (typeof servers === "object" && servers !== null && !Array.isArray(servers)) {
+    const kept: Record<string, unknown> = {};
+    for (const [name, entry] of Object.entries(servers)) {
+      if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) {
+        const { env: _env, headers: _headers, ...rest } = entry as Record<string, unknown>;
+        kept[name] = rest;
+      } else {
+        kept[name] = entry;
+      }
+    }
+    file.mcpServers = kept;
+  }
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
 /**
  * The script each case's scaffold runs in a workspace: the root's own files as they are on disk,
- * without its repo folders, its record, .git and node_modules; each managed repo's base-branch tree
+ * without its repo folders, tmb's records, .git, node_modules, env files and the user's local Claude
+ * settings, and its .mcp.json without servers' env and headers; each managed repo's base-branch tree
  * as a fresh repo in its own folder; tmb init with the workspace's settings; then the case's own scaffold.
  */
 function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string[], settings: WorkspaceScaffoldSettings, ownScript: string | null): string {
@@ -119,18 +166,24 @@ function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string
     ...(settings.checks !== null && settings.checks.length > 0 ? { checks: [...settings.checks] } : {}),
     repos: settings.repos,
   });
-  // find prunes the folders the root does not own; tar copies the rest, each entry alone, keeping modes.
-  const pruned = [PROJECT_DIR_NAME, ...Object.keys(settings.repos)].map((name) => `-path ${shellQuote(`./${name}`)}`);
+  // find prunes what the root does not own or must not share; tar copies the rest, each entry alone, keeping modes.
+  // Repo names are matched as literal paths, never as globs.
+  const pruned = [MCP_JSON, ...Object.keys(settings.repos)].map((name) => `-path ${shellQuote(literalFindPath(`./${name}`))}`);
   const anywhere = NEVER_COPIED.map((name) => `-name ${shellQuote(name)}`);
+  const claude = NEVER_COPIED_CLAUDE.map((name) => `-path ${shellQuote(`*/.claude/${name}`)}`);
+  const mcpJson = mcpJsonWithoutSecrets(projectDir);
   const lines = [
     "#!/usr/bin/env bash",
     "# Written by tmb skill_eval: builds an initialized tmb copy of the workspace, its root's own files and each repo's base-branch tree, with the workspace's settings, then runs the case's own scaffold.",
     "set -eu",
+    "set -o pipefail",
     'here="$(cd "$(dirname "$0")" && pwd)"',
-    `(cd ${shellQuote(projectDir)} && find . \\( ${[...pruned, ...anywhere].join(" -o ")} \\) -prune -o ! -path . -print0 | tar --null --no-recursion -T - -cf -) | tar -xf -`,
+    `(cd ${shellQuote(projectDir)} && find . \\( ${[...pruned, ...anywhere, ...claude].join(" -o ")} \\) -prune -o ! -path . -print0 | tar --null --no-recursion -T - -cf -) | tar -xf -`,
   ];
+  if (mcpJson !== null) lines.push(`cat > ${shellQuote(`./${MCP_JSON}`)} <<'${MCP_JSON_END}'`, `${mcpJson}${MCP_JSON_END}`);
   for (const name of workingRepos(settings.repos)) {
-    const folder = shellQuote(name);
+    // The ./ prefix keeps a name starting with - from being read as an option.
+    const folder = shellQuote(`./${name}`);
     const base = shellQuote(settings.repos[name]!.base_branch!);
     lines.push(
       `mkdir -p ${folder}`,
