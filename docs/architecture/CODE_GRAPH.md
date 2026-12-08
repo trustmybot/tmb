@@ -134,7 +134,7 @@ Today the graph stores code at function level, and no function is left out. The 
 - **Nothing is skipped in silence.** A file that could not be parsed is in the graph as a file marked so, and indexing prints how many there are. "Not parsed" means only a file in a language tmb reads that failed to parse.
 - **What the graph does not read is named and counted.**
   - **Example.** A lookup finds nothing. Its answer names the unread languages, so "not there" is never mistaken for "not read". A lookup of a file in an unread language says the file is there and its language is not read.
-- **A minified file is kept as a file and not parsed**, whatever its name. The test is the one used by [GitHub Linguist](https://github.com/github-linguist/linguist), the library GitHub uses to tell a repo's languages and to mark vendored and generated files: lines that average more than 110 characters. It holds for TypeScript and JavaScript.
+- **A minified file is kept as a file and not parsed**, whatever its name. The test is the one used by [GitHub Linguist](https://github.com/github-linguist/linguist), the library GitHub uses to tell a repo's languages and to mark vendored and generated files: lines that average more than 110 characters. The test runs on JavaScript files only, on every ending tmb reads as JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`), since bundles ship under each of them; Linguist too runs it only on the endings it names as commonly minified. TypeScript is written by people and compiled, never shipped minified, so a `.ts` or `.tsx` file with long lines, such as an index of long re-exports, is parsed like any other (trustmybot/tmb#717).
   - **Why.** One bundle of one line can add thousands of functions and answer a search first.
 - **A file larger than 1,000,000 bytes is kept as a file and not parsed**, in every language. Like a minified file, it is skipped by design: `tmb doctor` counts neither among the files not parsed, as indexing again cannot parse them.
 - **A file's language comes from Linguist's data**, and the repo's `.gitattributes` wins. What happens to each file, what is left out by rule, and how a shared file ending is settled, are in [What is not read, and a file's language](#what-is-not-read-and-a-files-language).
@@ -618,7 +618,7 @@ flowchart TD
     B -- yes --> L["Not in the graph; counted by rule"]
     B -- no --> C{Language tmb has a module for?}
     C -- no --> U["Not read; counted by language"]
-    C -- yes --> D{Minified or too large?}
+    C -- yes --> D{Minified JavaScript or too large?}
     D -- yes --> M["Kept as a file, not parsed"]
     D -- no --> E{Parses?}
     E -- no --> N["Kept as a file marked not parsed; counted"]
