@@ -1,5 +1,6 @@
 // Installing, removing and checking tmb's pre-push hook: in the project, or in each workspace repo.
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
 import { openProjectStore, projectDbPath, readSettings, type RepoPolicies } from "../workspace/index.ts";
@@ -33,6 +34,8 @@ export function installPushGate(dir: string, tmbCommand: readonly string[], proj
   const script = `#!/bin/sh\n${HOOK_MARK} tmb init wrote this file and tmb remove deletes it.\nexec ${command} "$@"\n`;
   const before = existsSync(file) ? readFileSync(file, "utf8") : null;
   if (before === script) return [`git's pre-push hook ${file} already runs the push gate.`];
+  // git needs no hooks folder: an empty template, some clone tools or a deleted folder leave none (trustmybot/tmb#710).
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, script, { mode: 0o755 });
   return [`Wrote git's pre-push hook ${file}: every push from this project asks tmb first.`];
 }
@@ -57,7 +60,15 @@ export function removePushGate(dir: string, projectDir: string = dir): string[] 
 export function installPushGates(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
   const dirs = gatedDirs(projectDir, repos, false);
   if (repos !== null && dirs.length === 0) return ["This workspace has no repo tmb works in, so no pre-push hook was written."];
-  return dirs.flatMap((dir) => installPushGate(dir, tmbCommand, projectDir));
+  return dirs.flatMap((dir) => {
+    // One repo's failure turns its gate off and leaves the other repos, and init, going (trustmybot/tmb#710).
+    try {
+      return installPushGate(dir, tmbCommand, projectDir);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return [`git's pre-push hook could not be written in ${dir} (${reason}), so the push gate is off there.`];
+    }
+  });
 }
 
 /**
