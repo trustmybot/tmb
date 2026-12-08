@@ -7,7 +7,7 @@
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
 import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
-import { installPushGates, openProjectStore, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
+import { installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
@@ -86,7 +86,11 @@ export function refreshProject(options: RefreshOptions): string | null {
     if (!opened.ok) throw new Error(opened.error.message);
     let changed: string[];
     try {
-      lines.push(...installPushGates(projectDir, readSettings(opened.store).repos, tmbCommand));
+      const gates = installPushGates(projectDir, readSettings(opened.store).repos, tmbCommand);
+      // A hook not written leaves the version untied, so the next session start tries again (trustmybot/tmb#710).
+      const notWritten = gates.filter((line) => PUSH_GATE_NOT_WRITTEN.parse(line) !== null);
+      if (notWritten.length > 0) return `tmb could not finish refreshing this project's host files ${span}: ${notWritten.join(" ")} Run \`${program.name} init\` to wire it again.`;
+      lines.push(...gates);
       changed = lines.filter((line) => !UNCHANGED.test(line) && !KEPT_AS_YOURS.test(line));
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(

@@ -56,6 +56,24 @@ export function removePushGate(dir: string, projectDir: string = dir): string[] 
   return [`Removed git's pre-push hook ${file}.`];
 }
 
+/**
+ * The line for a folder whose pre-push hook could not be written, and how a caller tells it from
+ * the other lines: a refresh must not count it as done (trustmybot/tmb#710). An older tmb hook may
+ * stay in place when overwriting it failed, so the line does not claim the gate is off.
+ */
+const NOT_WRITTEN_HEAD = "git's pre-push hook could not be written in ";
+const NOT_WRITTEN_TAIL = "), so the push gate there is off or still runs an older hook.";
+export const PUSH_GATE_NOT_WRITTEN = {
+  line: (dir: string, reason: string): string => `${NOT_WRITTEN_HEAD}${dir} (${reason}${NOT_WRITTEN_TAIL}`,
+  /** The folder and reason of such a line, or null for any other line. */
+  parse: (line: string): { dir: string; reason: string } | null => {
+    if (!line.startsWith(NOT_WRITTEN_HEAD) || !line.endsWith(NOT_WRITTEN_TAIL)) return null;
+    const middle = line.slice(NOT_WRITTEN_HEAD.length, -NOT_WRITTEN_TAIL.length);
+    const open = middle.indexOf(" (");
+    return open < 0 ? null : { dir: middle.slice(0, open), reason: middle.slice(open + 2) };
+  },
+} as const;
+
 /** Writes the pre-push hook into the project, or into each workspace repo that is not exempt. */
 export function installPushGates(projectDir: string, repos: RepoPolicies | null, tmbCommand: readonly string[]): string[] {
   const dirs = gatedDirs(projectDir, repos, false);
@@ -66,7 +84,7 @@ export function installPushGates(projectDir: string, repos: RepoPolicies | null,
       return installPushGate(dir, tmbCommand, projectDir);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      return [`git's pre-push hook could not be written in ${dir} (${reason}), so the push gate is off there.`];
+      return [PUSH_GATE_NOT_WRITTEN.line(dir, reason)];
     }
   });
 }

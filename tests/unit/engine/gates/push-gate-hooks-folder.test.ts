@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { installPushGates } from "../../../../src/engine/gates/push-gate-hooks.ts";
+import { installPushGates, PUSH_GATE_NOT_WRITTEN } from "../../../../src/engine/gates/push-gate-hooks.ts";
 import { HOOK_MARK, hookPath } from "../../../../src/engine/gates/pre-push-hook.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -66,7 +66,7 @@ describe("installPushGates in a workspace", () => {
     }).not.toThrow();
     expectGated("a");
     expectGated("c");
-    const failed = lines.filter((line) => line.includes(repo("b")) && line.includes("push gate is off"));
+    const failed = lines.filter((line) => PUSH_GATE_NOT_WRITTEN.parse(line)?.dir === repo("b"));
     expect(failed).toHaveLength(1);
     expect(lines).toHaveLength(3);
   });
