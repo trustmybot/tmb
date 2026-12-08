@@ -292,7 +292,7 @@ flowchart TD
 - **Example 1.** Two files each declare `total`. A call in `checkout.ts` resolves to the one `checkout.ts` imports, never to the other.
 - **Example 2.** A function calls a name imported from an external package: no edge, and not a miss. External means a package the project installs, such as one from a public registry. A package that lives in the same repo is the repo's own code and is resolved.
 - **Edge case.** `import pkg` followed by `pkg.f()`. Proving the call needs the type of the thing it is called on, so there is no edge.
-- **Misses are counted.** Each build counts the imports that name the repo's own code and resolve to no file, and indexing prints the count.
+- **Misses are counted.** Each build counts the imports that name the repo's own code and name no file of the commit, and indexing prints the count. An import of a file that is there but has no node, because it is minified, too large, failed to parse, in a language no module reads (such as CSS) or left out by rule, is not a miss; it still has no edge.
 
 Which written type proves a method call, the lookup order, imports through an alias or a package name, re-exports and an import that names a folder are in [How a name is looked up](#how-a-name-is-looked-up).
 
@@ -627,7 +627,7 @@ flowchart TD
 
 | What is not read | Rule |
 |---|---|
-| Left out by rule | Folders named `dist`, `node_modules` or `vendor`, as on Linguist's list of vendored paths; source maps; files named as minified; lockfiles |
+| Left out by rule | Folders named `dist`, `node_modules` or `vendor`, as on Linguist's list of vendored paths; source maps (`.map`); files named as minified (`x.min.js`, `x-min.js`, `x.min.css`, `x-min.css`); lockfiles (`.lock`, `.lockb`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `apm.lock.yaml`, `.terraform.lock.hcl`) |
 | Read all the same | A folder named `build`: the graph is built from git, so build output that git ignores is never in it |
 | Unread languages | Named from a copy of Linguist's programming languages, plus Vue and Svelte. Where languages share a file ending and Linguist's rules settle nothing, the file is named as one of them |
 | Not counted | Prose, data, settings and images; code in a file ending tmb does not know |
@@ -648,7 +648,7 @@ flowchart TD
   - **Edge case 1.** A `.vue` file is counted as Vue, and also under the languages not read: the two counts answer different questions.
   - **Edge case 2.** A file Linguist's rules leave as one of several languages, such as an `.inc` file, has no language and no type, and is counted under no language.
 - **A dialect keeps its module.** Linguist names a `.sql` file SQL, PLpgSQL, TSQL, PLSQL or SQLPL. The SQL module reads it under any of the five names.
-- **What is left out by rule does not change.** Linguist's longer list of vendored paths is not applied: it would drop files the graph reads now.
+- **Where the rules differ from Linguist, on purpose.** The `.lock` and `.map` rules are wider than Linguist's: Linguist does not call `yarn.lock` or `Gemfile.lock` generated and names `yarn.lock` as YAML, so a settings module would read it, and it gives a `.map` file no language. Linguist's other vendored paths, such as test fixtures, `.d.ts` files and `.github/`, and its detection of generated files by their content are not applied: a graph for navigation needs the code that real code calls or tests use. A repo leaves a path out with `linguist-vendored` or `linguist-generated` in its `.gitattributes`.
 - **Checked against Linguist's own samples.** tmb's copy of the rules must name no sample a language other than Linguist's. Where a rule cannot run in tmb, it gives no answer, never a different one.
 
 ### Node labels: cases
