@@ -29,6 +29,8 @@
 //
 //	{"repo": {"file", "line", "name", "what"}}  the declaration, in a file of the repo
 //	{"external": what}                           a declaration outside the repo, or predeclared
+//	{"own": true}                                 the code of a function literal of the call's own
+//	                                              function declaration (ownLiterals)
 //	{"unresolved": why}                           no answer
 //
 // An answer is no answer while the type checker reports an error inside the call, or when the
@@ -93,8 +95,9 @@ type declared struct {
 }
 
 type answer struct {
-	Repo     *declared `json:"repo,omitempty"`
-	External  string    `json:"external,omitempty"`
+	Repo       *declared `json:"repo,omitempty"`
+	External   string    `json:"external,omitempty"`
+	Own        bool      `json:"own,omitempty"`
 	Unresolved string    `json:"unresolved,omitempty"`
 }
 
@@ -490,7 +493,7 @@ func (r *run) check(id string) *checked {
 		conf.GoVersion = "go" + p.Module.GoVersion
 	}
 	if own {
-		c.info = &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		c.info = &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	}
 	path := p.ImportPath
 	if i := strings.Index(path, " ["); i >= 0 {
@@ -568,6 +571,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 		return
 	}
 	var found []call
+	own := ownLiterals(f, c)
 	ast.Inspect(f, func(n ast.Node) bool {
 		ce, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -595,7 +599,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 			}
 		}
 		p := r.fset.Position(at)
-		found = append(found, call{File: rel, Off: p.Offset, Line: p.Line, Name: name, Callee: callee, Kind: kind, Answer: r.answer(ce, ident, f, c)})
+		found = append(found, call{File: rel, Off: p.Offset, Line: p.Line, Name: name, Callee: callee, Kind: kind, Answer: r.answer(ce, ident, f, c, own)})
 		return true
 	})
 	sort.Slice(found, func(i, j int) bool { return found[i].Off < found[j].Off })
@@ -617,7 +621,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 }
 
 // The type checker's answer for one call.
-func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked) answer {
+func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked, own map[*types.Var]bool) answer {
 	if c.incomplete {
 		return answer{Unresolved: "a file of the call's package is missing or cannot be parsed"}
 	}
@@ -632,6 +636,9 @@ func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked
 	obj := c.info.Uses[ident]
 	if obj == nil {
 		return answer{Unresolved: "the type checker names no declaration"}
+	}
+	if v, ok := obj.(*types.Var); ok && own[v] && ast.Unparen(ce.Fun) == ident {
+		return answer{Own: true}
 	}
 	switch o := obj.(type) {
 	case *types.Func:
@@ -695,4 +702,119 @@ func what(obj types.Object) string {
 		}
 	}
 	return "local"
+}
+
+// The local variables of a file whose every call that runs code runs one function literal written
+// in the same top-level function declaration, so the call runs code of its own named symbol
+// (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with no edge").
+// A local variable is declared inside a function body and seen only there ("Declarations and
+// scope"), so the whole function declaration holds every place it is given a value. It holds one
+// literal when, over that declaration, it gets a value exactly once and that value is a function
+// literal:
+//   - declared with it, `x := func…` or `var x = func…`, one name and one value, and never assigned;
+//   - or declared with no value, `var x func(…)`, one name, and assigned once, `x = func…`. A call
+//     before that assignment calls a nil function, which panics and runs no code ("Calls").
+//
+// Nothing else may change it: its address is never taken (`&x`), it is never the operand of a
+// selector (a method with a pointer receiver takes its address, "Calls"), of `++` or `--`, of an
+// assignment operation, of an assignment of several values, or of a range clause. A function
+// declaration the type checker reports an error in proves none, as its facts may be missing.
+func ownLiterals(f *ast.File, c *checked) map[*types.Var]bool {
+	proven := map[*types.Var]bool{}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil || errorIn(c, fd) {
+			continue
+		}
+		eligible := map[*types.Var]bool{}
+		spoiled := map[*types.Var]bool{}
+		values := map[*types.Var][]ast.Expr{}
+		// The local variable a name refers to, or declares when declares is true.
+		local := func(e ast.Expr, declares bool) *types.Var {
+			id, ok := ast.Unparen(e).(*ast.Ident)
+			if !ok {
+				return nil
+			}
+			obj := c.info.Uses[id]
+			if declares {
+				obj = c.info.Defs[id]
+			}
+			v, _ := obj.(*types.Var)
+			if v == nil || v.IsField() {
+				return nil
+			}
+			return v
+		}
+		spoil := func(e ast.Expr) {
+			if v := local(e, false); v != nil {
+				spoiled[v] = true
+			}
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			switch s := n.(type) {
+			case *ast.AssignStmt:
+				single := len(s.Lhs) == 1 && len(s.Rhs) == 1
+				for _, l := range s.Lhs {
+					if v := local(l, true); v != nil {
+						if s.Tok == token.DEFINE && single {
+							eligible[v] = true
+							values[v] = append(values[v], s.Rhs[0])
+						}
+						continue
+					}
+					if v := local(l, false); v != nil {
+						if s.Tok == token.ASSIGN && single {
+							values[v] = append(values[v], s.Rhs[0])
+						} else {
+							spoiled[v] = true
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				if len(s.Names) == 1 && len(s.Values) <= 1 {
+					if v := local(s.Names[0], true); v != nil {
+						eligible[v] = true
+						values[v] = append(values[v], s.Values...)
+					}
+				}
+			case *ast.IncDecStmt:
+				spoil(s.X)
+			case *ast.RangeStmt:
+				if s.Tok == token.ASSIGN {
+					if s.Key != nil {
+						spoil(s.Key)
+					}
+					if s.Value != nil {
+						spoil(s.Value)
+					}
+				}
+			case *ast.UnaryExpr:
+				if s.Op == token.AND {
+					spoil(s.X)
+				}
+			case *ast.SelectorExpr:
+				spoil(s.X)
+			}
+			return true
+		})
+		for v := range eligible {
+			if spoiled[v] || len(values[v]) != 1 {
+				continue
+			}
+			if _, isLiteral := ast.Unparen(values[v][0]).(*ast.FuncLit); isLiteral {
+				proven[v] = true
+			}
+		}
+	}
+	return proven
+}
+
+// Whether the type checker reports an error inside a declaration.
+func errorIn(c *checked, d ast.Node) bool {
+	for _, e := range c.errs {
+		if e.Pos >= d.Pos() && e.Pos < d.End() {
+			return true
+		}
+	}
+	return false
 }

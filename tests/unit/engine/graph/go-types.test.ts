@@ -204,11 +204,12 @@ describe.skipIf(!HAS_GO)("type-based resolution for Go", () => {
     }
   });
 
-  test("a local, a call the type checker reports an error in, a file the build leaves out, and a module not on disk are unresolved", async () => {
+  test("a call the type checker reports an error in, a file the build leaves out, and a module not on disk are unresolved", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, "orchard/orchard.go:Gather", "pluck")).toMatchObject({ dst: null, call_state: "unresolved" });
+      // `pluck` is bound once to a literal of `Gather`: the call runs `Gather`'s own code, resolved with no edge.
+      expect(call(rows, "orchard/orchard.go:Gather", "pluck")).toMatchObject({ dst: null, call_state: "resolved" });
       // `slat` takes one argument: Go's type checker reports an error at this call, so its answer is no answer.
       expect(call(rows, "orchard/crates.go:split", "slat")).toMatchObject({ dst: null, call_state: "unresolved" });
       // A file `//go:build ignore` leaves out of every build is not loaded, so no call in it is proven.

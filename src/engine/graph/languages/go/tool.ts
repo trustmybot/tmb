@@ -7,8 +7,11 @@
 //   the innermost whose lines hold the declaration's name;
 // - external, when it is outside the repo: Go's standard library, a module on disk, or a
 //   predeclared name such as `len`;
-// - unresolved, otherwise: no answer, a local, a parameter, a field, an error the type checker
-//   reports in the call, or a file it does not load (one its build constraints leave out).
+// - resolved with no edge, when the callee is a local variable the helper proves holds one function
+//   literal of the call's own function declaration: the call runs code of its own named symbol
+//   (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with no edge");
+// - unresolved, otherwise: no answer, any other local, a parameter, a field, an error the type
+//   checker reports in the call, or a file it does not load (one its build constraints leave out).
 //
 // It runs no code of the repo and downloads nothing. The repo's files are read from the commit;
 // the modules it needs from the module cache on disk (GOPROXY=off), and without them a call into
@@ -48,6 +51,7 @@ const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
 const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
+const OWN: ToolAnswer = { call: "own" };
 
 /** What a declaration in the repo must be to be a node of the graph: no local, parameter or field. */
 export const NODE_DECLARATIONS: ReadonlySet<string> = new Set(["func", "method", "interface method", "type", "var", "const"]);
@@ -62,7 +66,7 @@ export type HelperCall = {
   /** How the callee is written: a name (`f`), through a package's name (`pkg.F`), a selector (`x.f`), or other. */
   callee: "name" | "pkgname" | "selector" | "other";
   kind: "call" | "conversion" | "builtin";
-  answer: { repo?: { file: string; line: number; name: string; what: string }; external?: string; unresolved?: string };
+  answer: { repo?: { file: string; line: number; name: string; what: string }; external?: string; own?: boolean; unresolved?: string };
 };
 
 /**
@@ -258,8 +262,9 @@ export function answerCalls(input: ToolInput, out: HelperOutput): ToolAnswer[] {
   const byPlace = new Map<string, HelperCall>();
   for (const c of out.calls) if (c.name !== "") byPlace.set(`${c.file}\u0000${c.pos}\u0000${c.name}`, c);
   const answerOf = (c: HelperCall): ToolAnswer => {
-    const { repo, external } = c.answer;
+    const { repo, external, own } = c.answer;
     if (external !== undefined) return EXTERNAL;
+    if (own === true) return OWN;
     if (repo === undefined || !NODE_DECLARATIONS.has(repo.what)) return UNRESOLVED;
     const nodes = (nodesByFile.get(repo.file) ?? []).filter((n) => n.name === repo.name && n.start <= repo.line && n.end >= repo.line);
     // A method of an interface sits inside its type, which may share its name: the declaration
