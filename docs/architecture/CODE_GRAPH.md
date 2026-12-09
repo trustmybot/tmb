@@ -315,6 +315,13 @@ Every call site is in exactly one state, and a function's answer gives the count
 - **A function's answer lists each call with its state.** A resolved call names the file of its definition. Any other call says external or unresolved, as its count does. An external call is never counted as unresolved.
   - **Example.** `return items.reduce(add, 0)` with type-based resolution: the answer lists `reduce  external`, and the count says 1 external.
   - **Two columns say "unresolved".** Every edge's resolution says how its target was found, and "unresolved" there means it has no target node. A call's state says why: an external call also has no target node, but its state is external, not unresolved. A call of its own symbol's code has no target node either; its state is resolved and its resolution `exact` (the next rule).
+- **An unresolved call says why.** A language tool may give an unresolved call one reason, from a closed set ([contract.ts](../../src/engine/graph/languages/contract.ts), `UNRESOLVED_REASONS`), read from the tool's own facts at the call, never from the call's text. The reason is stored on the call's row (the `reason` column of [`edges`](#edges)), only when its state is unresolved; it names no target, and no reader takes it for one. A call with no reason, null, has none stated: its language states none, or no fact gives one without a guess. The build's counts give the unresolved calls per reason, null counted as `not-stated`; `tmb index` prints that split beside the unresolved count, and a symbol's answer gives a callee's reason. Built for TypeScript, TSX, JavaScript and Python in type-based resolution, each language's facts in its README ([TypeScript](../../src/engine/graph/languages/typescript/README.md#why-a-call-is-unresolved), [Python](../../src/engine/graph/languages/python/README.md#why-a-call-is-unresolved)); Planned for the other languages, whose unresolved calls state none until then.
+  - **`indirect`.** A value is called, and no static fact says which function it holds: `cb()` where `cb` is a parameter, `handlers[k]()`, `make()(x)`.
+  - **`untyped-receiver`.** A member of a value the tool has no type for: `x.save()` where `x` is `any` in TypeScript, or an unannotated parameter in Python.
+  - **`no-declaration`.** The tool gives the called name no declaration: a name never declared, or one imported from a module it cannot find.
+  - **`tool-error`.** The tool fails or reports an error at the call, so it gives no answer for it: the TypeScript compiler throwing while it reads the callee.
+  - **`ambiguous`.** The name has several definitions in the repo, and no fact picks one: `var twice = () => 1; var twice = () => 2; twice()`.
+  - **`outside-type-only`.** The call's signature is declared outside the repo by a type alone, which says nothing of whose code runs: `scaler(2)(3)` where an installed package declares `scaler` to return `(n: number) => number`.
 - **A call proven to run code of its own named symbol is resolved, with no edge.** A function with no node of its own, such as a local closure, a nested function or a function literal held by a local, is part of the named symbol around it ([Granularity](#granularity)). When the language's rule proves a call runs one such function, and the call is written in that same named symbol, the target is proven and it is the caller: the state is resolved, no edge is drawn, and the agent has nothing to search for. The tool answers such a call `{ call: 'own' }` ([contract.ts](../../src/engine/graph/languages/contract.ts)), and the build stores it with state resolved, resolution `exact` and no target node; the symbol's answer names the symbol itself, and its file, as the call's definition. Each language's proof is its own and is stated in its module's README: built for Rust in type-based resolution ([the Rust README](../../src/engine/graph/languages/rust/README.md#type-based-resolution-rust-analyzer)) and for Go in type-based resolution, a local variable bound once to a function literal of the same function declaration ([the Go README](../../src/engine/graph/languages/go/README.md#type-based-resolution-gos-type-checker)), and for TypeScript, TSX and JavaScript in type-based resolution, an immediately invoked function expression written in a named symbol ([Where a call goes](../../src/engine/graph/languages/typescript/README.md#where-a-call-goes)); Planned for the other languages, where such a call is unresolved until then.
   - **Example.** In `fn total(items)`, `let at = |i| items[i].price;` then `at(0)`. The local `at` is bound once, to a closure written in `total`. The call is resolved, and `total` gets no edge to itself.
   - **Edge case 1.** A local bound more than once, or bound to anything but a function written there, proves nothing: `let f = if fast { a } else { b }; f()` stays unresolved.
@@ -1492,6 +1499,7 @@ erDiagram
         TEXT hint
         TEXT call_state
         TEXT strategy
+        TEXT reason
     }
     may_edges {
         TEXT layer "NOT NULL"
@@ -1698,6 +1706,9 @@ Table constraints:
 | `hint` | TEXT | nullable |  |  |
 | `call_state` | TEXT | nullable |  | CHECK `call_state IN ('resolved', 'external', 'unresolved')` |
 | `strategy` | TEXT | nullable |  | CHECK `strategy IN ('name-based', 'type-based')` |
+| `reason` | TEXT | nullable |  | CHECK `reason IN ('indirect', 'untyped-receiver', 'no-declaration', 'tool-error', 'ambiguous', 'outside-type-only')` |
+
+`reason` says why an unresolved call has no target ([The three states of a call site](#the-three-states-of-a-call-site)): set only on a row whose `call_state` is unresolved, null when its language states none. Built for TypeScript, TSX, JavaScript and Python in type-based resolution; Planned for the other languages, whose unresolved calls are all null until then.
 
 ##### `may_edges`
 

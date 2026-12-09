@@ -49,6 +49,21 @@ A call is external only on the same proof an edge needs. Its name, or the name i
 
 [globals.ts](globals.ts) holds those globals. [globals.gen.ts](globals.gen.ts) writes it from the TypeScript compiler at the version tmb pins for type-based resolution, a development dependency of tmb; run it after the pin moves. A test fails when the two differ. A method called on any other value, a parameter say, is unresolved: the graph does not guess a receiver's type.
 
+## Why a call is unresolved
+
+Type-based resolution gives each unresolved call the reason the compiler's own facts give ([CODE_GRAPH.md, "The three states of a call site"](../../../../../docs/architecture/CODE_GRAPH.md#the-three-states-of-a-call-site)), read in [tool.ts](tool.ts) from a symbol's declarations and a receiver type's flags, never from the call's text:
+
+| Reason | The compiler's fact |
+|---|---|
+| `untyped-receiver` | The callee is a member, `r.f()` or `r["f"]()`, the compiler gives no symbol for, and the type of `r` has the `Any` or `Unknown` flag; or an element access with such a receiver is the callee itself |
+| `indirect` | The callee is a member with no symbol whose receiver's type has an index signature (a value held in a map); the symbol's declarations in the repo are each a value with no node (a parameter, a variable, a binding, a field or a property); a `super(…)` whose base is no name; a callee that is no name and has one value whose signature is declared in the repo, or none; a callee with several values not each proven external |
+| `no-declaration` | The compiler gives a bare name no symbol, or a member with no symbol on a typed receiver with no index signature; or the symbol it gives has no declarations, as a name imported from a module it cannot find |
+| `ambiguous` | The symbol's declarations in the repo that run code are several nodes |
+| `outside-type-only` | A callee that is no name, whose resolved signature is declared outside the repo by a type alone (a function type, a call or method signature) |
+| `tool-error` | The compiler throws while it reads the callee's alias or the callee's values |
+
+A call the compiler gives no answer for states none: one whose file or position it does not find, two calls of one file that share a key, a symbol whose declarations in the repo are no node and not all values (a bodiless `declare function`), and a member of a union whose root symbols give different reasons. The caller's own symbol named only because a function with no node is written in it, as the arrow of `const clock = options.now ?? (() => new Date()); clock()`, is no may edge candidate: it is the call's caller calling its own code ([CODE_GRAPH.md, "Granularity"](../../../../../docs/architecture/CODE_GRAPH.md#granularity)), so it is dropped before any rule's candidates become may edges, and counts in no "1 of N"; a call with no other candidate has no may edge. The caller is the nearest function or class around the call, as the graph names its caller, so a call in a function the graph names by its use keeps the candidate. The caller named by a real reference, as `visitAll(3, visitAll)` reaching `next(…)` inside `visitAll`, stays.
+
 ## May edges
 
 Type-based resolution adds may edges ([CODE_GRAPH.md, "Edges on proof"](../../../../../docs/architecture/CODE_GRAPH.md#edges-on-proof)) beside the compiler's answers. Each rule is one file of [rules/](rules/), meeting the contract in [rules/contract.ts](rules/contract.ts) and listed in [rules/registry.ts](rules/registry.ts); [tool.ts](tool.ts) walks the registry, names no rule, and keeps the must edges its own. Adding a rule is one file there and one line in the registry. The "every call" pass runs in rounds to its least fixed point, as Python's does; the loop is the tool's own, since Python's reads Python's call sites. [rules.ts](rules.ts) beside the folder is the name-based reading, no may edge rule.

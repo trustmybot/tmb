@@ -118,6 +118,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
 const GRAPH_CHECKS_IN_PROSE: ReadonlyArray<{ graphCheck: string; section: string }> = [
   { graphCheck: "edges.call_state", section: "`edges.resolution`" },
   { graphCheck: "edges.strategy", section: "`edges.resolution`" },
+  { graphCheck: "edges.reason", section: "`edges.resolution`" },
 ];
 
 type DocSection = { heading: string; text: string };
