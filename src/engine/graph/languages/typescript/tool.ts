@@ -41,6 +41,7 @@ import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInpu
 import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
+import { outsideProduced } from "./produced.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
 import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, ownNode, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
@@ -508,10 +509,23 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     if (own === null) return null;
     return namedSymbolAround(ruleContext, fn) !== null ? OWN : null;
   };
+  /**
+   * An unresolved answer with the reason `outside-produced` when the call calls a value outside code
+   * produced (produced.ts), else as it was; a compiler that failed at the call keeps `tool-error`,
+   * and so does one that fails while this is read. Only the reason changes: no state, no edge.
+   */
+  const withProducedReason = (site: CallSite, answer: ToolAnswer): ToolAnswer => {
+    if (!("state" in answer) || answer.state !== "unresolved" || answer.reason === "tool-error") return answer;
+    try {
+      return outsideProduced(ruleContext, site) ? { ...answer, reason: "outside-produced" } : answer;
+    } catch {
+      return answer;
+    }
+  };
   const settled = answers.map((answer, index) => {
     const site = sites[index];
     if (site === null || site === undefined || !("state" in answer) || answer.state !== "unresolved") return answer;
-    return calledOnTheSpot(site) ?? answer;
+    return calledOnTheSpot(site) ?? withProducedReason(site, answer);
   });
   return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
 }

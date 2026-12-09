@@ -61,6 +61,12 @@ function readBoundValue(ctx: RuleContext, call: CallSite): BoundValue | null {
   let callee: TS.Expression = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
   while (ts.isParenthesizedExpression(callee)) callee = callee.expression;
   if (!ts.isIdentifier(callee)) return null;
+  return onceBoundValue(ctx, checker, callee);
+}
+
+/** The value a plain name is bound to when it is bound once, by the rules readBoundValue states; null for anything else. */
+export function onceBoundValue(ctx: RuleContext, checker: TS.TypeChecker, callee: TS.Identifier): BoundValue | null {
+  const { ts } = ctx;
   const sym = valueSymbol(ts, checker, callee);
   const decls = sym?.declarations ?? [];
   const decl = decls[0];

@@ -8,7 +8,9 @@
 //   the repo whose return type is a function type;
 // - a `let` bound again;
 // - a value an outside object kept from another call of the repo, given no function at this call:
-//   outside code may keep a function the repo handed it and return it later.
+//   outside code may keep a function the repo handed it and return it later. It is a value outside
+//   code produced, so its reason is `outside-produced` (outside-produced.test.ts holds that reason's
+//   shapes); every other case here keeps the reason it had before that reason was added.
 // Each expectation is read off those rules, on a small made-up repo with a made-up installed package;
 // a line marked `// site:<name>` is the call a test names.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -172,9 +174,9 @@ describe("type-based resolution, TypeScript: a value outside code produced is no
     expect(calledValue("boundAgain")).toEqual({ state: "unresolved", reason: "indirect" });
   });
 
-  test("an outside object given no function at this call may return one the repo gave it at another: unresolved", () => {
-    expect(calledValue("keptListener")).toEqual({ state: "unresolved", reason: "outside-type-only" });
-    expect(calledValue("keptCurrent")).toEqual({ state: "unresolved", reason: "outside-type-only" });
+  test("an outside object given no function at this call may return one the repo gave it at another: unresolved, with the reason outside-produced", () => {
+    expect(calledValue("keptListener")).toEqual({ state: "unresolved", reason: "outside-produced" });
+    expect(calledValue("keptCurrent")).toEqual({ state: "unresolved", reason: "outside-produced" });
   });
 
   test("none of these calls is external, and none carries a may edge it did not have", () => {

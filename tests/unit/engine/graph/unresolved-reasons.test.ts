@@ -3,7 +3,7 @@
 // build stores the reason on the call's row only when the call is unresolved, counts the unresolved
 // calls per reason with no reason counted as not-stated, the index summary prints the split, and the
 // symbol card's callee row carries the reason and still no target. A graph of schema 23 opens with the
-// column and its layers are rebuilt. The tool here is rust-analyzer's adapter with its answers
+// column and its layers are rebuilt; one of schema 24 keeps its edges and accepts the newer reason. The tool here is rust-analyzer's adapter with its answers
 // replaced, on a stand-in rust-analyzer on PATH, so the test needs no Rust tools.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -13,7 +13,7 @@ import path from "node:path";
 import { unresolvedCallsText } from "../../../../src/cli/commands/index-code.ts";
 import { buildLayer, type BuildStats, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import type { OpenedTool, ToolAnswer } from "../../../../src/engine/graph/languages/contract.ts";
+import { type OpenedTool, type ToolAnswer, UNRESOLVED_REASONS } from "../../../../src/engine/graph/languages/contract.ts";
 import { rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
 import { lookupSymbol } from "../../../../src/engine/graph/lookups.ts";
 import { git } from "../../../lib/git.ts";
@@ -113,6 +113,52 @@ describe("an unresolved call says why", () => {
 
   test("a reason outside the set is refused by the table", () => {
     expect(() => db.run("UPDATE edges SET reason = 'guessed' WHERE layer = 'b' AND dst_name = 'plain'")).toThrow();
+  });
+
+  test("every reason of the set, outside-produced included, is accepted by a new graph's table", () => {
+    expect(UNRESOLVED_REASONS).toContain("outside-produced");
+    for (const reason of UNRESOLVED_REASONS) {
+      db.run("UPDATE edges SET reason = ? WHERE layer = 'b' AND dst_name = 'plain'", [reason]);
+      expect(db.query("SELECT reason FROM edges WHERE layer = 'b' AND dst_name = 'plain'").get()).toEqual({ reason });
+    }
+    db.run("UPDATE edges SET reason = NULL WHERE layer = 'b' AND dst_name = 'plain'");
+  });
+});
+
+describe(`schema ${GRAPH_SCHEMA_VERSION}: the upgrade from 24`, () => {
+  test("a graph of schema 24 keeps its edges and accepts the reason outside-produced", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-unresolved-reasons-24-")));
+    try {
+      const old = openGraphDb(dir, null);
+      // The edges table as schema 24 made it: its CHECK holds the reasons of its time, without outside-produced.
+      const before = UNRESOLVED_REASONS.filter((r) => r !== "outside-produced").map((r) => `'${r}'`).join(", ");
+      const shape = (old.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'edges'").get() as { sql: string }).sql;
+      old.run("DROP TABLE edges");
+      old.run(shape.replace(/reason\s+TEXT CHECK \(reason IN \([^)]*\)\)/, `reason TEXT CHECK (reason IN (${before}))`));
+      old.run("INSERT INTO edges (layer, src_id, dst_name, kind, resolution, line, pos, call_state, strategy, reason) VALUES ('base', 1, 'held', 'call', 'unresolved', 3, 10, 'unresolved', 'type-based', 'indirect')");
+      expect(() => old.run("UPDATE edges SET reason = 'outside-produced'")).toThrow();
+      old.run("PRAGMA user_version = 24");
+      old.close();
+      const upgraded = openGraphDb(dir, null);
+      try {
+        expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+        expect(upgraded.query("SELECT layer, src_id, dst_name, line, pos, call_state, strategy, reason FROM edges").all()).toEqual([
+          { layer: "base", src_id: 1, dst_name: "held", line: 3, pos: 10, call_state: "unresolved", strategy: "type-based", reason: "indirect" },
+        ]);
+        upgraded.run("UPDATE edges SET reason = 'outside-produced'");
+        expect(upgraded.query("SELECT reason FROM edges").get()).toEqual({ reason: "outside-produced" });
+        expect(() => upgraded.run("UPDATE edges SET reason = 'guessed'")).toThrow();
+        expect(upgraded.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'edges' ORDER BY name").all()).toEqual([
+          { name: "edges_dst" },
+          { name: "edges_name" },
+          { name: "edges_src" },
+        ]);
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

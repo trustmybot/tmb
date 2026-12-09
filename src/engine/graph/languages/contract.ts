@@ -416,9 +416,12 @@ export type ToolAnswer =
  * - tool-error: the tool fails or reports an error at the call, so its answer is not trusted;
  * - ambiguous: the tool gives several declarations and no proof picks one;
  * - outside-type-only: the callee's only declaration is a type outside the repo, which does not say
- *   whose code runs.
+ *   whose code runs;
+ * - outside-produced: the called value was produced by code outside the repo, the result of an
+ *   outside call or a parameter of a function handed in place to one, and no declaration of the repo
+ *   says which function it is. Not external: outside code can hand back a function the repo gave it.
  */
-export const UNRESOLVED_REASONS = ['indirect', 'untyped-receiver', 'no-declaration', 'tool-error', 'ambiguous', 'outside-type-only'] as const;
+export const UNRESOLVED_REASONS = ['indirect', 'untyped-receiver', 'no-declaration', 'tool-error', 'ambiguous', 'outside-type-only', 'outside-produced'] as const;
 
 export type UnresolvedReason = (typeof UNRESOLVED_REASONS)[number];
 
