@@ -43,6 +43,7 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
+import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, mayEdgeRules, type RuleContext } from "./rules/registry.ts";
 
 type NotLinked = { state: "external" | "unresolved" };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
@@ -290,37 +291,49 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
   // the middle and the outer call of `a(LONG)(b)()` once their texts pass the cut: a key two calls
   // share is answered for neither, since which call the graph's edge is cannot be told.
   const byFile = new Map<string, Map<string, ToolAnswer>>();
+  // Each file's call sites, by the same keys: the call the may edge rules read (rules/), none for a shared key.
+  const sitesByFile = new Map<string, Map<string, CallSite | null>>();
   const callsOf = (file: string): Map<string, ToolAnswer> => {
     const known = byFile.get(file);
     if (known !== undefined) return known;
     const out = new Map<string, ToolAnswer>();
     byFile.set(file, out);
+    const sites = new Map<string, CallSite | null>();
+    sitesByFile.set(file, sites);
     const program = projects.programOf(file);
     const checker = program.getTypeChecker();
     const sf = program.getSourceFile(path.join(root, file));
     if (sf === undefined) return out;
     const original = originalNames(ts, sf);
     // A key already taken is shared: it ends unresolved, whatever either call's answer is.
-    const answer = (keys: ReadonlySet<string>, answerOfCall: () => ToolAnswer): void => {
+    const answer = (keys: ReadonlySet<string>, answerOfCall: () => ToolAnswer, site: CallSite): void => {
       const fresh = [...keys].filter((key) => !out.has(key));
-      for (const key of keys) if (out.has(key)) out.set(key, UNRESOLVED);
+      for (const key of keys) {
+        if (!out.has(key)) continue;
+        out.set(key, UNRESOLVED);
+        sites.set(key, null);
+      }
       if (fresh.length === 0) return;
       const given = answerOfCall();
-      for (const key of fresh) out.set(key, given);
+      for (const key of fresh) {
+        out.set(key, given);
+        sites.set(key, site);
+      }
     };
     const visit = (node: TS.Node): void => {
       if (isCallNode(ts, node)) {
         const callee = calleeOf(ts, node);
+        const site: CallSite = { node, checker };
         if (callee !== null) {
           const pos = callee.getStart(sf);
-          answer(new Set([callee.text, original.get(callee.text) ?? callee.text].map((name) => placeKey(pos, name))), () => answerOf(checker, callee));
+          answer(new Set([callee.text, original.get(callee.text) ?? callee.text].map((name) => placeKey(pos, name))), () => answerOf(checker, callee), site);
         } else {
           // A callee that is no name: the graph names the call by the callee's text read through
           // its wrappers as the rules read it (rules.ts, unwrapCallee), `super` and `import`
           // included, and places it where the call starts.
           const expr = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
           const named = unwrapCallee(expr, compilerWrapped) ?? expr;
-          answer(new Set([placeKey(node.getStart(sf), clip(oneLine(named.getText(sf)), CALLEE_TEXT_MAX))]), () => unnamedAnswer(checker, node, unwrapped(expr)));
+          answer(new Set([placeKey(node.getStart(sf), clip(oneLine(named.getText(sf)), CALLEE_TEXT_MAX))]), () => unnamedAnswer(checker, node, unwrapped(expr)), site);
         }
       }
       ts.forEachChild(node, visit);
@@ -331,7 +344,124 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
 
   // A call is answered by the compiler's call at its position, of its name; a call the compiler
   // has none at is unresolved.
-  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
+  const answers = input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
+
+  /** A declaration whose node a call of its name runs: a callable with a body, not an accessor, a method with only declarations, a class, or a function or class written as a value. */
+  const isCallableDeclaration = (d: TS.Declaration): boolean => {
+    if (ts.isAccessor(d)) return false;
+    if (ts.isFunctionLike(d)) return ("body" in d && d.body !== undefined) || isBodilessMethod(ts, d);
+    if (ts.isClassLike(d)) return true;
+    if (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) return isFunctionValue(ts, d.initializer);
+    return false;
+  };
+  const ruleContext: RuleContext = {
+    ts,
+    input,
+    callableAt: (checker, name) => {
+      let sym = checker.getSymbolAtLocation(name);
+      if (sym === undefined) return null;
+      if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+      const roots = checker.getRootSymbols(sym);
+      const root = roots[0];
+      if (roots.length !== 1 || root === undefined) return null;
+      const answer = symbolAnswer(root);
+      if (!("nodes" in answer) || answer.nodes.length !== 1) return null;
+      const node = answer.nodes[0]!;
+      const declaring = (root.declarations ?? []).filter((d) => inRepo(d.getSourceFile()) && nodesOf(d).includes(node));
+      return declaring.length > 0 && declaring.every(isCallableDeclaration) ? node : null;
+    },
+    nodeNamed: (name, anchor) => {
+      const sf = anchor.getSourceFile();
+      const start = lineOf(sf, anchor.getStart(sf));
+      const end = lineOf(sf, anchor.getEnd());
+      const overlapping = (nodesByFile.get(rel(sf.fileName)) ?? []).filter(({ node }) => node.name === name && node.start <= end && node.end >= start);
+      const one = overlapping.length === 1 ? overlapping : overlapping.filter(({ node }) => node.start === start);
+      return one.length === 1 ? one[0]!.index : null;
+    },
+  };
+  const sites = input.calls.map((call: ToolCall) => sitesByFile.get(call.path)?.get(placeKey(call.pos, call.name)) ?? null);
+  return withMayEdgeRules(mayEdgeRules(), ruleContext, answers, sites);
+}
+
+/**
+ * How many rounds the "every call" pass runs at most (rules/contract.ts, MayEdgeRule). A round may
+ * make a call a caller through a may edge the round before named, so a chain of such callers N long
+ * takes N rounds, and one more that adds nothing ends the pass. Each round only adds may edges its
+ * rules license, so the cap bounds the work, not correctness.
+ */
+const MAX_EVERY_CALL_ROUNDS = 8;
+
+/** An answer with a may edge rule's candidates added to its may edges, in the group labelled with the rule's name; none leaves it as it was. */
+const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly MayCandidate[]): ToolAnswer => {
+  if (candidates.length === 0 || "call" in answer) return answer;
+  const groups = answer.may ?? [];
+  const own = groups.find((g) => g.rule === rule.name);
+  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates.map((c) => c.node)])] as [number, ...number[]];
+  const group = { rule: rule.name, nodes: [first, ...more] as const };
+  return { ...answer, may: own === undefined ? [...groups, group] : groups.map((g) => (g === own ? group : g)) };
+};
+
+/** How many may edges an answer has, each rule's counted apart. */
+const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.may ?? []).reduce((n, g) => n + g.nodes.length, 0) : 0);
+
+/**
+ * The answers with the may edges of every rule of the registry (rules/registry.ts): the "each call"
+ * rules on each call's answer, then the "every call" rules in rounds to their least fixed point, each
+ * round reading only what the round before left, so the order of the calls does not change it. A
+ * call with no site, as one whose key two calls share, is asked nothing and read by no rule. A rule
+ * the compiler fails under names nothing for that call. The fixed point is the Python tool's own,
+ * kept here apart: its loop reads Python's call sites, and sharing it would change that code.
+ */
+function withMayEdgeRules(rules: readonly MayEdgeRule[], ctx: RuleContext, must: readonly ToolAnswer[], sites: readonly (CallSite | null)[]): ToolAnswer[] {
+  const asked = (rule: MayEdgeRule, site: CallSite, soFar: ToolAnswer, answered: readonly Answered[]): readonly MayCandidate[] => {
+    try {
+      return rule.candidates(site, soFar, ctx, answered);
+    } catch {
+      return [];
+    }
+  };
+  const beforePass = must.map((answer, index) => {
+    const site = sites[index];
+    if (site === null || site === undefined) return answer;
+    let soFar = answer;
+    for (const rule of rules) if (rule.pass === "each call") soFar = withMayEdges(soFar, rule, asked(rule, site, soFar, []));
+    return soFar;
+  });
+  const everyCall = rules.filter((rule) => rule.pass === "every call");
+  let answers = beforePass;
+  let called: (readonly MayCandidate[])[] = answers.map(() => []);
+  for (let round = 0; round < MAX_EVERY_CALL_ROUNDS && everyCall.length > 0; round++) {
+    const answered: Answered[] = [];
+    answers.forEach((answer, index) => {
+      const site = sites[index];
+      if (site !== null && site !== undefined) answered.push({ call: site, answer, called: called[index]! });
+    });
+    let added = false;
+    const nextCalled = called.map((c) => [...c]);
+    answers = answers.map((answer, index) => {
+      const site = sites[index];
+      if (site === null || site === undefined) return answer;
+      let soFar = beforePass[index]!;
+      let grown = answer;
+      for (const rule of everyCall) {
+        const candidates = asked(rule, site, soFar, answered);
+        soFar = withMayEdges(soFar, rule, candidates);
+        const more = withMayEdges(grown, rule, candidates);
+        if (mayEdgeCount(more) > mayEdgeCount(grown)) added = true;
+        grown = more;
+        const runs = nextCalled[index]!;
+        for (const candidate of candidates) {
+          if (!candidate.runs || runs.some((c) => c.node === candidate.node)) continue;
+          runs.push(candidate);
+          added = true;
+        }
+      }
+      return grown;
+    });
+    called = nextCalled;
+    if (!added) break;
+  }
+  return answers;
 }
 
 /** A folder's entries, or none when it cannot be read. */

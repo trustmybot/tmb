@@ -1,0 +1,25 @@
+// The registry of the may edge rules of type-based resolution for TypeScript, TSX and JavaScript
+// (README.md beside the TypeScript rules, "May edges"): the list the tool walks. Adding a rule is one
+// file in this folder and one line here. The tool imports this file alone of the folder.
+import type { MayEdgeRule } from "./contract.ts";
+import { parameterRule } from "./parameter.ts";
+
+export type { Answered, CallSite, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
+
+/**
+ * The may edge rules, in the order the tool asks them: a call of a parameter, once every call has
+ * its answer, since its candidates are what the callers of the parameter's function pass, and a
+ * caller is a call with a must edge to that function, or one whose may edge runs it. Each rule's
+ * name is the label its may edges carry, so it must say which rule made them: a name that is empty,
+ * or that two rules share, is refused before any call is asked.
+ */
+export function mayEdgeRules(): readonly MayEdgeRule[] {
+  const rules = [parameterRule];
+  const seen = new Set<string>();
+  for (const { name } of rules) {
+    if (name.trim() === "") throw new Error("a may edge rule's name is empty: give each may edge rule the name its may edges carry");
+    if (seen.has(name)) throw new Error(`two may edge rules are named ${JSON.stringify(name)}: give each may edge rule a name of its own`);
+    seen.add(name);
+  }
+  return rules;
+}
