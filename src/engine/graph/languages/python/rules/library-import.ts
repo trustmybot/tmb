@@ -1,19 +1,20 @@
 /**
  * The library-import rule: a call the rules before it left unresolved, with no declaration, is
  * external when its callee is a name, or an attribute chain rooted at one, whose one binding is an
- * absolute import of a module the repo provides in no form and that pyright leaves unresolved or
- * finds only outside the repo; or a module-level name bound once to such a chain. A package that is
- * not installed where pyright looks gives the name no declaration, and the graph must not depend on
- * what is installed.
+ * absolute import of a module that the repo declares as a dependency and no path of the repo names
+ * (../repo-modules.ts), and that pyright leaves unresolved or finds only outside the repo; or a
+ * module-level name bound once to such a chain. A package that is not installed where pyright looks
+ * gives the name no declaration, and the graph must not depend on what is installed.
  *
- * Example: `from somelib import kit` then `kit.Index.create()` is external, as is
+ * Example: with `dependencies = ["somelib"]` in `pyproject.toml`, `from somelib import kit` then
+ * `kit.Index.create()` is external, as is
  * `lib = kit.conf.lib` at module level then `lib.run()`; `script = kit.Script()` then
  * `script.goto()` stays unresolved, since a value the library returned may run code of the repo.
  *
  * Rule: README.md, "Calls"; CODE_GRAPH.md, "The three states of a call site" (`import pkg` then `pkg.f()`).
  */
 import type { Uri } from "../facts.ts";
-import { mayProvide } from "../repo-modules.ts";
+import { declaredLibrary } from "../repo-modules.ts";
 import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf, writtenTo } from "../syntax.ts";
 import { type MustEdgeRule, NOT_MINE, type RuleContext } from "./contract.ts";
 import { EXTERNAL, UNRESOLVED } from "./shared.ts";
@@ -31,8 +32,8 @@ const chainOf = (e: ParseNode): { root: ParseNode; members: string[] } | null =>
 
 /**
  * The dotted path of the value an import binding gives its name, when the binding is an absolute
- * `import m`, `import m as n` or `from m import x` whose module the repo may provide in no form
- * (../repo-modules.ts) and pyright's resolution leaves unresolved or finds only outside the repo; null for anything else.
+ * `import m`, `import m as n` or `from m import x` whose module is a library the repo declares and
+ * no path names (../repo-modules.ts), and pyright's resolution leaves unresolved or finds only outside the repo; null for anything else.
  * `import a.b` binds `a`, so its path is `a`; `import a.b as q` binds `a.b`; `from a import x` binds `a.x`.
  */
 const importedPath = (ctx: RuleContext, uri: Uri, binding: ParseNode): string[] | null => {
@@ -40,7 +41,7 @@ const importedPath = (ctx: RuleContext, uri: Uri, binding: ParseNode): string[] 
   const module = statement?.d.module as ParseNode | undefined;
   if (module === undefined || module.d.leadingDots !== 0) return null;
   const parts = (module.d.nameParts as ParseNode[]).map((p) => p.d.value as string);
-  if (parts.length === 0 || mayProvide(ctx, parts[0]!) || !ctx.facts.importResolvesOutside(uri, module)) return null;
+  if (parts.length === 0 || !declaredLibrary(ctx, parts[0]!) || !ctx.facts.importResolvesOutside(uri, module)) return null;
   if (binding.nodeType === FIXTURE_NODE.ImportFromAs) return [...parts, binding.d.name.d.value as string];
   return binding.d.alias === undefined ? [parts[0]!] : parts;
 };

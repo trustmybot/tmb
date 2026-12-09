@@ -1,170 +1,209 @@
 /**
- * The top-level module names the repo may provide in any form, read without running code of the
- * repo, for the library-import rule: a call through an import of a module the repo may provide is
- * no library call (CODE_GRAPH.md, "The three states of a call site", edge case 1).
+ * Whether a top-level module is a library the repo declares and does not provide, read without
+ * running code of the repo, for the library-import rule (CODE_GRAPH.md, "The three states of a call
+ * site"): a call through an import of a module that is not installed is external only on that proof.
  *
- * The repo may provide a module `m` when, in the commit:
- * - a path has a folder named `m`, or a file whose name up to its first dot is `m`, anywhere and
- *   with any extension: `m.py`, `m.pyx`, `m.c`, `m.cpython-311-darwin.so`, `m/` all count;
- * - a setup script (`setup.py`) names `m`, or `m.<sub>`, as an extension module: the first argument,
- *   or `name=`, of a call of a name ending in `Extension`, written as a plain string;
- * - a native build file (CMakeLists.txt, meson.build, Cargo.toml, a Makefile, …) holds `m` as a
- *   word, which any target it builds is named by;
- * - a `pyproject.toml` names `m` under `[tool]`, as the `name` of an `ext-modules` table or as a
- *   `module-name`.
- * When a build file declares its extension modules in a way it cannot read so, the repo may provide
- * any module: a setup script with an extension whose name is no plain string, or with `ext_modules=`
- * built from more than lists, plain strings, extension calls, calls of those and names bound once
- * to them; a setup script the tool did not parse; a `pyproject.toml` that is no valid TOML. A wrong
- * external answer is worse than an unresolved call.
+ * A module `m` is a declared library when both hold in the commit:
+ * - a dependency declaration names a distribution whose normalized name (PEP 503: lower case, each
+ *   run of `-`, `_` and `.` as one `-`) is `m`'s: in a `pyproject.toml`, `[project] dependencies`
+ *   and `optional-dependencies`, `[dependency-groups]`, `[build-system] requires`, and under `[tool]`
+ *   each key named `dependencies` or `requires`, or ending in `-dependencies` or `-requires`, whose
+ *   value is a list of requirement strings, a table of such lists, or a table keyed by distribution
+ *   name; a requirements file (`requirements*.txt` or `.in`, or a `.txt` or `.in` file in a folder
+ *   named `requirements`), with each file it includes by `-r` that the commit holds; a `setup.cfg`'s
+ *   `install_requires`, `setup_requires`, `tests_require` and `[options.extras_require]`; and in a
+ *   `setup.py`, the plain strings of a list or tuple given to `install_requires=`, `setup_requires=`
+ *   or `tests_require=`, or of a dict of such lists given to `extras_require=`;
+ * - no path has a folder named `m`, or a file whose name up to its first dot is `m`, anywhere and
+ *   with any extension: a vendored copy, a `.pyx`, a `.proto` or a compiled extension may provide it.
+ * Any other declaration, one built by code or in a format not read, proves nothing: the module is no
+ * declared library and the call stays unresolved. A module imported under a name other than its
+ * distribution's is not matched either; a wrong external answer is worse than an unresolved call.
  */
+import path from "node:path";
 import type { ToolInput } from "../contract.ts";
+import { readIni } from "../settings/ini-reader.ts";
 import type { PythonFacts } from "./facts.ts";
-import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf } from "./syntax.ts";
+import { childrenOf, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
 
 /** What the reading needs: the tool's input and the facts of the code. */
 type Read = { facts: PythonFacts; input: ToolInput };
 
-/** The modules the repo may provide: every name (`names`), or, with `any`, every module at all. */
-type Provided = { any: boolean; names: Set<string> };
+/** What the commit holds: the normalized names of the distributions it declares, and every name a path gives. */
+type Known = { declared: Set<string>; pathNames: Set<string> };
 
-const SETUP_SCRIPT = "setup.py";
-const PROJECT_SETTINGS = "pyproject.toml";
-/** Files that build native code, by their whole name or by their extension. */
-const NATIVE_BUILD_NAMES = new Set(["CMakeLists.txt", "meson.build", "Cargo.toml", "Makefile", "makefile", "GNUmakefile", "SConstruct", "SConscript", "BUILD", "BUILD.bazel", "binding.gyp"]);
-const NATIVE_BUILD_EXTENSIONS = [".cmake", ".mk", ".bzl", ".gyp"];
-/** pyright's node of a binary operation, `a + b`. */
-const BINARY_OPERATION = 7;
-const WORD = /[A-Za-z_][A-Za-z0-9_]*/g;
+/** pyright's node of a `key: value` entry of a dict display. */
+const DICTIONARY_KEY_ENTRY = 20;
+/** The setup keywords, in `setup.cfg` and in a setup script, whose value lists requirements. */
+const SETUP_LISTS = new Set(["install_requires", "setup_requires", "tests_require"]);
+const EXTRAS = "extras_require";
+/** A key under `[tool]` of a `pyproject.toml` that holds requirements. */
+const TOOL_DEPENDENCY_KEY = /(^|[-_])(dependencies|requires)$/;
+/** A PEP 508 distribution name. */
+const DISTRIBUTION_NAME = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+/** Where a requirement string's name ends (PEP 508): extras, a version, a marker or a URL follow. */
+const NAME_END = /[\s[<>=!~;@]/;
 
-const topOf = (dotted: string): string => dotted.split(".")[0]!;
+const normalized = (name: string): string => name.toLowerCase().replace(/[-_.]+/g, "-");
 
-/** A string written with plain parts only, no f-string; null for anything else. */
-const plainString = (e: ParseNode | undefined): string | null =>
-  e !== undefined && e.nodeType === NODE.StringList && (e.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String)
-    ? (e.d.strings as ParseNode[]).map((part) => part.d.value as string).join("")
-    : null;
-
-const positional = (call: ParseNode): ParseNode[] =>
-  (call.d.args as ParseNode[]).filter((a) => a.d.argCategory === SIMPLE_ARGUMENT && a.d.name === undefined).map((a) => a.d.valueExpr as ParseNode);
-const keyword = (call: ParseNode, name: string): ParseNode | undefined => (call.d.args as ParseNode[]).find((a) => a.d.name?.d.value === name)?.d.valueExpr as ParseNode | undefined;
-
-/** Whether a call's callee is a name, or an attribute, ending in `Extension`. */
-const isExtensionCall = (call: ParseNode): boolean => {
-  const callee = call.d.leftExpr as ParseNode;
-  const named = callee.nodeType === NODE.Name ? callee.d.value : callee.nodeType === NODE.MemberAccess ? callee.d.member.d.value : null;
-  return typeof named === "string" && named.endsWith("Extension");
+/** The normalized distribution name a requirement string gives, or null when it starts with no name. */
+const requirementName = (text: string): string | null => {
+  const trimmed = text.trim();
+  const end = trimmed.search(NAME_END);
+  const name = end === -1 ? trimmed : trimmed.slice(0, end);
+  return DISTRIBUTION_NAME.test(name) ? normalized(name) : null;
 };
-/** The name an extension call gives its module, as a plain string, else null. */
-const extensionName = (call: ParseNode): string | null => plainString(keyword(call, "name") ?? positional(call)[0]);
 
-/**
- * Whether the value of `ext_modules=` names only modules the walk reads: a list or tuple of such
- * values, an extension call with a plain name, a plain string (a path a build helper expands, whose
- * files the paths list), `a + b` of such values, a call given such values as its arguments, and a
- * name bound once, at module level, to such a value.
- */
-const readable = (ctx: Read, e: ParseNode, seen: Set<ParseNode>): boolean => {
-  switch (e.nodeType) {
-    case NODE.StringList:
-      return plainString(e) !== null;
-    case FIXTURE_NODE.List:
-    case FIXTURE_NODE.Tuple:
-      return (e.d.items as ParseNode[]).every((item) => readable(ctx, item, seen));
-    case FIXTURE_NODE.Unpack:
-      return readable(ctx, e.d.expr as ParseNode, seen);
-    case BINARY_OPERATION:
-      return readable(ctx, e.d.leftExpr as ParseNode, seen) && readable(ctx, e.d.rightExpr as ParseNode, seen);
-    case NODE.Call: {
-      if (isExtensionCall(e)) return extensionName(e) !== null;
-      const args = positional(e);
-      return args.length > 0 && args.every((a) => readable(ctx, a, seen));
-    }
-    case NODE.Name: {
-      const binding = ctx.facts.onlyBinding(e);
-      if (binding === null || seen.has(binding) || binding.nodeType !== FIXTURE_NODE.Assignment || scopeOf(binding)?.nodeType !== NODE.Module) return false;
-      if ((binding.d.leftExpr as ParseNode).nodeType !== NODE.Name) return false;
-      seen.add(binding);
-      return readable(ctx, binding.d.rightExpr as ParseNode, seen);
-    }
-    default:
-      return false;
+const addRequirements = (values: unknown, out: Set<string>): void => {
+  if (!Array.isArray(values)) return;
+  for (const value of values) {
+    const name = typeof value === "string" ? requirementName(value) : null;
+    if (name !== null) out.add(name);
   }
 };
 
-/** Reads a setup script into `out`: the extension modules it names, or `any` when it names one it cannot read. */
-const readSetupScript = (ctx: Read, file: string, out: Provided): void => {
-  const tree = ctx.facts.tree(file);
-  if (tree === undefined) {
-    const text = ctx.input.files.get(file) ?? ctx.input.read(file) ?? "";
-    if (/ext_modules|Extension\s*\(/.test(text)) out.any = true;
+const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Reads a `pyproject.toml`'s declarations into `out`; a file that is no valid TOML declares nothing. */
+const readProjectSettings = (text: string, out: Set<string>): void => {
+  let parsed: unknown;
+  try {
+    parsed = Bun.TOML.parse(text);
+  } catch {
     return;
   }
+  if (!isTable(parsed)) return;
+  const project = parsed.project;
+  if (isTable(project)) {
+    addRequirements(project.dependencies, out);
+    if (isTable(project["optional-dependencies"])) for (const list of Object.values(project["optional-dependencies"])) addRequirements(list, out);
+  }
+  if (isTable(parsed["dependency-groups"])) for (const list of Object.values(parsed["dependency-groups"])) addRequirements(list, out);
+  if (isTable(parsed["build-system"])) addRequirements(parsed["build-system"].requires, out);
+  const visitTool = (table: Record<string, unknown>): void => {
+    for (const [key, value] of Object.entries(table)) {
+      if (TOOL_DEPENDENCY_KEY.test(key.toLowerCase())) {
+        if (Array.isArray(value)) addRequirements(value, out);
+        else if (isTable(value)) {
+          // A table of lists names groups of requirement strings; any other table is keyed by distribution name.
+          for (const [name, entry] of Object.entries(value)) {
+            if (Array.isArray(entry)) addRequirements(entry, out);
+            else if (DISTRIBUTION_NAME.test(name)) out.add(normalized(name));
+          }
+        }
+      } else if (isTable(value)) visitTool(value);
+    }
+  };
+  if (isTable(parsed.tool)) visitTool(parsed.tool);
+};
+
+/** The file a requirements line includes (`-r f`, `-rf`, `--requirement f`, `--requirement=f`), else null. */
+const includedFile = (line: string): string | null => {
+  const included = /^(?:-r\s*|--requirement(?:\s+|\s*=\s*))(\S+)$/.exec(line);
+  return included === null ? null : included[1]!;
+};
+
+/** Reads a requirements file into `out`, following each file it includes that the commit holds, once. */
+const readRequirements = (ctx: Read, file: string, held: ReadonlySet<string>, seen: Set<string>, out: Set<string>): void => {
+  if (seen.has(file)) return;
+  seen.add(file);
+  for (const raw of (ctx.input.read(file) ?? "").split(/\r?\n/)) {
+    // A comment starts a line, or follows whitespace.
+    const line = raw.replace(/(^|\s)#.*$/, "").trim();
+    if (line === "") continue;
+    if (line.startsWith("-")) {
+      const included = includedFile(line);
+      const target = included === null ? null : path.posix.normalize(path.posix.join(path.posix.dirname(file), included));
+      if (target !== null && held.has(target)) readRequirements(ctx, target, held, seen, out);
+      continue;
+    }
+    const name = requirementName(line);
+    if (name !== null) out.add(name);
+  }
+};
+
+const isRequirementsFile = (file: string): boolean => {
+  const parts = file.split("/");
+  const name = parts[parts.length - 1]!;
+  if (!/\.(txt|in)$/.test(name)) return false;
+  return name.startsWith("requirements") || parts[parts.length - 2] === "requirements";
+};
+
+/** Reads a `setup.cfg`'s setup lists into `out`, one requirement a line. */
+const readSetupConfig = (text: string, out: Set<string>): void => {
+  for (const { section, key, value } of readIni(text).keys) {
+    const listed = (section?.name === "options" && SETUP_LISTS.has(key)) || section?.name === `options.${EXTRAS}`;
+    if (!listed) continue;
+    for (const line of value.split("\n")) {
+      const name = requirementName(line.replace(/(^|\s)#.*$/, ""));
+      if (name !== null) out.add(name);
+    }
+  }
+};
+
+/** The plain strings of a list or tuple display; none for any other expression. */
+const plainStrings = (e: ParseNode | undefined): string[] => {
+  if (e === undefined || (e.nodeType !== FIXTURE_NODE.List && e.nodeType !== FIXTURE_NODE.Tuple)) return [];
+  const out: string[] = [];
+  for (const item of e.d.items as ParseNode[]) {
+    if (item.nodeType === NODE.StringList && (item.d.strings as ParseNode[]).every((part) => part.nodeType === FIXTURE_NODE.String)) {
+      out.push((item.d.strings as ParseNode[]).map((part) => part.d.value as string).join(""));
+    }
+  }
+  return out;
+};
+
+/** Reads a setup script's plain-string requirement lists into `out`; a script the tool did not parse declares nothing. */
+const readSetupScript = (ctx: Read, file: string, out: Set<string>): void => {
+  const tree = ctx.facts.tree(file);
+  if (tree === undefined) return;
+  const add = (texts: string[]): void => {
+    for (const text of texts) {
+      const name = requirementName(text);
+      if (name !== null) out.add(name);
+    }
+  };
   const visit = (n: ParseNode): void => {
     if (n.nodeType === NODE.Call) {
-      if (isExtensionCall(n)) {
-        const name = extensionName(n);
-        if (name === null) out.any = true;
-        else out.names.add(topOf(name));
+      for (const arg of n.d.args as ParseNode[]) {
+        const keyword = arg.d.name?.d.value as string | undefined;
+        const value = arg.d.valueExpr as ParseNode;
+        if (keyword !== undefined && SETUP_LISTS.has(keyword)) add(plainStrings(value));
+        if (keyword === EXTRAS && value.nodeType === FIXTURE_NODE.Dictionary) {
+          for (const entry of value.d.items as ParseNode[]) if (entry.nodeType === DICTIONARY_KEY_ENTRY) add(plainStrings(entry.d.valueExpr as ParseNode));
+        }
       }
-      const modules = keyword(n, "ext_modules");
-      if (modules !== undefined && !readable(ctx, modules, new Set())) out.any = true;
     }
     for (const child of childrenOf(n)) visit(child);
   };
   visit(tree);
 };
 
-/** Reads a `pyproject.toml` into `out`: the `name` of each `ext-modules` table and each `module-name` under `[tool]`. */
-const readProjectSettings = (text: string, out: Provided): void => {
-  let parsed: unknown;
-  try {
-    parsed = Bun.TOML.parse(text);
-  } catch {
-    out.any = true;
-    return;
-  }
-  const visit = (value: unknown, key: string): void => {
-    const normal = key.toLowerCase().replaceAll("-", "_");
-    if (normal === "module_name" && typeof value === "string") out.names.add(topOf(value));
-    if (normal === "ext_modules" && Array.isArray(value)) {
-      for (const entry of value) {
-        const name = typeof entry === "object" && entry !== null ? (entry as { name?: unknown }).name : undefined;
-        if (typeof name === "string") out.names.add(topOf(name));
-        else out.any = true;
-      }
-      return;
-    }
-    if (Array.isArray(value)) for (const item of value) visit(item, "");
-    else if (typeof value === "object" && value !== null) for (const [k, v] of Object.entries(value)) visit(v, k);
-  };
-  visit((parsed as { tool?: unknown }).tool, "");
-};
+const knownRead = new WeakMap<ToolInput, Known>();
 
-const providedRead = new WeakMap<ToolInput, Provided>();
-
-/** What the repo may provide, read once per input from every path of the commit and its build files. */
-const provided = (ctx: Read): Provided => {
-  const known = providedRead.get(ctx.input);
-  if (known !== undefined) return known;
-  const out: Provided = { any: false, names: new Set() };
+/** What the commit declares and what its paths name, read once per input. */
+const known = (ctx: Read): Known => {
+  const cached = knownRead.get(ctx.input);
+  if (cached !== undefined) return cached;
+  const out: Known = { declared: new Set(), pathNames: new Set() };
+  const held = new Set(ctx.input.paths);
+  const seen = new Set<string>();
   for (const file of ctx.input.paths) {
     const parts = file.split("/");
-    for (const folder of parts.slice(0, -1)) out.names.add(folder);
+    for (const folder of parts.slice(0, -1)) out.pathNames.add(folder);
     const name = parts[parts.length - 1]!;
-    out.names.add(topOf(name));
-    if (name === SETUP_SCRIPT) readSetupScript(ctx, file, out);
-    else if (name === PROJECT_SETTINGS) readProjectSettings(ctx.input.read(file) ?? "", out);
-    else if (NATIVE_BUILD_NAMES.has(name) || NATIVE_BUILD_EXTENSIONS.some((ext) => name.endsWith(ext))) {
-      for (const word of (ctx.input.read(file) ?? "").match(WORD) ?? []) out.names.add(word);
-    }
+    out.pathNames.add(name.split(".")[0]!);
+    if (name === "pyproject.toml") readProjectSettings(ctx.input.read(file) ?? "", out.declared);
+    else if (name === "setup.cfg") readSetupConfig(ctx.input.read(file) ?? "", out.declared);
+    else if (name === "setup.py") readSetupScript(ctx, file, out.declared);
+    else if (isRequirementsFile(file)) readRequirements(ctx, file, held, seen, out.declared);
   }
-  providedRead.set(ctx.input, out);
+  knownRead.set(ctx.input, out);
   return out;
 };
 
-/** Whether the repo may provide the module whose dotted name starts with `top`, in any form. */
-export const mayProvide = (ctx: Read, top: string): boolean => {
-  const { any, names } = provided(ctx);
-  return any || names.has(top);
+/** Whether the module whose dotted name starts with `top` is a library the repo declares and no path of the commit names. */
+export const declaredLibrary = (ctx: Read, top: string): boolean => {
+  const { declared, pathNames } = known(ctx);
+  return declared.has(normalized(top)) && !pathNames.has(top);
 };

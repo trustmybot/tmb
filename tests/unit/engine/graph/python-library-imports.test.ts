@@ -1,9 +1,10 @@
 // Python's library-import rule in type-based resolution (src/engine/graph/languages/python/README.md,
 // "Calls"): a call of a name, or of an attribute chain rooted at one, whose one binding is an
-// absolute import of a module no file of the repo provides and pyright leaves unresolved, is
-// external (CODE_GRAPH.md, "The three states of a call site": `import pkg` then `pkg.f()`), so the
-// graph does not depend on what is installed. The package the fixtures import exists nowhere; each
-// expectation is read off the rule, not off the graph's output.
+// absolute import of a module that a dependency declaration of the repo names, that no path of the
+// repo names and that pyright leaves unresolved, is external (CODE_GRAPH.md, "The three states of a
+// call site": `import pkg` then `pkg.f()`), so the graph does not depend on what is installed. The
+// packages the fixtures import exist nowhere; each expectation is read off the rule, not off the
+// graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -50,8 +51,13 @@ afterEach(() => {
 
 type CallRow = { src: string; dst_name: string; dst: string | null; call_state: string };
 
-async function typeBased(files: Record<string, string>): Promise<CallRow[]> {
-  for (const [file, text] of Object.entries({ ".gitignore": ".tmb/\n", ...files })) {
+/** A `pyproject.toml` declaring the made-up library the fixtures import. */
+const DECLARES_VOIDLIB = lines("[project]", 'name = "demo"', 'dependencies = ["zqvoidlib>=1.0"]');
+
+/** Builds the commit's type-based layer; the repo declares `zqvoidlib` unless `declared` is false or the files give their own `pyproject.toml`. */
+async function typeBased(files: Record<string, string>, declared = true): Promise<CallRow[]> {
+  const defaults: Record<string, string> = { ".gitignore": ".tmb/\n", ...(declared ? { "pyproject.toml": DECLARES_VOIDLIB } : {}) };
+  for (const [file, text] of Object.entries({ ...defaults, ...files })) {
     mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
     writeFileSync(path.join(project, file), text);
   }
@@ -168,8 +174,9 @@ describe("what is not the rule's", () => {
     expect(stateOf(rows, "app/use.py:bare", "make")).toBe("resolved localkit/kit.py:make");
   });
 
-  test("an import of a module a file of the repo provides, which pyright does not find, stays unresolved", async () => {
+  test("an import of a declared module a file of the repo provides, which pyright does not find, stays unresolved", async () => {
     const rows = await typeBased({
+      "requirements.txt": "zqhidden\n",
       "vendor/zqhidden/__init__.py": lines("def run():", "    return 1"),
       "app/__init__.py": "",
       "app/use.py": lines("import zqhidden", "", "", "def go():", "    return zqhidden.run()"),
@@ -273,17 +280,53 @@ describe("what is not the rule's", () => {
   });
 });
 
-describe("a module the repo provides in a form other than Python source", () => {
-  test("a file or folder of the module's name with any extension, a compiled extension's tagged name included, leaves the call unresolved", async () => {
+
+describe("the reviewer's probes: a module the repo may build or generate, which it does not declare", () => {
+  test("a module CMake or Meson builds from joined names, an aliased Extension, a build script not named setup.py and a module generated from a .proto stay unresolved", async () => {
     const rows = await typeBased({
+      "CMakeLists.txt": lines("cmake_minimum_required(VERSION 3.20)", "project(zqjoin C)", "add_library(${PROJECT_NAME}_core MODULE csrc/a.c)"),
+      "sub/meson.build": lines("name = 'zqmes'", "py = import('python').find_installation()", "py.extension_module(name + '_speedups', 'b.c')"),
+      "setup.py": lines("from setuptools import Extension as Ext, setup", "", 'setup(name="demo", install_requires=["zqvoidlib"], ext_modules=[Ext("zqalias", ["csrc/c.c"])])'),
+      "pyproject.toml": lines("[tool.zqpoetish.build]", 'script = "build_ext.py"'),
+      "build_ext.py": lines("from setuptools import Extension", "", 'EXTENSIONS = [Extension("zqpoet", ["csrc/d.c"])]'),
+      "protos/zqmsg.proto": lines('syntax = "proto3";', "message Ping {}"),
+      "app/__init__.py": "",
+      "app/use.py": lines(
+        "import zqjoin_core",
+        "import zqmes_speedups",
+        "import zqalias",
+        "import zqpoet",
+        "import zqmsg_pb2",
+        "import zqvoidlib",
+        "",
+        "",
+        "def go():",
+        "    zqjoin_core.a()",
+        "    zqmes_speedups.b()",
+        "    zqalias.c()",
+        "    zqpoet.d()",
+        "    zqmsg_pb2.Ping()",
+        '    return zqvoidlib.open("x")',
+      ),
+    });
+    for (const name of ["a", "b", "c", "d", "Ping"]) expect(stateOf(rows, "app/use.py:go", name)).toBe("unresolved");
+    // The setup script's plain list declares the library: the rule is on in this repo.
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
+  });
+
+  test("a declared module the repo also holds as a .pyx, a compiled extension or a folder stays unresolved", async () => {
+    const rows = await typeBased({
+      "requirements.txt": lines("zqcy", "zqso", "zqpyd", "zqvendored", "zqvoidlib"),
       "zqcy.pyx": lines("def run():", "    return 1"),
       "native/zqso.cpython-311-darwin.so": "\x7fELF\x02\x01\x01\0compiled",
       "win/zqpyd.pyd": "MZ\0compiled",
+      "third_party/zqvendored/README": "a vendored copy\n",
       "app/__init__.py": "",
       "app/use.py": lines(
         "import zqcy",
         "import zqso",
         "import zqpyd",
+        "import zqvendored",
         "import zqvoidlib",
         "",
         "",
@@ -291,86 +334,119 @@ describe("a module the repo provides in a form other than Python source", () => 
         "    zqcy.run()",
         "    zqso.run()",
         "    zqpyd.run()",
+        "    zqvendored.run()",
         '    return zqvoidlib.open("x")',
       ),
-    });
-    expect(rows.filter((r) => r.src === "app/use.py:go" && r.dst_name === "run").map((r) => r.call_state)).toEqual(["unresolved", "unresolved", "unresolved"]);
+    }, false);
+    expect(rows.filter((r) => r.src === "app/use.py:go" && r.dst_name === "run").map((r) => r.call_state)).toEqual(["unresolved", "unresolved", "unresolved", "unresolved"]);
     expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
   });
+});
 
-  test("an extension module a setup script names with a plain string leaves the call unresolved; a declared dependency stays external", async () => {
+describe("the declarations the rule reads", () => {
+  test("each declaration format names a library imported under its distribution's normalized name: the call is external", async () => {
     const rows = await typeBased({
-      "setup.py": lines(
-        "from setuptools import Extension, setup",
-        "from Cython.Build import cythonize",
-        "",
-        'extensions = [Extension("zqfast", ["csrc/impl.c"]), Extension(name="zqpkg.inner", sources=["csrc/inner.c"])]',
-        "",
-        'setup(name="demo", install_requires=["zqvoidlib"], ext_modules=cythonize(extensions))',
-      ),
-      "app/__init__.py": "",
-      "app/use.py": lines("import zqfast", "import zqpkg.inner as inner", "import zqvoidlib", "", "", "def go():", "    zqfast.go()", "    inner.step()", '    return zqvoidlib.open("x")'),
-    });
-    expect(stateOf(rows, "app/use.py:go", "go")).toBe("unresolved");
-    expect(stateOf(rows, "app/use.py:go", "step")).toBe("unresolved");
-    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
-  });
-
-  test.each([
-    ["a name built at run time", 'ext_modules=[Extension(f"zq{n}", ["csrc/x.c"]) for n in ("a", "b")]'],
-    ["a list from a function", "ext_modules=make_extensions()"],
-  ])("a setup script whose extension modules are %s leaves every call through a missing module unresolved", async (_what, extModules) => {
-    const rows = await typeBased({
-      "setup.py": lines("from setuptools import Extension, setup", "from buildhelp import make_extensions", "", `setup(name="demo", ${extModules})`),
-      "app/__init__.py": "",
-      "app/use.py": lines("import zqvoidlib", "", "", "def go():", '    return zqvoidlib.open("x")'),
-    });
-    expect(stateOf(rows, "app/use.py:go", "open")).toBe("unresolved");
-  });
-
-  test("a pyproject.toml that is no valid TOML leaves every call through a missing module unresolved", async () => {
-    const rows = await typeBased({
-      "sub/pyproject.toml": lines("[tool.zqbuilder", 'module-name = "zqx"'),
-      "app/__init__.py": "",
-      "app/use.py": lines("import zqvoidlib", "", "", "def go():", '    return zqvoidlib.open("x")'),
-    });
-    expect(stateOf(rows, "app/use.py:go", "open")).toBe("unresolved");
-  });
-
-  test("an extension module a native build file or the project's settings declare leaves the call unresolved; a declared dependency stays external", async () => {
-    const rows = await typeBased({
-      "CMakeLists.txt": lines("cmake_minimum_required(VERSION 3.20)", "project(demo C)", "add_library(zqcmake MODULE csrc/a.c)"),
-      "sub/meson.build": lines("py = import('python').find_installation()", "py.extension_module('zqmeson', 'b.c')"),
       "pyproject.toml": lines(
         "[project]",
         'name = "demo"',
-        'dependencies = ["zqvoidlib"]',
+        'dependencies = ["Zq-Dash.Lib>=1.0", "zqmark; python_version < \'3.8\'"]',
         "",
-        "[[tool.zqbuilder.ext-modules]]",
-        'name = "zqtoml.core"',
-        'sources = ["csrc/c.c"]',
+        "[project.optional-dependencies]",
+        'fast = ["zqoptional[speed]~=2.0"]',
         "",
-        "[tool.zqbinder]",
-        'module-name = "zqmat._native"',
+        "[dependency-groups]",
+        'dev = ["zqgroup", { include-group = "fast" }]',
+        "",
+        "[build-system]",
+        'requires = ["zqbuildreq @ https://example.invalid/zqbuildreq.tar.gz"]',
+        "",
+        "[tool.zqpoetish.dependencies]",
+        'python = "^3.10"',
+        'zqkeyed = { version = "^1.0", optional = true }',
+        "",
+        "[tool.zqpoetish.group.test.dependencies]",
+        'zqgrouped = "*"',
+        "",
+        "[tool.zqpdmish.dev-dependencies]",
+        'lint = ["zqlisted!=1.1"]',
+        "",
+        "[tool.zquvish]",
+        'dev-dependencies = ["zqdevlist"]',
+      ),
+      "requirements.txt": lines("# pinned", "zqreq==1.0  # inline comment", "-r requirements/base.txt", "--requirement=requirements/extra.in"),
+      "requirements/base.txt": lines("zqincluded[x]>=3"),
+      "requirements/extra.in": lines("zqextra"),
+      "setup.cfg": lines("[options]", "install_requires =", "    zqcfg>=1", "    # a comment", "tests_require = zqcfgtest", "", "[options.extras_require]", "docs =", "    zqcfgextra"),
+      "pkg/setup.py": lines(
+        "from setuptools import setup",
+        "",
+        'setup(name="demo", install_requires=["zqscript>=1"], setup_requires=("zqsetupreq",), extras_require={"all": ["zqscriptextra"]})',
       ),
       "app/__init__.py": "",
       "app/use.py": lines(
-        "import zqcmake",
-        "import zqmeson",
-        "from zqtoml import core",
-        "from zqmat import _native",
-        "import zqvoidlib",
+        "import zq_dash_lib, zqmark, zqoptional, zqgroup, zqbuildreq, zqkeyed, zqgrouped, zqlisted, zqdevlist",
+        "import zqreq, zqincluded, zqextra, zqcfg, zqcfgtest, zqcfgextra, zqscript, zqsetupreq, zqscriptextra",
         "",
         "",
         "def go():",
-        "    zqcmake.a()",
-        "    zqmeson.b()",
-        "    core.c()",
-        "    _native.d()",
-        '    return zqvoidlib.open("x")',
+        "    zq_dash_lib.f1()",
+        "    zqmark.f2()",
+        "    zqoptional.f3()",
+        "    zqgroup.f4()",
+        "    zqbuildreq.f5()",
+        "    zqkeyed.f6()",
+        "    zqgrouped.f7()",
+        "    zqlisted.f8()",
+        "    zqdevlist.f9()",
+        "    zqreq.f10()",
+        "    zqincluded.f11()",
+        "    zqextra.f12()",
+        "    zqcfg.f13()",
+        "    zqcfgtest.f14()",
+        "    zqcfgextra.f15()",
+        "    zqscript.f16()",
+        "    zqsetupreq.f17()",
+        "    zqscriptextra.f18()",
       ),
     });
-    for (const name of ["a", "b", "c", "d"]) expect(stateOf(rows, "app/use.py:go", name)).toBe("unresolved");
-    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
+    for (let n = 1; n <= 18; n++) expect([`f${n}`, stateOf(rows, "app/use.py:go", `f${n}`)]).toEqual([`f${n}`, "external"]);
+  });
+
+  test("an import whose name differs from every declared distribution stays unresolved", async () => {
+    const differs = await typeBased({
+      "pyproject.toml": lines("[project]", 'name = "demo"', 'dependencies = ["PyZqYaml", "zqvoidlib"]'),
+      "app/__init__.py": "",
+      "app/use.py": lines("import zqyaml", "import zqvoidlib", "", "", "def go():", "    zqyaml.load()", '    return zqvoidlib.open("x")'),
+    });
+    expect(stateOf(differs, "app/use.py:go", "load")).toBe("unresolved");
+    expect(stateOf(differs, "app/use.py:go", "open")).toBe("external");
+  });
+
+  test("a repo with no declaration file leaves every call through a missing module unresolved", async () => {
+    const rows = await typeBased({ "app/__init__.py": "", "app/use.py": lines("import zqvoidlib", "", "", "def go():", '    return zqvoidlib.open("x")') }, false);
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("unresolved");
+  });
+
+  test("a declaration that cannot be read statically, or that is no declaration, proves nothing", async () => {
+    const rows = await typeBased({
+      "pyproject.toml": lines("[project", 'dependencies = ["zqbadtoml"]'),
+      "requirements.txt": lines("-e ./zqeditable", "https://example.invalid/zqurl.tar.gz", "-c constraints.txt", "-r missing.txt"),
+      "constraints.txt": lines("zqconstraint==1"),
+      "setup.py": lines("from setuptools import setup", "from buildhelp import read_requirements", "", "REQS = [\"zqbyname\"]", "", 'setup(name="demo", install_requires=REQS, tests_require=read_requirements(), extras_require=dict(all=["zqbycall"]))'),
+      "app/__init__.py": "",
+      "app/use.py": lines(
+        "import zqbadtoml, zqeditable, zqurl, zqconstraint, zqbyname, zqbycall",
+        "",
+        "",
+        "def go():",
+        "    zqbadtoml.g1()",
+        "    zqeditable.g2()",
+        "    zqurl.g3()",
+        "    zqconstraint.g4()",
+        "    zqbyname.g5()",
+        "    zqbycall.g6()",
+      ),
+    });
+    for (let n = 1; n <= 6; n++) expect([`g${n}`, stateOf(rows, "app/use.py:go", `g${n}`)]).toEqual([`g${n}`, "unresolved"]);
   });
 });
