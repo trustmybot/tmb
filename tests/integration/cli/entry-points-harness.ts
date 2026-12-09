@@ -12,6 +12,8 @@ import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import type { ToolAnswer } from "../../lib/tmb-processes.ts";
+import type { OperationName } from "../../../src/engine/index.ts";
 
 const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -159,4 +161,9 @@ export async function callJson<T = any>(client: Client, name: string, args: Reco
   const result = await call(client, name, args);
   if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`);
   return JSON.parse(result.content[0]!.text) as T;
+}
+
+/** Calls a tool that must succeed and parses its JSON answer, typed as the tool's operation returns it. */
+export function callAnswer<Name extends OperationName>(client: Client, name: Name, args: Record<string, unknown>): Promise<ToolAnswer<Name>> {
+  return callJson<ToolAnswer<Name>>(client, name, args);
 }
