@@ -5,7 +5,8 @@
 //   `const` through its initializer and a call with one proven target of the repo through its
 //   `return` expressions, for the parameter rule and the member rule alike;
 // - a call of a local bound once stays unresolved and gets a may edge to each candidate of its value;
-// - an immediately invoked function expression written in a named symbol is resolved with no edge;
+// - an immediately invoked function expression written in a named symbol is resolved with no edge
+//   when the function has no node of its own; one the graph names goes to that node by a must edge;
 // - a call of the result of an outside call stays unresolved, as an outside function may hand back a
 //   function of the repo.
 // Each expectation is read off those rules, on a small made-up repo with a made-up installed package;
@@ -242,6 +243,46 @@ const FILES: Record<string, string> = {
     "}",
     "export const top = (() => 3)(); // site:moduleIife",
   ),
+  // A function expression the graph names, called on the spot.
+  "src/named.ts": lines(
+    'import { alpha } from "./targets";',
+    "export function namedExpr() {",
+    "  return (function inner() { // site:namedIife",
+    "    return alpha();",
+    "  })();",
+    "}",
+    "export function factorial() {",
+    "  return (function fact(n: number): number { // site:recursiveIife",
+    "    return n <= 1 ? 1 : n * fact(n - 1); // site:recursiveCall",
+    "  })(3);",
+    "}",
+    "export function wrappedNamed() {",
+    "  return ((function held() { // site:wrappedNamedIife",
+    "    return 1;",
+    "  }) as () => number)();",
+    "}",
+    "export function namedGenerator() {",
+    "  (function* gen() {})(); // site:namedGeneratorIife",
+    "}",
+  ),
+  // The same in a JavaScript file.
+  "src/named.js": lines(
+    "export function jsNamed() {",
+    "  return (function x() { // site:jsNamedIife",
+    "    return 1;",
+    "  })();",
+    "}",
+    "export function jsRecursive() {",
+    "  return (function count(n) { // site:jsRecursiveIife",
+    "    return n === 0 ? 0 : count(n - 1); // site:jsRecursiveCall",
+    "  })(2);",
+    "}",
+    "export function jsUnnamed() {",
+    "  return (function () { // site:jsUnnamedIife",
+    "    return 1;",
+    "  })();",
+    "}",
+  ),
   // A call of the result of an outside call.
   "src/each.ts": lines(
     'import { check, hand } from "table-kit";',
@@ -441,6 +482,55 @@ describe("type-based resolution, TypeScript: an immediately invoked function exp
     expect(callAt("src/iife.ts", "generatorIife")).toEqual(UNRESOLVED("setup"));
     const top = callAt("src/iife.ts", "moduleIife");
     expect(top.map((r) => [r.dst_id, r.call_state])).toEqual([[null, "unresolved"]]);
+  });
+});
+
+describe("type-based resolution, TypeScript and JavaScript: a function expression the graph names, called on the spot", () => {
+  /** The call rows on a marked line that carry a state: caller, the qualified name of the node it resolves to, state and resolution. */
+  const linkedAt = (file: string, marker: string) =>
+    db
+      .query(
+        `SELECT s.qualified_name AS src, d.qualified_name AS dst, e.call_state, e.resolution FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
+          WHERE e.layer = 'b' AND s.path = ? AND e.line = ? AND e.call_state IS NOT NULL ORDER BY e.pos`,
+      )
+      .all(file, siteLine(file, marker));
+  /** The qualified name of the node a file declares for a function, by its name. */
+  const nodeNamed = (file: string, name: string): string => {
+    const found = db.query("SELECT qualified_name AS q FROM symbols WHERE layer = 'b' AND path = ? AND name = ?").all(file, name) as { q: string }[];
+    if (found.length !== 1) throw new Error(`${found.length} nodes named ${name} in ${file}`);
+    return found[0]!.q;
+  };
+  const TO = (src: string, dst: string) => [{ src, dst, call_state: "resolved", resolution: "exact" }];
+
+  test("a named function expression called on the spot has a must edge to its node, never an own answer", () => {
+    expect(linkedAt("src/named.ts", "namedIife")).toEqual(TO("namedExpr", nodeNamed("src/named.ts", "inner")));
+  });
+
+  test("through a wrapper that passes the function on unchanged, the call still goes to its node", () => {
+    expect(linkedAt("src/named.ts", "wrappedNamedIife")).toEqual(TO("wrappedNamed", nodeNamed("src/named.ts", "held")));
+  });
+
+  test("a self-recursive named expression: the call on the spot and the call by its name inside its body both go to its node", () => {
+    const fact = nodeNamed("src/named.ts", "fact");
+    expect(linkedAt("src/named.ts", "recursiveIife")).toEqual(TO("factorial", fact));
+    expect(linkedAt("src/named.ts", "recursiveCall")).toEqual(TO(fact, fact));
+  });
+
+  test("the node's only caller is the symbol that calls it on the spot", () => {
+    const inner = lookupSymbol(db, "b", "inner", "src/named.ts").cards[0]!;
+    expect(inner.callers.map((c) => c.qualifiedName)).toEqual(["namedExpr"]);
+  });
+
+  test("a named generator expression, which no rule proves, stays unresolved", () => {
+    expect(callAt("src/named.ts", "namedGeneratorIife")).toEqual(UNRESOLVED("namedGenerator"));
+  });
+
+  test("a JavaScript file: a named expression and a self-recursive one go to their nodes, an unnamed one is still own", () => {
+    expect(linkedAt("src/named.js", "jsNamedIife")).toEqual(TO("jsNamed", nodeNamed("src/named.js", "x")));
+    const count = nodeNamed("src/named.js", "count");
+    expect(linkedAt("src/named.js", "jsRecursiveIife")).toEqual(TO("jsRecursive", count));
+    expect(linkedAt("src/named.js", "jsRecursiveCall")).toEqual(TO(count, count));
+    expect(callAt("src/named.js", "jsUnnamedIife")).toEqual([{ src: "jsUnnamed", dst_id: null, call_state: "resolved", resolution: "exact" }]);
   });
 });
 

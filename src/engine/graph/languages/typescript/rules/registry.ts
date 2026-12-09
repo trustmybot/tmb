@@ -7,8 +7,8 @@ import { memberRule } from "./member.ts";
 import { parameterRule } from "./parameter.ts";
 
 export type { Answered, CallSite, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
-// What the tool's own-symbol answer reads (tool.ts): the wrappers that pass a value on unchanged, and the named symbol around a node.
-export { callerAround, namedSymbolAround, unwrapped } from "./value.ts";
+// What the tool's answer for a function called on the spot reads (tool.ts): the wrappers that pass a value on unchanged, a function's own node, and the named symbol around a node.
+export { callerAround, namedSymbolAround, ownNode, unwrapped } from "./value.ts";
 
 /**
  * The may edge rules, in the order the tool asks them: a call of a parameter, once every call has

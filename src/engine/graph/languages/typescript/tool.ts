@@ -43,7 +43,7 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
-import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
+import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, ownNode, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
 type NotLinked = { state: "external" } | { state: "unresolved"; reason?: UnresolvedReason };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
@@ -470,23 +470,29 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
   };
   const sites = input.calls.map((call: ToolCall) => sitesByFile.get(call.path)?.get(placeKey(call.pos, call.name)) ?? null);
   /**
-   * Whether a call is an immediately invoked function expression written in a named symbol,
-   * `(() => {…})()` or `(function () {…})()` with only wrappers that pass the function on unchanged
-   * between it and the call (rules/value.ts, unwrapped): it runs code of that symbol, so it is
-   * answered `{ call: 'own' }` (CODE_GRAPH.md, "A call proven to run code of its own named symbol is
-   * resolved, with no edge"). A generator's call runs none of its body, and one outside every named
-   * symbol, or in a decorator or an `extends` list, keeps the answer it had.
+   * The answer for an immediately invoked function expression, `(() => {…})()` or `(function () {…})()`
+   * with only wrappers that pass the function on unchanged between it and the call (rules/value.ts,
+   * unwrapped), or null to keep the answer it had. A function the graph names, as `(function inner()
+   * {…})()`, is a node of its own: the call runs it, so it resolves to that node by a must edge. One the
+   * graph names by its use has no node and runs code of the named symbol around it, so it is answered
+   * `{ call: 'own' }` (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved,
+   * with no edge"). A generator's call runs none of its body, and one whose node cannot be told, or
+   * that is outside every named symbol, or in a decorator or an `extends` list, keeps its answer.
    */
-  const runsOwnCode = (site: CallSite): boolean => {
-    if (!ts.isCallExpression(site.node)) return false;
+  const calledOnTheSpot = (site: CallSite): ToolAnswer | null => {
+    if (!ts.isCallExpression(site.node)) return null;
     const fn = passedOn(ts, site.node.expression);
-    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
-    if (ts.isFunctionExpression(fn) && fn.asteriskToken !== undefined) return false;
-    return namedSymbolAround(ruleContext, fn) !== null;
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return null;
+    if (ts.isFunctionExpression(fn) && fn.asteriskToken !== undefined) return null;
+    const own = ownNode(ruleContext, fn);
+    if (typeof own === "number") return { nodes: [own] };
+    if (own === null) return null;
+    return namedSymbolAround(ruleContext, fn) !== null ? OWN : null;
   };
   const settled = answers.map((answer, index) => {
     const site = sites[index];
-    return site !== null && site !== undefined && "state" in answer && answer.state === "unresolved" && runsOwnCode(site) ? OWN : answer;
+    if (site === null || site === undefined || !("state" in answer) || answer.state !== "unresolved") return answer;
+    return calledOnTheSpot(site) ?? answer;
   });
   return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
 }
