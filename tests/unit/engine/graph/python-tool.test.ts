@@ -270,15 +270,15 @@ describe("the environment is the repo's own, in its working tree", () => {
     db.close();
   });
 
-  test("with the Python on the PATH naming no package folder, a call into a package is unresolved, never guessed to be external", async () => {
+  test("with the Python on the PATH naming no package folder, a call of a name an absolute import of the package binds is external, as the import says", async () => {
     const { db, rows } = await typeBased(USES_INK);
-    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "unresolved", strategy: "type-based" });
+    expect(call(rows, "app/main.py:draw", "blot")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });
     db.close();
   });
 
-  test("with no package folder, a package whose stubs pyright ships is unresolved either", async () => {
+  test("with no package folder, a call rooted at the import of a package whose stubs pyright ships is external too", async () => {
     const { db, rows } = await typeBased({ "app/conf.py": lines("import yaml", "", "", "def load(text):", "    return yaml.safe_load(text)") });
-    expect(call(rows, "app/conf.py:load", "safe_load")).toMatchObject({ dst: null, call_state: "unresolved" });
+    expect(call(rows, "app/conf.py:load", "safe_load")).toMatchObject({ dst: null, call_state: "external" });
     db.close();
   });
 
