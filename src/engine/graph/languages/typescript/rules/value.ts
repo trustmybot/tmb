@@ -2,9 +2,12 @@
  * How the may edge rules read a value for its candidates (README.md beside the TypeScript rules, "May
  * edges"): a value a caller passes for a parameter, and a value the repo stores in a member, are read
  * alike. A name or a member access is the one function, method or class of the repo it resolves to;
- * an arrow function or a function expression gives the named symbol around it; a parameter of its own
- * function is followed to that function's callers. The parameter rule (parameter.ts) and the member
- * rule (member.ts) both read through this file.
+ * an arrow function or a function expression is its own node, else gives the named symbol around it;
+ * a parameter of its own function is followed to that function's callers. The reading looks through
+ * the wrappers that pass a value on unchanged, takes each side of `a ?? b`, `a || b` and `c ? a : b`,
+ * reads a `const` through its initializer, and reads a call with one proven target of the repo
+ * through that target's `return` expressions, each step at most MAX_VALUE_DEPTH deep and none taken
+ * twice on one path, so a cycle ends. Every may edge rule of this folder reads through this file.
  */
 import type TS from "typescript5";
 import type { Answered, CallSite, MayCandidate, RuleContext } from "./contract.ts";
@@ -12,10 +15,17 @@ import type { Answered, CallSite, MayCandidate, RuleContext } from "./contract.t
 // GitHub Linguist reads a .ts file holding a "<" right before "TS" as a Qt translation file (XML), so a type
 // argument never starts with the compiler's namespace here: these names stand in for it.
 type AnyNode = TS.Node;
-type BoundNode = TS.ParameterDeclaration | TS.BindingElement;
+type BoundNode = TS.ParameterDeclaration | TS.BindingElement | TS.VariableDeclaration;
 
 /** How many times an argument that is itself a parameter is followed to its own function's callers (CODE_GRAPH.md, "Edges on proof", edge case 1). */
 const MAX_PARAMETER_STEPS = 4;
+
+/**
+ * How many steps one value is read through at most: a side of `??`, `||` or a conditional, a `const`
+ * read through its initializer, a call read through its target's `return` expressions. It bounds the
+ * work; a cycle ends earlier, as no `const` and no target is read twice on one path.
+ */
+const MAX_VALUE_DEPTH = 6;
 
 /** A function with a body, whose parameters a call binds. */
 export type Callable = TS.FunctionDeclaration | TS.MethodDeclaration | TS.ConstructorDeclaration | TS.ArrowFunction | TS.FunctionExpression;
@@ -169,11 +179,11 @@ function bindingAt(ts: RuleContext["ts"], id: TS.Identifier): TS.Node | null {
 }
 
 /**
- * Each place a name a parameter declares, plainly or by destructuring, is bound again in `fn`, by
- * the name written there: read once per declaration.
+ * Each place a name a parameter or a variable declares, plainly or by destructuring, is bound again
+ * in `fn`, by the name written there: read once per declaration.
  */
 const bindingsRead = new WeakMap<BoundNode, { binding: TS.Node; name: TS.Identifier }[]>();
-export function bindingsOf(ts: RuleContext["ts"], checker: TS.TypeChecker, decl: TS.ParameterDeclaration | TS.BindingElement, sym: TS.Symbol, fn: TS.Node): { binding: TS.Node; name: TS.Identifier }[] {
+export function bindingsOf(ts: RuleContext["ts"], checker: TS.TypeChecker, decl: BoundNode, sym: TS.Symbol, fn: TS.Node): { binding: TS.Node; name: TS.Identifier }[] {
   const known = bindingsRead.get(decl);
   if (known !== undefined) return known;
   const found: { binding: TS.Node; name: TS.Identifier }[] = [];
@@ -277,26 +287,163 @@ function boundArgument(ctx: RuleContext, site: CallSite["node"], p: Parameter): 
 }
 
 /**
- * What a value passed for a parameter names, as a candidate: a name or a member access the compiler
- * resolves to one function, method or class of the repo (RuleContext.callableAt), which a call of
- * the parameter runs; an arrow function or a function expression written there gives the named
- * symbol around it, which the call does not run. A name that is a parameter of its own function is
- * given to `passedOn` and gives nothing itself. Anything else gives nothing.
+ * What a function written as a value names: its own node, which a call of the value runs, as
+ * `const h = (() => {}) as F` or a named function expression; else, for one the graph names by its
+ * use, the named symbol around it, which the call does not run.
  */
-function valueCandidates(ctx: RuleContext, checker: TS.TypeChecker, value: TS.Expression, passedOn: (name: TS.Identifier) => void): MayCandidate[] {
+export function writtenFunctionCandidates(ctx: RuleContext, fn: TS.Node): MayCandidate[] {
+  const own = ownNode(ctx, fn);
+  if (typeof own === "number") return [{ node: own, runs: true }];
+  const around = namedSymbolAround(ctx, fn);
+  return around === null ? [] : [{ node: around, runs: false }];
+}
+
+/**
+ * The body a call's result is read from, and the call that binds its parameters: `outer` is where
+ * the call itself was read, so an argument is read there.
+ */
+type CallFrame = { fn: Callable; call: TS.CallExpression; checker: TS.TypeChecker; outer: CallFrame | null };
+
+/**
+ * The value a name declared once by a `const` holds: the initializer of a `const` declared by a
+ * statement, with a plain name. Null for anything else: a `let` or `var`, a destructured name, a
+ * loop's `const`, a `using` declaration, and a name with no initializer.
+ */
+function constInitializer(ctx: RuleContext, checker: TS.TypeChecker, id: TS.Identifier): { decl: TS.VariableDeclaration; value: TS.Expression } | null {
+  const { ts } = ctx;
+  let sym = valueSymbol(ts, checker, id);
+  if (sym !== undefined && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+  const decls = sym?.declarations ?? [];
+  const decl = decls[0];
+  if (decls.length !== 1 || decl === undefined || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) || decl.initializer === undefined) return null;
+  const list = decl.parent;
+  if (!ts.isVariableDeclarationList(list) || !ts.isVariableStatement(list.parent) || (list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return null;
+  return { decl, value: decl.initializer };
+}
+
+/** Each call's answer, by its node, read once per round of the pass. */
+const answersRead = new WeakMap<readonly Answered[], Map<AnyNode, Answered["answer"]>>();
+function answerAt(answered: readonly Answered[], call: TS.Node): Answered["answer"] | undefined {
+  let known = answersRead.get(answered);
+  if (known === undefined) {
+    known = new Map(answered.map(({ call: site, answer }) => [site.node, answer]));
+    answersRead.set(answered, known);
+  }
+  return known.get(call);
+}
+
+/**
+ * The one function or method of the repo a call is proven to run, whose result can be read: the call
+ * has a must edge to exactly one node, the compiler's resolved signature is declared by a function,
+ * a method, an arrow function or a function expression with a body in the repo (the body beside an
+ * overload's signature), and that function is the node. None for an async function or a generator,
+ * whose call returns a promise or an iterator, for a constructor, and for a call with no must edge.
+ */
+function provenTarget(ctx: RuleContext, checker: TS.TypeChecker, call: TS.CallExpression, answered: readonly Answered[]): Callable | null {
+  const { ts } = ctx;
+  const answer = answerAt(answered, call);
+  if (answer === undefined || !("nodes" in answer) || answer.nodes.length !== 1) return null;
+  const declared = checker.getResolvedSignature(call)?.declaration;
+  if (declared === undefined || ts.isJSDocSignature(declared)) return null;
+  let fn: TS.Node | undefined = declared;
+  if (!isCallable(ts, declared)) {
+    const name = ts.getNameOfDeclaration(declared);
+    const bodies = name === undefined ? [] : (checker.getSymbolAtLocation(name)?.declarations ?? []).filter((d) => isCallable(ts, d));
+    fn = bodies.length === 1 ? bodies[0] : undefined;
+  }
+  if (fn === undefined || !isCallable(ts, fn) || ts.isConstructorDeclaration(fn) || !ctx.inRepo(fn.getSourceFile())) return null;
+  const isAsync = (ts.getCombinedModifierFlags(fn) & ts.ModifierFlags.Async) !== 0;
+  const isGenerator = !ts.isArrowFunction(fn) && !ts.isConstructorDeclaration(fn) && fn.asteriskToken !== undefined;
+  if (isAsync || isGenerator) return null;
+  return ownNode(ctx, fn) === answer.nodes[0] ? fn : null;
+}
+
+/** The expressions a function returns: each `return` of its own body, not of a function inside it, and an arrow function's expression body. Read once per function. */
+const returnsRead = new WeakMap<AnyNode, TS.Expression[]>();
+function returnedValues(ts: RuleContext["ts"], fn: Callable): TS.Expression[] {
+  const known = returnsRead.get(fn);
+  if (known !== undefined) return known;
+  const found: TS.Expression[] = [];
+  const body = fn.body;
+  if (body !== undefined && !ts.isBlock(body)) found.push(body);
+  const visit = (n: TS.Node): void => {
+    if (ts.isReturnStatement(n)) {
+      if (n.expression !== undefined) found.push(n.expression);
+    } else if (!ts.isFunctionLike(n) && !ts.isClassLike(n)) ts.forEachChild(n, visit);
+  };
+  if (body !== undefined && ts.isBlock(body)) visit(body);
+  returnsRead.set(fn, found);
+  return found;
+}
+
+/**
+ * What a value names, as candidates, read through at most MAX_VALUE_DEPTH steps:
+ * - the wrappers that pass a value on unchanged (unwrapped) are looked through;
+ * - an arrow function or a function expression is read by writtenFunctionCandidates;
+ * - a name that is a parameter: of the function whose result is being read (`frame`), the argument
+ *   the call binds to it, read where the call is, or its default when the call passes none; of any
+ *   other function, it is given to `passedOn` and gives nothing itself;
+ * - a name or a member access the compiler resolves to one function, method or class of the repo
+ *   (RuleContext.callableAt), which a call of the value runs;
+ * - a name a `const` declares once, its initializer (constInitializer);
+ * - `a ?? b`, `a || b` and `c ? a : b`, the union of what each side gives; a side that gives nothing
+ *   cancels no other;
+ * - a call with one proven target (provenTarget), each expression that target returns.
+ * Anything else gives nothing. `path` holds each `const` and target read on the way here: one met
+ * again gives nothing, so a cycle ends.
+ */
+function valueCandidates(
+  ctx: RuleContext,
+  checker: TS.TypeChecker,
+  value: TS.Expression,
+  answered: readonly Answered[],
+  passedOn: (checker: TS.TypeChecker, name: TS.Identifier) => void,
+  frame: CallFrame | null = null,
+  depth = 0,
+  path: Set<AnyNode> = new Set(),
+): MayCandidate[] {
   const { ts } = ctx;
   const v = unwrapped(ts, value);
-  if (ts.isArrowFunction(v) || ts.isFunctionExpression(v)) {
-    const around = namedSymbolAround(ctx, v);
-    return around === null ? [] : [{ node: around, runs: false }];
-  }
+  const read = (next: TS.Expression, at: CallFrame | null = frame, by: TS.TypeChecker = checker): MayCandidate[] =>
+    depth >= MAX_VALUE_DEPTH ? [] : valueCandidates(ctx, by, next, answered, passedOn, at, depth + 1, path);
+  const through = (key: AnyNode, each: () => MayCandidate[]): MayCandidate[] => {
+    if (path.has(key) || depth >= MAX_VALUE_DEPTH) return [];
+    path.add(key);
+    try {
+      return each();
+    } finally {
+      path.delete(key);
+    }
+  };
+  if (ts.isArrowFunction(v) || ts.isFunctionExpression(v)) return writtenFunctionCandidates(ctx, v);
+  if (ts.isBinaryExpression(v) && (v.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || v.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return [...read(v.left), ...read(v.right)];
+  if (ts.isConditionalExpression(v)) return [...read(v.whenTrue), ...read(v.whenFalse)];
   if (ts.isIdentifier(v) && isParameterName(ts, checker, v)) {
-    passedOn(v);
+    const p = frame === null ? null : parameterAt(ctx, checker, v, v);
+    if (p !== null && frame !== null && p.decl.parent === frame.fn) {
+      const args = frame.call.arguments;
+      for (let i = 0; i <= p.position && i < args.length; i++) if (ts.isSpreadElement(args[i]!)) return [];
+      const arg = args[p.position];
+      if (arg !== undefined) return read(arg, frame.outer, frame.checker);
+      return p.decl.initializer === undefined ? [] : read(p.decl.initializer);
+    }
+    passedOn(checker, v);
     return [];
   }
   const name = ts.isIdentifier(v) ? v : ts.isPropertyAccessExpression(v) ? v.name : null;
   const node = name === null ? null : ctx.callableAt(checker, name);
-  return node === null ? [] : [{ node, runs: true }];
+  if (node !== null) return [{ node, runs: true }];
+  if (ts.isIdentifier(v)) {
+    const bound = constInitializer(ctx, checker, v);
+    return bound === null ? [] : through(bound.decl, () => read(bound.value));
+  }
+  if (ts.isCallExpression(v)) {
+    const fn = provenTarget(ctx, checker, v, answered);
+    if (fn === null) return [];
+    const inner: CallFrame = { fn, call: v, checker, outer: frame };
+    return through(fn, () => returnedValues(ts, fn).flatMap((r) => read(r, inner)));
+  }
+  return [];
 }
 
 /** Whether a name is declared by a parameter, destructured or not. */
@@ -328,8 +475,8 @@ function followedCandidates(
   };
   const walked = new Map<string, number>();
   const take = (checker: TS.TypeChecker, value: TS.Expression, steps: number): void => {
-    const candidates = valueCandidates(ctx, checker, value, (name) => {
-      const passedOn = steps < MAX_PARAMETER_STEPS ? parameterAt(ctx, checker, name, value) : null;
+    const candidates = valueCandidates(ctx, checker, value, answered, (by, name) => {
+      const passedOn = steps < MAX_PARAMETER_STEPS ? parameterAt(ctx, by, name, name) : null;
       if (passedOn !== null) walk(passedOn, steps + 1);
     });
     for (const candidate of candidates) add(candidate);

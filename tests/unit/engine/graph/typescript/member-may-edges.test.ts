@@ -265,6 +265,17 @@ const FILES: Record<string, string> = {
     "export function useResolved() {",
     "  resolved.run(); // site:resolved",
     "}",
+    "declare function opaqueFn(): () => void;",
+    "export interface Opaque {",
+    "  done?: () => void;",
+    "  go: () => void;",
+    "}",
+    "export const opaque: Opaque = { done: alpha, go: opaqueFn() };",
+    "export function useOpaque(o: Opaque) {",
+    "  const { done = opaqueFn() } = o;",
+    "  done(); // site:opaqueDefault",
+    "  o.go(); // site:opaqueStore",
+    "}",
   ),
 };
 
@@ -417,10 +428,10 @@ describe("type-based resolution, TypeScript: what gives no member candidate", ()
     "computed",
     // A destructured name bound again, with a default the reading cannot prove, or bound by let.
     "reassigned",
-    "unreadDefault",
+    "opaqueDefault",
     "letBound",
-    // A store whose value the reading does not prove.
-    "unproven",
+    // A store whose value the reading does not prove: the result of a function with no body.
+    "opaqueStore",
     // A member read through super, which reads the base's prototype, where no field is stored.
     "super",
   ];
@@ -430,6 +441,11 @@ describe("type-based resolution, TypeScript: what gives no member candidate", ()
       expect(anyAt("src/none.ts", marker)).toEqual([]);
     });
   }
+
+  test("a default and a store of a call's result are read through the returns of the call's proven target", () => {
+    expect(at("src/none.ts", "unreadDefault")).toEqual(["alpha (1)"]);
+    expect(at("src/none.ts", "unproven")).toEqual(["alpha (1)"]);
+  });
 
   test("an object literal whose contextual type is a union of two types that both declare the member stores in neither", () => {
     expect(at("src/none.ts", "firstOnly")).toEqual(["alpha (1)"]);

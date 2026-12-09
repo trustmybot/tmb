@@ -43,11 +43,12 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
-import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, mayEdgeRules, type RuleContext } from "./rules/registry.ts";
+import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, mayEdgeRules, namedSymbolAround, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
 type NotLinked = { state: "external" | "unresolved" };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
 const EXTERNAL: NotLinked = { state: "external" };
+const OWN: ToolAnswer = { call: "own" };
 const isExternal = (answer: ToolAnswer): boolean => "state" in answer && answer.state === "external";
 
 /**
@@ -412,7 +413,26 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     },
   };
   const sites = input.calls.map((call: ToolCall) => sitesByFile.get(call.path)?.get(placeKey(call.pos, call.name)) ?? null);
-  return withMayEdgeRules(mayEdgeRules(), ruleContext, answers, sites);
+  /**
+   * Whether a call is an immediately invoked function expression written in a named symbol,
+   * `(() => {…})()` or `(function () {…})()` with only wrappers that pass the function on unchanged
+   * between it and the call (rules/value.ts, unwrapped): it runs code of that symbol, so it is
+   * answered `{ call: 'own' }` (CODE_GRAPH.md, "A call proven to run code of its own named symbol is
+   * resolved, with no edge"). A generator's call runs none of its body, and one outside every named
+   * symbol, or in a decorator or an `extends` list, keeps the answer it had.
+   */
+  const runsOwnCode = (site: CallSite): boolean => {
+    if (!ts.isCallExpression(site.node)) return false;
+    const fn = passedOn(ts, site.node.expression);
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
+    if (ts.isFunctionExpression(fn) && fn.asteriskToken !== undefined) return false;
+    return namedSymbolAround(ruleContext, fn) !== null;
+  };
+  const settled = answers.map((answer, index) => {
+    const site = sites[index];
+    return site !== null && site !== undefined && "state" in answer && answer.state === "unresolved" && runsOwnCode(site) ? OWN : answer;
+  });
+  return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
 }
 
 /**

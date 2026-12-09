@@ -227,6 +227,13 @@ const FILES: Record<string, string> = {
     "  unread(unknownFn);",
     "  unread(c ? alpha : beta);",
     "}",
+    "export function opaque(cb: () => void) {",
+    "  cb(); // site:opaque",
+    "}",
+    "export function useOpaque(o: { dyn: () => void }) {",
+    "  opaque(o.dyn);",
+    "  opaque(unknownFn);",
+    "}",
     "export function bound(cb: () => void) {",
     "  cb(); // site:bound",
     "}",
@@ -370,8 +377,8 @@ describe("type-based resolution, TypeScript: what gives no candidate", () => {
     "viaArguments",
     // A function that is no named symbol and is nested in none, its default included.
     "anonymous",
-    // Callers passing a call's result, a local, a member of unknown value, a variable holding a function, a declared value with no body, a conditional.
-    "unread",
+    // Callers passing a member of unknown value and a declared value with no body.
+    "opaque",
     // Callers through call, apply and bind.
     "bound",
   ];
@@ -380,6 +387,10 @@ describe("type-based resolution, TypeScript: what gives no candidate", () => {
       expect(at("src/none.ts", marker)).toEqual([]);
     });
   }
+
+  test("unread: a call's result, a local, a variable holding a function and a conditional are read by the value reading", () => {
+    expect(at("src/none.ts", "unread")).toEqual(["alpha (2)", "beta (2)"]);
+  });
 
   test("every call with a parameter may edge is one unresolved call with no must edge", () => {
     const sites = db.query("SELECT DISTINCT src_id, pos FROM may_edges WHERE layer = 'b' AND rule = 'parameter'").all() as { src_id: number; pos: number }[];

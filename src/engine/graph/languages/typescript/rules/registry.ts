@@ -2,22 +2,27 @@
 // (README.md beside the TypeScript rules, "May edges"): the list the tool walks. Adding a rule is one
 // file in this folder and one line here. The tool imports this file alone of the folder.
 import type { MayEdgeRule } from "./contract.ts";
+import { localRule } from "./local.ts";
 import { memberRule } from "./member.ts";
 import { parameterRule } from "./parameter.ts";
 
 export type { Answered, CallSite, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
+// What the tool's own-symbol answer reads (tool.ts): the wrappers that pass a value on unchanged, and the named symbol around a node.
+export { namedSymbolAround, unwrapped } from "./value.ts";
 
 /**
  * The may edge rules, in the order the tool asks them: a call of a parameter, once every call has
  * its answer, since its candidates are what the callers of the parameter's function pass, and a
  * caller is a call with a must edge to that function, or one whose may edge runs it; then a call of a
- * member that holds a callable, in the same pass, since a stored parameter is followed the same way.
- * The two read calls of different callees, a bare parameter and a member. Each rule's
+ * member that holds a callable, in the same pass, since a stored parameter is followed the same way;
+ * then a call of a local bound once, in the same pass, since its value may be a call's result read
+ * through the call's must edge, or a parameter followed the same way. The three read calls of
+ * different callees, a bare parameter, a member, and a bare name a variable declares. Each rule's
  * name is the label its may edges carry, so it must say which rule made them: a name that is empty,
  * or that two rules share, is refused before any call is asked.
  */
 export function mayEdgeRules(): readonly MayEdgeRule[] {
-  const rules = [parameterRule, memberRule];
+  const rules = [parameterRule, memberRule, localRule];
   const seen = new Set<string>();
   for (const { name } of rules) {
     if (name.trim() === "") throw new Error("a may edge rule's name is empty: give each may edge rule the name its may edges carry");

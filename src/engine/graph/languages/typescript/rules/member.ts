@@ -15,7 +15,7 @@
  */
 import type TS from "typescript5";
 import type { Answered, CallSite, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
-import { bindingsOf, keyName, namedSymbolAround, ownNode, unwrapped, writtenValueCandidates } from "./value.ts";
+import { bindingsOf, keyName, unwrapped, writtenFunctionCandidates, writtenValueCandidates } from "./value.ts";
 
 // GitHub Linguist reads a .ts file holding a "<" right before "TS" as a Qt translation file (XML), so a type
 // argument never starts with the compiler's namespace here: this name stands in for it.
@@ -317,8 +317,5 @@ function storesOf(ctx: RuleContext, answered: readonly Answered[]): Map<string, 
  */
 function storeCandidates(ctx: RuleContext, store: Store, answered: readonly Answered[]): readonly MayCandidate[] {
   if ("value" in store) return writtenValueCandidates(ctx, store.checker, store.value, answered);
-  const node = ownNode(ctx, store.fn);
-  if (typeof node === "number") return [{ node, runs: true }];
-  const around = namedSymbolAround(ctx, store.fn);
-  return around === null ? [] : [{ node: around, runs: false }];
+  return writtenFunctionCandidates(ctx, store.fn);
 }
