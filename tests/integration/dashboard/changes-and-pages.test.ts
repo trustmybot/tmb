@@ -8,8 +8,10 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
-import { WEB, api, base, ids, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { WEB, api, type ApiFailure, base, type GraphRead, ids, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
+import type { FileResult } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,11 +23,11 @@ describe("the Human's changes", () => {
   test("refuses a request to another host name", async () => {
     const res = await realFetch(new URL("api/issues", base), { headers: { host: "evil.example:80" } });
     expect(res.status).toBe(403);
-    expect(((await res.json()) as any).error).toBe("forbidden_host");
+    expect(((await res.json()) as ApiFailure).error).toBe("forbidden_host");
   });
 
   test("refuses a change without the token, or not sent as JSON", async () => {
-    const before = await api(`issues/${ids.issueId}`);
+    const before = await api<IssueDetail>(`issues/${ids.issueId}`);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "no token" })).status).toBe(403);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "bad token" }, { "x-tmb-token": "0".repeat(64) })).status).toBe(403);
     const plain = await realFetch(new URL(`api/issues/${ids.issueId}/comment`, base), {
@@ -34,40 +36,40 @@ describe("the Human's changes", () => {
       body: JSON.stringify({ body: "plain" }),
     });
     expect(plain.status).toBe(415);
-    expect((await api(`issues/${ids.issueId}`)).comments).toHaveLength(before.comments.length);
+    expect((await api<IssueDetail>(`issues/${ids.issueId}`)).comments).toHaveLength(before.comments.length);
   });
 
   test("records a note and a decision as the Human", async () => {
     const t = await token();
     expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "Ship it behind a flag.", kind: "decision" }, { "x-tmb-token": t })).status).toBe(200);
-    const detail = await api(`issues/${ids.issueId}`);
+    const detail = await api<IssueDetail>(`issues/${ids.issueId}`);
     const [note, decision] = detail.comments.slice(-2);
     expect(note).toMatchObject({ kind: "note", body: "A note from the page.", author: "human" });
     expect(decision).toMatchObject({ kind: "decision", author: "human" });
-    expect(detail.decision_in_force).toBe(decision.id);
+    expect<unknown>(detail.decision_in_force).toBe(decision!.id);
   });
 
   test("an invalid change is refused by the engine's own rule", async () => {
     const res = await post(`issues/${ids.issueId}/comment`, { body: "x", kind: "verdict" }, { "x-tmb-token": await token() });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as any).error).toBe("invalid_input");
+    expect(((await res.json()) as ApiFailure).error).toBe("invalid_input");
   });
 
   test("edits an issue, and refuses an edit made from a stale page", async () => {
     const t = await token();
-    const { issue } = await api(`issues/${ids.issueId}`);
+    const { issue } = await api<IssueDetail>(`issues/${ids.issueId}`);
     const edit = await post(`issues/${ids.issueId}/edit`, { title: "Add a dark mode switch", updated_at: issue.updated_at }, { "x-tmb-token": t });
     expect(edit.status).toBe(200);
     const stale = await post(`issues/${ids.issueId}/edit`, { title: "Stale title", updated_at: issue.updated_at }, { "x-tmb-token": t });
     expect(stale.status).toBe(409);
-    expect(((await stale.json()) as any).error).toBe("stale");
-    expect((await api(`issues/${ids.issueId}`)).issue.title).toBe("Add a dark mode switch");
+    expect(((await stale.json()) as ApiFailure).error).toBe("stale");
+    expect((await api<IssueDetail>(`issues/${ids.issueId}`)).issue.title).toBe("Add a dark mode switch");
   });
 
   test("closes and reopens an issue", async () => {
     const t = await token();
-    const read = async () => (await api(`issues/${ids.closedIssueId}`)).issue;
+    const read = async () => (await api<IssueDetail>(`issues/${ids.closedIssueId}`)).issue;
     expect((await post(`issues/${ids.closedIssueId}/reopen`, { updated_at: (await read()).updated_at }, { "x-tmb-token": t })).status).toBe(200);
     expect((await read()).state).toBe("open");
     expect((await post(`issues/${ids.closedIssueId}/close`, { updated_at: (await read()).updated_at }, { "x-tmb-token": t })).status).toBe(200);
@@ -79,11 +81,11 @@ describe("the Human's changes", () => {
 
   test("offers no change to a task: tasks run between the planner and its agents", async () => {
     const t = await token();
-    const before = (await api(`tasks/${ids.taskId}`)).task;
+    const before = (await api<TaskDetail>(`tasks/${ids.taskId}`)).task;
     for (const change of ["close", "drop", "abandon", "start", "pr", "edit"]) {
       expect((await post(`tasks/${ids.taskId}/${change}`, { reason: "from the page" }, { "x-tmb-token": t })).status).not.toBe(200);
     }
-    expect((await api(`tasks/${ids.taskId}`)).task).toMatchObject({ state: before.state, title: before.title });
+    expect((await api<TaskDetail>(`tasks/${ids.taskId}`)).task).toMatchObject({ state: before.state, title: before.title });
   });
 });
 
@@ -193,7 +195,7 @@ describe("every page shows its data", () => {
     } finally {
       opened.store.close();
     }
-    expect((await api(`tasks/${taskId}`)).task.spec).toEqual(spec);
+    expect((await api<TaskDetail>(`tasks/${taskId}`)).task.spec).toEqual(spec);
     await show(`#/tasks/${taskId}`, "Label the theme toggle", "Intent", "aria-label", "Files", "src/header.tsx", "Criteria", "The toggle has a label", "Checks", "bun test header");
     const page = (root as unknown as { innerHTML: string }).innerHTML;
     expect(page).not.toContain("{&quot;");
@@ -201,7 +203,7 @@ describe("every page shows its data", () => {
   });
 
   test("one task whose spec is plain text: the API sends the text and the page renders it as Markdown", async () => {
-    expect((await api(`tasks/${ids.taskId}`)).task.spec).toBe(SEED.taskSpec);
+    expect((await api<TaskDetail>(`tasks/${ids.taskId}`)).task.spec).toBe(SEED.taskSpec);
     await show(`#/tasks/${ids.taskId}`, SEED.taskTitle, "ThemeToggle");
     expect((root as unknown as { innerHTML: string }).innerHTML).toMatch(/<code[^>]*>ThemeToggle<\/code>/);
   });
@@ -263,8 +265,8 @@ describe("every page shows its data", () => {
     // The file page: its dependency graph, then one row per named function, its callbacks folded in.
     await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
     expect(root.textContent).not.toContain("callback of `map`");
-    const theme = await api("graph/file?path=src/theme.ts");
-    const pick = theme.symbols.find((s: any) => s.qualifiedName === "pick");
+    const theme = await api<GraphRead<FileResult>>("graph/file?path=src/theme.ts");
+    const pick = theme.symbols.find((s) => s.qualifiedName === "pick")!;
     await show(`#/code?fn=${pick.id}`, "Callers", "toggleTheme", "lines 5–7");
   });
 
