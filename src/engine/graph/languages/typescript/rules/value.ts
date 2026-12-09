@@ -143,6 +143,23 @@ export function namedSymbolAround(ctx: RuleContext, n: TS.Node): number | null {
   return null;
 }
 
+/**
+ * The node a call is written in, its caller in the graph: the nearest function or class around it.
+ * Null when that one is a function the graph names by its use, whose node no rule names; when its
+ * node cannot be told; when there is none, at a file's top; and when the way out passes a decorator
+ * or a class's `extends` or `implements` list.
+ */
+export function callerAround(ctx: RuleContext, n: TS.Node): number | null {
+  const { ts } = ctx;
+  for (let at = n.parent; at !== undefined && !ts.isSourceFile(at); at = at.parent) {
+    if (ts.isDecorator(at) || ts.isHeritageClause(at)) return null;
+    if (!isCallable(ts, at) && !ts.isClassLike(at) && !(ts.isAccessor(at) && at.body !== undefined)) continue;
+    const own = ownNode(ctx, at);
+    return own === "unnamed" ? null : own;
+  }
+  return null;
+}
+
 /** Whether a function reads its own `arguments`, through which a sloppy-mode function can bind its parameters again. An arrow function has none of its own. */
 const argumentsRead = new WeakMap<AnyNode, boolean>();
 function readsArguments(ts: RuleContext["ts"], fn: Callable): boolean {

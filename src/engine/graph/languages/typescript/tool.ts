@@ -43,7 +43,7 @@ import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
-import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, mayEdgeRules, namedSymbolAround, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
+import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
 type NotLinked = { state: "external" } | { state: "unresolved"; reason?: UnresolvedReason };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
@@ -521,27 +521,11 @@ const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.
  * kept here apart: its loop reads Python's call sites, and sharing it would change that code.
  */
 function withMayEdgeRules(rules: readonly MayEdgeRule[], ctx: RuleContext, must: readonly ToolAnswer[], sites: readonly (CallSite | null)[]): ToolAnswer[] {
-  // The node each call is written in, its caller: of the graph's nodes in the call's file whose lines
-  // hold the call's line, the one with the fewest lines; null when two such share the fewest.
-  const placeOf = new Map<CallSite, number>();
-  sites.forEach((site, index) => {
-    if (site !== null) placeOf.set(site, index);
-  });
+  // The node each call is written in, its caller in the graph, read once per call.
   const owners = new Map<CallSite, number | null>();
   const ownerOf = (site: CallSite): number | null => {
-    if (owners.has(site)) return owners.get(site)!;
-    const call = ctx.input.calls[placeOf.get(site)!]!;
-    const line = site.node.getSourceFile().getLineAndCharacterOfPosition(call.pos).line + 1;
-    let owner: number | null = null;
-    let fewest = Infinity;
-    ctx.input.nodes.forEach((node, index) => {
-      if (node.path !== call.path || node.start > line || node.end < line) return;
-      const lines = node.end - node.start;
-      if (lines < fewest) [owner, fewest] = [index, lines];
-      else if (lines === fewest) owner = null;
-    });
-    owners.set(site, owner);
-    return owner;
+    if (!owners.has(site)) owners.set(site, callerAround(ctx, site.node));
+    return owners.get(site)!;
   };
   // A candidate that names the call's own caller only because a function with no node is written in
   // it (`runs` false: the named symbol around that function) is that symbol calling its own code,
