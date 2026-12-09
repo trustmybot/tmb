@@ -226,6 +226,14 @@ const FILES: Record<string, string> = {
     "export function useLate(l: Late) {",
     "  l.go(); // site:unproven",
     "}",
+    "export class Base {",
+    "  hook: () => void = alpha;",
+    "}",
+    "export class Derived extends Base {",
+    "  fire() {",
+    "    super.hook(); // site:super",
+    "  }",
+    "}",
     "export const resolved = {",
     "  run: () => {},",
     "};",
@@ -379,6 +387,8 @@ describe("type-based resolution, TypeScript: what gives no member candidate", ()
     "letBound",
     // A store whose value the reading does not prove.
     "unproven",
+    // A member read through super, which reads the base's prototype, where no field is stored.
+    "super",
   ];
   for (const marker of none) {
     test(`${marker}: the call stays unresolved with no may edge`, () => {

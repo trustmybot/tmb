@@ -137,7 +137,8 @@ function destructuredMember(ctx: RuleContext, checker: TS.TypeChecker, id: TS.Id
 
 /**
  * The member a call calls, when the rule reads it: a callee `r.x`, `r["x"]` with a string key, or a
- * bare name a destructuring binds once (destructuredMember), whose receiver's type is no `any`,
+ * bare name a destructuring binds once (destructuredMember), whose receiver is no `super` (which
+ * reads the base's prototype, where no field is stored) and whose receiver's type is no `any`,
  * `unknown` or mapped type, and that the compiler resolves to exactly one declared symbol `M`, every
  * declaration of which is in the repo and of a kind the rule reads (isMemberDeclaration). Null for
  * anything else: a union whose members give different symbols, an index signature, a member outside
@@ -150,6 +151,7 @@ function readMember(ctx: RuleContext, call: CallSite): CalledMember | null {
   let sym: TS.Symbol | undefined;
   let receiverType: TS.Type;
   let fallback: TS.Expression | undefined;
+  if ((ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) && callee.expression.kind === ts.SyntaxKind.SuperKeyword) return null;
   if (ts.isPropertyAccessExpression(callee)) {
     sym = checker.getSymbolAtLocation(callee.name);
     receiverType = checker.getTypeAtLocation(callee.expression);
