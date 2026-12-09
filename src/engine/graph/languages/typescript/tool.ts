@@ -172,7 +172,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
   };
 
-  const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier): ToolAnswer => {
+  const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier | TS.StringLiteralLike): ToolAnswer => {
     let sym = checker.getSymbolAtLocation(callee);
     if (sym === undefined) return UNRESOLVED;
     if (sym.flags & ts.SymbolFlags.Alias) {
@@ -239,6 +239,12 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     !inRepo(d.getSourceFile()) &&
     (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isConstructorDeclaration(d) || ts.isClassLike(d) || ts.isAccessor(d) || ts.isFunctionExpression(d) || ts.isArrowFunction(d));
 
+  /**
+   * The key of an element access `r["x"]` written as a string, which names the member `r.x` names:
+   * the compiler gives the member's symbol at the key as at the name.
+   */
+  const stringKeyOf = (e: TS.Expression): TS.StringLiteralLike | null => (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) ? e.argumentExpression : null);
+
   /** The values a callee can have: each branch of `a ?? b`, `a || b` and a conditional, else itself. */
   const valuesOf = (e: TS.Expression): TS.Expression[] => {
     const v = unwrapped(e);
@@ -253,6 +259,8 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
    *   the way a `new Base(...)` callee does; a base that is no name, such as a mixin call, has no
    *   symbol to follow, so the call is unresolved;
    * - a dynamic `import(...)` calls the language's module loader, no definition of the repo;
+   * - an element access whose key is a string, `r["x"]`, names the member `r.x` names, and is
+   *   answered as that name is (answerOf): resolved, external or unresolved alike;
    * - any other: external only on proof that code outside the repo runs, else unresolved. The
    *   proof is the call's resolved signature, declared by code that runs outside (runsOutside); a
    *   function type says nothing of which function runs, wherever it is declared. A callee with
@@ -271,11 +279,15 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
     try {
       const values = valuesOf(callee);
+      const key = values.length === 1 ? stringKeyOf(values[0]!) : null;
+      if (key !== null) return answerOf(checker, key);
       if (values.length === 1) return runsOutside(checker.getResolvedSignature(call)?.declaration) ? EXTERNAL : UNRESOLVED;
       const kind = ts.isNewExpression(call) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
       const proven = (v: TS.Expression): boolean => {
         if (ts.isIdentifier(v)) return isExternal(answerOf(checker, v));
         if (ts.isPropertyAccessExpression(v)) return isExternal(answerOf(checker, v.name));
+        const key = stringKeyOf(v);
+        if (key !== null) return isExternal(answerOf(checker, key));
         const signatures = checker.getSignaturesOfType(checker.getTypeAtLocation(v), kind);
         return signatures.length > 0 && signatures.every((s) => runsOutside(s.declaration));
       };
@@ -354,11 +366,13 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     if (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) return isFunctionValue(ts, d.initializer);
     return false;
   };
+  let repoFiles: { file: TS.SourceFile; checker: TS.TypeChecker }[] | null = null;
   const ruleContext: RuleContext = {
     ts,
     input,
     callableAt: (checker, name) => {
-      let sym = checker.getSymbolAtLocation(name);
+      // The name of a shorthand property `{ f }` reads the value `f`, not the property it declares.
+      let sym = ts.isShorthandPropertyAssignment(name.parent) && name.parent.name === name ? checker.getShorthandAssignmentValueSymbol(name.parent) : checker.getSymbolAtLocation(name);
       if (sym === undefined) return null;
       if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
       const roots = checker.getRootSymbols(sym);
@@ -377,6 +391,24 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
       const overlapping = (nodesByFile.get(rel(sf.fileName)) ?? []).filter(({ node }) => node.name === name && node.start <= end && node.end >= start);
       const one = overlapping.length === 1 ? overlapping : overlapping.filter(({ node }) => node.start === start);
       return one.length === 1 ? one[0]!.index : null;
+    },
+    inRepo,
+    repoFiles: () => {
+      if (repoFiles !== null) return repoFiles;
+      const seen = new Set<string>();
+      const found: { file: TS.SourceFile; checker: TS.TypeChecker }[] = [];
+      const take = (file: TS.SourceFile | undefined, checker: TS.TypeChecker): void => {
+        if (file === undefined || seen.has(file.fileName) || !inRepo(file)) return;
+        seen.add(file.fileName);
+        found.push({ file, checker });
+      };
+      for (const owned of new Set(input.calls.map((call) => call.path))) {
+        const program = projects.programOf(owned);
+        take(program.getSourceFile(path.join(root, owned)), program.getTypeChecker());
+      }
+      for (const program of projects.programs()) for (const file of program.getSourceFiles()) take(file, program.getTypeChecker());
+      repoFiles = found;
+      return found;
     },
   };
   const sites = input.calls.map((call: ToolCall) => sitesByFile.get(call.path)?.get(placeKey(call.pos, call.name)) ?? null);

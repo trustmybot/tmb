@@ -62,4 +62,11 @@ export type RuleContext = {
    * node, or, of several, the one that starts on `anchor`'s first line; null when there is no one.
    */
   nodeNamed(name: string, anchor: TS.Node): number | null;
+  /** Whether a file the compiler read is one of the repo's, not of its library or an installed package. */
+  inRepo(file: TS.SourceFile): boolean;
+  /**
+   * Each file of the repo the programs read, once, with the checker of the program that owns it, else
+   * of the first program that reads it; read on first ask.
+   */
+  repoFiles(): readonly { file: TS.SourceFile; checker: TS.TypeChecker }[];
 };
