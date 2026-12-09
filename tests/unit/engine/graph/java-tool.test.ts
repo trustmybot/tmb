@@ -435,7 +435,7 @@ describe("type-based resolution's nodes leave out fields", () => {
       callee: c.name === "x" ? "qualified" : "name",
       answer: { repo: { file: FILE, name: c.name, start: declOf[c.name]!, end: declOf[c.name]! } },
     }));
-    const answers = answerCalls({ files: new Map(), configs: new Map(), read: () => undefined, paths: [], nodes, calls }, { java: "21", errors: 0, firstErrors: [], calls: javac });
+    const answers = answerCalls({ files: new Map(), configs: new Map(), read: () => undefined, nodes, calls }, { java: "21", errors: 0, firstErrors: [], calls: javac });
     const landed = answers.map((a, i) => {
       if (!("nodes" in a)) return `${calls[i]!.name}: ${JSON.stringify(a)}`;
       const s = kept[a.nodes[0]]!;

@@ -18,7 +18,7 @@ import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 117;
+export const EXTRACTOR_VERSION = 118;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -474,7 +474,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     const places: string[] = [];
     try {
       answered = await opened.answer(
-        { files, configs: toolConfigs, read, paths: tree.map((e) => e.path), nodes, calls },
+        { files, configs: toolConfigs, read, nodes, calls },
         (text) => notes.push(`${langs.join(", ")}: ${tool.name}: ${text}`),
         (more) => places.push(...more),
         (nodes) => {
