@@ -14,6 +14,11 @@
 import type TS from "typescript5";
 import type { Answered, CallSite, MayCandidate, MayEdgeRule, RuleContext } from "./contract.ts";
 
+// GitHub Linguist reads a .ts file holding a "<" right before "TS" as a Qt translation file (XML), so a type
+// argument never starts with the compiler's namespace here: these names stand in for it.
+type AnyNode = TS.Node;
+type ParameterNode = TS.ParameterDeclaration;
+
 /** The rule of the may edges of a call of a parameter (CODE_GRAPH.md, "Edges on proof"). */
 const PARAMETER_RULE = "parameter";
 
@@ -138,7 +143,7 @@ function namedSymbolAround(ctx: RuleContext, n: TS.Node): number | null {
 }
 
 /** Whether a function reads its own `arguments`, through which a sloppy-mode function can bind its parameters again. An arrow function has none of its own. */
-const argumentsRead = new WeakMap<TS.Node, boolean>();
+const argumentsRead = new WeakMap<AnyNode, boolean>();
 function readsArguments(ts: RuleContext["ts"], fn: Callable): boolean {
   if (ts.isArrowFunction(fn)) return false;
   const known = argumentsRead.get(fn);
@@ -173,7 +178,7 @@ function bindingAt(ts: RuleContext["ts"], id: TS.Identifier): TS.Node | null {
 }
 
 /** Each place a parameter is bound again in its function, by the name written there: read once per parameter. */
-const bindingsRead = new WeakMap<TS.ParameterDeclaration, { binding: TS.Node; name: TS.Identifier }[]>();
+const bindingsRead = new WeakMap<ParameterNode, { binding: TS.Node; name: TS.Identifier }[]>();
 function bindingsOf(ts: RuleContext["ts"], checker: TS.TypeChecker, decl: TS.ParameterDeclaration, sym: TS.Symbol, fn: Callable): { binding: TS.Node; name: TS.Identifier }[] {
   const known = bindingsRead.get(decl);
   if (known !== undefined) return known;
@@ -246,9 +251,9 @@ function bareCallee(ts: RuleContext["ts"], node: CallSite["node"]): TS.Identifie
 }
 
 /** The parameter each call calls, read once per call. */
-const parametersRead = new WeakMap<RuleContext, Map<TS.Node, Parameter | null>>();
+const parametersRead = new WeakMap<RuleContext, Map<AnyNode, Parameter | null>>();
 function calledParameter(ctx: RuleContext, call: CallSite): Parameter | null {
-  const known = parametersRead.get(ctx) ?? new Map<TS.Node, Parameter | null>();
+  const known = parametersRead.get(ctx) ?? new Map<AnyNode, Parameter | null>();
   parametersRead.set(ctx, known);
   if (known.has(call.node)) return known.get(call.node)!;
   const id = bareCallee(ctx.ts, call.node);
