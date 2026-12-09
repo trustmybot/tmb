@@ -3,7 +3,7 @@
 // not be proven is reported as unresolved, never guessed.
 import type { Database } from "bun:sqlite";
 import { STOPWORDS, splitWords } from "./extract.ts";
-import { CREATING_WRITE, NODE_LABELS, SQL_DATA } from "./languages/index.ts";
+import { CREATING_WRITE, NODE_LABELS, SQL_DATA, type UnresolvedReason } from "./languages/index.ts";
 import type { Actor } from "../record/index.ts";
 import { areasOf, areasOfSymbols, type Concept, conceptsOn, type Lane, laneOfSymbolAreas, placementText } from "./knowledge/index.ts";
 import type { CallState } from "./resolve.ts";
@@ -66,6 +66,8 @@ export type CalleeRow = {
   target: { qualifiedName: string; path: string } | null;
   /** 1 on a call proven to run code of the symbol it is written in, which has no edge (CODE_GRAPH.md, "The three states of a call site"). */
   own?: 1;
+  /** Why an unresolved call has no target, when its language states it (CODE_GRAPH.md, "The three states of a call site"); never a target. */
+  reason?: UnresolvedReason;
   lines: number[];
   moreLines: number;
 };
@@ -507,14 +509,24 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
   const importers = refsInto(db, targetIds, ["imports"]).filter((r) => r.path !== row.path);
   const calleeEdges = db
     .query(
-      `SELECT e.dst_name, e.kind, e.line, e.resolution, e.call_state, e.dst_id, d.qualified_name AS target_name, d.path AS target_path
+      `SELECT e.dst_name, e.kind, e.line, e.resolution, e.call_state, e.reason, e.dst_id, d.qualified_name AS target_name, d.path AS target_path
          FROM edges e LEFT JOIN symbols d ON d.id = e.dst_id
         WHERE (e.src_id = ? OR e.src_id IN (SELECT id FROM symbols WHERE named_id = ?)) AND e.kind <> '${SETTING_READ_EDGE}' ORDER BY e.line`,
     )
-    .all(row.id, row.id) as { dst_name: string; kind: string; line: number | null; resolution: string; call_state: CallState | null; dst_id: number | null; target_name: string | null; target_path: string | null }[];
+    .all(row.id, row.id) as {
+    dst_name: string;
+    kind: string;
+    line: number | null;
+    resolution: string;
+    call_state: CallState | null;
+    reason: UnresolvedReason | null;
+    dst_id: number | null;
+    target_name: string | null;
+    target_path: string | null;
+  }[];
   const callees = grouped(
     calleeEdges,
-    (e) => JSON.stringify([e.dst_name, e.kind, e.resolution, e.call_state, e.dst_id]),
+    (e) => JSON.stringify([e.dst_name, e.kind, e.resolution, e.call_state, e.reason, e.dst_id]),
     (e) => e.line,
   ).map(({ first: e, lines }): CalleeRow => {
     // A resolved call with no node at its other end runs code of the symbol itself: its definition is this symbol's.
@@ -526,6 +538,7 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
       state: e.call_state,
       target: own ? { qualifiedName: row.qualified_name, path: row.path } : e.target_name === null ? null : { qualifiedName: e.target_name, path: e.target_path! },
       ...(own ? { own: 1 as const } : {}),
+      ...(e.reason !== null ? { reason: e.reason } : {}),
       ...cutLines(lines),
     };
   });

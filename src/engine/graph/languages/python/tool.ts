@@ -43,6 +43,7 @@ import { type Dirent, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pythonFacts, STUB_EXTENSION, type Uri } from "./facts.ts";
+import { unresolvedReason } from "./reason.ts";
 import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode } from "./syntax.ts";
 import { type Answered, innerCallOf, type MayCandidate, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
 import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
@@ -574,6 +575,8 @@ function answerCalls(
     const calledSites = new Map<number, NamedCall & { site: ParseNode }>();
     /** Each call of a call's result, `f(…)(x)`, with its inner call as its callee and the outer call as its site: listed for the "every call" pass, never asked for its candidates. */
     const chainedSites = new Map<number, Answered["call"]>();
+    /** Each call the rules were asked, by its place: what reason.ts reads once every rule has answered. */
+    const asked = new Map<number, PythonCall>();
     const answerOf = (call: ToolCall, index: number): ToolAnswer => {
       const uri = facts.uriOf(call.path);
       const tree = facts.tree(call.path);
@@ -588,7 +591,9 @@ function answerCalls(
         // A call whose callee is no name is recorded at its callee's start by its callee's text.
         const chained = innerCallOf(facts.text(uri) as string, name, call.name);
         if (chained !== null) chainedSites.set(index, { file: call.path, uri, callee: chained.inner, site: chained.inner.parent! });
-        return answerByRules({ kind: "text", file: call.path, uri, name, recorded: call.name });
+        const text: PythonCall = { kind: "text", file: call.path, uri, name, recorded: call.name };
+        asked.set(index, text);
+        return answerByRules(text);
       }
       const parent = name.parent;
       // What is called: the name, or the attribute it ends; and where: a written call of it, or a bare
@@ -599,6 +604,7 @@ function answerCalls(
       if (!called) return UNRESOLVED;
       const named = { ...namedCall(call.path, uri, name, callee, site!), site: site! };
       calledSites.set(index, named);
+      asked.set(index, named);
       return answerByRules(named);
     };
 
@@ -640,7 +646,12 @@ function answerCalls(
       called = nextCalled;
       if (!added) break;
     }
-    return answers;
+    // Each call left unresolved says why, from pyright's facts at it (reason.ts), once no rule reads its answer.
+    return answers.map((answer, index) => {
+      if (!("state" in answer) || answer.state !== "unresolved") return answer;
+      const reason = unresolvedReason(facts, asked.get(index));
+      return reason === undefined ? answer : { ...answer, reason };
+    });
   } finally {
     service.dispose();
   }

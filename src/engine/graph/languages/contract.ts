@@ -398,7 +398,32 @@ export interface ToolInput {
 // a local closure (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with
 // no edge"): it is resolved, its target is that symbol, and no edge is drawn. Like `{ call: false }`,
 // it has no may edges.
-export type ToolAnswer = ({ nodes: readonly [number, ...number[]] } & MayEdges) | ({ state: 'external' | 'unresolved' } & MayEdges) | { call: false | 'own' };
+// An unresolved answer may say why it has no target (UnresolvedReason, CODE_GRAPH.md, "The three states
+// of a call site"); absent when the tool does not state one. A reason is never a target.
+export type ToolAnswer =
+  | ({ nodes: readonly [number, ...number[]] } & MayEdges)
+  | ({ state: 'external' } & MayEdges)
+  | ({ state: 'unresolved'; reason?: UnresolvedReason } & MayEdges)
+  | { call: false | 'own' };
+
+/**
+ * Why an unresolved call has no target, from the tool's own facts at the call (CODE_GRAPH.md, "The
+ * three states of a call site"), one closed set for every language:
+ * - indirect: the callee is a value that holds a function (a parameter, a local, a member, a
+ *   destructured name, the result of a call), so which function runs is decided at run time;
+ * - untyped-receiver: the callee is a member of a value the tool has no type for;
+ * - no-declaration: the tool gives no declaration for the callee's name;
+ * - tool-error: the tool fails or reports an error at the call, so its answer is not trusted;
+ * - ambiguous: the tool gives several declarations and no proof picks one;
+ * - outside-type-only: the callee's only declaration is a type outside the repo, which does not say
+ *   whose code runs.
+ */
+export const UNRESOLVED_REASONS = ['indirect', 'untyped-receiver', 'no-declaration', 'tool-error', 'ambiguous', 'outside-type-only'] as const;
+
+export type UnresolvedReason = (typeof UNRESOLVED_REASONS)[number];
+
+/** How an unresolved call whose language states no reason is counted in a split by reason. */
+export const REASON_NOT_STATED = 'not-stated';
 
 // The name of a rule that makes may edges (CODE_GRAPH.md, "Edges on proof"), which each may edge it
 // makes carries. Each language's tool names its own rules, a framework's among them, so this

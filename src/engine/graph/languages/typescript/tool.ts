@@ -37,7 +37,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type TS from "typescript5";
 import { COMPILER_HOLDS, loadCompiler } from "./load.ts";
-import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease, UnresolvedReason } from "../contract.ts";
 import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
@@ -45,9 +45,11 @@ import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
 import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, mayEdgeRules, namedSymbolAround, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
-type NotLinked = { state: "external" | "unresolved" };
+type NotLinked = { state: "external" } | { state: "unresolved"; reason?: UnresolvedReason };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
 const EXTERNAL: NotLinked = { state: "external" };
+/** An unresolved answer that says why (UnresolvedReason, README.md, "Why a call is unresolved"); with no reason, it states none. */
+const unresolvedFor = (reason: UnresolvedReason | undefined): NotLinked => (reason === undefined ? UNRESOLVED : { state: "unresolved", reason });
 const OWN: ToolAnswer = { call: "own" };
 const isExternal = (answer: ToolAnswer): boolean => "state" in answer && answer.state === "external";
 
@@ -173,29 +175,56 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
   };
 
+  /** Whether the compiler has no type for a value: `any`, `unknown`, or the type it gives code it could not read. */
+  const untyped = (type: TS.Type): boolean => (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+
+  /** The value a member name is read from, `r` of `r.f` or `r["f"]`; undefined for a name that is no member. */
+  const receiverOf = (name: TS.Node): TS.Expression | undefined => {
+    const parent = name.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.name === name) return parent.expression;
+    if (ts.isElementAccessExpression(parent) && parent.argumentExpression === name) return parent.expression;
+    return undefined;
+  };
+
+  /**
+   * Why a callee the compiler gives no symbol for is unresolved: a member of a value it has no type
+   * for; a member read through an index signature, a value held in a map; else no declaration.
+   */
+  const noSymbolReason = (checker: TS.TypeChecker, callee: TS.Node): UnresolvedReason => {
+    const receiver = receiverOf(callee);
+    if (receiver === undefined) return "no-declaration";
+    const type = checker.getTypeAtLocation(receiver);
+    if (untyped(type)) return "untyped-receiver";
+    return checker.getIndexInfosOfType(type).length > 0 ? "indirect" : "no-declaration";
+  };
+
   const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier | TS.StringLiteralLike): ToolAnswer => {
     let sym = checker.getSymbolAtLocation(callee);
-    if (sym === undefined) return UNRESOLVED;
+    if (sym === undefined) return unresolvedFor(noSymbolReason(checker, callee));
     if (sym.flags & ts.SymbolFlags.Alias) {
       try {
         sym = checker.getAliasedSymbol(sym);
       } catch {
-        return UNRESOLVED;
+        return unresolvedFor("tool-error");
       }
     }
     // A member of a union or an intersection type is each member type's own member: the compiler
     // gives one symbol for each, its root symbols, and the call can go to any of them.
     const targets = new Set<number>();
     let external = 0;
+    const reasons = new Set<UnresolvedReason | undefined>();
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
       if ("nodes" in answer) for (const node of answer.nodes) targets.add(node);
       else if (answer.state === "external") external++;
+      else reasons.add(answer.reason);
     }
     const [first, ...more] = [...targets];
     if (first !== undefined) return { nodes: [first, ...more] };
-    return external === roots.length && roots.length > 0 ? EXTERNAL : UNRESOLVED;
+    if (external === roots.length && roots.length > 0) return EXTERNAL;
+    // The roots left unresolved say why when they agree; roots that differ state none.
+    return unresolvedFor(reasons.size === 1 ? [...reasons][0] : roots.length === 0 ? "no-declaration" : undefined);
   };
 
   /**
@@ -205,18 +234,29 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
    */
   const symbolAnswer = (sym: TS.Symbol): { nodes: number[] } | NotLinked => {
     const decls = sym.declarations ?? [];
-    if (decls.length === 0) return UNRESOLVED;
+    if (decls.length === 0) return unresolvedFor("no-declaration");
     const own = decls.filter((d) => inRepo(d.getSourceFile()));
     if (own.length === 0) return EXTERNAL;
     // A method declared in one place and defined in another, as an interface merged with a class,
     // is the definition, the code that runs; its declarations are its nodes only when it has none.
     const defined = own.filter((d) => !isBodilessMethod(ts, d));
     const definedNodes = new Set(defined.flatMap(nodesOf));
-    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : UNRESOLVED;
+    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : unresolvedFor("ambiguous");
     // None runs: a call of it goes to each of its declarations that is a node.
     const declared = new Set(own.flatMap(nodesOf));
-    return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
+    if (declared.size > 0) return { nodes: [...declared] };
+    // No declaration of the repo is a node: when each holds a value, the call is of that value.
+    return unresolvedFor(own.every(holdsValue) ? "indirect" : undefined);
   };
+
+  /**
+   * Whether a declaration binds a value that is no node, so a call of its name calls whatever function
+   * the value holds: a parameter, a local variable or a name a local destructuring binds, a field or a
+   * property whose value is no function written there, or a property of a type.
+   */
+  const holdsValue = (d: TS.Declaration): boolean =>
+    (ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d) || ts.isPropertySignature(d)) &&
+    !isNodeDeclaration(ts, d);
 
   /** An expression without the parentheses around it. */
   const unwrapped = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) ? unwrapped(e.expression) : e);
@@ -275,14 +315,18 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
       const base = extended === undefined ? undefined : unwrapped(extended);
       if (base !== undefined && ts.isIdentifier(base)) return answerOf(checker, base);
       if (base !== undefined && ts.isPropertyAccessExpression(base)) return answerOf(checker, base.name);
-      return UNRESOLVED;
+      // A base that is no name, such as a mixin call, is a value made at run time.
+      return base === undefined ? UNRESOLVED : unresolvedFor("indirect");
     }
     if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
     try {
       const values = valuesOf(callee);
       const key = values.length === 1 ? stringKeyOf(values[0]!) : null;
       if (key !== null) return answerOf(checker, key);
-      if (values.length === 1) return runsOutside(checker.getResolvedSignature(call)?.declaration) ? EXTERNAL : UNRESOLVED;
+      if (values.length === 1) {
+        const declaration = checker.getResolvedSignature(call)?.declaration;
+        return runsOutside(declaration) ? EXTERNAL : unresolvedFor(oneValueReason(checker, values[0]!, declaration));
+      }
       const kind = ts.isNewExpression(call) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
       const proven = (v: TS.Expression): boolean => {
         if (ts.isIdentifier(v)) return isExternal(answerOf(checker, v));
@@ -292,10 +336,22 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
         const signatures = checker.getSignaturesOfType(checker.getTypeAtLocation(v), kind);
         return signatures.length > 0 && signatures.every((s) => runsOutside(s.declaration));
       };
-      return values.every(proven) ? EXTERNAL : UNRESOLVED;
+      // One of several values, picked at run time.
+      return values.every(proven) ? EXTERNAL : unresolvedFor("indirect");
     } catch {
-      return UNRESOLVED;
+      return unresolvedFor("tool-error");
     }
+  };
+
+  /**
+   * Why a call of one value that is no name is unresolved: an element of a value the compiler has no
+   * type for; a signature declared outside the repo by a type alone, which says nothing of whose
+   * code runs; else the value is what is called, such as the result of a call or an element.
+   */
+  const oneValueReason = (checker: TS.TypeChecker, callee: TS.Expression, declaration: TS.Declaration | undefined): UnresolvedReason => {
+    if (ts.isElementAccessExpression(callee) && untyped(checker.getTypeAtLocation(callee.expression))) return "untyped-receiver";
+    if (declaration !== undefined && !inRepo(declaration.getSourceFile())) return "outside-type-only";
+    return "indirect";
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the
@@ -465,9 +521,19 @@ const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.
  * kept here apart: its loop reads Python's call sites, and sharing it would change that code.
  */
 function withMayEdgeRules(rules: readonly MayEdgeRule[], ctx: RuleContext, must: readonly ToolAnswer[], sites: readonly (CallSite | null)[]): ToolAnswer[] {
+  // The named symbol each call is written in, read once per call.
+  const owners = new Map<CallSite, number | null>();
+  const ownerOf = (site: CallSite): number | null => {
+    if (!owners.has(site)) owners.set(site, namedSymbolAround(ctx, site.node));
+    return owners.get(site)!;
+  };
+  // A candidate that names the call's own named symbol only because a function with no node is written
+  // in it (`runs` false: the named symbol around that function) is that symbol calling its own code,
+  // which adds no edge (CODE_GRAPH.md, "Granularity", edge case 1): it is dropped, and counts in no
+  // "1 of N". The call's own symbol named by a real reference, as recursion through a parameter, runs.
   const asked = (rule: MayEdgeRule, site: CallSite, soFar: ToolAnswer, answered: readonly Answered[]): readonly MayCandidate[] => {
     try {
-      return rule.candidates(site, soFar, ctx, answered);
+      return rule.candidates(site, soFar, ctx, answered).filter((c) => c.runs || c.node !== ownerOf(site));
     } catch {
       return [];
     }
