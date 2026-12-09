@@ -20,6 +20,11 @@ The code graph's rules for `.go` files. They are read through tree-sitter's Go g
 
 [tool.ts](tool.ts) runs the helper [gotypes.go](gotypes.go) with the user's own `go`. The helper uses only Go's standard library. `go list` lays out the repo's packages and their tests under the default build configuration. `go/types` then checks them from source.
 
+Which files are loaded:
+- Each module's packages and their tests, as `go list ./...` lays them out in the module's folder, or in the repo's `go.work` when it has one.
+- Then, per folder, the `.go` files no module loaded that the default build configuration keeps: go/build's `MatchFile` reads their build constraints with the build context `go list` reports. They are listed by name, `go list <files>`, which the go command loads as one package, `command-line-arguments` ("go help packages"), with the tests among them. When `go list` reports they belong to no module, they are checked from source like any other package, by the same rules below. When it reports a module, as for a module's `testdata` folder, they are not answered, as before.
+  - Edge case: a folder whose files do not form one package, such as two package names, is an error, and its calls are unresolved; the rest of the repo keeps type-based resolution. A file that imports a module not on disk leaves the calls into it unresolved, and its other calls keep their answers.
+
 The helper is built once, the first time a Go repo is indexed, and every later graph build runs it:
 - It is built with the user's `go`, the one the find order finds, and its `go list` runs that same `go`: a helper built by an older Go gives wrong answers.
 - It is kept in tmb's tools folder under its name and key: `<state>/tools/gotypes/<key>/gotypes`. The key is a sha256 of the helper's source, the build's `go.mod` and recipe, the exact `go env GOVERSION`, and the machine's `GOHOSTOS`/`GOHOSTARCH`. A new key builds a new helper; once it is built, the helpers of other keys are removed.
@@ -31,7 +36,7 @@ The helper is built once, the first time a Go repo is indexed, and every later g
 - It runs no code of the repo and downloads nothing: `GOPROXY=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`. A module is read from the module cache on disk, if it is there. A call into a module that is not there is unresolved.
 - A call is resolved when the declaration `go/types` names is in the repo, is a function, method, interface method, type, `var` or `const`, and is one node: the innermost node of that name in that file whose lines hold the declaration.
 - It is external when the declaration is outside the repo: a predeclared name, the standard library or a module on disk.
-- It is unresolved in every other case: a local, a parameter or a field, an error the type checker reports inside the call, a package it could not load whole, or a file the build leaves out.
+- It is unresolved in every other case: a local, a parameter or a field, an error the type checker reports inside the call, a package it could not load whole (one `go list` reports an error for, as two package names in one folder), or a file the build leaves out.
 - A package `go/types` cannot check at all is an error, and name-based resolution makes the edges, with a note naming it: a module `go list` cannot lay out, as one that needs a newer Go; a package `go/types` gives none for; an error `Check` returns without reporting it to `Config.Error`, which stopped it before it checked; or a file that needs a newer Go than `go/types` knows (its `TooNew` code). An ordinary type error is not this case: the calls it touches are unresolved, and counted.
 - The helper needs Go 1.22 or later (`ast.Unparen`). If it fails, name-based resolution makes the edges, and the layer's note says why.
 - Without `go` on PATH, type-based resolution for Go does not run. Name-based resolution makes the edges, and the layer's note names what is missing.
