@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -157,6 +157,11 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
     const db = new Database(file, { readonly: true });
     try {
+      // Doctor never migrates a graph, and a file of another schema may lack a column the layer query
+      // names, so its version is checked before any layer is read.
+      const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+      if (version > GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: ${newerGraphRefusal(file, version)}` });
+      if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: index });
       const layer = db.query("SELECT commit_sha, extractor, files, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; actionable_note: string | null } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);

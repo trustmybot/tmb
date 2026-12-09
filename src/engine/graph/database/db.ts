@@ -565,6 +565,11 @@ export function graphDbPath(projectDir: string, repo: string | null = null): str
   return `${path.join(projectDir, PROJECT_DIR_NAME, REPO_GRAPHS_DIR, ...repo.split("/"))}.db`;
 }
 
+/** Why tmb does not read the graph file `file` of schema `version`, one a newer tmb made: what to say, whoever finds it. */
+export function newerGraphRefusal(file: string, version: number): string {
+  return `the code graph at ${file} was made by a newer tmb (schema ${version}); update tmb`;
+}
+
 /** Opens a graph file, the project's or a repo's, making it and its tables when missing. Refuses one a newer tmb made. */
 export function openGraphDb(projectDir: string, repo: string | null = null): Database {
   const file = graphDbPath(projectDir, repo);
@@ -576,7 +581,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
     db.run("PRAGMA foreign_keys = ON");
     const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
     if (version > GRAPH_SCHEMA_VERSION) {
-      throw new Error(`the code graph at ${file} was made by a newer tmb (schema ${version}); update tmb`);
+      throw new Error(newerGraphRefusal(file, version));
     }
     if (version < GRAPH_SCHEMA_VERSION) {
       db.transaction(() => {
