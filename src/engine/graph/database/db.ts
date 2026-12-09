@@ -514,11 +514,11 @@ const SCHEMA_22_TO_23 = ["UPDATE layers SET extractor = 0 WHERE EXISTS (SELECT 1
 /**
  * Schema 24 records why an unresolved call has no target, in the edges' column `reason`
  * (CODE_GRAPH.md, "The three states of a call site"). A layer built before it holds none, which would
- * read as "not stated" for every call, so every layer is marked as built by an older extractor and
- * the next read rebuilds it.
+ * read as "not stated" for every call: it was built by an extractor older than the one that fills the
+ * column (EXTRACTOR_VERSION in build.ts, raised with it), so the next read rebuilds it, and the step
+ * only adds the column.
  */
 const SCHEMA_23_TO_24_COLUMN = `ALTER TABLE edges ADD COLUMN reason TEXT CHECK (reason IN (${REASONS_SQL}))`;
-const SCHEMA_23_TO_24 = ["UPDATE layers SET extractor = 0"];
 
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
@@ -592,7 +592,6 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         // After the tables are made, as for schema 12: an edges table the schema, or a step above, has just made holds the column.
         const hasReason = (db.query("SELECT 1 FROM pragma_table_info('edges') WHERE name = 'reason'").get() ?? null) !== null;
         if (version >= 1 && version <= 23 && !hasReason) db.run(SCHEMA_23_TO_24_COLUMN);
-        if (version >= 1 && version <= 23) for (const statement of SCHEMA_23_TO_24) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

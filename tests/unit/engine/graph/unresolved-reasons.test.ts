@@ -11,7 +11,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unresolvedCallsText } from "../../../../src/cli/commands/index-code.ts";
-import { buildLayer, type BuildStats } from "../../../../src/engine/graph/build.ts";
+import { buildLayer, type BuildStats, EXTRACTOR_VERSION } from "../../../../src/engine/graph/build.ts";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
 import type { OpenedTool, ToolAnswer } from "../../../../src/engine/graph/languages/contract.ts";
 import { rustAnalyzer } from "../../../../src/engine/graph/languages/rust/tool.ts";
@@ -117,7 +117,7 @@ describe("an unresolved call says why", () => {
 });
 
 describe(`schema ${GRAPH_SCHEMA_VERSION}: the upgrade from 23`, () => {
-  test("a graph of schema 23 opens with the reason column, and its layers are rebuilt", () => {
+  test("a graph of schema 23 opens with the reason column, and its layers, built by an older extractor, are rebuilt", () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-unresolved-reasons-old-")));
     try {
       const old = openGraphDb(dir, null);
@@ -129,7 +129,9 @@ describe(`schema ${GRAPH_SCHEMA_VERSION}: the upgrade from 23`, () => {
       try {
         expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
         expect(upgraded.query("SELECT 1 AS found FROM pragma_table_info('edges') WHERE name = 'reason'").get()).toEqual({ found: 1 });
-        expect(upgraded.query("SELECT layer, extractor FROM layers").all()).toEqual([{ layer: "base", extractor: 0 }]);
+        // The layer keeps the older extractor it was built by, below the one that fills the column, so the next read rebuilds it.
+        expect(upgraded.query("SELECT layer, extractor FROM layers").all()).toEqual([{ layer: "base", extractor: 1 }]);
+        expect(EXTRACTOR_VERSION).toBeGreaterThan(1);
       } finally {
         upgraded.close();
       }
