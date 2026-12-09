@@ -4,6 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { emptySyncRow } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
 import { changes, dir, eventCount, graphqlStandIn, issueNode, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -375,7 +376,7 @@ describe("a remote without an issue's parent or blocked-by fields", () => {
     expect(answer).toMatchObject({ missed: [], failure: null, requests: 3 });
   });
 
-  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails as any rejection does", async () => {
+  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails like any rejection does", async () => {
     const rejection = undefinedField("parent");
     const asked: string[] = [];
     const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
@@ -471,6 +472,8 @@ function remoteLists(issues: unknown[], pulls: unknown[], graphql: Recording): [
 }
 
 const detailsRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === DETAILS_ROW) ?? null);
+/** The details the row keeps to ask again, as the syncer writes them. */
+const resumeOf = (): DetailsWanted[] => JSON.parse(detailsRow()!.resume!) as DetailsWanted[];
 const poll = (answers: [string, Recording][], now?: string) => {
   const recorded = recordedAsk(answers);
   return { recorded, done: syncProject(dir, { askFor: () => recorded.ask, force: true, ...(now === undefined ? {} : { now: () => new Date(now) }) }) };
@@ -555,7 +558,7 @@ describe("one poll with the batched ask", () => {
     expect(held.recorded.asked.some((request) => request.path === "graphql")).toBe(false);
     withStore((store) => expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ state: "closed" }));
     expect(detailsRow()).toMatchObject({ waitUntil: "2026-11-30T00:10:00.000Z" });
-    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["I1", "P2"]);
+    expect(resumeOf().map((entry) => entry.remoteId).sort()).toEqual(["I1", "P2"]);
 
     // Once the wait ends, the batched ask is made again and fills in what it missed.
     const after = poll([["graphql", graphqlStandIn({ I1: issueNode("alice"), P2: pullRequestNode({ closes: [1], reviewDecision: "APPROVED" }) })], ...nothingChanged()], "2026-11-30T00:11:00Z");
@@ -605,7 +608,7 @@ describe("one poll with the batched ask", () => {
       expect(rows.find((row) => row.list === "issues")!.tag).not.toBeNull();
       expect(rows.find((row) => row.list === "pull_requests")!.since).toBe("2026-11-27T00:00:00Z");
     });
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "issue", remoteId: "I1", close: false }, { kind: "pull_request", remoteId: "P2", close: false }]);
+    expect(resumeOf()).toEqual([{ kind: "issue", remoteId: "I1", close: false }, { kind: "pull_request", remoteId: "P2", close: false }]);
     // Given up with its claim, it leaves no floor on the lists: the next read, even one not forced, polls at once.
     const noFloor = () =>
       withStore((store) => {
@@ -630,12 +633,12 @@ describe("one poll with the batched ask", () => {
     await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode() }))).done;
     const down: Answer = { sent: true, status: 502, headers: {}, body: JSON.stringify({ message: "Bad Gateway" }) };
     await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("merged", "2026-11-28T00:00:00Z")], down)).done;
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "pull_request", remoteId: "P2", close: true }]);
+    expect(resumeOf()).toEqual([{ kind: "pull_request", remoteId: "P2", close: true }]);
     // Changed again but still merged: asked before the fold with close:false, and missed again.
     const again = poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("merged", "2026-11-29T00:00:00Z")], down));
     expect((await again.done)[0]).toMatchObject({ ok: true });
     expect(again.recorded.asked.filter((request) => request.path === "graphql").map((request) => request.graphql!.variables.ids)).toEqual([["P2"]]);
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "pull_request", remoteId: "P2", close: true }]);
+    expect(resumeOf()).toEqual([{ kind: "pull_request", remoteId: "P2", close: true }]);
     const answered = poll([["graphql", graphqlStandIn({ P2: pullRequestNode({ state: "MERGED", mergedBy: "bob" }) })], ...nothingChanged()]);
     expect((await answered.done)[0]).toMatchObject({ ok: true });
     withStore((store) => {
@@ -683,12 +686,12 @@ describe("one poll with the batched ask", () => {
       now: () => new Date("2026-11-30T00:05:00Z"),
     });
     while (secondAsked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(JSON.parse(detailsRow()!.resume!).map((entry: { remoteId: string }) => entry.remoteId).sort()).toEqual(["I1", "P2", "P3"]);
+    expect(resumeOf().map((entry) => entry.remoteId).sort()).toEqual(["I1", "P2", "P3"]);
 
     // The first poll's ask answers P2: P2 leaves the missed list, the second poll's P3 stays.
     releaseFirst(graphqlStandIn({ P2: pullRequestNode() })({ host: "github.com", path: "graphql", graphql: { query: "", variables: { ids: ["P2"] } } }));
     expect((await first)[0]).toMatchObject({ ok: true });
-    expect(JSON.parse(detailsRow()!.resume!)).toEqual([{ kind: "pull_request", remoteId: "P3", close: false }]);
+    expect(resumeOf()).toEqual([{ kind: "pull_request", remoteId: "P3", close: false }]);
     void second;
   });
 

@@ -10,6 +10,7 @@ import { asHuman } from "./as-human.ts";
 import { writeSettings } from "./config.ts";
 import { pathWithFakeClaude } from "./fake-host.ts";
 import { REPO_ROOT } from "./paths.ts";
+import type { OPERATIONS, OperationName } from "../../src/engine/index.ts";
 
 const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -202,6 +203,14 @@ export async function callJson<T = any>(client: Client, name: string, args: Reco
   const result = (await client.callTool({ name, arguments: args })) as ToolResult;
   if (result.isError) throw new Error(`${name} failed: ${result.content[0]?.text}`);
   return JSON.parse(result.content[0]!.text) as T;
+}
+
+/** A tool's answer as its operation returns it; the tool server sends that value as JSON. */
+export type ToolAnswer<Name extends OperationName> = Awaited<ReturnType<(typeof OPERATIONS)[Name]["run"]>>;
+
+/** Calls a tool that must succeed and parses its JSON answer, typed as the tool's operation returns it. */
+export function callAnswer<Name extends OperationName>(client: Client, name: Name, args: Record<string, unknown>): Promise<ToolAnswer<Name>> {
+  return callJson<ToolAnswer<Name>>(client, name, args);
 }
 
 /** Calls a tool that must refuse and returns its message. */

@@ -13,6 +13,9 @@ import { openGraphDb, openProjectStore } from "../../../src/engine/index.ts";
 import { upsertDatabase } from "../../../src/engine/graph/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
+import type { ApiFailure, GraphRead } from "./server.ts";
+import type { DiagramResult } from "../../../src/dashboard/graph/code-graph-types.ts";
+import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -67,11 +70,14 @@ function render(steps: RenderStep[]): RenderedStep[] {
   if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
   return JSON.parse(result.stdout) as RenderedStep[];
 }
-const read = async (route: string) => {
+/** Reads a route that must answer 200; `T` is the shape the route answers. */
+const read = async <T>(route: string): Promise<T> => {
   const res = await get(route);
   expect(res.status).toBe(200);
-  return (await res.json()) as any;
+  return (await res.json()) as T;
 };
+const overviewOf = () => read<GraphRead<DatabaseOverview>>("graph/databases");
+const diagramOf = (route: string) => read<GraphRead<DiagramResult>>(route);
 
 /** Names a database as the planner's tool does, in the graph the dashboard reads. */
 function nameDatabase(name: string, include: string[]): void {
@@ -102,27 +108,27 @@ const names = (diagram: { tables: { name: string }[] }) => diagram.tables.map((t
 
 describe("with no database named", () => {
   test("the list names none and counts every table in no named database", async () => {
-    const overview = await read("graph/databases");
+    const overview = await overviewOf();
     expect(overview.databases).toEqual([]);
     expect(overview.baseBranch).toBe("main");
     expect(typeof overview.commit).toBe("string");
-    const all = await read("graph/database");
+    const all = await diagramOf("graph/database");
     expect(overview.tablesInNoDatabase).toBe(all.diagram.tables.length);
   });
 
   test("no database named answers the one diagram of every table, with its Mermaid text", async () => {
-    const all = await read("graph/database");
+    const all = await diagramOf("graph/database");
     expect(all.database).toBeNull();
     expect(names(all.diagram)).toEqual(["customers", "events", "orders", "seeds", "warehouses"]);
     expect(all.mermaid.startsWith("erDiagram\n")).toBe(true);
     // A blank name is no name.
-    expect((await read("graph/database?name=%20")).diagram).toEqual(all.diagram);
+    expect((await diagramOf("graph/database?name=%20")).diagram).toEqual(all.diagram);
   });
 
   test("a name the planner never gave is a 404 with the message", async () => {
     const res = await get("graph/database?name=nope");
     expect(res.status).toBe(404);
-    const body = (await res.json()) as any;
+    const body = (await res.json()) as ApiFailure;
     expect(body.error).toBe("not_found");
     expect(body.message).toBe("no database nope in the code graph; none is named yet");
   });
@@ -137,21 +143,21 @@ describe("with databases named", () => {
   });
 
   test("the list gives each database with its purpose and table count, the mark for none created, and the tables in none", async () => {
-    const overview = await read("graph/databases");
-    const by = (name: string) => overview.databases.find((d: any) => d.name === name);
+    const overview = await overviewOf();
+    const by = (name: string) => overview.databases.find((d) => d.name === name);
     expect(by("shop")).toMatchObject({ purpose: "The shop database.", tables: 2, noCreatingStatement: false });
     expect(by("audit")).toMatchObject({ tables: 1, noCreatingStatement: false });
     expect(by("archive")).toMatchObject({ tables: 0, noCreatingStatement: true });
-    const none = await read("graph/database");
+    const none = await diagramOf("graph/database");
     expect(names(none.diagram)).toEqual(["seeds"]);
     expect(overview.tablesInNoDatabase).toBe(none.diagram.tables.length);
   });
 
   test("one database's diagram: its tables with columns and keys, its links, its marks and its Mermaid text", async () => {
-    const shop = await read("graph/database?name=shop");
+    const shop = await diagramOf("graph/database?name=shop");
     expect(shop.database).toBe("shop");
     expect(names(shop.diagram)).toEqual(["customers", "orders", "warehouses"]);
-    const table = (name: string) => shop.diagram.tables.find((t: any) => t.name === name);
+    const table = (name: string) => shop.diagram.tables.find((t) => t.name === name)!;
     expect(table("customers").marks).toEqual(["reshaped"]);
     expect(table("customers").columns[0]).toEqual({ name: "id", type: "INTEGER", notNull: false, primaryKey: true });
     expect(table("warehouses")).toMatchObject({ defined: false, columns: [], marks: ["not_defined_in_repo"] });
@@ -163,10 +169,10 @@ describe("with databases named", () => {
   });
 
   test("a database with no tables answers an empty diagram, and a name not given is still a 404", async () => {
-    expect((await read("graph/database?name=archive")).diagram).toEqual({ tables: [], links: [] });
+    expect((await diagramOf("graph/database?name=archive")).diagram).toEqual({ tables: [], links: [] });
     const res = await get("graph/database?name=nope");
     expect(res.status).toBe(404);
-    expect(((await res.json()) as any).message).toBe("no database nope in the code graph; the databases are archive, audit, shop");
+    expect(((await res.json()) as ApiFailure).message).toBe("no database nope in the code graph; the databases are archive, audit, shop");
   });
 
   describe("the page", () => {

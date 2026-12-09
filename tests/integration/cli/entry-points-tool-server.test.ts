@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { call, callJson, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
+import { call, callAnswer, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -36,27 +36,27 @@ describe("tool server", () => {
       const byWorker = await call(client, "issue_create", { title: "Served issue", role: "worker" });
       expect(byWorker.isError).toBe(true);
       expect(byWorker.content[0]?.text).toContain("the worker may not record an issue (issue.create)");
-      const issue = await callJson(client, "issue_create", { title: "Served issue", body: "From the tool server", role: "planner" });
+      const issue = await callAnswer(client, "issue_create", { title: "Served issue", body: "From the tool server", role: "planner" });
       expect(issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
-      expect((await callJson<any>(client, "issue_list", {})).issues.map((summary: { id: string }) => summary.id)).toEqual([issue.id]);
-      const decision = await callJson(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
+      expect((await callAnswer(client, "issue_list", {})).issues.map((summary: { id: string }) => summary.id)).toEqual([issue.id]);
+      const decision = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
       expect(decision.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
-      expect((await callJson(client, "issue_get", { id: issue.id })).newestDecision.id).toBe(decision.id);
-      expect((await callJson(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
-      expect((await callJson<any[]>(client, "issue_search", { query: "stdio" }))[0].id).toBe(decision.id);
-      expect((await callJson<any[]>(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
+      expect((await callAnswer(client, "issue_get", { id: issue.id })).newestDecision!.id).toBe(decision.id);
+      expect((await callAnswer(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
+      expect((await callAnswer(client, "issue_search", { query: "stdio" }))[0]!.id).toBe(decision.id);
+      expect((await callAnswer(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);
 
-      expect(await callJson(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
-      expect(await callJson(client, "doc", { action: "list" })).toEqual([]);
+      expect(await callAnswer(client, "run_list", { state: "ended" })).toEqual({ runs: [], total: 0 });
+      expect(await callAnswer(client, "doc", { action: "list" })).toEqual([]);
       const noTask = await call(client, "task_history", { id: issue.id });
       expect(noTask.isError).toBe(true);
       expect(noTask.content[0]?.text).toContain(issue.id);
       const commit = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: project, env, timeout: 10_000 });
       expect(commit.status).toBe(0);
-      const noForms = await callJson<any>(client, "issue_form_list", {});
+      const noForms = await callAnswer(client, "issue_form_list", {});
       expect(noForms.forms).toEqual([]);
       expect(noForms.note).toContain("the project has no issue forms");
-      const dryRun = await callJson(client, "check_dry_run", { commands: ["true"] });
+      const dryRun = await callAnswer(client, "check_dry_run", { commands: ["true"] });
       expect(dryRun.passed).toBe(true);
       expect(dryRun.results.at(-1)).toMatchObject({ command: "true", status: "passed", exitCode: 0 });
       expect(dryRun.cleanupProblem).toBeUndefined();

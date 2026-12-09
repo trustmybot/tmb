@@ -10,18 +10,13 @@ import path from "node:path";
 import { bindsInline, childrenOf, FIXTURE_NODE, lastNameAt, linearization, NODE, type ParseNode, scopeBindingNames, scopeOf, SIMPLE_ARGUMENT, writtenTo } from "./syntax.ts";
 import { type ClassFacts, type ClassNode, classChildren, nameMangled } from "./overrides.ts";
 import type { Exporting } from "./load.ts";
+import type { ClassType, Declaration, FunctionType, Lines, OverloadedType as Overloaded, Position, Program, Range, ServiceProvider, Type, Uri } from "./pyright.ts";
 import type { ToolInput, ToolNode } from "../contract.ts";
 
 /** The extension of a stub file, which declares a module's types for a checker (PEP 484, "Stub Files"). */
 export const STUB_EXTENSION = ".pyi";
 
-/** A place in a file as pyright gives one: a line and a character, both from 0. */
-export type Position = { line: number; character: number };
-export type Range = { start: Position; end: Position };
-/** A file as pyright names one. */
-export type Uri = { getFilePath(): string; isEmpty(): boolean };
-/** A declaration as pyright's definition provider gives one: its file and its name's range. */
-export type Declaration = { uri: Uri; range: Range };
+export type { Declaration, Position, Range, Uri };
 
 /** A def of the repo, or a lambda of it: its file and its syntax node. */
 export type Def = { file: string; def: ParseNode };
@@ -29,9 +24,8 @@ export type Def = { file: string; def: ParseNode };
 /** A class of the graph: its file and its name inside the file, outermost first. */
 export type QualifiedClass = { file: string; qualified: readonly string[] };
 
-/** A type pyright's evaluator gives an expression; only the facts read it. */
-declare const PY_TYPE: unique symbol;
-export type PyType = { readonly [PY_TYPE]: true };
+/** A type pyright's evaluator gives an expression; only the facts read its members. */
+export type PyType = Type;
 
 /**
  * Every binding of a called value the syntax shows, read without pyright's judgement of which
@@ -45,11 +39,11 @@ export type Bindings = { decls: { uri: Uri; range: Range }[]; complete: boolean 
 /** What pythonFacts reads: pyright's parts, the program it opened over the commit, and where the repo and its environment are. */
 export type OpenedProgram = {
   part: Exporting;
-  program: any;
+  program: Program;
   /** The repo's folder, absolute. */
   root: string;
   /** pyright's service provider, which a Uri is made with. */
-  services: unknown;
+  services: ServiceProvider;
   /** The files of the commit pyright is served, its settings included. */
   commitFiles: ReadonlyMap<string, string>;
   /** The environment's folder inside the repo, relative to it, or null when it is not inside. */
@@ -268,6 +262,11 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   const { getImportInfo, getInfoReader } = part("getImportInfo");
 
   const uriOf = (file: string): Uri => Uri.file(path.join(root, file), services);
+  /** Each overload of an overloaded type, and its implementation when it is a function. */
+  const overloadFunctions = (type: Overloaded): FunctionType[] => [
+    ...OverloadedType.getOverloads(type),
+    ...[OverloadedType.getImplementation(type)].filter((f): f is FunctionType => f !== undefined && isFunction(f)),
+  ];
 
   const rel = (uri: Uri): string => path.relative(root, uri.getFilePath()).split(path.sep).join("/");
   const envPrefix = envRel === null ? null : `${envRel}/`;
@@ -284,7 +283,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     nodesByFile.set(node.path, here);
   });
 
-  const lineAt = (offset: number, lines: unknown): number => convertOffsetToPosition(offset, lines).line + 1;
+  const lineAt = (offset: number, lines: Lines): number => convertOffsetToPosition(offset, lines).line + 1;
 
   /** Whether nothing between a node and its file's top makes a scope of its own: the name is the file's. */
   const fileLevel = (node: ParseNode): boolean => {
@@ -425,9 +424,9 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   };
 
   /** A name's place in its file, as pyright's declarations give one. */
-  const rangeOf = (name: ParseNode, lines: unknown): Range => ({ start: convertOffsetToPosition(name.start, lines), end: convertOffsetToPosition(name.start + name.length, lines) });
+  const rangeOf = (name: ParseNode, lines: Lines): Range => ({ start: convertOffsetToPosition(name.start, lines), end: convertOffsetToPosition(name.start + name.length, lines) });
   /** The one node a class or a function declared at this name is, or null. */
-  const nodeNamed = (uri: Uri, name: ParseNode, lines: unknown): number | null => {
+  const nodeNamed = (uri: Uri, name: ParseNode, lines: Lines): number | null => {
     const indexes = nodesOf(uri, rangeOf(name, lines));
     return indexes.length === 1 ? indexes[0]! : null;
   };
@@ -449,7 +448,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   /** Each class of the repo's syntax, by its node, for the construction rule (constructionInit). */
   const repoClassSyntax = new Map<ClassNode, { uri: Uri; node: ParseNode }>();
   /** Each class outside the repo a class of the repo names as a base, by its key: the class pyright's type evaluator gives for it, null when it gives none. */
-  const outsideClasses = new Map<string, any>();
+  const outsideClasses = new Map<string, ClassType | null>();
   const classesOfRepo = (): ReadonlyMap<ClassNode, ClassFacts> => {
     if (repoClasses !== null) return repoClasses;
     const classes = new Map<ClassNode, ClassFacts>();
@@ -537,13 +536,13 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   const valueClass = (expression: ParseNode): ClassNode | null => {
     const evaluator = program.evaluator;
     const type = evaluator?.getType(expression);
-    if (type === undefined) return null;
+    if (evaluator === undefined || type === undefined) return null;
     const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
     return isClass(concrete) ? classOfType(concrete) : null;
   };
   /** The class of the repo a class type, or an instance of it, is declared as: one class node of the repo; null for anything else. */
-  const classOfType = (concrete: any): ClassNode | null => {
-    const declaration = concrete.shared.declaration as { uri: Uri; range: Range } | undefined;
+  const classOfType = (concrete: ClassType): ClassNode | null => {
+    const declaration = concrete.shared.declaration;
     if (declaration === undefined) return null;
     // A class declared in a stub pyright has read is the class of its source, when it has one.
     if (declaration.uri.getFilePath().endsWith(STUB_EXTENSION) && program.getParseResults(declaration.uri) !== undefined) {
@@ -555,9 +554,9 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
   const calledInstanceClasses = (expression: ParseNode): ClassNode[] => {
     const evaluator = program.evaluator;
     const type = evaluator?.getType(expression);
-    if (type === undefined) return [];
+    if (evaluator === undefined || type === undefined) return [];
     const found: ClassNode[] = [];
-    doForEachSubtype(evaluator.makeTopLevelTypeVarsConcrete(type), (member: any) => {
+    doForEachSubtype(evaluator.makeTopLevelTypeVarsConcrete(type), (member) => {
       const concrete = evaluator.makeTopLevelTypeVarsConcrete(member);
       if (isAnyOrUnknown(concrete) || !isClassInstance(concrete) || callDeclarations(concrete) === null) return;
       const cls = classOfType(concrete);
@@ -943,7 +942,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
    * (CALLABLE_KIND_MODULES), or a Protocol class (PEP 544), which any object with a matching
    * `__call__` satisfies, wherever it is declared.
    */
-  const anyCallableSatisfies = (owner: { shared: { moduleName: string } }): boolean =>
+  const anyCallableSatisfies = (owner: ClassType): boolean =>
     ClassType.isProtocolClass(owner) || CALLABLE_KIND_MODULES.has(owner.shared.moduleName);
 
   /**
@@ -1014,8 +1013,8 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
       if (type === undefined) return false;
       // typeshed declares some standard functions, such as `typing.cast`, overloaded: each overload must be that function, declared outside the repo.
       if (isOverloaded(type)) {
-        const each = [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))];
-        return each.length > 0 && each.every((f: any) => f.shared.fullName === fullName && f.shared.declaration !== undefined && !inRepo(f.shared.declaration.uri));
+        const each = overloadFunctions(type);
+        return each.length > 0 && each.every((f) => f.shared.fullName === fullName && f.shared.declaration !== undefined && !inRepo(f.shared.declaration.uri));
       }
       return (isFunction(type) || isInstantiableClass(type)) && type.shared.fullName === fullName;
     },
@@ -1035,7 +1034,7 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
       const evaluator = program.evaluator;
       const type = evaluator?.getType(receiver);
       // A method called on a class itself is given its instance as an argument, not as the receiver.
-      if (type === undefined || !isClassInstance(evaluator.makeTopLevelTypeVarsConcrete(type))) return null;
+      if (evaluator === undefined || type === undefined || !isClassInstance(evaluator.makeTopLevelTypeVarsConcrete(type))) return null;
       return valueClass(receiver);
     },
     attributeDef: (cls, name) => {
@@ -1102,28 +1101,28 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     let top: ParseNode = module;
     while (top.parent !== undefined) top = top.parent;
     if (program.getParseResults(uri)?.parserOutput.parseTree !== top) return false;
-    const resolution = getImportInfo(module, getInfoReader(program)) as { resolvedUris: Uri[] } | undefined;
+    const resolution = getImportInfo(module, getInfoReader(program));
     return resolution !== undefined && resolution.resolvedUris.every((u) => !u.isEmpty() && !inRepo(u));
   };
 
   /** The `__call__` an instance's class gives, by Python's lookup on the class, unless a class any callable satisfies gives it. */
-  const callDeclarations = (type: any): ({ uri: Uri; range: Range } | undefined)[] | null => {
+  const callDeclarations = (type: Type): ({ uri: Uri; range: Range } | undefined)[] | null => {
     const member = lookUpObjectMember(type, "__call__", SKIP_INSTANCE_MEMBERS);
     if (member === undefined || !isClass(member.classType) || anyCallableSatisfies(member.classType)) return null;
-    return member.symbol.getDeclarations() as ({ uri: Uri; range: Range } | undefined)[];
+    return member.symbol.getDeclarations();
   };
   /** Whether a class's or an instance's metaclass gets `__call__` from `type`. */
-  const metaclassCallFromType = (type: any): boolean => {
-    const meta = type.shared.effectiveMetaclass;
+  const metaclassCallFromType = (type: Type): boolean => {
+    const meta = isClass(type) ? type.shared.effectiveMetaclass : undefined;
     const metaCall = meta !== undefined && isClass(meta) ? lookUpClassMember(meta, "__call__") : undefined;
     return metaCall !== undefined && isClass(metaCall.classType) && ClassType.isBuiltIn(metaCall.classType, "type");
   };
   /** Whether a class gets `__new__` from `object`, or from the standard library's `BaseException`. */
-  const newFromObjectOrBaseException = (type: any, at: ParseNode): boolean => {
-    const made = lookUpClassMember(type, "__new__");
+  const newFromObjectOrBaseException = (type: Type, at: ParseNode): boolean => {
+    const made = isClass(type) ? lookUpClassMember(type, "__new__") : undefined;
     if (made === undefined || !isClass(made.classType)) return false;
     // BaseException is the builtins declaration pyright's own lookup gives, never a class matched by its name.
-    const exception = program.evaluator.getBuiltInType(at, "BaseException");
+    const exception = program.evaluator!.getBuiltInType(at, "BaseException");
     const fromException = exception !== undefined && isInstantiableClass(exception) && ClassType.isSameGenericClass(made.classType, exception);
     return ClassType.isBuiltIn(made.classType, "object") || fromException;
   };
@@ -1165,11 +1164,10 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     isClassObject: (expression) => {
       const evaluator = program.evaluator;
       const type = evaluator?.getType(expression);
-      return type !== undefined && isInstantiableClass(evaluator.makeTopLevelTypeVarsConcrete(type));
+      return evaluator !== undefined && type !== undefined && isInstantiableClass(evaluator.makeTopLevelTypeVarsConcrete(type));
     },
-    functionDeclaration: (type) => (type as any).shared.declaration,
-    overloadDeclarations: (type) =>
-      [...OverloadedType.getOverloads(type), ...[OverloadedType.getImplementation(type)].filter((f) => f !== undefined && isFunction(f))].map((f: any) => f.shared.declaration),
+    functionDeclaration: (type) => (isFunction(type) ? type.shared.declaration : undefined),
+    overloadDeclarations: (type) => (isOverloaded(type) ? overloadFunctions(type).map((f) => f.shared.declaration) : []),
     callDeclarations,
     newFromObject: (type) => {
       const made = lookUpObjectMember(type, "__new__", SKIP_INSTANCE_MEMBERS);
@@ -1178,15 +1176,15 @@ export function pythonFacts({ part, program, root, services, commitFiles, envRel
     newFromObjectOrBaseException,
     metaclassCallFromType,
     metaclassIsType: (type) => {
-      const meta = (type as any).shared.effectiveMetaclass;
+      const meta = isClass(type) ? type.shared.effectiveMetaclass : undefined;
       return meta !== undefined && isClass(meta) && ClassType.isBuiltIn(meta, "type");
     },
-    derivesFromType: (type) => isInstantiableClass(type) && ((type as any).shared.mro as unknown[]).some((m) => isClass(m) && ClassType.isBuiltIn(m, "type")),
+    derivesFromType: (type) => isInstantiableClass(type) && type.shared.mro.some((m) => isClass(m) && ClassType.isBuiltIn(m, "type")),
     valueClass,
     metaclassOf: (expression) => {
       const evaluator = program.evaluator;
       const type = evaluator?.getType(expression);
-      if (type === undefined) return null;
+      if (evaluator === undefined || type === undefined) return null;
       const concrete = evaluator.makeTopLevelTypeVarsConcrete(type);
       const meta = isInstantiableClass(concrete) ? concrete.shared.effectiveMetaclass : undefined;
       return meta !== undefined && isClass(meta) ? classOfType(meta) : null;

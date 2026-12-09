@@ -89,14 +89,21 @@ export async function stopServer(): Promise<void> {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-export const api = async (route: string) => {
+/** A read of the code graph as its route answers it: the read, with the commit and base branch it was read at. */
+export type GraphRead<T> = T & { commit: string | null; baseBranch: string };
+
+/** An API answer that is not 200: what failed, and the message the page shows. */
+export type ApiFailure = { error: string; message: string };
+
+/** Reads an API route that must answer 200; `T` is the shape the route answers. */
+export const api = async <T>(route: string): Promise<T> => {
   const res = await realFetch(new URL(`api/${route}`, base));
   expect(res.status).toBe(200);
-  return (await res.json()) as any;
+  return (await res.json()) as T;
 };
 
 export async function token(): Promise<string> {
-  return (await api("token")).token as string;
+  return (await api<{ token: string }>("token")).token;
 }
 
 export function post(route: string, body: unknown, headers: Record<string, string> = {}) {

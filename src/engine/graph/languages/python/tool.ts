@@ -48,6 +48,7 @@ import { CALLEE_TEXT_MAX, enclosingNamedDef, FIXTURE_NODE, NODE, type ParseNode 
 import { type Answered, innerCallOf, type MayCandidate, mayEdgeRules, type MayEdgeRule, mustEdgeRules, type NamedCall, NOT_MINE, type PythonCall, ruleContext } from "./rules/registry.ts";
 import { moduleConfigFiles, moduleContributions, PYTHON_MODULES, type PythonModule } from "./modules/registry.ts";
 import { type Exporting, loadPyright, PYRIGHT_DIR, PYRIGHT_HOLDS, TYPESHED_ROOT } from "./load.ts";
+import type { FileSystem } from "./pyright.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, OpenedTool, ToolAnswer, ToolCall, ToolInput, ToolRelease } from "../contract.ts";
 import { npmRelease } from "../npm.ts";
 import { machinePlaces, onPath } from "../tool-kit.ts";
@@ -343,7 +344,7 @@ const entryOf = (name: string, isFile: boolean): Dirent => ({ name, isFile: () =
  * stubs from memory, and everything else, the environment pyright is set up with included, from disk.
  * `environment()` is that environment's folder, an absolute path, or null for none.
  */
-function commitFileSystem(real: Record<string, any>, root: string, commit: Served, environment: () => string | null, stdlib: Served): Record<string, any> {
+function commitFileSystem(real: FileSystem, root: string, commit: Served, environment: () => string | null, stdlib: Served): FileSystem {
   const placeOf = (uri: Uri): { place: Served; rel: string } | null => {
     const file = uri.getFilePath();
     if (file === TYPESHED_ROOT || file.startsWith(`${TYPESHED_ROOT}/`)) return { place: stdlib, rel: path.posix.relative(TYPESHED_ROOT, file) };
@@ -359,7 +360,7 @@ function commitFileSystem(real: Record<string, any>, root: string, commit: Serve
     if (found === undefined) throw notFound(uri.getFilePath());
     return found;
   };
-  const own: Record<string, (...args: any[]) => unknown> = {
+  const own: FileSystem = {
     existsSync: (uri: Uri) => {
       const at = placeOf(uri);
       return at === null ? real.existsSync(uri) : at.place.files.has(at.rel) || at.place.dirs.has(at.rel);
@@ -379,7 +380,7 @@ function commitFileSystem(real: Record<string, any>, root: string, commit: Serve
       if (names === undefined) throw notFound(uri.getFilePath());
       return [...names].sort().map((name) => entryOf(name, at.place.files.has(at.rel === "" ? name : `${at.rel}/${name}`)));
     },
-    readdirSync: (uri: Uri) => (own.readdirEntriesSync!(uri) as Dirent[]).map((e) => e.name),
+    readdirSync: (uri: Uri) => own.readdirEntriesSync(uri).map((e) => e.name),
     readFileSync: (uri: Uri, encoding?: BufferEncoding | null) => {
       if (placeOf(uri) === null) return real.readFileSync(uri, encoding);
       const found = text(uri);
@@ -392,8 +393,8 @@ function commitFileSystem(real: Record<string, any>, root: string, commit: Serve
   };
   return new Proxy(real, {
     get(target, prop, receiver) {
-      if (typeof prop === "string" && Object.prototype.hasOwnProperty.call(own, prop)) return own[prop];
-      const value = Reflect.get(target, prop, receiver);
+      if (typeof prop === "string" && Object.prototype.hasOwnProperty.call(own, prop)) return own[prop as keyof FileSystem];
+      const value: unknown = Reflect.get(target, prop, receiver);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
@@ -457,7 +458,7 @@ function answerCalls(
     options.configSettings.autoSearchPaths = true;
     service.setOptions(options);
     // The folder pyright's settings now name, the config's own choice, read as pyright reads it.
-    const settled = service.getConfigOptions() as { venvPath?: Uri & { resolvePaths(p: string): Uri }; venv?: string };
+    const settled = service.getConfigOptions();
     const configured = settled.venvPath !== undefined && settled.venv !== undefined ? settled.venvPath.resolvePaths(settled.venv).getFilePath() : null;
     // One the config names is watched for even while it is not there or not used.
     if (configured !== null && !within(configured, root)) readFrom([configured]);
