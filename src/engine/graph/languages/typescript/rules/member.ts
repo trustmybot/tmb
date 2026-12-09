@@ -33,7 +33,8 @@ type CalledMember = { key: string; name: string; fallback: { checker: TS.TypeChe
 /**
  * A place the repo stores in a member: a value written there (`x: V`, shorthand `x`, a field's
  * `x = V`, an assignment `a.x = V`), or a function written as the member itself (a method `x() {}`,
- * or `x: () => {}` and `x = () => {}`).
+ * or an arrow function or a function expression as `x: () => {}`, `x = () => {}` or
+ * `a.x = () => {}`), which the graph names by the member.
  */
 type Store = { checker: TS.TypeChecker } & ({ value: TS.Expression } | { fn: TS.Node });
 
@@ -291,7 +292,10 @@ function storesOf(ctx: RuleContext, answered: readonly Answered[]): Map<string, 
           let target = n.left;
           while (ts.isParenthesizedExpression(target)) target = target.expression;
           const key = ts.isPropertyAccessExpression(target) ? target.name : ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression) ? target.argumentExpression : null;
-          if (key !== null && names.has(key.text)) file(rootKeys(checker, checker.getSymbolAtLocation(key)), n, { checker, value: n.right });
+          if (key !== null && names.has(key.text)) {
+            const fn = writtenFunction(ts, n.right);
+            file(rootKeys(checker, checker.getSymbolAtLocation(key)), n, fn !== null ? { checker, fn } : { checker, value: n.right });
+          }
         }
       } catch {
         // A place the compiler fails on stores nothing the rule can read.

@@ -104,6 +104,21 @@ const FILES: Record<string, string> = {
     "  new Client(alpha);",
     "  new Client(gamma);",
     "}",
+    "export class Clock {",
+    "  private tick: () => string;",
+    "  constructor() {",
+    '    this.tick = () => "now";',
+    "  }",
+    "  read() {",
+    "    return this.tick(); // site:tick",
+    "  }",
+    "}",
+    "export class Stamp {",
+    "  stamp: () => void = alpha;",
+    "  use() {",
+    "    this.stamp(); // site:stamp",
+    "  }",
+    "}",
   ),
   // A shorthand property, of a function and of a parameter followed to its function's callers.
   "src/hooks.ts": lines(
@@ -313,6 +328,11 @@ describe("type-based resolution, TypeScript: may edges to what the repo stores i
   test("a class field assigned in the constructor from a parameter is followed to the constructions", () => {
     expect(at("src/runners.ts", "handler")).toEqual(["alpha (2)", "gamma (2)"]);
     expect(callAt("src/runners.ts", "handler")).toEqual(UNRESOLVED);
+  });
+
+  test("a function written in an assignment is its own node; a class field's own value is a store of it", () => {
+    expect(at("src/runners.ts", "tick")).toEqual(["tick (1)"]);
+    expect(at("src/runners.ts", "stamp")).toEqual(["alpha (1)"]);
   });
 
   test("a shorthand property stores the value it names, a parameter followed to its function's callers", () => {
