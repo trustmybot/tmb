@@ -6,10 +6,10 @@
 // nothing; it is checked against the digest each time, as any download is.
 // The way B tests and the benchmark call it before they build a graph; nothing else downloads.
 //
-// The benchmark's second judge of Python's edges, Jedi (trustmybot/tmb#427), is no tool of tmb's:
-// it is installed here too, from Python's package registry at a pinned version, each file checked
-// against the digest written below, and unpacked by Python's own `zipfile` into a folder of the
-// kept downloads.
+// The benchmark's second judge of Python's edges, Jedi (trustmybot/tmb#427), and its second parser
+// for SQL, sqlglot (trustmybot/tmb#141), are no tools of tmb's: they are installed here too, from
+// Python's package registry at a pinned version, each file checked against the digest written
+// below, and unpacked by Python's own `zipfile` into a folder of the kept downloads.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -75,37 +75,65 @@ export const JEDI = {
   ] satisfies Wheel[],
 } as const;
 
+/**
+ * sqlglot, the benchmark's second parser for SQL (trustmybot/tmb#141): a pure Python wheel at a pinned
+ * version, with no dependency it needs at run time. It runs on Python 3.9 and later.
+ */
+export const SQLGLOT = {
+  version: "30.35.0",
+  python: { major: 3, minor: 9 },
+  wheels: [
+    { url: "https://files.pythonhosted.org/packages/13/4e/71e145862b2925aea5020d19fcf47a4a2683cf6a3ff5cdd1e296aad7e552/sqlglot-30.35.0-py3-none-any.whl", sha256: "136757a9845f4225f25613b26fc4e778e679c7a40b15bcc9b84e61bfc50c6dd8" },
+  ] satisfies Wheel[],
+} as const;
+
 /** The file in an unpacked folder that says every wheel was checked and unpacked into it. */
 const UNPACKED = ".unpacked";
 
-let judging: Promise<string> | undefined;
+/** Each pinned folder's install, by its name, so a run downloads and unpacks it once. */
+const unpacking = new Map<string, Promise<string>>();
 
 /**
- * The folder that holds Jedi and parso, for `python` to import: each wheel downloaded once, checked
- * against its digest, and unpacked by `python -I -m zipfile`. Throws when a wheel cannot be had or
- * its digest differs.
+ * The folder `<name>-<version>` of the kept downloads that holds the pin's wheels, for `python` to
+ * import: each wheel downloaded once, checked against its digest, and unpacked by
+ * `python -I -m zipfile`. Throws when a wheel cannot be had or its digest differs.
  */
-export function installJedi(python: string): Promise<string> {
-  judging ??= (async () => {
-    const folder = path.join(downloads(), `jedi-${JEDI.version}`);
-    if (existsSync(path.join(folder, UNPACKED))) return folder;
-    rmSync(folder, { recursive: true, force: true });
-    mkdirSync(folder, { recursive: true });
-    for (const wheel of JEDI.wheels) {
-      const response = await keptFetch(wheel.url);
-      if (!response.ok) throw new Error(`the test setup could not download ${wheel.url}: ${response.status}`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const actual = createHash("sha256").update(bytes).digest("hex");
-      const file = path.join(downloads(), path.basename(new URL(wheel.url).pathname));
-      if (actual !== wheel.sha256) {
-        rmSync(file, { force: true });
-        throw new Error(`${wheel.url} has digest ${actual}, not ${wheel.sha256}`);
+function installWheels(name: string, pin: { version: string; wheels: readonly Wheel[] }, python: string): Promise<string> {
+  const key = `${name}-${pin.version}`;
+  let install = unpacking.get(key);
+  if (install === undefined) {
+    install = (async () => {
+      const folder = path.join(downloads(), key);
+      if (existsSync(path.join(folder, UNPACKED))) return folder;
+      rmSync(folder, { recursive: true, force: true });
+      mkdirSync(folder, { recursive: true });
+      for (const wheel of pin.wheels) {
+        const response = await keptFetch(wheel.url);
+        if (!response.ok) throw new Error(`the test setup could not download ${wheel.url}: ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const actual = createHash("sha256").update(bytes).digest("hex");
+        const file = path.join(downloads(), path.basename(new URL(wheel.url).pathname));
+        if (actual !== wheel.sha256) {
+          rmSync(file, { force: true });
+          throw new Error(`${wheel.url} has digest ${actual}, not ${wheel.sha256}`);
+        }
+        const unpack = spawnSync(python, ["-I", "-m", "zipfile", "-e", file, folder], { encoding: "utf8" });
+        if (unpack.error !== undefined || unpack.status !== 0) throw new Error(`${python} could not unpack ${file}: ${unpack.error?.message ?? unpack.stderr}`);
       }
-      const unpack = spawnSync(python, ["-I", "-m", "zipfile", "-e", file, folder], { encoding: "utf8" });
-      if (unpack.error !== undefined || unpack.status !== 0) throw new Error(`${python} could not unpack ${file}: ${unpack.error?.message ?? unpack.stderr}`);
-    }
-    writeFileSync(path.join(folder, UNPACKED), JEDI.version);
-    return folder;
-  })();
-  return judging;
+      writeFileSync(path.join(folder, UNPACKED), pin.version);
+      return folder;
+    })();
+    unpacking.set(key, install);
+  }
+  return install;
+}
+
+/** The folder that holds Jedi and parso, for `python` to import (installWheels). */
+export function installJedi(python: string): Promise<string> {
+  return installWheels("jedi", JEDI, python);
+}
+
+/** The folder that holds sqlglot, for `python` to import (installWheels). */
+export function installSqlglot(python: string): Promise<string> {
+  return installWheels("sqlglot", SQLGLOT, python);
 }

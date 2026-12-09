@@ -1,7 +1,8 @@
 // SQL's routines in the code graph against sqlglot, a second parser (trustmybot/tmb#141): over the `.sql`
 // files written for this test in sql-corpus/, one folder per dialect named as sqlglot names it, every
 // CREATE FUNCTION and CREATE PROCEDURE sqlglot finds is one function node of the graph, by kind, name and
-// start line, and the graph has no other. A file sqlglot cannot parse is reported and left out of the
+// start line, and the graph has no other. sqlglot is the version pinned in tests/lib/pinned-tools.ts,
+// installed by the test setup. A file sqlglot cannot parse is reported and left out of the
 // comparison, not counted as a miss.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -12,7 +13,7 @@ import { buildLayer } from "../../src/engine/graph/build.ts";
 import { openGraphDb } from "../../src/engine/graph/database/db.ts";
 import { git } from "../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../lib/project.ts";
-import { sqlGroundTruth, sqlglotFound } from "./sql.ts";
+import { pythonFound, sqlGroundTruth } from "./sql.ts";
 
 setDefaultTimeout(30_000);
 
@@ -55,7 +56,7 @@ function routinesOf(db: Database, file: string): string[] {
 }
 
 describe("sqlglot, a second parser", () => {
-  test.skipIf(!sqlglotFound())("every CREATE FUNCTION and CREATE PROCEDURE sqlglot finds in the corpus is one function node of the graph, by kind, name and start line, and the graph has no other (skipped when no python3 on PATH imports sqlglot)", async () => {
+  test.skipIf(!pythonFound())("every CREATE FUNCTION and CREATE PROCEDURE the pinned sqlglot finds in the corpus is one function node of the graph, by kind, name and start line, and the graph has no other (skipped when there is no python3 on PATH)", async () => {
     const byDialect = corpus();
     const all = [...byDialect.values()].flat();
     const sha = commitFiles(project, { ".gitignore": RECORD_IGNORE, ...Object.fromEntries(all.map((f) => [f, readFileSync(path.join(REPO, f), "utf8")])) });
@@ -65,7 +66,7 @@ describe("sqlglot, a second parser", () => {
       const missing: string[] = [];
       const extra: string[] = [];
       for (const [dialect, files] of byDialect) {
-        const ref = sqlGroundTruth(REPO, dialect, files);
+        const ref = await sqlGroundTruth(REPO, dialect, files);
         const unparsed: string[] = [];
         let routines = 0;
         const before = { missing: missing.length, extra: extra.length };

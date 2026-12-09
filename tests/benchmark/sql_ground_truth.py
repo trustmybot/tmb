@@ -1,7 +1,11 @@
 """The ground truth for SQL's routines (trustmybot/tmb#141): sqlglot, an SQL parser written apart from the
 code graph's SQL rules and sqlparser-rs. It only parses the files it is given; it never runs them.
 
-    python3 -I sql_ground_truth.py <dialect> <file>...
+    python3 -I sql_ground_truth.py <sqlglot folder> <dialect> <file>...
+
+where the folder holds the pinned sqlglot the test setup unpacked (tests/lib/pinned-tools.ts). It goes
+first on the import path, so no sqlglot installed for the interpreter is read; `-I` ignores PYTHONPATH,
+so it is an argument.
 
 prints, as JSON, sqlglot's version and for each file its routines, each `Create` expression whose kind is
 FUNCTION or PROCEDURE, as `<kind> <name>@<start line>`: the name is the last part as written, the start
@@ -13,9 +17,11 @@ import json
 import logging
 import sys
 
-import sqlglot
-from sqlglot import exp
-from sqlglot.tokens import TokenType
+sys.path.insert(0, sys.argv[1])
+
+import sqlglot  # noqa: E402
+from sqlglot import exp  # noqa: E402
+from sqlglot.tokens import TokenType  # noqa: E402
 
 ROUTINE_KINDS = ("FUNCTION", "PROCEDURE")
 
@@ -69,9 +75,9 @@ def routines_of(path, dialect):
 
 
 def main():
-    dialect = sqlglot.Dialect.get_or_raise(sys.argv[1])
+    dialect = sqlglot.Dialect.get_or_raise(sys.argv[2])
     files = {}
-    for path in sys.argv[2:]:
+    for path in sys.argv[3:]:
         try:
             files[path] = routines_of(path, dialect)
         except sqlglot.errors.SqlglotError as error:
