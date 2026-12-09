@@ -45,6 +45,35 @@ A call is external only on the same proof an edge needs. Its name, or the name i
 
 [globals.ts](globals.ts) holds those globals. [globals.gen.ts](globals.gen.ts) writes it from the TypeScript compiler at the version tmb pins for type-based resolution, a development dependency of tmb; run it after the pin moves. A test fails when the two differ. A method called on any other value, a parameter say, is unresolved: the graph does not guess a receiver's type.
 
+## May edges
+
+Type-based resolution adds may edges ([CODE_GRAPH.md, "Edges on proof"](../../../../../docs/architecture/CODE_GRAPH.md#edges-on-proof)) beside the compiler's answers. Each rule is one file of [rules/](rules/), meeting the contract in [rules/contract.ts](rules/contract.ts) and listed in [rules/registry.ts](rules/registry.ts); [tool.ts](tool.ts) walks the registry, names no rule, and keeps the must edges its own. Adding a rule is one file there and one line in the registry. The "every call" pass runs in rounds to its least fixed point, as Python's does; the loop is the tool's own, since Python's reads Python's call sites. [rules.ts](rules.ts) beside the folder is the name-based reading, no may edge rule.
+
+### A call of a parameter
+
+The parameter rule ([rules/parameter.ts](rules/parameter.ts)) reads a call whose callee is a bare name, `p(…)`, `(p)(…)`, `new p(…)` or a tag ``p`…` ``, that the compiler declares as a parameter `p` of a function F of the repo, the function the call is in or one around it, and that has no must edge. F is a named symbol of the graph or is nested in one. Every call with a must edge to F, and every call whose may edge runs F, binds its arguments to F's parameters by JavaScript's rule: by position; a `this` parameter of TypeScript takes no position; a method's receiver is no argument; `new F(…)` and `super(…)` bind to the constructor's parameters; a spread argument at or before `p`'s position binds nothing. A candidate is what the bound argument names by proof:
+
+- a name or a member access the compiler resolves to one function, method or class of the repo, the node a call of it written there would get: declared by a function, method or constructor with a body, a class, or a variable, field or property whose value is a function or a class written there;
+- an arrow function or a function expression gives the named symbol around it, and the call is no caller of that symbol, since it runs the arrow function, not it;
+- a name that is a parameter of its own function is followed to that function's callers, four steps at most, a parameter reached again in no fewer steps ending the walk there;
+- `p`'s default value, read the same way.
+
+The call gets a may edge, rule `parameter`, to each candidate and stays unresolved; one candidate is "may, 1 of 1", never a must edge. A call whose may edge names a function or method it runs, or a class it constructs with `new`, is a caller of it, so its arguments bind to that candidate's parameters in the next round.
+
+- For example, `function run(callback) { return callback(); }` called as `run(alpha)` and `run(beta)`: `callback()` gets may edges to `alpha` and `beta`, each 1 of 2.
+- `function drive(cb, fn) { cb(fn); }`, `function each(fn) { fn(); }` and `drive(each, alpha)`: `cb(fn)` has a may edge to `each` and runs it, so `fn()` in `each` gets `alpha`.
+
+Where it differs from Python's rule:
+
+- No keywords: JavaScript binds by position alone.
+- A rest parameter `...p` holds an array of the arguments, never one of them, so a call of it gives none (Python's `*args` gives none too).
+- `p` bound again, `p = v`, `p += v`, `p ??= v`, `p++`, `[p] = v`, `({ p } = v)` or `for (p of …)`, before the call, in a loop that holds the call, or in a function nested in F gives none; so does any binding of `p` when the call is in a function or a class field nested in F, which may run after it. A binding whose value holds the call, `p = p()`, binds once the call has run and keeps the candidates. A function that reads its own `arguments` gives none, since a sloppy-mode function binds its parameters again through it.
+- A named function nested in another is a node of the graph, so passed by name it is its own candidate; an arrow function or a function expression passed gives the named symbol around it, past the arrow functions named only by their use. One written in a decorator or in an `extends` or `implements` list, or with no named function or class around it, gives nothing.
+- A function the graph names by its use, such as "callback of `map`", is called by no must edge, so only its default value can give candidates, and only when it is nested in a named symbol.
+- The constructor of a class gets the constructions of that class only, not those of a subclass that inherits it.
+
+Edge case: a destructured parameter `({ run }) => run()`, a call of `arguments[i]`, a parameter of a function that is no named symbol and is nested in none, and callers through `F.call`, `F.apply` and `F.bind` give nothing. So does an argument the compiler does not resolve to one declaration of the repo that is a function, method or class: a call's result, a literal, a local, a member access of no single such declaration, a variable that holds a function (`const h = alpha; run(h)`), an accessor, a class expression, and `a ?? b`, `a || b` or a conditional. A call of a member of an object, of what a function returns, of a class field, of a destructured value, and dispatch to an override are other rules, not built.
+
 ## Which settings key a read names
 
 A static key read on the name a default or namespace import of a `.json` file binds, `pkg.a.b` or `pkg["a"]`, states a read of the key `a.b` of that file, when the scope rules above prove the name is that import; the build links it to the key ([CODE_GRAPH.md, "Settings keys"](../../../../../docs/architecture/CODE_GRAPH.md#settings-keys)). [settings-reads.test.ts](../../../../../tests/unit/engine/graph/settings-reads.test.ts) holds its cases.
@@ -58,3 +87,5 @@ A string, a template string or a `+` join of them is handed to SQL's reader whol
 [functions.test.ts](../../../../../tests/unit/engine/graph/typescript/functions.test.ts) checks the rules on fixtures and on tmb's own repo. [coverage.ts](coverage.ts) compares them against the TypeScript compiler, a second and independent parser: every function the compiler finds must be one node of the graph, and the graph must hold no other. [fields.test.ts](../../../../../tests/unit/engine/graph/typescript/fields.test.ts) checks the fields the same way, against the compiler's class property declarations and parameter properties.
 
 [edges.test.ts](../../../../../tests/unit/engine/graph/typescript/edges.test.ts) checks the edges (trustmybot/tmb#242): every cross-file `calls` and `instantiates` edge the graph makes with resolution `exact` must name a declaration the TypeScript compiler gives for that name, by file and overlapping lines: the compiler's answer for the reference at the edge's position, where the name it resolves is written, for a call and for a use that is no call alike, such as a function passed as a value or a parent class (trustmybot/tmb#357). [typescript_edges.ts](../../../../../tests/benchmark/typescript_edges.ts) builds the graph as tmb does and the compiler's program over the same commit. An edge the graph did not make is no failure; an edge the compiler cannot answer for is counted, not judged. An edge where the compiler names only a declaration outside the repo is wrong, since every edge of the graph is into the repo (trustmybot/tmb#287). The same test checks the call states: each function's resolved, external and unresolved calls add up to the calls and constructions the compiler finds written in it, and no call put external is one the compiler finds declared in it. A call in a class body outside its methods, such as a field's initial value, counts for the class. Both tests run on tmb's own repo and on hono pinned ([tests/lib/pinned-repo.ts](../../../../../tests/lib/pinned-repo.ts)).
+
+[parameter-may-edges.test.ts](../../../../../tests/unit/engine/graph/typescript/parameter-may-edges.test.ts) checks the parameter rule's may edges on a made-up repo: each case of [May edges](#may-edges) that gives candidates, each that gives none, and that the must edges and call states are the same with and without them.
