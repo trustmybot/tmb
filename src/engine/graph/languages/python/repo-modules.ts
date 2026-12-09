@@ -18,8 +18,12 @@
  * to them; a setup script the tool did not parse; a `pyproject.toml` that is no valid TOML. A wrong
  * external answer is worse than an unresolved call.
  */
-import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf } from "../syntax.ts";
-import type { RuleContext } from "./contract.ts";
+import type { ToolInput } from "../contract.ts";
+import type { PythonFacts } from "./facts.ts";
+import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf } from "./syntax.ts";
+
+/** What the reading needs: the tool's input and the facts of the code. */
+type Read = { facts: PythonFacts; input: ToolInput };
 
 /** The modules the repo may provide: every name (`names`), or, with `any`, every module at all. */
 type Provided = { any: boolean; names: Set<string> };
@@ -60,7 +64,7 @@ const extensionName = (call: ParseNode): string | null => plainString(keyword(ca
  * files the paths list), `a + b` of such values, a call given such values as its arguments, and a
  * name bound once, at module level, to such a value.
  */
-const readable = (ctx: RuleContext, e: ParseNode, seen: Set<ParseNode>): boolean => {
+const readable = (ctx: Read, e: ParseNode, seen: Set<ParseNode>): boolean => {
   switch (e.nodeType) {
     case NODE.StringList:
       return plainString(e) !== null;
@@ -89,7 +93,7 @@ const readable = (ctx: RuleContext, e: ParseNode, seen: Set<ParseNode>): boolean
 };
 
 /** Reads a setup script into `out`: the extension modules it names, or `any` when it names one it cannot read. */
-const readSetupScript = (ctx: RuleContext, file: string, out: Provided): void => {
+const readSetupScript = (ctx: Read, file: string, out: Provided): void => {
   const tree = ctx.facts.tree(file);
   if (tree === undefined) {
     const text = ctx.input.files.get(file) ?? ctx.input.read(file) ?? "";
@@ -137,11 +141,11 @@ const readProjectSettings = (text: string, out: Provided): void => {
   visit((parsed as { tool?: unknown }).tool, "");
 };
 
-const providedRead = new WeakMap<RuleContext, Provided>();
+const providedRead = new WeakMap<ToolInput, Provided>();
 
-/** What the repo may provide, read once per context from every path of the commit and its build files. */
-const provided = (ctx: RuleContext): Provided => {
-  const known = providedRead.get(ctx);
+/** What the repo may provide, read once per input from every path of the commit and its build files. */
+const provided = (ctx: Read): Provided => {
+  const known = providedRead.get(ctx.input);
   if (known !== undefined) return known;
   const out: Provided = { any: false, names: new Set() };
   for (const file of ctx.input.paths) {
@@ -155,12 +159,12 @@ const provided = (ctx: RuleContext): Provided => {
       for (const word of (ctx.input.read(file) ?? "").match(WORD) ?? []) out.names.add(word);
     }
   }
-  providedRead.set(ctx, out);
+  providedRead.set(ctx.input, out);
   return out;
 };
 
 /** Whether the repo may provide the module whose dotted name starts with `top`, in any form. */
-export const mayProvide = (ctx: RuleContext, top: string): boolean => {
+export const mayProvide = (ctx: Read, top: string): boolean => {
   const { any, names } = provided(ctx);
   return any || names.has(top);
 };

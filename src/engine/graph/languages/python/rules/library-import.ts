@@ -13,9 +13,9 @@
  * Rule: README.md, "Calls"; CODE_GRAPH.md, "The three states of a call site" (`import pkg` then `pkg.f()`).
  */
 import type { Uri } from "../facts.ts";
+import { mayProvide } from "../repo-modules.ts";
 import { childrenOf, FIXTURE_NODE, NODE, type ParseNode, SIMPLE_ARGUMENT, scopeOf, writtenTo } from "../syntax.ts";
 import { type MustEdgeRule, NOT_MINE, type RuleContext } from "./contract.ts";
-import { mayProvide } from "./repo-modules.ts";
 import { EXTERNAL, UNRESOLVED } from "./shared.ts";
 
 /** The names of an attribute chain, root first (`a.b.c` is a, b, c), with its root name; null for an expression that is no such chain. */
@@ -32,7 +32,7 @@ const chainOf = (e: ParseNode): { root: ParseNode; members: string[] } | null =>
 /**
  * The dotted path of the value an import binding gives its name, when the binding is an absolute
  * `import m`, `import m as n` or `from m import x` whose module the repo may provide in no form
- * (repo-modules.ts) and pyright's resolution leaves unresolved or finds only outside the repo; null for anything else.
+ * (../repo-modules.ts) and pyright's resolution leaves unresolved or finds only outside the repo; null for anything else.
  * `import a.b` binds `a`, so its path is `a`; `import a.b as q` binds `a.b`; `from a import x` binds `a.x`.
  */
 const importedPath = (ctx: RuleContext, uri: Uri, binding: ParseNode): string[] | null => {
