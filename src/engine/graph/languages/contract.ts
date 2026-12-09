@@ -394,7 +394,11 @@ export interface ToolInput {
 // ToolInput.nodes, that the code allows as a target and no proof picks, grouped by the rule that
 // made them, one group per rule. Beside must edges, or on a call that stays unresolved, never on an
 // external one; absent when the call has none.
-export type ToolAnswer = ({ nodes: readonly [number, ...number[]] } & MayEdges) | ({ state: 'external' | 'unresolved' } & MayEdges) | { call: false };
+// `{ call: 'own' }` says the call is proven to run code of the named symbol it is written in, such as
+// a local closure (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with
+// no edge"): it is resolved, its target is that symbol, and no edge is drawn. Like `{ call: false }`,
+// it has no may edges.
+export type ToolAnswer = ({ nodes: readonly [number, ...number[]] } & MayEdges) | ({ state: 'external' | 'unresolved' } & MayEdges) | { call: false | 'own' };
 
 // The name of a rule that makes may edges (CODE_GRAPH.md, "Edges on proof"), which each may edge it
 // makes carries. Each language's tool names its own rules, a framework's among them, so this

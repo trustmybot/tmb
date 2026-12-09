@@ -295,16 +295,28 @@ describe.skipIf(!HAS_RUST_ANALYZER)("type-based resolution for Rust", () => {
     }
   });
 
-  test("a local, a call rust-analyzer reports an error in, a file `cfg` leaves out, and a crate not on disk are unresolved", async () => {
+  test("a local closure is its function's own code; a free function by its path keeps its answer despite an error in the call", async () => {
     const { db } = await built();
     try {
       const rows = calls(db, "b");
-      expect(call(rows, GATHER, "pluck")).toMatchObject({ dst: null, call_state: "unresolved" });
+      // `let pluck = || 1;` binds `pluck` once, to a closure written in `gather`: the call runs
+      // gather's own code, so it is resolved, with no edge (CODE_GRAPH.md, "The three states of a call site").
+      expect(call(rows, GATHER, "pluck")).toMatchObject({ dst: null, call_state: "resolved" });
+      // `slat` takes one argument and rust-analyzer reports an error on the second, but the path
+      // `slat` names the function by scope alone (The Rust Reference, "Paths"), so its answer stands.
+      expect(call(rows, "src/crates.rs:split", "slat")).toMatchObject({ dst: "src/crates.rs:slat", call_state: "resolved" });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("`Self(…)`, a file `cfg` leaves out, and a crate not on disk are unresolved", async () => {
+    const { db } = await built();
+    try {
+      const rows = calls(db, "b");
       // rust-analyzer answers `Self(0)` with the implementation, which declares no node; it names no
       // type for it, so the call is unresolved ("The tool's answer stands").
       expect(call(rows, "src/orchard.rs:Kilos.zero", "Self")).toMatchObject({ dst: null, call_state: "unresolved" });
-      // `slat` takes one argument: rust-analyzer reports an error in this call, so its answer is no answer.
-      expect(call(rows, "src/crates.rs:split", "slat")).toMatchObject({ dst: null, call_state: "unresolved" });
       // `cfg(any())` leaves leftout.rs out of every build, so no call in it is proven.
       expect(call(rows, "src/leftout.rs:unused", "near")).toMatchObject({ dst: null, call_state: "unresolved" });
       // The crate `faraway` is a dependency, not on disk, and nothing is downloaded.

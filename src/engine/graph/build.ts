@@ -18,7 +18,7 @@ import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 111;
+export const EXTRACTOR_VERSION = 112;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -675,7 +675,7 @@ function applyLayer(
   // is an unresolved call, and no edge is made from it.
   const dropped = (edge: Extraction["edges"][number], index: number): boolean => {
     const answer = edge.inMacro === 1 ? byTool.answers.get(index) : undefined;
-    return answer !== undefined && "call" in answer;
+    return answer !== undefined && "call" in answer && answer.call === false;
   };
   const resolver = new Resolver(
     candidates,
@@ -711,11 +711,16 @@ function applyLayer(
     // A call its language's tool answered takes the tool's answer, and nothing else (trustmybot/tmb#311).
     const answer = byTool.answers.get(index);
     const targets = answer !== undefined && "nodes" in answer ? answer.nodes : null;
+    // A call proven to run code of the named symbol it is written in is resolved with no edge: its
+    // target is its own symbol, and no edge goes from a symbol to itself (CODE_GRAPH.md, "A call
+    // proven to run code of its own named symbol is resolved, with no edge"). Its resolution is
+    // 'exact', as its target was found, with no node at the edge's other end.
+    const own = answer !== undefined && "call" in answer && answer.call === "own";
     // A call the language's own rules prove goes to a symbol of its file has an edge to it (ExtractedEdge.target).
     const proven: ResolvedTarget | null = edge.target === undefined ? null : { dst: symbolIndex - edge.src + edge.target, how: "exact" };
     const unasked = edge.inMacro === 1 && answer === undefined;
     const target: ResolvedTarget | null = unasked ? null : answer === undefined ? (proven ?? resolver.resolve(file, edge)) : targets !== null ? { dst: targets[0], how: "exact" } : null;
-    if (!target && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
+    if (!target && !own && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
     // A call written in a function records its state; any other reference has none (trustmybot/tmb#252).
     const state = unasked
       ? "unresolved"
@@ -728,7 +733,7 @@ function applyLayer(
           : null;
     // The edge's provenance: the resolver that made it, stored in the column `strategy`.
     const provenance = answer === undefined ? NAME_BASED : TYPE_BASED;
-    insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance);
+    insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : own ? "exact" : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance);
     // A call that can go to more than one node has an edge to each (trustmybot/tmb#344): one row per
     // further edge, at the call's place. The call is one call in one state, so its state is on its
     // first row alone, and every count of calls counts it once.

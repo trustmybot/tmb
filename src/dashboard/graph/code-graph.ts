@@ -280,8 +280,9 @@ export class CodeGraphView {
     if (!row) return null;
     const card = symbolCard(db, layer, row);
     const callers = card.callers.map((c): NodeRef => ({ ...c, id: c.kind === NODE_LABELS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) }));
+    // A call of the symbol's own code has no edge, so it draws none from the symbol to itself.
     const callees = card.callees
-      .filter((c) => c.target !== null)
+      .filter((c) => c.target !== null && c.own !== 1)
       .map((c): NodeRef => ({
         id: this.idOf(c.target!.path, c.target!.qualifiedName),
         qualifiedName: c.target!.qualifiedName,

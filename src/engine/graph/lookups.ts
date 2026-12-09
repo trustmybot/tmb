@@ -62,7 +62,10 @@ export type CalleeRow = {
   resolution: string;
   /** A call's state: resolved, external, or unresolved; null for a reference that is no call (trustmybot/tmb#477). */
   state: CallState | null;
+  /** Where a resolved call goes; for a call of its own symbol (`own`), that symbol. */
   target: { qualifiedName: string; path: string } | null;
+  /** 1 on a call proven to run code of the symbol it is written in, which has no edge (CODE_GRAPH.md, "The three states of a call site"). */
+  own?: 1;
   lines: number[];
   moreLines: number;
 };
@@ -513,14 +516,19 @@ export function symbolCard(db: Database, layer: string, row: SymbolRow): SymbolC
     calleeEdges,
     (e) => JSON.stringify([e.dst_name, e.kind, e.resolution, e.call_state, e.dst_id]),
     (e) => e.line,
-  ).map(({ first: e, lines }): CalleeRow => ({
-    name: e.dst_name,
-    edge: e.kind,
-    resolution: e.resolution,
-    state: e.call_state,
-    target: e.target_name === null ? null : { qualifiedName: e.target_name, path: e.target_path! },
-    ...cutLines(lines),
-  }));
+  ).map(({ first: e, lines }): CalleeRow => {
+    // A resolved call with no node at its other end runs code of the symbol itself: its definition is this symbol's.
+    const own = e.call_state === "resolved" && e.dst_id === null;
+    return {
+      name: e.dst_name,
+      edge: e.kind,
+      resolution: e.resolution,
+      state: e.call_state,
+      target: own ? { qualifiedName: row.qualified_name, path: row.path } : e.target_name === null ? null : { qualifiedName: e.target_name, path: e.target_path! },
+      ...(own ? { own: 1 as const } : {}),
+      ...cutLines(lines),
+    };
+  });
   const calls = callCounts(db, row.id);
   const callerRows = refRows(callers);
   const importerRows = refRows(importers);

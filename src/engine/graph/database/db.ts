@@ -40,7 +40,9 @@ const CALL_STATES_SQL = CALL_STATES.map((s) => `'${s}'`).join(", ");
  * 'name', or 'unresolved' when it found none. `call_state` is set on a call alone and says where it
  * goes: 'resolved' to a node of the repo, 'external' to code outside the repo, or 'unresolved' when
  * the graph cannot prove either. An external call and an unresolved call both have resolution
- * 'unresolved'; the two columns share that word for "no target node found".
+ * 'unresolved'; the two columns share that word for "no target node found". A call proven to run
+ * code of the named symbol it is written in is 'resolved' with resolution 'exact' and no `dst_id`:
+ * its target is that symbol, and no edge goes from a symbol to itself.
  */
 const EDGES_TABLE = `
 CREATE TABLE IF NOT EXISTS edges (

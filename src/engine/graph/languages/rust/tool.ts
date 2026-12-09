@@ -33,7 +33,7 @@ import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput, ToolRelease } from
 import { foldersOf } from "../kit.ts";
 import { atLeast, versionNumbers } from "../tool-kit.ts";
 import { isNameToken } from "./keywords.ts";
-import { ENCODING, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument } from "./scip.ts";
+import { ENCODING, isBuiltinDerive, isFreeFunction, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument, traitImplMethod } from "./scip.ts";
 
 /** The program type-based resolution for Rust runs, as the find order names it (CODE_GRAPH.md, "Where a language's tool comes from"). */
 export const RUST_ANALYZER = "rust-analyzer";
@@ -451,19 +451,38 @@ export type Definition = { file: string; line: number; name: string };
 /** rust-analyzer's answer for the name at a place: the definition in the repo it names, an external one, or why there is none. */
 export type Answer = { repo: Definition } | { external: string } | { unresolved: string };
 
+/** A callee that is a path (The Rust Reference, "Paths"): a name, a path with segments, or either with generic arguments. */
+const PATH_CALLEES: ReadonlySet<string> = new Set(["identifier", "scoped_identifier", "generic_function"]);
+
 /**
  * The call expression around the name at `pos`: the whole call, receiver and arguments included;
- * in a macro's input, the name and the group in parentheses after it; else the name.
+ * in a macro's input, the name and the group in parentheses after it; else the name. `byPath` is
+ * set on a call expression whose callee is a path.
  */
-function callExtent(root: Node, pos: number, length: number): { start: number; end: number } {
+function callExtent(root: Node, pos: number, length: number): { start: number; end: number; byPath?: true } {
   const name = root.descendantForIndex(pos, pos + length);
   for (let n: Node | null = name; n !== null; n = n.parent) {
     const callee = n.type === "call_expression" ? n.childForFieldName("function") : null;
-    if (callee !== null && callee.startIndex <= pos && callee.endIndex >= pos + length) return { start: n.startIndex, end: n.endIndex };
+    if (callee !== null && callee.startIndex <= pos && callee.endIndex >= pos + length) return { start: n.startIndex, end: n.endIndex, ...(PATH_CALLEES.has(callee.type) ? { byPath: true as const } : {}) };
   }
   const args = name !== null && isNameToken(name) && name.parent?.type === "token_tree" ? name.nextSibling : null;
   if (args?.type === "token_tree" && args.firstChild?.type === "(") return { start: pos, end: args.endIndex };
   return { start: pos, end: pos + length };
+}
+
+/** The items a built-in derive may be on (The Rust Reference, "Derive"). */
+const DERIVABLE_ITEMS: ReadonlySet<string> = new Set(["struct_item", "enum_item", "union_item"]);
+
+/** Comments, which may stand between an item and its attributes. */
+const COMMENTS: ReadonlySet<string> = new Set(["line_comment", "block_comment"]);
+
+/** An assignment, plain or compound, whose `left` is the place it writes (The Rust Reference, "Assignment expressions"). */
+const ASSIGNMENTS: ReadonlySet<string> = new Set(["assignment_expression", "compound_assignment_expr"]);
+
+/** The function item a node is in, a closure being part of it; null outside any. */
+function functionAround(node: Node): Node | null {
+  for (let n = node.parent; n !== null; n = n.parent) if (n.type === "function_item") return n;
+  return null;
 }
 
 /**
@@ -474,7 +493,12 @@ export function readAnswers(
   files: ReadonlyMap<string, string>,
   out: RustAnalyzerOutput,
   parser: Parser,
-): { at(file: string, pos: number, length: number): Answer; asCall(file: string, pos: number, length: number): Answer | null; close(): void } {
+): {
+  at(file: string, pos: number, length: number): Answer;
+  asCall(file: string, pos: number, length: number): Answer | null;
+  ownClosure(file: string, pos: number, length: number): boolean;
+  close(): void;
+} {
   // Every document, by its path from the repo's root.
   const documents = new Map<string, ScipDocument>();
   for (const { root, documents: docs } of out.workspaces) for (const doc of docs) documents.set(root === "." ? doc.path : `${root}/${doc.path}`, doc);
@@ -487,6 +511,8 @@ export function readAnswers(
   // Where each symbol is defined, the repo's own packages, and the symbols defined at two places,
   // which name no one definition. A symbol's kind, as rust-analyzer gives it.
   const defined = new Map<string, Definition>();
+  // The UTF-16 offset of each definition's name in its file.
+  const definedAt = new Map<string, number>();
   const twice = new Set<string>();
   const ownPackages = new Set<string>();
   const kinds = new Map<string, number>();
@@ -502,8 +528,10 @@ export function readAnswers(
       const end = offsetOf(text, s, o.endLine, o.end, doc.encoding);
       const name = identifierName(text.slice(start, end));
       const prior = defined.get(o.symbol);
-      if (prior === undefined) defined.set(o.symbol, { file, line: o.line + 1, name });
-      else if (prior.file !== file || prior.line !== o.line + 1) twice.add(o.symbol);
+      if (prior === undefined) {
+        defined.set(o.symbol, { file, line: o.line + 1, name });
+        definedAt.set(o.symbol, start);
+      } else if (prior.file !== file || prior.line !== o.line + 1) twice.add(o.symbol);
     }
   }
   // The symbols each document gives at each place, `line:character`, but definitions.
@@ -521,21 +549,52 @@ export function readAnswers(
     }
     return byPlace.get(`${line}:${column}`);
   };
-  // The errors, by file, and each such file's tree.
+  // Each file's tree, parsed when a rule first reads it; null when it does not parse.
+  const trees = new Map<string, Node | null>();
+  const treeOf = (file: string, text: string): Node | null => {
+    if (!trees.has(file)) trees.set(file, parser.parse(text)?.rootNode ?? null);
+    return trees.get(file)!;
+  };
+  // The errors, by file.
   const errors = new Map<string, ReportedError[]>();
   for (const e of out.errors) errors.set(e.file, [...(errors.get(e.file) ?? []), e]);
-  const trees = new Map<string, Node>();
-  const inError = (file: string, text: string, pos: number, length: number): boolean => {
+  // Whether an error rust-analyzer reports inside the call leaves its answer unproven. A call whose
+  // callee is a path to a free function keeps its answer: Rust resolves a path to an item by scope
+  // alone, never by argument types or trait bounds (The Rust Reference, "Paths", "Name
+  // resolution"), so no error can change which function the path names.
+  const inError = (file: string, text: string, pos: number, length: number, symbol: string): boolean => {
     const here = errors.get(file);
     if (here === undefined) return false;
-    let root = trees.get(file);
-    if (root === undefined) {
-      const tree = parser.parse(text);
-      if (tree === null) return true;
-      trees.set(file, (root = tree.rootNode));
-    }
+    const root = treeOf(file, text);
+    if (root === null) return true;
     const extent = callExtent(root, pos, length);
-    return here.some((e) => e.start < extent.end && e.end > extent.start);
+    if (!here.some((e) => e.start < extent.end && e.end > extent.start)) return false;
+    return !(extent.byPath === true && isFreeFunction(symbol));
+  };
+  // Whether the type `type` names carries a built-in derive of `trait` (The Rust Reference,
+  // "Derive"): a `derive` attribute on its definition, a struct, an enum or a union, holding a name
+  // the index gives as that trait's built-in derive macro.
+  const derivesBuiltin = (type: string, trait: string): boolean => {
+    const definition = defined.get(type);
+    const offset = definedAt.get(type);
+    const text = definition === undefined ? undefined : files.get(definition.file);
+    const doc = definition === undefined ? undefined : documents.get(definition.file);
+    if (definition === undefined || offset === undefined || text === undefined || doc === undefined) return false;
+    const root = treeOf(definition.file, text);
+    const name = root?.descendantForIndex(offset, offset + 1) ?? null;
+    const item = name?.parent ?? null;
+    if (name === null || item === null || !DERIVABLE_ITEMS.has(item.type) || !item.childForFieldName("name")?.equals(name)) return false;
+    const starts = startsOf(definition.file, text);
+    for (let a = item.previousNamedSibling; a !== null && (a.type === "attribute_item" || COMMENTS.has(a.type)); a = a.previousNamedSibling) {
+      const attribute = a.type === "attribute_item" ? a.namedChildren.find((c) => c.type === "attribute") : undefined;
+      const args = attribute?.childForFieldName("arguments");
+      if (attribute === undefined || attribute.namedChild(0)?.text !== "derive" || args === null || args === undefined) continue;
+      for (const id of args.descendantsOfType("identifier")) {
+        const place = placeOf(text, starts, id.startIndex, doc.encoding);
+        if ([...(symbolsAt(doc, place.line, place.column) ?? [])].some((symbol) => isBuiltinDerive(symbol, trait))) return true;
+      }
+    }
+    return false;
   };
   // The symbols rust-analyzer gives at the name at `pos`, or why it gives none.
   const symbolsOf = (file: string, pos: number): Set<string> | Answer => {
@@ -553,7 +612,7 @@ export function readAnswers(
       if (symbols.size !== 1) return { unresolved: "more than one symbol" };
       let symbol = [...symbols][0]!;
       if (isLocal(symbol)) return { unresolved: "a local" };
-      if (inError(file, text, pos, length)) return { unresolved: "an error in the call" };
+      if (inError(file, text, pos, length, symbol)) return { unresolved: "an error in the call" };
       // A variant is its enum's: a construction resolves to the type (CODE_GRAPH.md, "Name-based and type-based resolution").
       if (kinds.get(symbol) === KIND_ENUM_MEMBER) {
         const owner = ownerOfType(symbol);
@@ -563,7 +622,13 @@ export function readAnswers(
       if (twice.has(symbol)) return { unresolved: "a symbol defined at two places" };
       const definition = defined.get(symbol);
       if (definition !== undefined) return { repo: definition };
-      return ownPackages.has(packageOf(symbol)) ? { unresolved: "a symbol of the repo with no definition in it" } : { external: packageOf(symbol) };
+      if (!ownPackages.has(packageOf(symbol))) return { external: packageOf(symbol) };
+      // A method a built-in derive writes has no definition; the code is its type's, so it resolves
+      // to the type, as a variant does to its enum. A proc macro's output is not expanded, so it has none.
+      const impl = traitImplMethod(symbol);
+      const type = impl === null || twice.has(impl.type) ? undefined : defined.get(impl.type);
+      if (impl !== null && type !== undefined && derivesBuiltin(impl.type, impl.trait)) return { repo: type };
+      return { unresolved: "a symbol of the repo with no definition in it" };
     },
     // A name written as a call in a macro's input: answered as a call when the one symbol at it is
     // a function or a method; null, so dropped, otherwise.
@@ -572,8 +637,46 @@ export function readAnswers(
       if (!(symbols instanceof Set) || symbols.size !== 1 || !isFunction([...symbols][0]!)) return null;
       return answers.at(file, pos, length);
     },
+    // A call of a local closure (CODE_GRAPH.md, "A call proven to run code of its own named symbol is
+    // resolved, with no edge"): its callee is a plain name, the one symbol at it is a local, bound at
+    // one place, by a `let` with no `mut` whose pattern is that name and whose value is a closure
+    // written there, in the same function item as the call, and never assigned again; and
+    // rust-analyzer reports no error inside the call.
+    ownClosure(file: string, pos: number, length: number): boolean {
+      const doc = documents.get(file);
+      const text = files.get(file);
+      const symbols = symbolsOf(file, pos);
+      if (doc === undefined || text === undefined || !(symbols instanceof Set) || symbols.size !== 1) return false;
+      const symbol = [...symbols][0]!;
+      const root = treeOf(file, text);
+      if (!isLocal(symbol) || root === null) return false;
+      const callee = root.descendantForIndex(pos, pos + length);
+      const call = callee?.parent ?? null;
+      if (callee?.type !== "identifier" || call?.type !== "call_expression" || !call.childForFieldName("function")?.equals(callee)) return false;
+      if (inError(file, text, pos, length, symbol)) return false;
+      const starts = startsOf(file, text);
+      const nodeAt = (o: { line: number; start: number }): Node | null => {
+        const offset = offsetOf(text, starts, o.line, o.start, doc.encoding);
+        return root.descendantForIndex(offset, offset + 1);
+      };
+      const occurrences = doc.occurrences.filter((o) => o.symbol === symbol);
+      const definitions = occurrences.filter((o) => (o.roles & ROLE_DEFINITION) !== 0);
+      if (definitions.length !== 1) return false;
+      const binding = nodeAt(definitions[0]!);
+      const bound = binding?.parent ?? null;
+      if (binding?.type !== "identifier" || bound?.type !== "let_declaration" || !bound.childForFieldName("pattern")?.equals(binding)) return false;
+      if (bound.children.some((c) => c.type === "mutable_specifier") || bound.childForFieldName("alternative") !== null) return false;
+      if (bound.childForFieldName("value")?.type !== "closure_expression") return false;
+      const fn = functionAround(bound);
+      if (fn === null || !functionAround(call)?.equals(fn)) return false;
+      return !occurrences.some((o) => {
+        const node = nodeAt(o);
+        const parent = node?.parent ?? null;
+        return node !== null && parent !== null && ASSIGNMENTS.has(parent.type) && parent.childForFieldName("left")?.equals(node) === true;
+      });
+    },
     close() {
-      for (const root of trees.values()) root.tree.delete();
+      for (const root of trees.values()) root?.tree.delete();
       trees.clear();
     },
   };
@@ -596,6 +699,7 @@ export function answerCalls(input: ToolInput, out: RustAnalyzerOutput, parser: P
     return input.calls.map((call): ToolAnswer => {
       const a = call.inMacro ? answers.asCall(call.path, call.pos, call.name.length) : answers.at(call.path, call.pos, call.name.length);
       if (a === null) return { call: false };
+      if (!call.inMacro && "unresolved" in a && answers.ownClosure(call.path, call.pos, call.name.length)) return { call: "own" };
       return "repo" in a ? nodeOf(a.repo) : "external" in a ? EXTERNAL : UNRESOLVED;
     });
   } finally {
