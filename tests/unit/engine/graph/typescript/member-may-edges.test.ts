@@ -63,7 +63,7 @@ const FILES: Record<string, string> = {
   // A method signature implemented by two classes and by an object literal's method; a class field
   // filled by a class's own field; a class field assigned in the constructor from a parameter.
   "src/runners.ts": lines(
-    'import { alpha, delta, gamma } from "./targets";',
+    'import { alpha, beta, delta, gamma } from "./targets";',
     "export type Named = { label: string };",
     "export type Runner = Named & { run(input: string): void };",
     "export class FastRunner implements Runner {",
@@ -112,6 +112,31 @@ const FILES: Record<string, string> = {
     "  read() {",
     "    return this.tick(); // site:tick",
     "  }",
+    "}",
+    "export class Panel {",
+    "  onClick: () => void = alpha;",
+    "}",
+    "export class Button extends Panel {",
+    "  onClick = beta;",
+    "}",
+    "export function clickPanel(p: Panel) {",
+    "  p.onClick(); // site:basePanel",
+    "}",
+    "export function clickButton(b: Button) {",
+    "  b.onClick(); // site:subButton",
+    "}",
+    "export interface Shared {",
+    "  ping: () => void;",
+    "}",
+    "export interface Left extends Shared {",
+    "  left: true;",
+    "}",
+    "export interface Right extends Shared {",
+    "  right: true;",
+    "}",
+    "export const leftOne: Left = { left: true, ping: delta };",
+    "export function pingEither(x: Left | Right) {",
+    "  x.ping(); // site:sharedUnion",
     "}",
     "export class Stamp {",
     "  stamp: () => void = alpha;",
@@ -341,6 +366,15 @@ describe("type-based resolution, TypeScript: may edges to what the repo stores i
   test("a function written in an assignment is its own node; a class field's own value is a store of it", () => {
     expect(at("src/runners.ts", "tick")).toEqual(["tick (1)"]);
     expect(at("src/runners.ts", "stamp")).toEqual(["alpha (1)"]);
+  });
+
+  test("no class tree is walked: a base's call reads a subclass's field the compiler ties to it, a subclass's own field reads only its own", () => {
+    expect(at("src/runners.ts", "basePanel")).toEqual(["alpha (2)", "beta (2)"]);
+    expect(at("src/runners.ts", "subButton")).toEqual(["beta (1)"]);
+  });
+
+  test("a union whose members give one symbol is read", () => {
+    expect(at("src/runners.ts", "sharedUnion")).toEqual(["delta (1)"]);
   });
 
   test("a shorthand property stores the value it names, a parameter followed to its function's callers", () => {
