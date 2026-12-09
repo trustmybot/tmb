@@ -338,11 +338,15 @@ describe("an import type in a function is no call, and a dynamic import is one",
   };
   // Written by hand from the rule: dock() makes `parseInt()`, `moor()` and `import("node:path")`;
   // anchor() makes `moor()`; nothing else in the file runs. `moor()` is resolved twice, `parseInt` is
-  // the default library's, outside, and the dynamic import, of no installed package, is unresolved.
-  // No call holds a module the compiler cannot find, so type-based resolution's answer for each is no answer on an
-  // error ("Type-based resolution per language").
+  // the default library's, outside. The dynamic import, of no installed package, is unresolved by
+  // name-based resolution; type-based resolution puts it external, a call of the language's module
+  // loader whatever module it names. No call holds a module the compiler cannot find, so type-based
+  // resolution's answer for each is no answer on an error ("Type-based resolution per language").
   const CALLS = { "2-12": 3, "14-18": 1 };
-  const STATES = { compiler: 4, resolved: 2, external: 1, unresolved: 1 };
+  const STATES: Record<string, { compiler: number; resolved: number; external: number; unresolved: number }> = {
+    [NAME_BASED]: { compiler: 4, resolved: 2, external: 1, unresolved: 1 },
+    [TYPE_BASED]: { compiler: 4, resolved: 2, external: 2, unresolved: 0 },
+  };
 
   let repo: { dir: string; commit: string };
   beforeAll(() => {
@@ -364,7 +368,7 @@ describe("an import type in a function is no call, and a dynamic import is one",
         const texts = commitTexts(repo.dir, repo.commit);
         const { calls } = checkLayer(db, compilerProgram(repo.dir, repo.commit, texts), texts);
         expectCallsAccounted(calls);
-        expect({ compiler: calls.compiler, resolved: calls.resolved, external: calls.external, unresolved: calls.unresolved }).toEqual(STATES);
+        expect({ compiler: calls.compiler, resolved: calls.resolved, external: calls.external, unresolved: calls.unresolved }).toEqual(STATES[strategy]!);
       } finally {
         db.close();
       }
