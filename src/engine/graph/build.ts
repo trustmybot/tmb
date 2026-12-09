@@ -474,7 +474,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     const places: string[] = [];
     try {
       answered = await opened.answer(
-        { files, configs: toolConfigs, read, nodes, calls },
+        { files, configs: toolConfigs, read, paths: tree.map((e) => e.path), nodes, calls },
         (text) => notes.push(`${langs.join(", ")}: ${tool.name}: ${text}`),
         (more) => places.push(...more),
         (nodes) => {

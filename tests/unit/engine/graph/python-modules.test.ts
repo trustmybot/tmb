@@ -126,6 +126,7 @@ describe("a module reaches the tool through the contract", () => {
       files: new Map([["t.py", SOURCE]]),
       configs,
       read: () => undefined,
+      paths: ["t.py", "second.ini"],
       nodes: [
         { path: "t.py", name: "target", start: 1, end: 2 },
         { path: "t.py", name: "caller", start: 5, end: 6 },

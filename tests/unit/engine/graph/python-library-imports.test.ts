@@ -272,3 +272,105 @@ describe("what is not the rule's", () => {
     expect(stateOf(rows, "app/use.py:other", "close")).toBe("external");
   });
 });
+
+describe("a module the repo provides in a form other than Python source", () => {
+  test("a file or folder of the module's name with any extension, a compiled extension's tagged name included, leaves the call unresolved", async () => {
+    const rows = await typeBased({
+      "zqcy.pyx": lines("def run():", "    return 1"),
+      "native/zqso.cpython-311-darwin.so": "\x7fELF\x02\x01\x01\0compiled",
+      "win/zqpyd.pyd": "MZ\0compiled",
+      "app/__init__.py": "",
+      "app/use.py": lines(
+        "import zqcy",
+        "import zqso",
+        "import zqpyd",
+        "import zqvoidlib",
+        "",
+        "",
+        "def go():",
+        "    zqcy.run()",
+        "    zqso.run()",
+        "    zqpyd.run()",
+        '    return zqvoidlib.open("x")',
+      ),
+    });
+    expect(rows.filter((r) => r.src === "app/use.py:go" && r.dst_name === "run").map((r) => r.call_state)).toEqual(["unresolved", "unresolved", "unresolved"]);
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
+  });
+
+  test("an extension module a setup script names with a plain string leaves the call unresolved; a declared dependency stays external", async () => {
+    const rows = await typeBased({
+      "setup.py": lines(
+        "from setuptools import Extension, setup",
+        "from Cython.Build import cythonize",
+        "",
+        'extensions = [Extension("zqfast", ["csrc/impl.c"]), Extension(name="zqpkg.inner", sources=["csrc/inner.c"])]',
+        "",
+        'setup(name="demo", install_requires=["zqvoidlib"], ext_modules=cythonize(extensions))',
+      ),
+      "app/__init__.py": "",
+      "app/use.py": lines("import zqfast", "import zqpkg.inner as inner", "import zqvoidlib", "", "", "def go():", "    zqfast.go()", "    inner.step()", '    return zqvoidlib.open("x")'),
+    });
+    expect(stateOf(rows, "app/use.py:go", "go")).toBe("unresolved");
+    expect(stateOf(rows, "app/use.py:go", "step")).toBe("unresolved");
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
+  });
+
+  test.each([
+    ["a name built at run time", 'ext_modules=[Extension(f"zq{n}", ["csrc/x.c"]) for n in ("a", "b")]'],
+    ["a list from a function", "ext_modules=make_extensions()"],
+  ])("a setup script whose extension modules are %s leaves every call through a missing module unresolved", async (_what, extModules) => {
+    const rows = await typeBased({
+      "setup.py": lines("from setuptools import Extension, setup", "from buildhelp import make_extensions", "", `setup(name="demo", ${extModules})`),
+      "app/__init__.py": "",
+      "app/use.py": lines("import zqvoidlib", "", "", "def go():", '    return zqvoidlib.open("x")'),
+    });
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("unresolved");
+  });
+
+  test("a pyproject.toml that is no valid TOML leaves every call through a missing module unresolved", async () => {
+    const rows = await typeBased({
+      "sub/pyproject.toml": lines("[tool.zqbuilder", 'module-name = "zqx"'),
+      "app/__init__.py": "",
+      "app/use.py": lines("import zqvoidlib", "", "", "def go():", '    return zqvoidlib.open("x")'),
+    });
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("unresolved");
+  });
+
+  test("an extension module a native build file or the project's settings declare leaves the call unresolved; a declared dependency stays external", async () => {
+    const rows = await typeBased({
+      "CMakeLists.txt": lines("cmake_minimum_required(VERSION 3.20)", "project(demo C)", "add_library(zqcmake MODULE csrc/a.c)"),
+      "sub/meson.build": lines("py = import('python').find_installation()", "py.extension_module('zqmeson', 'b.c')"),
+      "pyproject.toml": lines(
+        "[project]",
+        'name = "demo"',
+        'dependencies = ["zqvoidlib"]',
+        "",
+        "[[tool.zqbuilder.ext-modules]]",
+        'name = "zqtoml.core"',
+        'sources = ["csrc/c.c"]',
+        "",
+        "[tool.zqbinder]",
+        'module-name = "zqmat._native"',
+      ),
+      "app/__init__.py": "",
+      "app/use.py": lines(
+        "import zqcmake",
+        "import zqmeson",
+        "from zqtoml import core",
+        "from zqmat import _native",
+        "import zqvoidlib",
+        "",
+        "",
+        "def go():",
+        "    zqcmake.a()",
+        "    zqmeson.b()",
+        "    core.c()",
+        "    _native.d()",
+        '    return zqvoidlib.open("x")',
+      ),
+    });
+    for (const name of ["a", "b", "c", "d"]) expect(stateOf(rows, "app/use.py:go", name)).toBe("unresolved");
+    expect(stateOf(rows, "app/use.py:go", "open")).toBe("external");
+  });
+});
