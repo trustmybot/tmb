@@ -11,6 +11,7 @@ import type { MayEdgeRule, MustEdgeRule, RuleContext, ToolContext } from "./cont
 import { definitionRule } from "./definition.ts";
 import { heldByVariableRule } from "./held-by-variable.ts";
 import { instanceRule } from "./instance.ts";
+import { libraryImportRule } from "./library-import.ts";
 import { lookupOrderRule } from "./lookup-order.ts";
 import { overrideRule } from "./override.ts";
 import { parameterRule } from "./parameter.ts";
@@ -27,7 +28,9 @@ export { innerCallOf } from "./shared.ts";
  * call recorded by its callee's text, `C(…)(x)` or `f(…)(x)`, is read by two rules alone: the
  * construction's `__call__` first, then, for what that leaves, what the call returns, last in the
  * list; every rule between is not its rule. Every other call starts from the definition pyright
- * names, which every later rule reads. Then the final rules, each replacing that answer and ending
+ * names, which every later rule reads; a call it leaves unresolved with no declaration is external
+ * when it is rooted at a library's import pyright cannot follow, right after it, so every later rule
+ * reads that answer as it would the definition's external. Then the final rules, each replacing that answer and ending
  * the walk: Python's attribute lookup, where a class nearer in the receiver's order than the def
  * pyright names binds the attribute; a class name the syntax binds more than pyright gives; then
  * the module place, such as the pytest module's called fixture parameter; then, for a callee that
@@ -45,6 +48,7 @@ export function mustEdgeRules(moduleRules: readonly MustEdgeRule[]): readonly Mu
   return [
     calledConstructionRule,
     definitionRule,
+    libraryImportRule,
     lookupOrderRule,
     unseenBindingRule,
     // The module place.
