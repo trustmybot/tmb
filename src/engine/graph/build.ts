@@ -12,7 +12,8 @@ import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.
 import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, REASON_NOT_STATED, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, type UnresolvedReason, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
-import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
+import { type CallCounts, countsOf } from "./lookups.ts";
+import { type Candidate, type CallState, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
 import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
@@ -41,6 +42,8 @@ export type BuildStats = {
    * site"), most first; a call whose language states no reason is counted as not stated.
    */
   unresolvedCalls: UnresolvedCallCount[];
+  /** The calls written in the layer by state, resolved, external and unresolved; a reference that is no call is in none. */
+  calls: CallCounts;
   /** Imports that name the repo's own code and resolve to no file; an installed package's import is not one (trustmybot/tmb#147). */
   unresolvedImports: number;
   /** Functions and methods, unnamed ones included. */
@@ -76,6 +79,11 @@ export type UnresolvedCallCount = { reason: UnresolvedReason | typeof REASON_NOT
 export function unresolvedCallsOf(db: Database, layer: string): UnresolvedCallCount[] {
   const rows = db.query("SELECT reason, count(*) AS n FROM edges WHERE layer = ? AND call_state = 'unresolved' GROUP BY reason").all(layer) as { reason: UnresolvedReason | null; n: number }[];
   return sortedCounts(new Map(rows.map((r) => [r.reason ?? REASON_NOT_STATED, r.n]))).map(([reason, calls]) => ({ reason: reason as UnresolvedCallCount["reason"], calls }));
+}
+
+/** A layer's calls by state (CODE_GRAPH.md, "The three states of a call site"); a call is counted once, on its first row, which alone carries its state. */
+export function callsOf(db: Database, layer: string): CallCounts {
+  return countsOf(db.query("SELECT call_state AS state, count(*) AS n FROM edges WHERE layer = ? AND call_state IS NOT NULL GROUP BY call_state").all(layer) as { state: CallState; n: number }[]);
 }
 
 /** Counts, most first, then by name. */
@@ -786,6 +794,7 @@ function applyLayer(
     edges: written,
     unresolved,
     unresolvedCalls: unresolvedCallsOf(db, layer),
+    calls: callsOf(db, layer),
     unresolvedImports,
     functions,
     notParsed,
@@ -857,6 +866,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           edges: current.edges,
           unresolved: current.unresolved,
           unresolvedCalls: unresolvedCallsOf(db, layer),
+          calls: callsOf(db, layer),
           unresolvedImports: current.unresolved_imports,
           functions: current.functions,
           notParsed: current.not_parsed,

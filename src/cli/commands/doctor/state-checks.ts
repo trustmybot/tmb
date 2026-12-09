@@ -157,7 +157,7 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
     const db = new Database(file, { readonly: true });
     try {
-      const layer = db.query("SELECT commit_sha, extractor, files FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number } | null;
+      const layer = db.query("SELECT commit_sha, extractor, files, strategy_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy_note: string | null } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);
       // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
@@ -167,9 +167,13 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const problems: string[] = [];
       if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
+      // What a language tool could not run or follow, quoted as the tool wrote it (layers.strategy_note).
+      if (layer.strategy_note !== null) problems.push(`its language tools note "${layer.strategy_note}"`);
       if (unparsed.length > 0) problems.push(`${unparsed.length} file${unparsed.length === 1 ? "" : "s"} not parsed`);
       if (problems.length === 0) return finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` });
-      return finding("code graph", { status: "warn", summary: `${label}: ${problems.join("; ")}`, details: unparsed.slice(0, 20), fix: index });
+      // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
+      const fix = layer.strategy_note === null ? index : { say: `act on the note, then ${index.say}` };
+      return finding("code graph", { status: "warn", summary: `${label}: ${problems.join("; ")}`, details: unparsed.slice(0, 20), fix });
     } finally {
       db.close();
     }
