@@ -89,14 +89,14 @@ describe("type-based resolution, TypeScript: the installed packages a project co
   test("a type definition the tsconfig names that is not on disk is named, with the project and the install", async () => {
     const { note } = await built({ "tsconfig.json": TSCONFIG({ types: ["phantom-env"] }), "src/a.ts": lines("export function go(): void {", "  ghostlyGlobal();", "}") });
     expect(note).toBe(
-      `${PREFIX}the project in the repo's top folder (tsconfig.json): 1 type definition (phantom-env) its config asks for could not be found, so calls into them are stored unresolved until the repo's dependencies are installed in the repo's top folder`,
+      `${PREFIX}the project in the repo's top folder (tsconfig.json): 1 type definition (phantom-env) its config asks for could not be found, so calls into them are stored unresolved until the project's dependencies are installed`,
     );
   });
 
   test("an imported package that is not on disk is named, with its project's folder", async () => {
     const { note } = await built({ "web/tsconfig.json": TSCONFIG(), "web/src/a.ts": callsSpin("spinner-kit/deep") });
     expect(note).toBe(
-      `${PREFIX}the project in web (web/tsconfig.json): 1 imported package (spinner-kit) could not be found, so calls into them are stored unresolved until the repo's dependencies are installed in web`,
+      `${PREFIX}the project in web (web/tsconfig.json): 1 imported package (spinner-kit) could not be found, so calls into them are stored unresolved until the project's dependencies are installed`,
     );
   });
 
@@ -107,7 +107,7 @@ describe("type-based resolution, TypeScript: the installed packages a project co
       "src/a.ts": lines(...imports, "export function go(): number {", "  return s0(1) + s1(1) + s2(1) + s3(1);", "}"),
     });
     expect(note).toBe(
-      `${PREFIX}the project in the repo's top folder (tsconfig.json): 2 type definitions (phantom-env, phantom-test) its config asks for and 4 imported packages (@fog/alpha, fog-beta, fog-delta and 1 more) could not be found, so calls into them are stored unresolved until the repo's dependencies are installed in the repo's top folder`,
+      `${PREFIX}the project in the repo's top folder (tsconfig.json): 2 type definitions (phantom-env, phantom-test) its config asks for and 4 imported packages (@fog/alpha, fog-beta, fog-delta and 1 more) could not be found, so calls into them are stored unresolved until the project's dependencies are installed`,
     );
   });
 

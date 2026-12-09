@@ -118,7 +118,7 @@ export function missingDependencyNotes(ts: TypeScriptModule, root: string, files
     const missing = [types.length > 0 ? `${counted(types.sort(), "type definition", "type definitions")} its config asks for` : null, packages.size > 0 ? `${counted([...packages].sort(), "imported package", "imported packages")}` : null]
       .filter((part) => part !== null)
       .join(" and ");
-    notes.push(`${project}: ${missing} could not be found, so calls into them are stored unresolved until the repo's dependencies are installed in ${place}`);
+    notes.push(`${project}: ${missing} could not be found, so calls into them are stored unresolved until the project's dependencies are installed`);
   }
   return notes;
 }

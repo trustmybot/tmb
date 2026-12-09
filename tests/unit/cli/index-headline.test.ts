@@ -1,6 +1,7 @@
 // `tmb index`'s headline counts the calls by their three states, resolved, external and unresolved,
 // with the unresolved ones split by reason, and labels no external call and no import of an outside
-// package as unresolved; a layer's note, when it has one, follows on its own line (trustmybot/tmb#728).
+// package as unresolved; a layer's note, when it has one, follows on its own line with every part of
+// either kind (trustmybot/tmb#728).
 // The tool is rust-analyzer's adapter with its answers replaced, on a stand-in rust-analyzer on PATH,
 // so the test needs no Rust tools.
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -79,11 +80,11 @@ afterAll(() => {
   rmSync(bin, { recursive: true, force: true });
 });
 
-/** Runs `tmb index --rebuild` in the project; returns its exit code and its lines. */
-async function index(): Promise<{ code: number; out: string[]; err: string[] }> {
+/** Runs `tmb index --rebuild` in a project, the shared one unless named; returns its exit code and its lines. */
+async function index(dir: string = project): Promise<{ code: number; out: string[]; err: string[] }> {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await new IndexCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }).run(["--rebuild"]);
+  const code = await new IndexCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => dir }).run(["--rebuild"]);
   return { code, out, err };
 }
 
@@ -109,6 +110,24 @@ describe("tmb index and the layer's note", () => {
     expect(code).toBe(0);
     expect(out[0]).toMatch(/^Indexed main at /);
     expect(out[1]).toBe(`Note: rust: rust-analyzer: ${NOTE}`);
+  });
+
+  test("prints every part of the note, the parts that only inform as well as those the user can act on", async () => {
+    // A repo of its own beside the shared one, with a shell script: a language that has no language tool.
+    const both = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-index-headline-both-")));
+    try {
+      git(both, "init", "-q", "-b", "main");
+      commitFiles(both, { ".gitignore": RECORD_IGNORE, "Cargo.toml": CARGO_TOML, "src/lib.rs": LIB, "tools/run.sh": "go() {\n  wc -l\n}\n" });
+      const store = openProjectStore(both, { create: true });
+      if (!store.ok) throw store.error;
+      store.store.close();
+      note = NOTE;
+      const { code, out } = await index(both);
+      expect(code).toBe(0);
+      expect(out[1]).toBe(`Note: bash: no language tool, so name-based resolution; rust: rust-analyzer: ${NOTE}`);
+    } finally {
+      rmSync(both, { recursive: true, force: true });
+    }
   });
 
   test("prints nothing extra when the layer has none", async () => {

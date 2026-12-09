@@ -231,7 +231,7 @@ describe("the tests area across a rebuild and an upgrade", () => {
     });
   });
 
-  test("an older graph whose tests area has patterns has its layers rebuilt, so no stale lane is read; one without patterns keeps its layers", async () => {
+  test("an older graph whose tests area has patterns has its layers rebuilt, so no stale lane is read", async () => {
     const reopen = (withPatterns: boolean): number => {
       const db = openGraphDb(project);
       try {
@@ -250,7 +250,9 @@ describe("the tests area across a rebuild and an upgrade", () => {
         upgraded.close();
       }
     };
-    expect(reopen(false)).toBe(EXTRACTOR_VERSION);
+    // Without patterns, schema 23's step keeps the layers, but schema 26's marks every layer as built by an
+    // older extractor (it adds the layers' column actionable_note), so a graph of schema 22 is rebuilt either way.
+    expect(reopen(false)).toBe(0);
     expect(reopen(true)).toBe(0);
     await onGraph((db) => expect(lanesOf(db, BASE_LAYER)).toMatchObject({ "src/checks/smoke.ts": "test" }));
   });

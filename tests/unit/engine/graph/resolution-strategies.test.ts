@@ -385,7 +385,7 @@ describe("the compiler tmb uses", () => {
 
   // The compiler runs; its only note names the packages the shop imports and does not have installed (trustmybot/tmb#728).
   const SHOP_NOT_INSTALLED =
-    "typescript, tsx, javascript: the TypeScript compiler: the files no tsconfig owns: 2 imported packages (money-kit, rounding) could not be found, so calls into them are stored unresolved until the repo's dependencies are installed in the repo's top folder";
+    "typescript, tsx, javascript: the TypeScript compiler: the files no tsconfig owns: 2 imported packages (money-kit, rounding) could not be found, so calls into them are stored unresolved until the project's dependencies are installed";
 
   test("with no installed packages and no compiler in the repo, tmb's copy of the compiler makes the edges", async () => {
     commit(SHOP);
