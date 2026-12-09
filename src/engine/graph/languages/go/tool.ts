@@ -12,6 +12,8 @@
 //   (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with no edge");
 // - unresolved, otherwise: no answer, any other local, a parameter, a field, an error the type
 //   checker reports in the call, or a file it does not load (one its build constraints leave out).
+//   Each states the reason the helper reads off the type checker's facts (README.md, "Why a call is
+//   unresolved").
 //
 // It runs no code of the repo and downloads nothing. The repo's files are read from the commit;
 // the modules it needs from the module cache on disk (GOPROXY=off), and without them a call into
@@ -33,7 +35,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import GOTYPES from "./gotypes.go" with { type: "text" };
 import { atLeast, machinePlaces, toolsFolder, versionNumbers } from "../tool-kit.ts";
-import type { BuiltHelper, BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolInput } from "../contract.ts";
+import type { BuiltHelper, BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolInput, UnresolvedReason } from "../contract.ts";
 import { foldersOf } from "../kit.ts";
 
 /** The settings files of a Go module or workspace that the go command reads beside the code ("Modules", "Workspaces", "Vendoring"). */
@@ -49,7 +51,6 @@ export const HELPER_ENV = { GOPROXY: "off", GOTOOLCHAIN: "local", CGO_ENABLED: "
 /** The longest the helper's output may be. */
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
-const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
 const OWN: ToolAnswer = { call: "own" };
 
@@ -66,7 +67,8 @@ export type HelperCall = {
   /** How the callee is written: a name (`f`), through a package's name (`pkg.F`), a selector (`x.f`), or other. */
   callee: "name" | "pkgname" | "selector" | "other";
   kind: "call" | "conversion" | "builtin";
-  answer: { repo?: { file: string; line: number; name: string; what: string }; external?: string; own?: boolean; unresolved?: string };
+  /** `reason`, on an unresolved answer or a repo answer of a variable, a parameter or a field: why the call has no target; absent when none is true. */
+  answer: { repo?: { file: string; line: number; name: string; what: string }; external?: string; own?: boolean; unresolved?: string; reason?: UnresolvedReason };
 };
 
 /**
@@ -74,6 +76,9 @@ export type HelperCall = {
  * checker could not check at all, with why: then its answers are no answers.
  */
 export type HelperOutput = { go: string; modules: string[]; errors: number; firstErrors: string[]; cannotCheck: string[]; loaded: string[]; calls: HelperCall[] };
+
+/** An unresolved answer, with its reason when one is stated. */
+const unresolved = (reason: UnresolvedReason | undefined): ToolAnswer => (reason === undefined ? { state: "unresolved" } : { state: "unresolved", reason });
 
 /** The program type-based resolution for Go runs: the user's own `go`. */
 export const GO = "go";
@@ -260,24 +265,38 @@ export function answerCalls(input: ToolInput, out: HelperOutput): ToolAnswer[] {
     nodesByFile.set(node.path, here);
   });
   const byPlace = new Map<string, HelperCall>();
-  for (const c of out.calls) if (c.name !== "") byPlace.set(`${c.file}\u0000${c.pos}\u0000${c.name}`, c);
+  // A call whose callee is no name: the graph names it by its callee's text, the helper by none.
+  const nameless = new Map<string, HelperCall>();
+  for (const c of out.calls) {
+    if (c.name !== "") byPlace.set(`${c.file}\u0000${c.pos}\u0000${c.name}`, c);
+    else nameless.set(`${c.file}\u0000${c.pos}`, c);
+  }
   const answerOf = (c: HelperCall): ToolAnswer => {
-    const { repo, external, own } = c.answer;
+    const { repo, external, own, reason } = c.answer;
     if (external !== undefined) return EXTERNAL;
     if (own === true) return OWN;
-    if (repo === undefined || !NODE_DECLARATIONS.has(repo.what)) return UNRESOLVED;
+    if (repo === undefined || !NODE_DECLARATIONS.has(repo.what)) return unresolved(reason);
     const nodes = (nodesByFile.get(repo.file) ?? []).filter((n) => n.name === repo.name && n.start <= repo.line && n.end >= repo.line);
     // A method of an interface sits inside its type, which may share its name: the declaration
     // is the innermost node that holds its line, when only one is.
     const size = Math.min(...nodes.map((n) => n.end - n.start));
     const innermost = nodes.filter((n) => n.end - n.start === size);
-    return innermost.length === 1 ? { nodes: [innermost[0]!.index] } : UNRESOLVED;
+    // Several hold it alike: no proof picks one. None: a declaration that is no node, as one in a
+    // file the graph does not read, has no reason that is true of it.
+    if (innermost.length === 1) return { nodes: [innermost[0]!.index] };
+    return unresolved(innermost.length > 1 ? "ambiguous" : undefined);
   };
-  // A call is answered by the helper's call at its position, of its name; a call the helper has
-  // none at, as in a file it does not load, is unresolved.
+  // A call the helper has none at, of its name, is unresolved: a nameless call at its place takes
+  // that call's reason; any other, in a file the type checker does not load or at a place it names
+  // no call, has no declaration.
+  const noCall = (call: ToolInput["calls"][number]): ToolAnswer => {
+    const at = nameless.get(`${call.path}\u0000${call.pos}`);
+    if (at !== undefined) return unresolved(at.answer.reason);
+    return unresolved("no-declaration");
+  };
   return input.calls.map((call) => {
     const c = byPlace.get(`${call.path}\u0000${call.pos}\u0000${call.name}`);
-    return c === undefined ? UNRESOLVED : answerOf(c);
+    return c === undefined ? noCall(call) : answerOf(c);
   });
 }
 

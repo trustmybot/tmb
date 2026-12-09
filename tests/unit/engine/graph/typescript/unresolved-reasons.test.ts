@@ -4,7 +4,8 @@
 // - each unresolved call states a reason read off the compiler's facts: a value is called
 //   (indirect), a member of a value with no type (untyped-receiver), a name with no declaration
 //   (no-declaration), several definitions in the repo (ambiguous), a signature declared outside the
-//   repo by a type alone (outside-type-only); a call the compiler gives no answer for states none;
+//   repo by a type alone (outside-type-only), a value outside code produced (outside-produced); a call
+//   the compiler gives no answer for states none;
 // - a reason is stored on unresolved rows only, and shown on the symbol card's callee rows;
 // - a candidate that is the call's caller only because a function with no node is written in it is
 //   dropped, and counts in no "1 of N"; the caller named by a real reference, as recursion through a
@@ -31,12 +32,12 @@ const lines = (...l: string[]) => [...l, ""].join("\n");
 // An installed package, which git does not hold: its declarations are outside the repo.
 const INSTALLED = {
   "node_modules/sizes-kit/package.json": JSON.stringify({ name: "sizes-kit", version: "1.0.0", types: "index.d.ts" }),
-  "node_modules/sizes-kit/index.d.ts": lines("export declare function scaler(by: number): (n: number) => number;"),
+  "node_modules/sizes-kit/index.d.ts": lines("export declare function scaler(by: number): (n: number) => number;", "export declare function sizes(): ((n: number) => number)[];"),
 };
 
 const FILES: Record<string, string> = {
   "src/reasons.ts": lines(
-    'import { scaler } from "sizes-kit";',
+    'import { scaler, sizes } from "sizes-kit";',
     "export function viaParameter(cb: () => void) {",
     "  cb(); // site:indirect",
     "}",
@@ -53,7 +54,10 @@ const FILES: Record<string, string> = {
     "  twice(); // site:ambiguous",
     "}",
     "export function viaOutsideType() {",
-    "  return scaler(2)(3); // site:outsideType",
+    "  return sizes()[0]!(3); // site:outsideType",
+    "}",
+    "export function viaOutsideResult() {",
+    "  return scaler(2)(3); // site:outsideProduced",
     "}",
     "export function resolvedOne() {",
     "  return viaNothing(); // site:resolved",
@@ -84,6 +88,41 @@ const FILES: Record<string, string> = {
     "}",
     "export function usePoll() {",
     "  poll();",
+    "}",
+  ),
+  // A declaration file of the repo: signatures with no body, which declare no code of the repo.
+  "src/ambient.d.ts": lines("declare function ambient(): void;", "declare namespace Shapes {", "  function draw(): void;", "}"),
+  // Each path of the tool that once left an unresolved call with no reason.
+  "src/unstated.ts": lines(
+    '/// <reference path="./ambient.d.ts" />',
+    "export function repoFn(): void {}",
+    "export function wrap(s: string) {",
+    "  return (f: () => void) => () => f();",
+    "}",
+    "export function sharedKey() {",
+    `  wrap("${"x".repeat(90)}")(repoFn)(); // site:shared`,
+    "}",
+    "export function notFound(adapter: { opt?: (d: string) => void }) {",
+    "  return (d: string) => void adapter.opt!(d); // site:notFound",
+    "}",
+    "export function viaLiteralMethod(out: { write(text: string): unknown }) {",
+    '  out.write("x"); // site:literalMethod',
+    "}",
+    "export function viaLocalClass() {",
+    "  const Local = class {};",
+    "  return new Local(); // site:localClass",
+    "}",
+    "export function viaAmbient() {",
+    "  ambient(); // site:ambient",
+    "}",
+    "export function viaMixedRoots(x: { draw: () => void } | typeof Shapes) {",
+    "  x.draw(); // site:mixedRoots",
+    "}",
+    "export class Orphan {",
+    "  constructor() {",
+    "    // @ts-ignore",
+    "    super(); // site:noBase",
+    "  }",
     "}",
   ),
 };
@@ -168,6 +207,13 @@ describe("type-based resolution, TypeScript: an unresolved call says why", () =>
     ]);
   });
 
+  test("a call of the result of an outside call is outside-produced, and the outside call external", () => {
+    expect(callAt("src/reasons.ts", "outsideProduced")).toEqual([
+      { src: "viaOutsideResult", call_state: "external", reason: null },
+      { src: "viaOutsideResult", call_state: "unresolved", reason: "outside-produced" },
+    ]);
+  });
+
   test("a reason is stored on unresolved rows only", () => {
     expect(callAt("src/reasons.ts", "resolved")).toEqual([{ src: "resolvedOne", call_state: "resolved", reason: null }]);
     const misplaced = db.query("SELECT count(*) AS n FROM edges WHERE layer = 'b' AND reason IS NOT NULL AND call_state IS NOT 'unresolved'").get() as { n: number };
@@ -177,7 +223,7 @@ describe("type-based resolution, TypeScript: an unresolved call says why", () =>
   test("the stats count the unresolved calls per reason, as the edges hold them", () => {
     const held = db.query("SELECT coalesce(reason, 'not-stated') AS reason, count(*) AS calls FROM edges WHERE layer = 'b' AND call_state = 'unresolved' GROUP BY 1").all() as { reason: string; calls: number }[];
     expect(Object.fromEntries(stats.unresolvedCalls.map((c) => [c.reason, c.calls]))).toEqual(Object.fromEntries(held.map((c) => [c.reason, c.calls])));
-    for (const reason of ["indirect", "untyped-receiver", "no-declaration", "ambiguous", "outside-type-only"]) expect(stats.unresolvedCalls.some((c) => c.reason === reason)).toBe(true);
+    for (const reason of ["indirect", "untyped-receiver", "no-declaration", "ambiguous", "outside-type-only", "outside-produced"]) expect(stats.unresolvedCalls.some((c) => c.reason === reason)).toBe(true);
   });
 
   test("the symbol card's callee row carries the reason, and no target", () => {
@@ -185,6 +231,46 @@ describe("type-based resolution, TypeScript: an unresolved call says why", () =>
     const row = card.callees.find((c) => c.name === "grow");
     expect(row?.reason).toBe("untyped-receiver");
     expect(row?.target).toBeNull();
+  });
+});
+
+describe("type-based resolution, TypeScript: every unresolved call states a reason", () => {
+  /** The reasons of the unresolved calls on a marked line. */
+  const reasonsAt = (marker: string): (string | null)[] =>
+    callAt("src/unstated.ts", marker)
+      .filter((c) => c.call_state === "unresolved")
+      .map((c) => c.reason);
+
+  test("two calls that share a key, which the compiler answers for neither, are tool-error", () => {
+    expect(reasonsAt("shared")).toEqual(["tool-error", "tool-error"]);
+  });
+
+  test("a call the compiler finds none at, where the graph's name for it is not the compiler's, is tool-error", () => {
+    expect(reasonsAt("notFound")).toEqual(["tool-error"]);
+  });
+
+  test("a method of a type with no name, and a local holding a class with no node, are indirect: a value is called", () => {
+    expect(reasonsAt("literalMethod")).toEqual(["indirect"]);
+    expect(reasonsAt("localClass")).toEqual(["indirect"]);
+  });
+
+  test("a name declared in the repo only by a signature with no body is no-declaration: no code of the repo is declared", () => {
+    expect(reasonsAt("ambient")).toEqual(["no-declaration"]);
+  });
+
+  test("a member of a union whose members give different reasons is indirect: the value decides which runs", () => {
+    expect(reasonsAt("mixedRoots")).toEqual(["indirect"]);
+  });
+
+  test("super(...) in a class with no base is no-declaration", () => {
+    expect(reasonsAt("noBase")).toEqual(["no-declaration"]);
+  });
+
+  test("no unresolved call is stored without a reason", () => {
+    const unstated = db
+      .query("SELECT s.path, e.line, e.dst_name FROM edges e JOIN symbols s ON s.id = e.src_id WHERE e.layer = 'b' AND e.call_state = 'unresolved' AND e.reason IS NULL")
+      .all();
+    expect(unstated).toEqual([]);
   });
 });
 

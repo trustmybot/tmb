@@ -10,7 +10,8 @@
 // - external, when it belongs to no package of the repo: the standard library, or a dependency;
 // - unresolved, otherwise: no symbol, a local, a symbol defined at two places, a definition that is
 //   no node, a call rust-analyzer reports an error in, or a file it does not load (one `cfg` leaves
-//   out, or one of no Cargo package).
+//   out, or one of no Cargo package). Each states the reason rust-analyzer's facts give (README.md,
+//   "Why a call is unresolved").
 //
 // It runs no code of the repo and downloads nothing. The repo's `.rs` files and Cargo's manifests
 // are read from the commit into a scratch folder; Cargo runs offline, so a dependency that is not on
@@ -29,11 +30,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
-import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput, ToolRelease } from "../contract.ts";
+import type { BuiltWith, LanguageTool, ToolAnswer, ToolInput, ToolRelease, UnresolvedReason } from "../contract.ts";
 import { foldersOf } from "../kit.ts";
 import { atLeast, versionNumbers } from "../tool-kit.ts";
 import { isNameToken } from "./keywords.ts";
-import { ENCODING, isBuiltinDerive, isFreeFunction, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, packageOf, readScip, ROLE_DEFINITION, type ScipDocument, traitImplMethod } from "./scip.ts";
+import { ENCODING, isBuiltinDerive, isFreeFunction, isFunction, isLocal, KIND_ENUM_MEMBER, ownerOfType, VALUE_KINDS, packageOf, readScip, ROLE_DEFINITION, type ScipDocument, traitImplMethod } from "./scip.ts";
 
 /** The program type-based resolution for Rust runs, as the find order names it (CODE_GRAPH.md, "Where a language's tool comes from"). */
 export const RUST_ANALYZER = "rust-analyzer";
@@ -65,7 +66,6 @@ export const DIAGNOSTICS_FLAGS = ["--disable-build-scripts", "--disable-proc-mac
 /** The longest a command's output may be. */
 const MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
-const UNRESOLVED: ToolAnswer = { state: "unresolved" };
 const EXTERNAL: ToolAnswer = { state: "external" };
 
 /** An error `rust-analyzer diagnostics` prints: its file, and its range as 0-based lines and UTF-8 columns. */
@@ -81,6 +81,8 @@ export type RustAnalyzerOutput = {
   errors: ReportedError[];
   /** A workspace rust-analyzer could not index, with why. */
   failed: string[];
+  /** The folder of each workspace rust-analyzer could not index, from the repo's root ("." for the root). */
+  unindexed: string[];
 };
 
 /**
@@ -416,12 +418,13 @@ export function runRustAnalyzer(
     writeFileSync(settings, JSON.stringify(scipSettings(program)));
     // Cargo's own output folder is in scratch too, though nothing is built.
     const env = { ...process.env, ...TOOL_ENV, CARGO_TARGET_DIR: path.join(scratch, "target") };
-    const out: RustAnalyzerOutput = { workspaces: [], errors: [], failed: [] };
+    const out: RustAnalyzerOutput = { workspaces: [], errors: [], failed: [], unindexed: [] };
     roots.forEach((root, i) => {
       const cwd = root === "." ? repo : path.join(repo, ...root.split("/"));
       const index = path.join(scratch, `index-${i}.scip`);
       const scip = spawnSync(program, ["scip", ".", "--output", index, "--config-path", settings], { cwd, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env });
       if (scip.error !== undefined || scip.status !== 0) {
+        out.unindexed.push(root);
         out.failed.push(`${root}: \`rust-analyzer scip\` failed (${scip.error?.message ?? failureReason(scip)}${hintOnFailure()})`);
         return;
       }
@@ -431,6 +434,7 @@ export function runRustAnalyzer(
       if (diagnostics.error !== undefined || !diagnostics.stdout.includes("diagnostic scan complete")) {
         // Without its errors, no answer in this workspace stands.
         out.workspaces.pop();
+        out.unindexed.push(root);
         out.failed.push(`${root}: \`rust-analyzer diagnostics\` failed (${diagnostics.error?.message ?? failureReason(diagnostics)}${hintOnFailure()})`);
         return;
       }
@@ -445,11 +449,18 @@ export function runRustAnalyzer(
 /** The name an identifier is: a raw identifier, `r#fn`, is the name `fn` (The Rust Reference, "Identifiers"). */
 export const identifierName = (identifier: string): string => identifier.replace(/^r#/, "");
 
-/** Where a symbol is defined in the repo: its file, the line of its name (1-based), and its name. */
-export type Definition = { file: string; line: number; name: string };
+/**
+ * Where a symbol is defined in the repo: its file, the line of its name (1-based), its name, and
+ * whether rust-analyzer gives it a kind that holds a value (VALUE_KINDS): a field, a constant or a static.
+ */
+export type Definition = { file: string; line: number; name: string; value?: true };
 
-/** rust-analyzer's answer for the name at a place: the definition in the repo it names, an external one, or why there is none. */
-export type Answer = { repo: Definition } | { external: string } | { unresolved: string };
+/**
+ * rust-analyzer's answer for the name at a place: the definition in the repo it names, an external
+ * one, or why there is none, in words and as the reason it states (README.md, "Why a call is
+ * unresolved"); a reason is absent only where no reason is true of rust-analyzer's facts.
+ */
+export type Answer = { repo: Definition } | { external: string } | { unresolved: string; reason?: UnresolvedReason };
 
 /** A callee that is a path (The Rust Reference, "Paths"): a name, a path with segments, or either with generic arguments. */
 const PATH_CALLEES: ReadonlySet<string> = new Set(["identifier", "scoped_identifier", "generic_function"]);
@@ -529,7 +540,7 @@ export function readAnswers(
       const name = identifierName(text.slice(start, end));
       const prior = defined.get(o.symbol);
       if (prior === undefined) {
-        defined.set(o.symbol, { file, line: o.line + 1, name });
+        defined.set(o.symbol, { file, line: o.line + 1, name, ...(VALUE_KINDS.has(doc.kinds.get(o.symbol) ?? 0) ? { value: true as const } : {}) });
         definedAt.set(o.symbol, start);
       } else if (prior.file !== file || prior.line !== o.line + 1) twice.add(o.symbol);
     }
@@ -571,6 +582,9 @@ export function readAnswers(
     if (!here.some((e) => e.start < extent.end && e.end > extent.start)) return false;
     return !(extent.byPath === true && isFreeFunction(symbol));
   };
+  // Whether a file is in a workspace rust-analyzer could not index: then it failed, and no answer
+  // there is its own.
+  const inUnindexed = (file: string): boolean => out.unindexed.some((root) => root === "." || file.startsWith(`${root}/`));
   // Whether the type `type` names carries a built-in derive of `trait` (The Rust Reference,
   // "Derive"): a `derive` attribute on its definition, a struct, an enum or a union, holding a name
   // the index gives as that trait's built-in derive macro.
@@ -600,26 +614,32 @@ export function readAnswers(
   const symbolsOf = (file: string, pos: number): Set<string> | Answer => {
     const doc = documents.get(file);
     const text = files.get(file);
-    if (doc === undefined || text === undefined) return { unresolved: "a file rust-analyzer does not load" };
+    if (doc === undefined || text === undefined) return notLoaded(file);
     const place = placeOf(text, startsOf(file, text), pos, doc.encoding);
-    return symbolsAt(doc, place.line, place.column) ?? { unresolved: "no symbol" };
+    return symbolsAt(doc, place.line, place.column) ?? { unresolved: "no symbol", reason: "no-declaration" };
   };
+  // A file rust-analyzer gives no document for: one of a workspace it could not index, where it
+  // failed; else one it does not load, where it gives no declaration at all.
+  const notLoaded = (file: string): Answer =>
+    inUnindexed(file) ? { unresolved: "a file of a workspace rust-analyzer could not index", reason: "tool-error" } : { unresolved: "a file rust-analyzer does not load", reason: "no-declaration" };
   const answers = {
     at(file: string, pos: number, length: number): Answer {
       const text = files.get(file);
       const symbols = symbolsOf(file, pos);
-      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? { unresolved: "a file rust-analyzer does not load" } : symbols;
-      if (symbols.size !== 1) return { unresolved: "more than one symbol" };
+      if (!(symbols instanceof Set) || text === undefined) return symbols instanceof Set ? notLoaded(file) : symbols;
+      if (symbols.size !== 1) return { unresolved: "more than one symbol", reason: "ambiguous" };
       let symbol = [...symbols][0]!;
-      if (isLocal(symbol)) return { unresolved: "a local" };
-      if (inError(file, text, pos, length, symbol)) return { unresolved: "an error in the call" };
+      // rust-analyzer gives a local symbol to a binding, a variable or a parameter; an item, one in a
+      // function's body too, has a global symbol.
+      if (isLocal(symbol)) return { unresolved: "a local", reason: "indirect" };
+      if (inError(file, text, pos, length, symbol)) return { unresolved: "an error in the call", reason: "tool-error" };
       // A variant is its enum's: a construction resolves to the type (CODE_GRAPH.md, "Name-based and type-based resolution").
       if (kinds.get(symbol) === KIND_ENUM_MEMBER) {
         const owner = ownerOfType(symbol);
         if (owner === null) return { unresolved: "a variant of no type" };
         symbol = owner;
       }
-      if (twice.has(symbol)) return { unresolved: "a symbol defined at two places" };
+      if (twice.has(symbol)) return { unresolved: "a symbol defined at two places", reason: "ambiguous" };
       const definition = defined.get(symbol);
       if (definition !== undefined) return { repo: definition };
       if (!ownPackages.has(packageOf(symbol))) return { external: packageOf(symbol) };
@@ -628,7 +648,7 @@ export function readAnswers(
       const impl = traitImplMethod(symbol);
       const type = impl === null || twice.has(impl.type) ? undefined : defined.get(impl.type);
       if (impl !== null && type !== undefined && derivesBuiltin(impl.type, impl.trait)) return { repo: type };
-      return { unresolved: "a symbol of the repo with no definition in it" };
+      return { unresolved: "a symbol of the repo with no definition in it", reason: "no-declaration" };
     },
     // A name written as a call in a macro's input: answered as a call when the one symbol at it is
     // a function or a method; null, so dropped, otherwise.
@@ -683,16 +703,23 @@ export function readAnswers(
   return answers;
 }
 
+/** An unresolved answer, with its reason when one is stated. */
+const unresolved = (reason: UnresolvedReason | undefined): ToolAnswer => (reason === undefined ? { state: "unresolved" } : { state: "unresolved", reason });
+
 /** The answers for the graph's calls, one per call, in order. */
 export function answerCalls(input: ToolInput, out: RustAnalyzerOutput, parser: Parser): ToolAnswer[] {
   const nodesByFile = new Map<string, { index: number; name: string; start: number; end: number }[]>();
   input.nodes.forEach((node, index) => nodesByFile.set(node.path, [...(nodesByFile.get(node.path) ?? []), { index, ...node }]));
   // The node a definition is, by place: in its file, of its name, its lines holding the
-  // definition's; when two hold it, the one that starts on its line.
+  // definition's; when two hold it, the one that starts on its line. With several, no proof picks
+  // one; with none, a definition that holds a value, a field, a constant or a static that is no
+  // node, is a value the call calls. A function that is no node, as one a macro writes or one of an
+  // `extern` block, has no reason that is true of it.
   const nodeOf = (d: Definition): ToolAnswer => {
     const holding = (nodesByFile.get(d.file) ?? []).filter((n) => identifierName(n.name) === d.name && n.start <= d.line && n.end >= d.line);
     const chosen = holding.length > 1 ? holding.filter((n) => n.start === d.line) : holding;
-    return chosen.length === 1 ? { nodes: [chosen[0]!.index] } : UNRESOLVED;
+    if (chosen.length === 1) return { nodes: [chosen[0]!.index] };
+    return unresolved(chosen.length > 1 ? "ambiguous" : d.value ? "indirect" : undefined);
   };
   const answers = readAnswers(input.files, out, parser);
   try {
@@ -700,7 +727,7 @@ export function answerCalls(input: ToolInput, out: RustAnalyzerOutput, parser: P
       const a = call.inMacro ? answers.asCall(call.path, call.pos, call.name.length) : answers.at(call.path, call.pos, call.name.length);
       if (a === null) return { call: false };
       if (!call.inMacro && "unresolved" in a && answers.ownClosure(call.path, call.pos, call.name.length)) return { call: "own" };
-      return "repo" in a ? nodeOf(a.repo) : "external" in a ? EXTERNAL : UNRESOLVED;
+      return "repo" in a ? nodeOf(a.repo) : "external" in a ? EXTERNAL : unresolved(a.reason);
     });
   } finally {
     answers.close();

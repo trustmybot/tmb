@@ -19,6 +19,9 @@ export const ENCODING = { utf8: 1, utf16: 2 } as const;
 /** SymbolInformation.Kind in scip.proto: an enum's variant. */
 export const KIND_ENUM_MEMBER = 12;
 
+/** SymbolInformation.Kind in scip.proto that holds a value, as rust-analyzer gives them: Constant, Field and StaticVariable. */
+export const VALUE_KINDS: ReadonlySet<number> = new Set([8, 15, 82]);
+
 // Field numbers in scip.proto.
 const INDEX_DOCUMENTS = 2;
 const DOCUMENT = { relativePath: 1, occurrences: 2, symbols: 3, positionEncoding: 6 } as const;

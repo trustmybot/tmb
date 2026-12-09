@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 24;
+export const GRAPH_SCHEMA_VERSION = 25;
 const BUSY_TIMEOUT_MS = 30_000;
 /**
  * How long a read-only open waits on a lock another process holds: a read that only informs, such as
@@ -520,6 +520,25 @@ const SCHEMA_22_TO_23 = ["UPDATE layers SET extractor = 0 WHERE EXISTS (SELECT 1
  */
 const SCHEMA_23_TO_24_COLUMN = `ALTER TABLE edges ADD COLUMN reason TEXT CHECK (reason IN (${REASONS_SQL}))`;
 
+/**
+ * Schema 25 adds the reason `outside-produced` (UNRESOLVED_REASONS in languages/contract.ts). SQLite
+ * cannot change a CHECK constraint in place, so an edges table of schema 24 is made again under the
+ * new constraint and its rows copied over unchanged, as for schema 15. A graph older than 24 gets the
+ * column, or the table, under the new constraint already. Its layers were built by an extractor older
+ * than the one that states the reason (EXTRACTOR_VERSION in build.ts, raised with it), so the next
+ * read rebuilds them.
+ */
+const EDGE_COLUMNS_24 = "layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy, reason";
+const SCHEMA_24_TO_25_EDGES = [
+  "DROP INDEX IF EXISTS edges_src",
+  "DROP INDEX IF EXISTS edges_dst",
+  "DROP INDEX IF EXISTS edges_name",
+  "ALTER TABLE edges RENAME TO edges_before_25",
+  EDGES_TABLE,
+  `INSERT INTO edges (${EDGE_COLUMNS_24}) SELECT ${EDGE_COLUMNS_24} FROM edges_before_25`,
+  "DROP TABLE edges_before_25",
+];
+
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
  * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
@@ -592,6 +611,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         // After the tables are made, as for schema 12: an edges table the schema, or a step above, has just made holds the column.
         const hasReason = (db.query("SELECT 1 FROM pragma_table_info('edges') WHERE name = 'reason'").get() ?? null) !== null;
         if (version >= 1 && version <= 23 && !hasReason) db.run(SCHEMA_23_TO_24_COLUMN);
+        if (version === 24) for (const statement of SCHEMA_24_TO_25_EDGES) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

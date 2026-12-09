@@ -41,15 +41,22 @@ import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInpu
 import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
+import { outsideProduced } from "./produced.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
 import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, ownNode, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
-type NotLinked = { state: "external" } | { state: "unresolved"; reason?: UnresolvedReason };
-const UNRESOLVED: NotLinked = { state: "unresolved" };
+// Every unresolved answer of this tool says why (UnresolvedReason, README.md, "Why a call is
+// unresolved"): the type holds no answer without a reason.
+type NotLinked = { state: "external" } | { state: "unresolved"; reason: UnresolvedReason };
 const EXTERNAL: NotLinked = { state: "external" };
-/** An unresolved answer that says why (UnresolvedReason, README.md, "Why a call is unresolved"); with no reason, it states none. */
-const unresolvedFor = (reason: UnresolvedReason | undefined): NotLinked => (reason === undefined ? UNRESOLVED : { state: "unresolved", reason });
+/** An unresolved answer that says why. */
+const unresolvedFor = (reason: UnresolvedReason): NotLinked => ({ state: "unresolved", reason });
+/**
+ * The answer for a call the compiler gives no answer for: none found at the graph's place and name,
+ * or one of two calls that share a key, so which answer is the call's cannot be told.
+ */
+const NOT_ANSWERED: NotLinked = unresolvedFor("tool-error");
 const OWN: ToolAnswer = { call: "own" };
 const isExternal = (answer: ToolAnswer): boolean => "state" in answer && answer.state === "external";
 
@@ -212,7 +219,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     // gives one symbol for each, its root symbols, and the call can go to any of them.
     const targets = new Set<number>();
     let external = 0;
-    const reasons = new Set<UnresolvedReason | undefined>();
+    const reasons = new Set<UnresolvedReason>();
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
@@ -223,8 +230,12 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     const [first, ...more] = [...targets];
     if (first !== undefined) return { nodes: [first, ...more] };
     if (external === roots.length && roots.length > 0) return EXTERNAL;
-    // The roots left unresolved say why when they agree; roots that differ state none.
-    return unresolvedFor(reasons.size === 1 ? [...reasons][0] : roots.length === 0 ? "no-declaration" : undefined);
+    // The roots left unresolved say why when they agree, and when every root left is unresolved;
+    // roots that differ, or some external and some not, are the members of the receiver's type,
+    // and the value it holds at run time decides which one runs.
+    if (roots.length === 0) return unresolvedFor("no-declaration");
+    const [only] = reasons;
+    return unresolvedFor(reasons.size === 1 && only !== undefined ? only : "indirect");
   };
 
   /**
@@ -245,18 +256,26 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     // None runs: a call of it goes to each of its declarations that is a node.
     const declared = new Set(own.flatMap(nodesOf));
     if (declared.size > 0) return { nodes: [...declared] };
-    // No declaration of the repo is a node: when each holds a value, the call is of that value.
-    return unresolvedFor(own.every(holdsValue) ? "indirect" : undefined);
+    // No declaration of the repo is a node: when each holds a value, the call is of that value;
+    // else they are signatures with no body, as a `declare function`, which declare no code of the repo.
+    return unresolvedFor(own.every(holdsValue) ? "indirect" : "no-declaration");
   };
 
   /**
-   * Whether a declaration binds a value that is no node, so a call of its name calls whatever function
-   * the value holds: a parameter, a local variable or a name a local destructuring binds, a field or a
-   * property whose value is no function written there, or a property of a type.
+   * Whether a declaration with no node binds a value, so a call of its name calls whatever function
+   * the value holds: a parameter, a variable or a name a destructuring binds, a field or a property,
+   * a property of a type, or a method signature of a type with no name, which declares a member that
+   * holds whatever function is stored in it.
    */
   const holdsValue = (d: TS.Declaration): boolean =>
-    (ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d) || ts.isPropertySignature(d)) &&
-    !isNodeDeclaration(ts, d);
+    ts.isParameter(d) ||
+    ts.isVariableDeclaration(d) ||
+    ts.isBindingElement(d) ||
+    ts.isPropertyDeclaration(d) ||
+    ts.isPropertyAssignment(d) ||
+    ts.isShorthandPropertyAssignment(d) ||
+    ts.isPropertySignature(d) ||
+    (ts.isMethodSignature(d) && !isBodilessMethod(ts, d));
 
   /** An expression without the parentheses around it. */
   const unwrapped = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) ? unwrapped(e.expression) : e);
@@ -315,8 +334,9 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
       const base = extended === undefined ? undefined : unwrapped(extended);
       if (base !== undefined && ts.isIdentifier(base)) return answerOf(checker, base);
       if (base !== undefined && ts.isPropertyAccessExpression(base)) return answerOf(checker, base.name);
-      // A base that is no name, such as a mixin call, is a value made at run time.
-      return base === undefined ? UNRESOLVED : unresolvedFor("indirect");
+      // A base that is no name, such as a mixin call, is a value made at run time; a class with no
+      // base, or a `super(...)` outside a class, declares nothing to construct.
+      return unresolvedFor(base === undefined ? "no-declaration" : "indirect");
     }
     if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
     try {
@@ -358,7 +378,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
   // callee's, or the name an import under a new name declares; for a callee that is no name, where
   // the call starts and the callee's text, cut to CALLEE_TEXT_MAX. Two calls can share that key, as
   // the middle and the outer call of `a(LONG)(b)()` once their texts pass the cut: a key two calls
-  // share is answered for neither, since which call the graph's edge is cannot be told.
+  // share is answered for neither (NOT_ANSWERED), since which call the graph's edge is cannot be told.
   const byFile = new Map<string, Map<string, ToolAnswer>>();
   // Each file's call sites, by the same keys: the call the may edge rules read (rules/), none for a shared key.
   const sitesByFile = new Map<string, Map<string, CallSite | null>>();
@@ -379,7 +399,7 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
       const fresh = [...keys].filter((key) => !out.has(key));
       for (const key of keys) {
         if (!out.has(key)) continue;
-        out.set(key, UNRESOLVED);
+        out.set(key, NOT_ANSWERED);
         sites.set(key, null);
       }
       if (fresh.length === 0) return;
@@ -412,8 +432,8 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
   };
 
   // A call is answered by the compiler's call at its position, of its name; a call the compiler
-  // has none at is unresolved.
-  const answers = input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
+  // has none at, as one whose file or position it does not find, has no answer.
+  const answers = input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? NOT_ANSWERED);
 
   /** A declaration whose node a call of its name runs: a callable with a body, not an accessor, a method with only declarations, a class, or a function or class written as a value. */
   const isCallableDeclaration = (d: TS.Declaration): boolean => {
@@ -489,10 +509,23 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     if (own === null) return null;
     return namedSymbolAround(ruleContext, fn) !== null ? OWN : null;
   };
+  /**
+   * An unresolved answer with the reason `outside-produced` when the call calls a value outside code
+   * produced (produced.ts), else as it was; a compiler that failed at the call keeps `tool-error`,
+   * and so does one that fails while this is read. Only the reason changes: no state, no edge.
+   */
+  const withProducedReason = (site: CallSite, answer: ToolAnswer): ToolAnswer => {
+    if (!("state" in answer) || answer.state !== "unresolved" || answer.reason === "tool-error") return answer;
+    try {
+      return outsideProduced(ruleContext, site) ? { ...answer, reason: "outside-produced" } : answer;
+    } catch {
+      return answer;
+    }
+  };
   const settled = answers.map((answer, index) => {
     const site = sites[index];
     if (site === null || site === undefined || !("state" in answer) || answer.state !== "unresolved") return answer;
-    return calledOnTheSpot(site) ?? answer;
+    return calledOnTheSpot(site) ?? withProducedReason(site, answer);
   });
   return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
 }
