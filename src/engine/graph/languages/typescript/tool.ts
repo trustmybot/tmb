@@ -41,6 +41,7 @@ import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInpu
 import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
+import { missingDependencyNotes } from "./missing.ts";
 import { outsideProduced } from "./produced.ts";
 import { projectsOf } from "./projects.ts";
 import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
@@ -143,7 +144,7 @@ const lineOf = (sf: TS.SourceFile, pos: number) => sf.getLineAndCharacterOfPosit
 const placeKey = (pos: number, name: string): string => `${pos}\u0000${name}`;
 
 /** The compiler's answers for the graph's calls, one per call, in order. */
-function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInput, readFrom: (places: readonly string[]) => void): ToolAnswer[] {
+function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInput, note: (text: string) => void, readFrom: (places: readonly string[]) => void): ToolAnswer[] {
   const root = path.resolve(repoDir);
   // The programs read the source files and the settings files of the commit, the default library of
   // tmb's copy, and the installed packages of the working tree. Each file with calls is answered
@@ -527,7 +528,14 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     if (site === null || site === undefined || !("state" in answer) || answer.state !== "unresolved") return answer;
     return calledOnTheSpot(site) ?? withProducedReason(site, answer);
   });
-  return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
+  const answered = withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
+  // The installed packages the programs could not find, read after every answer, which they leave as they are.
+  try {
+    for (const text of missingDependencyNotes(ts, root, texts, projects.projectPrograms())) note(text);
+  } catch {
+    // A compiler that fails while this is read names nothing: no note is written that it cannot back.
+  }
+  return answered;
 }
 
 /**
@@ -660,7 +668,7 @@ export const typescriptCompiler: LanguageTool = {
   open(repoDir: string, found: FoundCopy) {
     const compiler = compilerAt(found.path);
     if ("unavailable" in compiler) return compiler;
-    return { answer: (input: ToolInput, _note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(compiler, repoDir, input, readFrom) };
+    return { answer: (input: ToolInput, note: (text: string) => void, readFrom: (places: readonly string[]) => void) => answerCalls(compiler, repoDir, input, note, readFrom) };
   },
   // The find order gives the compiler's copy and its version; the installed packages are
   // those of each installed packages' folder the compiler looked in.
