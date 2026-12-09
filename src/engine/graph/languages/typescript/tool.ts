@@ -20,8 +20,10 @@
 // A call whose callee is no name is answered from the compiler's facts too: `super(...)` as a
 // construction of the class's base, through the `extends` expression's name, and unresolved when
 // that is no name, such as a mixin call; a dynamic `import(...)` is external, a call of the
-// language's module loader; any other, as `f()()` or `a[k]()`, is external when the call's
-// resolved signature is declared outside the repo, else unresolved.
+// language's module loader; any other, as `f()()` or `a[k]()`, is external only on proof that code
+// outside the repo runs: the call's resolved signature is declared outside by a function, a
+// method, a constructor, a class or an accessor, not by a type alone; else unresolved
+// (unnamedAnswer). Two calls of one file that share a key are both unresolved (callsOf).
 //
 // tmb uses only its pinned TypeScript compiler (CODE_GRAPH.md, "Name-based and type-based resolution"), installed
 // on ask into its tools folder, never the repo's own or one on the PATH, so one tmb gives one
@@ -40,11 +42,12 @@ import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
-import { CALLEE_TEXT_MAX } from "./rules.ts";
+import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
 
 type NotLinked = { state: "external" | "unresolved" };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
 const EXTERNAL: NotLinked = { state: "external" };
+const isExternal = (answer: ToolAnswer): boolean => "state" in answer && answer.state === "external";
 
 /**
  * The compiler tmb uses, and the only one: version 5.9.3 of the `typescript` package, from the npm
@@ -213,8 +216,35 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
   };
 
-  /** An expression without the parentheses around it, as a callee's name is read (compiler.ts, calleeOf). */
+  /** An expression without the parentheses around it. */
   const unwrapped = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) ? unwrapped(e.expression) : e);
+
+  /** What a node wraps when the rules read a callee through it (rules.ts, unwrapCallee): parentheses or a prefix operator, never `++` or `--`. */
+  const compilerWrapped = (n: TS.Expression): TS.Expression | undefined => {
+    if (ts.isParenthesizedExpression(n) || ts.isAwaitExpression(n) || ts.isTypeOfExpression(n) || ts.isVoidExpression(n) || ts.isDeleteExpression(n)) return n.expression;
+    if (ts.isPrefixUnaryExpression(n) && n.operator !== ts.SyntaxKind.PlusPlusToken && n.operator !== ts.SyntaxKind.MinusMinusToken) return n.operand;
+    return undefined;
+  };
+
+  /**
+   * Whether a signature's declaration is code that runs outside the repo, or stands for such code:
+   * a function, a method, a constructor, a class, an accessor, a function expression or an arrow
+   * function, each declared in the compiler's library or an installed package, as `declare
+   * function fetch` in a declaration file. A signature that is only a type, a function type or a
+   * call signature of an interface or a type literal, says nothing of which function runs.
+   */
+  const runsOutside = (d: TS.Declaration | undefined): boolean =>
+    d !== undefined &&
+    !inRepo(d.getSourceFile()) &&
+    (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isConstructorDeclaration(d) || ts.isClassLike(d) || ts.isAccessor(d) || ts.isFunctionExpression(d) || ts.isArrowFunction(d));
+
+  /** The values a callee can have: each branch of `a ?? b`, `a || b` and a conditional, else itself. */
+  const valuesOf = (e: TS.Expression): TS.Expression[] => {
+    const v = unwrapped(e);
+    if (ts.isBinaryExpression(v) && (v.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || v.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return [...valuesOf(v.left), ...valuesOf(v.right)];
+    if (ts.isConditionalExpression(v)) return [...valuesOf(v.whenTrue), ...valuesOf(v.whenFalse)];
+    return [v];
+  };
 
   /**
    * The answer for a call whose callee is no name:
@@ -222,9 +252,12 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
    *   the way a `new Base(...)` callee does; a base that is no name, such as a mixin call, has no
    *   symbol to follow, so the call is unresolved;
    * - a dynamic `import(...)` calls the language's module loader, no definition of the repo;
-   * - any other: external when the call's resolved signature is declared outside the repo, the
-   *   standard a named callee's declarations are held to; else unresolved, since a function type
-   *   declared in the repo does not say which function runs.
+   * - any other: external only on proof that code outside the repo runs, else unresolved. The
+   *   proof is the call's resolved signature, declared by code that runs outside (runsOutside); a
+   *   function type says nothing of which function runs, wherever it is declared. A callee with
+   *   several values (`a ?? b`, `a || b`, a conditional) is external only when each value is: a
+   *   name by the standard a named callee is held to (answerOf), any other value by each signature
+   *   its type has.
    */
   const unnamedAnswer = (checker: TS.TypeChecker, call: TS.CallExpression | TS.NewExpression | TS.TaggedTemplateExpression, callee: TS.Expression): ToolAnswer => {
     if (callee.kind === ts.SyntaxKind.SuperKeyword) {
@@ -235,18 +268,27 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
       return UNRESOLVED;
     }
     if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
-    let declaration: TS.Declaration | undefined;
     try {
-      declaration = checker.getResolvedSignature(call)?.declaration;
+      const values = valuesOf(callee);
+      if (values.length === 1) return runsOutside(checker.getResolvedSignature(call)?.declaration) ? EXTERNAL : UNRESOLVED;
+      const kind = ts.isNewExpression(call) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
+      const proven = (v: TS.Expression): boolean => {
+        if (ts.isIdentifier(v)) return isExternal(answerOf(checker, v));
+        if (ts.isPropertyAccessExpression(v)) return isExternal(answerOf(checker, v.name));
+        const signatures = checker.getSignaturesOfType(checker.getTypeAtLocation(v), kind);
+        return signatures.length > 0 && signatures.every((s) => runsOutside(s.declaration));
+      };
+      return values.every(proven) ? EXTERNAL : UNRESOLVED;
     } catch {
       return UNRESOLVED;
     }
-    return declaration !== undefined && !inRepo(declaration.getSourceFile()) ? EXTERNAL : UNRESOLVED;
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the
-  // callee's, or the name an import under a new name declares. A name is one token, so no two
-  // calls share a position.
+  // callee's, or the name an import under a new name declares; for a callee that is no name, where
+  // the call starts and the callee's text, cut to CALLEE_TEXT_MAX. Two calls can share that key, as
+  // the middle and the outer call of `a(LONG)(b)()` once their texts pass the cut: a key two calls
+  // share is answered for neither, since which call the graph's edge is cannot be told.
   const byFile = new Map<string, Map<string, ToolAnswer>>();
   const callsOf = (file: string): Map<string, ToolAnswer> => {
     const known = byFile.get(file);
@@ -258,18 +300,27 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     const sf = program.getSourceFile(path.join(root, file));
     if (sf === undefined) return out;
     const original = originalNames(ts, sf);
+    // A key already taken is shared: it ends unresolved, whatever either call's answer is.
+    const answer = (keys: ReadonlySet<string>, answerOfCall: () => ToolAnswer): void => {
+      const fresh = [...keys].filter((key) => !out.has(key));
+      for (const key of keys) if (out.has(key)) out.set(key, UNRESOLVED);
+      if (fresh.length === 0) return;
+      const given = answerOfCall();
+      for (const key of fresh) out.set(key, given);
+    };
     const visit = (node: TS.Node): void => {
       if (isCallNode(ts, node)) {
         const callee = calleeOf(ts, node);
         if (callee !== null) {
-          const answer = answerOf(checker, callee);
           const pos = callee.getStart(sf);
-          for (const name of new Set([callee.text, original.get(callee.text) ?? callee.text])) out.set(placeKey(pos, name), answer);
+          answer(new Set([callee.text, original.get(callee.text) ?? callee.text].map((name) => placeKey(pos, name))), () => answerOf(checker, callee));
         } else {
-          // A callee that is no name: the graph names the call by the callee's text, `super` and
-          // `import` included, and places it where the call starts (rules.ts).
-          const expr = unwrapped(ts.isTaggedTemplateExpression(node) ? node.tag : node.expression);
-          out.set(placeKey(node.getStart(sf), clip(oneLine(expr.getText(sf)), CALLEE_TEXT_MAX)), unnamedAnswer(checker, node, expr));
+          // A callee that is no name: the graph names the call by the callee's text read through
+          // its wrappers as the rules read it (rules.ts, unwrapCallee), `super` and `import`
+          // included, and places it where the call starts.
+          const expr = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
+          const named = unwrapCallee(expr, compilerWrapped) ?? expr;
+          answer(new Set([placeKey(node.getStart(sf), clip(oneLine(named.getText(sf)), CALLEE_TEXT_MAX))]), () => unnamedAnswer(checker, node, unwrapped(expr)));
         }
       }
       ts.forEachChild(node, visit);

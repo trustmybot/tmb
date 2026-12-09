@@ -6,9 +6,16 @@
 //   compiler gives a symbol for, such as a mixin call;
 // - a dynamic `import(...)` calls the language's module loader, no code of the repo: external. An
 //   `import("m")` written in a type runs nothing and is no call;
-// - any other callee that is no name, as `f()()` or `a[k]()`, is external when the call's resolved
-//   signature is declared outside the repo, and unresolved when it is declared in the repo or has
-//   no declaration.
+// - any other callee that is no name, as `f()()` or `a[k]()`, is external only when the call's
+//   resolved signature is declared outside the repo by code that runs, a function, a method, a
+//   constructor or a class; a signature that is only a type (a function type, an interface's call
+//   signature or method signature) says nothing of which function runs, and leaves it unresolved,
+//   as does one declared in the repo or none. A callee with several values (`a ?? b`, a
+//   conditional) is external only when each value is proven external;
+// - the callee's text is read through its parentheses and prefix operators the one way the rules
+//   read it, so `(await getF())()` is named `getF()` by both;
+// - two calls of one file that share a key (where the call starts, and the callee's text cut to
+//   its longest) are both unresolved, whatever either one's answer would be.
 // Each expectation is read off those rules, on a small made-up repo with a made-up installed package.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -16,6 +23,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../../src/engine/graph/build.ts";
+import { clip } from "../../../../../src/engine/graph/languages/kit.ts";
+import { CALLEE_TEXT_MAX } from "../../../../../src/engine/graph/languages/typescript/rules.ts";
 import { openGraphDb } from "../../../../../src/engine/graph/database/db.ts";
 import { checkLayer, commitTexts, compilerProgram } from "../../../../benchmark/typescript_edges.ts";
 import { installPinnedTools } from "../../../../lib/pinned-tools.ts";
@@ -30,8 +39,32 @@ const lines = (...l: string[]) => [...l, ""].join("\n");
 // An installed package, which git does not hold: its declarations are outside the repo.
 const INSTALLED = {
   "node_modules/shapes-kit/package.json": JSON.stringify({ name: "shapes-kit", version: "1.0.0", types: "index.d.ts" }),
-  "node_modules/shapes-kit/index.d.ts": lines("export declare class Shape {", "  constructor(name: string);", "}", "export declare function scaler(by: number): (n: number) => number;"),
+  "node_modules/shapes-kit/index.d.ts": lines(
+    "export declare class Shape {",
+    "  constructor(name: string);",
+    "}",
+    "export declare function scaler(by: number): (n: number) => number;",
+    "export type Handler = () => void;",
+    "export interface Plugin {",
+    "  (target: object): void;",
+    "}",
+    "export declare function inner(n: number): number;",
+    "export declare function other(n: number): number;",
+    "export declare function outer(): typeof inner;",
+    "export declare function getF(): Promise<typeof inner>;",
+    "export declare function run<T>(f: T): T;",
+    "export declare function wrap(label: string): typeof run;",
+    "export declare function shapeMaker(): typeof Shape;",
+    "export declare function anyMaker(): new () => object;",
+    "export declare function tag(parts: TemplateStringsArray): string;",
+    "export declare function tagOf(): typeof tag;",
+    "export declare function tagType(): (parts: TemplateStringsArray) => string;",
+  ),
 };
+
+// A label long enough that the callee texts of the middle and the outer call of a curried chain
+// both pass the cut (CALLEE_TEXT_MAX), so both are cut to the same text.
+const LONG = "x".repeat(90);
 
 const FILES = {
   "src/base.ts": lines(
@@ -91,6 +124,12 @@ const FILES = {
     "export function pick(): typeof Math.max {",
     "  return Math.max;",
     "}",
+    "export function pickParse(): typeof parseInt {",
+    "  return parseInt;",
+    "}",
+    "export function fromLibraryFunction() {",
+    '  return pickParse()("1");',
+    "}",
     "export function own(): (n: number) => number {",
     "  return (n) => n;",
     "}",
@@ -108,6 +147,69 @@ const FILES = {
     "}",
     "export function untyped(x: any) {",
     "  return x.y()();",
+    "}",
+  ),
+  "src/typed.ts": lines(
+    'import { type Handler, type Plugin, anyMaker, getF, inner, other, outer, shapeMaker, tagOf, tagType, wrap } from "shapes-kit";',
+    "export function work(): void {}",
+    "export function mk(): Handler {",
+    "  return () => work();",
+    "}",
+    "export function viaHandler() {",
+    "  mk()();",
+    "}",
+    "export function deco(): Plugin {",
+    "  return () => work();",
+    "}",
+    "export class Foo {}",
+    "export function viaPlugin() {",
+    "  deco()(Foo);",
+    "}",
+    "export function viaFunction() {",
+    "  return outer()(1);",
+    "}",
+    "export async function viaAwait() {",
+    "  return (await getF())(1);",
+    "}",
+    "export function repoFn(): void {}",
+    "export function curriedLong() {",
+    `  wrap("${LONG}")(repoFn)();`,
+    "}",
+    "export function curriedShort() {",
+    '  wrap("s")(repoFn)();',
+    "}",
+    "export function constructs() {",
+    "  return new (shapeMaker())();",
+    "}",
+    "export function constructsType() {",
+    "  return new (anyMaker())();",
+    "}",
+    "export function tagged() {",
+    "  return tagOf()`a`;",
+    "}",
+    "export function taggedType() {",
+    "  return tagType()`a`;",
+    "}",
+    "export function local(n: number): number {",
+    "  return n;",
+    "}",
+    "export function branches(c: boolean) {",
+    "  return (c ? inner : other)(1);",
+    "}",
+    "export function branchInRepo(c: boolean) {",
+    "  return (c ? inner : local)(1);",
+    "}",
+    "export function branchOfType(o: { f?: (n: number) => number }) {",
+    "  return (o.f ?? inner)(1);",
+    "}",
+  ),
+  "src/plain.js": lines(
+    'import { outer, scaler } from "shapes-kit";',
+    "export function jsFunction() {",
+    "  return outer()(1);",
+    "}",
+    "export function jsType() {",
+    "  return scaler(2)(3);",
     "}",
   ),
 };
@@ -190,13 +292,26 @@ describe("type-based resolution: a dynamic import calls the module loader", () =
 });
 
 describe("type-based resolution: a callee that is no name is answered by the call's resolved signature", () => {
-  test("a signature declared in the compiler's library is external, for f()() and a[k]() alike", () => {
-    expect(callOf(all, "src/unnamed.ts:fromLibrary", "pick()")).toEqual({ state: "external", links: [] });
-    expect(callOf(all, "src/unnamed.ts:byIndex", 'Math["max"]')).toEqual({ state: "external", links: [] });
+  test("a signature declared by a function of the compiler's library is external", () => {
+    expect(callOf(all, "src/unnamed.ts:fromLibraryFunction", "pickParse()")).toEqual({ state: "external", links: [] });
   });
 
-  test("a signature declared in an installed package is external", () => {
-    expect(callOf(all, "src/unnamed.ts:fromPackage", "scaler(2)")).toEqual({ state: "external", links: [] });
+  test("a signature declared by a function of an installed package is external", () => {
+    expect(callOf(all, "src/typed.ts:viaFunction", "outer()")).toEqual({ state: "external", links: [] });
+  });
+
+  test("a method signature of an interface of the library, as Math's max, is only a type: unresolved, for f()() and a[k]() alike", () => {
+    expect(callOf(all, "src/unnamed.ts:fromLibrary", "pick()")).toEqual({ state: "unresolved", links: [] });
+    expect(callOf(all, "src/unnamed.ts:byIndex", 'Math["max"]')).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("a function type declared in an installed package says nothing of which function runs: unresolved", () => {
+    expect(callOf(all, "src/unnamed.ts:fromPackage", "scaler(2)")).toEqual({ state: "unresolved", links: [] });
+    expect(callOf(all, "src/typed.ts:viaHandler", "mk()")).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("a decorator factory whose return type is an outside interface's call signature leaves the call unresolved", () => {
+    expect(callOf(all, "src/typed.ts:viaPlugin", "deco()")).toEqual({ state: "unresolved", links: [] });
   });
 
   test("a signature declared in the repo, or none, leaves the call unresolved", () => {
@@ -207,6 +322,51 @@ describe("type-based resolution: a callee that is no name is answered by the cal
   test("the named calls the callee is built from keep their own answers", () => {
     expect(callOf(all, "src/unnamed.ts:fromLibrary", "pick")).toEqual({ state: "resolved", links: ["src/unnamed.ts:pick"] });
     expect(callOf(all, "src/unnamed.ts:fromPackage", "scaler")).toEqual({ state: "external", links: [] });
+  });
+
+  test("a callee read through await and parentheses is named as the rules name it, and gets the compiler's answer", () => {
+    expect(callOf(all, "src/typed.ts:viaAwait", "getF()")).toEqual({ state: "external", links: [] });
+  });
+
+  test("a callee that is no name in a new: a class of a package is external, a construct signature type unresolved", () => {
+    expect(callOf(all, "src/typed.ts:constructs", "shapeMaker()")).toEqual({ state: "external", links: [] });
+    expect(callOf(all, "src/typed.ts:constructsType", "anyMaker()")).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("a callee that is no name in a tagged template: a function of a package is external, a function type unresolved", () => {
+    expect(callOf(all, "src/typed.ts:tagged", "tagOf()")).toEqual({ state: "external", links: [] });
+    expect(callOf(all, "src/typed.ts:taggedType", "tagType()")).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("a callee with several values is external only when each value is", () => {
+    expect(callOf(all, "src/typed.ts:branches", "c ? inner : other")).toEqual({ state: "external", links: [] });
+    expect(callOf(all, "src/typed.ts:branchInRepo", "c ? inner : local")).toEqual({ state: "unresolved", links: [] });
+    expect(callOf(all, "src/typed.ts:branchOfType", "o.f ?? inner")).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("a JavaScript file is answered by the same rules", () => {
+    expect(callOf(all, "src/plain.js:jsFunction", "outer()")).toEqual({ state: "external", links: [] });
+    expect(callOf(all, "src/plain.js:jsType", "scaler(2)")).toEqual({ state: "unresolved", links: [] });
+  });
+});
+
+describe("type-based resolution: two calls that share a key are both unresolved", () => {
+  /** The states of every call of `name` that `src` makes. */
+  const statesOf = (src: string, name: string) =>
+    all
+      .filter((r) => r.src === src && r.name === name && r.state !== null)
+      .map((r) => r.state)
+      .sort();
+
+  test("short callee texts: the middle call of a curried chain, through an outside function, is external, the outer call, a repo function, unresolved", () => {
+    expect(callOf(all, "src/typed.ts:curriedShort", 'wrap("s")')).toEqual({ state: "external", links: [] });
+    expect(callOf(all, "src/typed.ts:curriedShort", 'wrap("s")(repoFn)')).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("callee texts past the cut: the middle and the outer call share one key, and neither is external", () => {
+    const cut = clip(`wrap("${LONG}")`, CALLEE_TEXT_MAX);
+    expect(clip(`wrap("${LONG}")(repoFn)`, CALLEE_TEXT_MAX)).toBe(cut);
+    expect(statesOf("src/typed.ts:curriedLong", cut)).toEqual(["unresolved", "unresolved"]);
   });
 });
 
