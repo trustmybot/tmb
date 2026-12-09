@@ -70,9 +70,24 @@ The code graph's rules for the files GitHub Linguist's list and rules call Rust 
   - a symbol of the repo with no definition that no rule above gives a node;
   - a file rust-analyzer does not load: one `cfg` leaves out, or one in no Cargo workspace;
   - `Self(…)`, which rust-analyzer answers with the implementation, not the type.
+- Each unresolved call states why, as [below](#why-a-call-is-unresolved).
 - The layer records what it was built with: `rust-analyzer --version`; of each crate a Cargo.lock resolves from a registry, whether Cargo has unpacked it under `$CARGO_HOME/registry/src`; of each package a Cargo.lock resolves from git, whether Cargo has checked its commit out under `$CARGO_HOME/git/checkouts` (The Cargo Book, "Cargo Home"); and the toolchain rust-analyzer's run sees: `rustc --version`, `rustc --print sysroot`, and whether `<sysroot>/lib/rustlib/src/rust/library` holds the standard library's sources. The `rustc` is the one rust-analyzer finds (`$RUSTC`, else PATH, else `$CARGO_HOME/bin`), asked from the temporary folder with rust-analyzer's environment: no rust-toolchain file of the commit reaches rust-analyzer's scratch folder. A read that finds any of them changed rebuilds the layer (trustmybot/tmb#325, trustmybot/tmb#385).
   - Edge case 1: a git dependency is found by its commit's short id, a checkout folder whose name is a prefix of the commit, in any repository's folder; that folder's name, a hash of the URL, is not worked out.
   - Edge case 2: with no `rustc`, the record says `toolchain: none`, and the layer is rebuilt once one is found.
 - Without `rust-analyzer` on PATH, type-based resolution for Rust does not run. Name-based resolution makes the edges, and the layer's note names what is missing.
 
 The coverage test compares the functions, calls and fields with Rust's own parser, rust-analyzer's (`rust-analyzer parse`), through [rust.ts](../../../../../tests/benchmark/rust.ts).
+
+## Why a call is unresolved
+
+Type-based resolution gives each unresolved call the reason rust-analyzer's own facts at the call give ([CODE_GRAPH.md, "The three states of a call site"](../../../../../docs/architecture/CODE_GRAPH.md#the-three-states-of-a-call-site)), read in [tool.ts](tool.ts) from the SCIP index and the errors `diagnostics` reports, never from the call's text:
+
+| Reason | rust-analyzer's fact |
+|---|---|
+| `indirect` | The one symbol at the name is a local, which rust-analyzer gives to a binding, a variable or a parameter (an item, one in a function's body too, has a global symbol); or the definition in the repo is no node and its SCIP kind holds a value: a `Constant`, a `Field` or a `StaticVariable`, as a `const` or a `static` in a block or a field of a type in a function |
+| `no-declaration` | rust-analyzer gives no symbol at the name, an error it reports there included, as a name never declared or a method only a proc macro writes; or it gives no document for the file, which it does not load (one of no Cargo workspace); or the symbol is of the repo and has no definition, as `Self(…)`, which names the implementation |
+| `tool-error` | rust-analyzer reports an error inside the call, on a symbol it gives there, and no rule keeps the answer; or the file is in a workspace whose `scip` or `diagnostics` run failed |
+| `ambiguous` | rust-analyzer gives more than one symbol at the name; or the symbol is defined at two places, as when a library and a program each define the module of one path from their own file; or two nodes hold the definition and none starts on its line |
+
+- Edge case: a function in the repo that is no node, as one a `macro_rules!` macro writes or one of an `extern` block, states no reason: rust-analyzer gives its definition, so none of the reasons is true of it. Neither does a variant whose symbol names no type.
+- SCIP gives no type of an expression, so Rust states no `untyped-receiver`; and a symbol outside the repo is external, so it states no `outside-type-only`.
