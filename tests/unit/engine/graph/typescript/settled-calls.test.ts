@@ -300,9 +300,12 @@ describe("type-based resolution: a callee that is no name is answered by the cal
     expect(callOf(all, "src/typed.ts:viaFunction", "outer()")).toEqual({ state: "external", links: [] });
   });
 
-  test("a method signature of an interface of the library, as Math's max, is only a type: unresolved, for f()() and a[k]() alike", () => {
+  test("a method signature of an interface of the library, as Math's max, is only a type: f()() is unresolved", () => {
     expect(callOf(all, "src/unnamed.ts:fromLibrary", "pick()")).toEqual({ state: "unresolved", links: [] });
-    expect(callOf(all, "src/unnamed.ts:byIndex", 'Math["max"]')).toEqual({ state: "unresolved", links: [] });
+  });
+
+  test("an element access with a string key is answered as its property access: Math[\"max\"] is external, as Math.max is", () => {
+    expect(callOf(all, "src/unnamed.ts:byIndex", 'Math["max"]')).toEqual({ state: "external", links: [] });
   });
 
   test("a function type declared in an installed package says nothing of which function runs: unresolved", () => {
