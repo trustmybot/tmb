@@ -1113,7 +1113,7 @@ const DATA_SIGNATURE_TEXT = 140;
 const SIGNATURE_MAX = 200;
 
 /** The longest a call's text is kept as its name when its callee is no name. */
-const CALLEE_TEXT_MAX = 80;
+export const CALLEE_TEXT_MAX = 80;
 
 // TS/JS, in one walk. `scope` is the symbol a reference made here starts at:
 // the innermost function, unnamed ones included, or a class or module-level

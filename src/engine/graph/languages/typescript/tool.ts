@@ -17,6 +17,12 @@
 // every symbol is; else unresolved, as is a call with no answer. No answer is ever replaced by a
 // guess.
 //
+// A call whose callee is no name is answered from the compiler's facts too: `super(...)` as a
+// construction of the class's base, through the `extends` expression's name, and unresolved when
+// that is no name, such as a mixin call; a dynamic `import(...)` is external, a call of the
+// language's module loader; any other, as `f()()` or `a[k]()`, is external when the call's
+// resolved signature is declared outside the repo, else unresolved.
+//
 // tmb uses only its pinned TypeScript compiler (CODE_GRAPH.md, "Name-based and type-based resolution"), installed
 // on ask into its tools folder, never the repo's own or one on the PATH, so one tmb gives one
 // answer. The compiler's code and its default library are loaded from that copy (load.ts) only
@@ -30,9 +36,11 @@ import path from "node:path";
 import type TS from "typescript5";
 import { COMPILER_HOLDS, loadCompiler } from "./load.ts";
 import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
+import { CALLEE_TEXT_MAX } from "./rules.ts";
 
 type NotLinked = { state: "external" | "unresolved" };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
@@ -205,6 +213,37 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
   };
 
+  /** An expression without the parentheses around it, as a callee's name is read (compiler.ts, calleeOf). */
+  const unwrapped = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) ? unwrapped(e.expression) : e);
+
+  /**
+   * The answer for a call whose callee is no name:
+   * - `super(...)` is a construction of the class's base: the `extends` expression's name goes
+   *   the way a `new Base(...)` callee does; a base that is no name, such as a mixin call, has no
+   *   symbol to follow, so the call is unresolved;
+   * - a dynamic `import(...)` calls the language's module loader, no definition of the repo;
+   * - any other: external when the call's resolved signature is declared outside the repo, the
+   *   standard a named callee's declarations are held to; else unresolved, since a function type
+   *   declared in the repo does not say which function runs.
+   */
+  const unnamedAnswer = (checker: TS.TypeChecker, call: TS.CallExpression | TS.NewExpression | TS.TaggedTemplateExpression, callee: TS.Expression): ToolAnswer => {
+    if (callee.kind === ts.SyntaxKind.SuperKeyword) {
+      const extended = ts.findAncestor(call.parent, ts.isClassLike)?.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+      const base = extended === undefined ? undefined : unwrapped(extended);
+      if (base !== undefined && ts.isIdentifier(base)) return answerOf(checker, base);
+      if (base !== undefined && ts.isPropertyAccessExpression(base)) return answerOf(checker, base.name);
+      return UNRESOLVED;
+    }
+    if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
+    let declaration: TS.Declaration | undefined;
+    try {
+      declaration = checker.getResolvedSignature(call)?.declaration;
+    } catch {
+      return UNRESOLVED;
+    }
+    return declaration !== undefined && !inRepo(declaration.getSourceFile()) ? EXTERNAL : UNRESOLVED;
+  };
+
   // Each file's calls, by their position, where the name each calls is written, and that name: the
   // callee's, or the name an import under a new name declares. A name is one token, so no two
   // calls share a position.
@@ -226,6 +265,11 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
           const answer = answerOf(checker, callee);
           const pos = callee.getStart(sf);
           for (const name of new Set([callee.text, original.get(callee.text) ?? callee.text])) out.set(placeKey(pos, name), answer);
+        } else {
+          // A callee that is no name: the graph names the call by the callee's text, `super` and
+          // `import` included, and places it where the call starts (rules.ts).
+          const expr = unwrapped(ts.isTaggedTemplateExpression(node) ? node.tag : node.expression);
+          out.set(placeKey(node.getStart(sf), clip(oneLine(expr.getText(sf)), CALLEE_TEXT_MAX)), unnamedAnswer(checker, node, expr));
         }
       }
       ts.forEachChild(node, visit);
