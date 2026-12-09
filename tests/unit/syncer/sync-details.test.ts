@@ -376,7 +376,7 @@ describe("a remote without an issue's parent or blocked-by fields", () => {
     expect(answer).toMatchObject({ missed: [], failure: null, requests: 3 });
   });
 
-  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails as any rejection does", async () => {
+  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails like any rejection does", async () => {
     const rejection = undefinedField("parent");
     const asked: string[] = [];
     const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
