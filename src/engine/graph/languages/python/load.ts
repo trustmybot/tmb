@@ -16,6 +16,7 @@
 // copy's folder when it loads and served from memory (tool.ts).
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { PyrightParts } from "./pyright.ts";
 
 /** The files of pyright's package it is run from: its entry file and the two chunks of its bundle, under `dist/`. */
 const DIST = "dist";
@@ -65,8 +66,11 @@ export function pyrightStdlib(folder: string): Map<string, string> {
   return files;
 }
 
-/** The part of pyright that exports a name, by that name. */
-export type Exporting = (name: string) => Record<string, any>;
+/**
+ * The part of pyright that exports a name, by that name: what that module gives, as pyright.ts
+ * types it. Only the names pyright.ts lists can be asked for.
+ */
+export type Exporting = <Name extends keyof PyrightParts>(name: Name) => PyrightParts[Name];
 
 /** Loads the copy of pyright in a folder, with its standard library's stubs; it throws when it cannot load. */
 export function loadPyright(folder: string): { exporting: Exporting; stdlib: ReadonlyMap<string, string> } {
@@ -97,10 +101,12 @@ export function loadPyright(folder: string): { exporting: Exporting; stdlib: Rea
   }
   const found = loader;
   if (found === undefined) throw new Error("pyright's module loader was not found");
-  const byName = new Map<string, Record<string, any>>();
-  const exporting: Exporting = (name) => {
+  const byName = new Map<string, Record<string, unknown>>();
+  // The bundle's modules are untyped: what a module exports is taken to be what pyright.ts declares
+  // for the name, at the pinned version, and is checked only by its use.
+  const exporting: Exporting = <Name extends keyof PyrightParts>(name: Name): PyrightParts[Name] => {
     const known = byName.get(name);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known as PyrightParts[Name];
     // A module that exports a name assigns it (`.name=`); of those, the one whose exports hold it.
     // A name two modules export is the same value in both, or it is no answer.
     const holders: Record<string, unknown>[] = [];
@@ -111,7 +117,7 @@ export function loadPyright(folder: string): { exporting: Exporting; stdlib: Rea
     }
     if (holders.length === 0 || new Set(holders.map((h) => h[name])).size !== 1) throw new Error(`pyright exports ${name} from ${holders.length} modules`);
     byName.set(name, holders[0]!);
-    return holders[0]!;
+    return holders[0]! as PyrightParts[Name];
   };
   return { exporting, stdlib: pyrightStdlib(folder) };
 }
