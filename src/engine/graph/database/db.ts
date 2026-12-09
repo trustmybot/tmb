@@ -7,12 +7,12 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
-import { type MayEdgeRule, NODE_LABELS, type NodeLabel } from "../languages/index.ts";
+import { type MayEdgeRule, NODE_LABELS, type NodeLabel, UNRESOLVED_REASONS } from "../languages/index.ts";
 import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 23;
+export const GRAPH_SCHEMA_VERSION = 24;
 const BUSY_TIMEOUT_MS = 30_000;
 /**
  * How long a read-only open waits on a lock another process holds: a read that only informs, such as
@@ -35,12 +35,19 @@ const STRATEGIES_SQL = RESOLUTION_STRATEGIES.map((w) => `'${w}'`).join(", ");
 /** The states of a call (CallState in resolve.ts), as SQL values. */
 const CALL_STATES_SQL = CALL_STATES.map((s) => `'${s}'`).join(", ");
 
+/** Why an unresolved call has no target (UnresolvedReason in languages/contract.ts), as SQL values. */
+const REASONS_SQL = UNRESOLVED_REASONS.map((r) => `'${r}'`).join(", ");
+
 /**
  * The edges table. `resolution` says how an edge of any kind found its target node: 'exact',
  * 'name', or 'unresolved' when it found none. `call_state` is set on a call alone and says where it
  * goes: 'resolved' to a node of the repo, 'external' to code outside the repo, or 'unresolved' when
  * the graph cannot prove either. An external call and an unresolved call both have resolution
- * 'unresolved'; the two columns share that word for "no target node found".
+ * 'unresolved'; the two columns share that word for "no target node found". A call proven to run
+ * code of the named symbol it is written in is 'resolved' with resolution 'exact' and no `dst_id`:
+ * its target is that symbol, and no edge goes from a symbol to itself. `reason` is set on an
+ * unresolved call alone and says why it has no target, as its language's tool states it
+ * (UnresolvedReason); null when the language states none, and on every other row.
  */
 const EDGES_TABLE = `
 CREATE TABLE IF NOT EXISTS edges (
@@ -54,7 +61,8 @@ CREATE TABLE IF NOT EXISTS edges (
   pos        INTEGER,
   hint       TEXT,
   call_state TEXT CHECK (call_state IN (${CALL_STATES_SQL})),
-  strategy   TEXT CHECK (strategy IN (${STRATEGIES_SQL}))
+  strategy   TEXT CHECK (strategy IN (${STRATEGIES_SQL})),
+  reason     TEXT CHECK (reason IN (${REASONS_SQL}))
 );
 CREATE INDEX IF NOT EXISTS edges_src ON edges(src_id);
 CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_id);
@@ -503,6 +511,15 @@ const SCHEMA_20_TO_21 = ["UPDATE layers SET extractor = 0"];
  */
 const SCHEMA_22_TO_23 = ["UPDATE layers SET extractor = 0 WHERE EXISTS (SELECT 1 FROM areas WHERE builtin = 1 AND (include <> '[]' OR exclude <> '[]'))"];
 
+/**
+ * Schema 24 records why an unresolved call has no target, in the edges' column `reason`
+ * (CODE_GRAPH.md, "The three states of a call site"). A layer built before it holds none, which would
+ * read as "not stated" for every call: it was built by an extractor older than the one that fills the
+ * column (EXTRACTOR_VERSION in build.ts, raised with it), so the next read rebuilds it, and the step
+ * only adds the column.
+ */
+const SCHEMA_23_TO_24_COLUMN = `ALTER TABLE edges ADD COLUMN reason TEXT CHECK (reason IN (${REASONS_SQL}))`;
+
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
  * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
@@ -572,6 +589,9 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         if (version >= 1 && version <= 18) for (const statement of SCHEMA_18_TO_19) db.run(statement);
         if (version >= 1 && version <= 20) for (const statement of SCHEMA_20_TO_21) db.run(statement);
         if (version >= 1 && version <= 22) for (const statement of SCHEMA_22_TO_23) db.run(statement);
+        // After the tables are made, as for schema 12: an edges table the schema, or a step above, has just made holds the column.
+        const hasReason = (db.query("SELECT 1 FROM pragma_table_info('edges') WHERE name = 'reason'").get() ?? null) !== null;
+        if (version >= 1 && version <= 23 && !hasReason) db.run(SCHEMA_23_TO_24_COLUMN);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();

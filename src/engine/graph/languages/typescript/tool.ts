@@ -17,6 +17,14 @@
 // every symbol is; else unresolved, as is a call with no answer. No answer is ever replaced by a
 // guess.
 //
+// A call whose callee is no name is answered from the compiler's facts too: `super(...)` as a
+// construction of the class's base, through the `extends` expression's name, and unresolved when
+// that is no name, such as a mixin call; a dynamic `import(...)` is external, a call of the
+// language's module loader; any other, as `f()()` or `a[k]()`, is external only on proof that code
+// outside the repo runs: the call's resolved signature is declared outside by a function, a
+// method, a constructor, a class or an accessor, not by a type alone; else unresolved
+// (unnamedAnswer). Two calls of one file that share a key are both unresolved (callsOf).
+//
 // tmb uses only its pinned TypeScript compiler (CODE_GRAPH.md, "Name-based and type-based resolution"), installed
 // on ask into its tools folder, never the repo's own or one on the PATH, so one tmb gives one
 // answer. The compiler's code and its default library are loaded from that copy (load.ts) only
@@ -29,14 +37,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type TS from "typescript5";
 import { COMPILER_HOLDS, loadCompiler } from "./load.ts";
-import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease } from "../contract.ts";
+import type { BuiltWith, FoundCopy, LanguageTool, ToolAnswer, ToolCall, ToolInput, ToolNode, ToolRelease, UnresolvedReason } from "../contract.ts";
+import { clip, oneLine } from "../kit.ts";
 import { npmRelease } from "../npm.ts";
 import { calleeOf, type CommitFiles, isBodilessMethod, isCallNode, originalNames, type TypeScriptModule } from "./compiler.ts";
 import { projectsOf } from "./projects.ts";
+import { CALLEE_TEXT_MAX, unwrapCallee } from "./rules.ts";
+import { type Answered, type CallSite, type MayCandidate, type MayEdgeRule, callerAround, mayEdgeRules, namedSymbolAround, ownNode, type RuleContext, unwrapped as passedOn } from "./rules/registry.ts";
 
-type NotLinked = { state: "external" | "unresolved" };
+type NotLinked = { state: "external" } | { state: "unresolved"; reason?: UnresolvedReason };
 const UNRESOLVED: NotLinked = { state: "unresolved" };
 const EXTERNAL: NotLinked = { state: "external" };
+/** An unresolved answer that says why (UnresolvedReason, README.md, "Why a call is unresolved"); with no reason, it states none. */
+const unresolvedFor = (reason: UnresolvedReason | undefined): NotLinked => (reason === undefined ? UNRESOLVED : { state: "unresolved", reason });
+const OWN: ToolAnswer = { call: "own" };
+const isExternal = (answer: ToolAnswer): boolean => "state" in answer && answer.state === "external";
 
 /**
  * The compiler tmb uses, and the only one: version 5.9.3 of the `typescript` package, from the npm
@@ -160,29 +175,56 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
     return (starting.length === 1 ? starting : overlapping).map(({ index }) => index);
   };
 
-  const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier): ToolAnswer => {
+  /** Whether the compiler has no type for a value: `any`, `unknown`, or the type it gives code it could not read. */
+  const untyped = (type: TS.Type): boolean => (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+
+  /** The value a member name is read from, `r` of `r.f` or `r["f"]`; undefined for a name that is no member. */
+  const receiverOf = (name: TS.Node): TS.Expression | undefined => {
+    const parent = name.parent;
+    if (ts.isPropertyAccessExpression(parent) && parent.name === name) return parent.expression;
+    if (ts.isElementAccessExpression(parent) && parent.argumentExpression === name) return parent.expression;
+    return undefined;
+  };
+
+  /**
+   * Why a callee the compiler gives no symbol for is unresolved: a member of a value it has no type
+   * for; a member read through an index signature, a value held in a map; else no declaration.
+   */
+  const noSymbolReason = (checker: TS.TypeChecker, callee: TS.Node): UnresolvedReason => {
+    const receiver = receiverOf(callee);
+    if (receiver === undefined) return "no-declaration";
+    const type = checker.getTypeAtLocation(receiver);
+    if (untyped(type)) return "untyped-receiver";
+    return checker.getIndexInfosOfType(type).length > 0 ? "indirect" : "no-declaration";
+  };
+
+  const answerOf = (checker: TS.TypeChecker, callee: TS.Identifier | TS.PrivateIdentifier | TS.StringLiteralLike): ToolAnswer => {
     let sym = checker.getSymbolAtLocation(callee);
-    if (sym === undefined) return UNRESOLVED;
+    if (sym === undefined) return unresolvedFor(noSymbolReason(checker, callee));
     if (sym.flags & ts.SymbolFlags.Alias) {
       try {
         sym = checker.getAliasedSymbol(sym);
       } catch {
-        return UNRESOLVED;
+        return unresolvedFor("tool-error");
       }
     }
     // A member of a union or an intersection type is each member type's own member: the compiler
     // gives one symbol for each, its root symbols, and the call can go to any of them.
     const targets = new Set<number>();
     let external = 0;
+    const reasons = new Set<UnresolvedReason | undefined>();
     const roots = checker.getRootSymbols(sym);
     for (const root of roots) {
       const answer = symbolAnswer(root);
       if ("nodes" in answer) for (const node of answer.nodes) targets.add(node);
       else if (answer.state === "external") external++;
+      else reasons.add(answer.reason);
     }
     const [first, ...more] = [...targets];
     if (first !== undefined) return { nodes: [first, ...more] };
-    return external === roots.length && roots.length > 0 ? EXTERNAL : UNRESOLVED;
+    if (external === roots.length && roots.length > 0) return EXTERNAL;
+    // The roots left unresolved say why when they agree; roots that differ state none.
+    return unresolvedFor(reasons.size === 1 ? [...reasons][0] : roots.length === 0 ? "no-declaration" : undefined);
   };
 
   /**
@@ -192,40 +234,175 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
    */
   const symbolAnswer = (sym: TS.Symbol): { nodes: number[] } | NotLinked => {
     const decls = sym.declarations ?? [];
-    if (decls.length === 0) return UNRESOLVED;
+    if (decls.length === 0) return unresolvedFor("no-declaration");
     const own = decls.filter((d) => inRepo(d.getSourceFile()));
     if (own.length === 0) return EXTERNAL;
     // A method declared in one place and defined in another, as an interface merged with a class,
     // is the definition, the code that runs; its declarations are its nodes only when it has none.
     const defined = own.filter((d) => !isBodilessMethod(ts, d));
     const definedNodes = new Set(defined.flatMap(nodesOf));
-    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : UNRESOLVED;
+    if (definedNodes.size > 0) return definedNodes.size === 1 ? { nodes: [...definedNodes] } : unresolvedFor("ambiguous");
     // None runs: a call of it goes to each of its declarations that is a node.
     const declared = new Set(own.flatMap(nodesOf));
-    return declared.size > 0 ? { nodes: [...declared] } : UNRESOLVED;
+    if (declared.size > 0) return { nodes: [...declared] };
+    // No declaration of the repo is a node: when each holds a value, the call is of that value.
+    return unresolvedFor(own.every(holdsValue) ? "indirect" : undefined);
+  };
+
+  /**
+   * Whether a declaration binds a value that is no node, so a call of its name calls whatever function
+   * the value holds: a parameter, a local variable or a name a local destructuring binds, a field or a
+   * property whose value is no function written there, or a property of a type.
+   */
+  const holdsValue = (d: TS.Declaration): boolean =>
+    (ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d) || ts.isPropertySignature(d)) &&
+    !isNodeDeclaration(ts, d);
+
+  /** An expression without the parentheses around it. */
+  const unwrapped = (e: TS.Expression): TS.Expression => (ts.isParenthesizedExpression(e) ? unwrapped(e.expression) : e);
+
+  /** What a node wraps when the rules read a callee through it (rules.ts, unwrapCallee): parentheses or a prefix operator, never `++` or `--`. */
+  const compilerWrapped = (n: TS.Expression): TS.Expression | undefined => {
+    if (ts.isParenthesizedExpression(n) || ts.isAwaitExpression(n) || ts.isTypeOfExpression(n) || ts.isVoidExpression(n) || ts.isDeleteExpression(n)) return n.expression;
+    if (ts.isPrefixUnaryExpression(n) && n.operator !== ts.SyntaxKind.PlusPlusToken && n.operator !== ts.SyntaxKind.MinusMinusToken) return n.operand;
+    return undefined;
+  };
+
+  /**
+   * Whether a signature's declaration is code that runs outside the repo, or stands for such code:
+   * a function, a method, a constructor, a class, an accessor, a function expression or an arrow
+   * function, each declared in the compiler's library or an installed package, as `declare
+   * function fetch` in a declaration file. A signature that is only a type, a function type or a
+   * call signature of an interface or a type literal, says nothing of which function runs.
+   */
+  const runsOutside = (d: TS.Declaration | undefined): boolean =>
+    d !== undefined &&
+    !inRepo(d.getSourceFile()) &&
+    (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isConstructorDeclaration(d) || ts.isClassLike(d) || ts.isAccessor(d) || ts.isFunctionExpression(d) || ts.isArrowFunction(d));
+
+  /**
+   * The key of an element access `r["x"]` written as a string, which names the member `r.x` names:
+   * the compiler gives the member's symbol at the key as at the name.
+   */
+  const stringKeyOf = (e: TS.Expression): TS.StringLiteralLike | null => (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) ? e.argumentExpression : null);
+
+  /** The values a callee can have: each branch of `a ?? b`, `a || b` and a conditional, else itself. */
+  const valuesOf = (e: TS.Expression): TS.Expression[] => {
+    const v = unwrapped(e);
+    if (ts.isBinaryExpression(v) && (v.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken || v.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return [...valuesOf(v.left), ...valuesOf(v.right)];
+    if (ts.isConditionalExpression(v)) return [...valuesOf(v.whenTrue), ...valuesOf(v.whenFalse)];
+    return [v];
+  };
+
+  /**
+   * The answer for a call whose callee is no name:
+   * - `super(...)` is a construction of the class's base: the `extends` expression's name goes
+   *   the way a `new Base(...)` callee does; a base that is no name, such as a mixin call, has no
+   *   symbol to follow, so the call is unresolved;
+   * - a dynamic `import(...)` calls the language's module loader, no definition of the repo;
+   * - an element access whose key is a string, `r["x"]`, names the member `r.x` names, and is
+   *   answered as that name is (answerOf): resolved, external or unresolved alike;
+   * - any other: external only on proof that code outside the repo runs, else unresolved. The
+   *   proof is the call's resolved signature, declared by code that runs outside (runsOutside); a
+   *   function type says nothing of which function runs, wherever it is declared. A callee with
+   *   several values (`a ?? b`, `a || b`, a conditional) is external only when each value is: a
+   *   name by the standard a named callee is held to (answerOf), any other value by each signature
+   *   its type has.
+   */
+  const unnamedAnswer = (checker: TS.TypeChecker, call: TS.CallExpression | TS.NewExpression | TS.TaggedTemplateExpression, callee: TS.Expression): ToolAnswer => {
+    if (callee.kind === ts.SyntaxKind.SuperKeyword) {
+      const extended = ts.findAncestor(call.parent, ts.isClassLike)?.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+      const base = extended === undefined ? undefined : unwrapped(extended);
+      if (base !== undefined && ts.isIdentifier(base)) return answerOf(checker, base);
+      if (base !== undefined && ts.isPropertyAccessExpression(base)) return answerOf(checker, base.name);
+      // A base that is no name, such as a mixin call, is a value made at run time.
+      return base === undefined ? UNRESOLVED : unresolvedFor("indirect");
+    }
+    if (callee.kind === ts.SyntaxKind.ImportKeyword) return EXTERNAL;
+    try {
+      const values = valuesOf(callee);
+      const key = values.length === 1 ? stringKeyOf(values[0]!) : null;
+      if (key !== null) return answerOf(checker, key);
+      if (values.length === 1) {
+        const declaration = checker.getResolvedSignature(call)?.declaration;
+        return runsOutside(declaration) ? EXTERNAL : unresolvedFor(oneValueReason(checker, values[0]!, declaration));
+      }
+      const kind = ts.isNewExpression(call) ? ts.SignatureKind.Construct : ts.SignatureKind.Call;
+      const proven = (v: TS.Expression): boolean => {
+        if (ts.isIdentifier(v)) return isExternal(answerOf(checker, v));
+        if (ts.isPropertyAccessExpression(v)) return isExternal(answerOf(checker, v.name));
+        const key = stringKeyOf(v);
+        if (key !== null) return isExternal(answerOf(checker, key));
+        const signatures = checker.getSignaturesOfType(checker.getTypeAtLocation(v), kind);
+        return signatures.length > 0 && signatures.every((s) => runsOutside(s.declaration));
+      };
+      // One of several values, picked at run time.
+      return values.every(proven) ? EXTERNAL : unresolvedFor("indirect");
+    } catch {
+      return unresolvedFor("tool-error");
+    }
+  };
+
+  /**
+   * Why a call of one value that is no name is unresolved: an element of a value the compiler has no
+   * type for; a signature declared outside the repo by a type alone, which says nothing of whose
+   * code runs; else the value is what is called, such as the result of a call or an element.
+   */
+  const oneValueReason = (checker: TS.TypeChecker, callee: TS.Expression, declaration: TS.Declaration | undefined): UnresolvedReason => {
+    if (ts.isElementAccessExpression(callee) && untyped(checker.getTypeAtLocation(callee.expression))) return "untyped-receiver";
+    if (declaration !== undefined && !inRepo(declaration.getSourceFile())) return "outside-type-only";
+    return "indirect";
   };
 
   // Each file's calls, by their position, where the name each calls is written, and that name: the
-  // callee's, or the name an import under a new name declares. A name is one token, so no two
-  // calls share a position.
+  // callee's, or the name an import under a new name declares; for a callee that is no name, where
+  // the call starts and the callee's text, cut to CALLEE_TEXT_MAX. Two calls can share that key, as
+  // the middle and the outer call of `a(LONG)(b)()` once their texts pass the cut: a key two calls
+  // share is answered for neither, since which call the graph's edge is cannot be told.
   const byFile = new Map<string, Map<string, ToolAnswer>>();
+  // Each file's call sites, by the same keys: the call the may edge rules read (rules/), none for a shared key.
+  const sitesByFile = new Map<string, Map<string, CallSite | null>>();
   const callsOf = (file: string): Map<string, ToolAnswer> => {
     const known = byFile.get(file);
     if (known !== undefined) return known;
     const out = new Map<string, ToolAnswer>();
     byFile.set(file, out);
+    const sites = new Map<string, CallSite | null>();
+    sitesByFile.set(file, sites);
     const program = projects.programOf(file);
     const checker = program.getTypeChecker();
     const sf = program.getSourceFile(path.join(root, file));
     if (sf === undefined) return out;
     const original = originalNames(ts, sf);
+    // A key already taken is shared: it ends unresolved, whatever either call's answer is.
+    const answer = (keys: ReadonlySet<string>, answerOfCall: () => ToolAnswer, site: CallSite): void => {
+      const fresh = [...keys].filter((key) => !out.has(key));
+      for (const key of keys) {
+        if (!out.has(key)) continue;
+        out.set(key, UNRESOLVED);
+        sites.set(key, null);
+      }
+      if (fresh.length === 0) return;
+      const given = answerOfCall();
+      for (const key of fresh) {
+        out.set(key, given);
+        sites.set(key, site);
+      }
+    };
     const visit = (node: TS.Node): void => {
       if (isCallNode(ts, node)) {
         const callee = calleeOf(ts, node);
+        const site: CallSite = { node, checker };
         if (callee !== null) {
-          const answer = answerOf(checker, callee);
           const pos = callee.getStart(sf);
-          for (const name of new Set([callee.text, original.get(callee.text) ?? callee.text])) out.set(placeKey(pos, name), answer);
+          answer(new Set([callee.text, original.get(callee.text) ?? callee.text].map((name) => placeKey(pos, name))), () => answerOf(checker, callee), site);
+        } else {
+          // A callee that is no name: the graph names the call by the callee's text read through
+          // its wrappers as the rules read it (rules.ts, unwrapCallee), `super` and `import`
+          // included, and places it where the call starts.
+          const expr = ts.isTaggedTemplateExpression(node) ? node.tag : node.expression;
+          const named = unwrapCallee(expr, compilerWrapped) ?? expr;
+          answer(new Set([placeKey(node.getStart(sf), clip(oneLine(named.getText(sf)), CALLEE_TEXT_MAX))]), () => unnamedAnswer(checker, node, unwrapped(expr)), site);
         }
       }
       ts.forEachChild(node, visit);
@@ -236,7 +413,179 @@ function answerCalls({ ts, library }: Compiler, repoDir: string, input: ToolInpu
 
   // A call is answered by the compiler's call at its position, of its name; a call the compiler
   // has none at is unresolved.
-  return input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
+  const answers = input.calls.map((call: ToolCall) => callsOf(call.path).get(placeKey(call.pos, call.name)) ?? UNRESOLVED);
+
+  /** A declaration whose node a call of its name runs: a callable with a body, not an accessor, a method with only declarations, a class, or a function or class written as a value. */
+  const isCallableDeclaration = (d: TS.Declaration): boolean => {
+    if (ts.isAccessor(d)) return false;
+    if (ts.isFunctionLike(d)) return ("body" in d && d.body !== undefined) || isBodilessMethod(ts, d);
+    if (ts.isClassLike(d)) return true;
+    if (ts.isVariableDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d)) return isFunctionValue(ts, d.initializer);
+    return false;
+  };
+  let repoFiles: { file: TS.SourceFile; checker: TS.TypeChecker }[] | null = null;
+  const ruleContext: RuleContext = {
+    ts,
+    input,
+    callableAt: (checker, name) => {
+      // The name of a shorthand property `{ f }` reads the value `f`, not the property it declares.
+      let sym = ts.isShorthandPropertyAssignment(name.parent) && name.parent.name === name ? checker.getShorthandAssignmentValueSymbol(name.parent) : checker.getSymbolAtLocation(name);
+      if (sym === undefined) return null;
+      if (sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+      const roots = checker.getRootSymbols(sym);
+      const root = roots[0];
+      if (roots.length !== 1 || root === undefined) return null;
+      const answer = symbolAnswer(root);
+      if (!("nodes" in answer) || answer.nodes.length !== 1) return null;
+      const node = answer.nodes[0]!;
+      const declaring = (root.declarations ?? []).filter((d) => inRepo(d.getSourceFile()) && nodesOf(d).includes(node));
+      return declaring.length > 0 && declaring.every(isCallableDeclaration) ? node : null;
+    },
+    nodeNamed: (name, anchor) => {
+      const sf = anchor.getSourceFile();
+      const start = lineOf(sf, anchor.getStart(sf));
+      const end = lineOf(sf, anchor.getEnd());
+      const overlapping = (nodesByFile.get(rel(sf.fileName)) ?? []).filter(({ node }) => node.name === name && node.start <= end && node.end >= start);
+      const one = overlapping.length === 1 ? overlapping : overlapping.filter(({ node }) => node.start === start);
+      return one.length === 1 ? one[0]!.index : null;
+    },
+    inRepo,
+    repoFiles: () => {
+      if (repoFiles !== null) return repoFiles;
+      const seen = new Set<string>();
+      const found: { file: TS.SourceFile; checker: TS.TypeChecker }[] = [];
+      const take = (file: TS.SourceFile | undefined, checker: TS.TypeChecker): void => {
+        if (file === undefined || seen.has(file.fileName) || !inRepo(file)) return;
+        seen.add(file.fileName);
+        found.push({ file, checker });
+      };
+      for (const owned of new Set(input.calls.map((call) => call.path))) {
+        const program = projects.programOf(owned);
+        take(program.getSourceFile(path.join(root, owned)), program.getTypeChecker());
+      }
+      for (const program of projects.programs()) for (const file of program.getSourceFiles()) take(file, program.getTypeChecker());
+      repoFiles = found;
+      return found;
+    },
+  };
+  const sites = input.calls.map((call: ToolCall) => sitesByFile.get(call.path)?.get(placeKey(call.pos, call.name)) ?? null);
+  /**
+   * The answer for an immediately invoked function expression, `(() => {…})()` or `(function () {…})()`
+   * with only wrappers that pass the function on unchanged between it and the call (rules/value.ts,
+   * unwrapped), or null to keep the answer it had. A function the graph names, as `(function inner()
+   * {…})()`, is a node of its own: the call runs it, so it resolves to that node by a must edge. One the
+   * graph names by its use has no node and runs code of the named symbol around it, so it is answered
+   * `{ call: 'own' }` (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved,
+   * with no edge"). A generator's call runs none of its body, and one whose node cannot be told, or
+   * that is outside every named symbol, or in a decorator or an `extends` list, keeps its answer.
+   */
+  const calledOnTheSpot = (site: CallSite): ToolAnswer | null => {
+    if (!ts.isCallExpression(site.node)) return null;
+    const fn = passedOn(ts, site.node.expression);
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return null;
+    if (ts.isFunctionExpression(fn) && fn.asteriskToken !== undefined) return null;
+    const own = ownNode(ruleContext, fn);
+    if (typeof own === "number") return { nodes: [own] };
+    if (own === null) return null;
+    return namedSymbolAround(ruleContext, fn) !== null ? OWN : null;
+  };
+  const settled = answers.map((answer, index) => {
+    const site = sites[index];
+    if (site === null || site === undefined || !("state" in answer) || answer.state !== "unresolved") return answer;
+    return calledOnTheSpot(site) ?? answer;
+  });
+  return withMayEdgeRules(mayEdgeRules(), ruleContext, settled, sites);
+}
+
+/**
+ * How many rounds the "every call" pass runs at most (rules/contract.ts, MayEdgeRule). A round may
+ * make a call a caller through a may edge the round before named, so a chain of such callers N long
+ * takes N rounds, and one more that adds nothing ends the pass. Each round only adds may edges its
+ * rules license, so the cap bounds the work, not correctness.
+ */
+const MAX_EVERY_CALL_ROUNDS = 8;
+
+/** An answer with a may edge rule's candidates added to its may edges, in the group labelled with the rule's name; none leaves it as it was. */
+const withMayEdges = (answer: ToolAnswer, rule: MayEdgeRule, candidates: readonly MayCandidate[]): ToolAnswer => {
+  if (candidates.length === 0 || "call" in answer) return answer;
+  const groups = answer.may ?? [];
+  const own = groups.find((g) => g.rule === rule.name);
+  const [first, ...more] = [...new Set([...(own?.nodes ?? []), ...candidates.map((c) => c.node)])] as [number, ...number[]];
+  const group = { rule: rule.name, nodes: [first, ...more] as const };
+  return { ...answer, may: own === undefined ? [...groups, group] : groups.map((g) => (g === own ? group : g)) };
+};
+
+/** How many may edges an answer has, each rule's counted apart. */
+const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.may ?? []).reduce((n, g) => n + g.nodes.length, 0) : 0);
+
+/**
+ * The answers with the may edges of every rule of the registry (rules/registry.ts): the "each call"
+ * rules on each call's answer, then the "every call" rules in rounds to their least fixed point, each
+ * round reading only what the round before left, so the order of the calls does not change it. A
+ * call with no site, as one whose key two calls share, is asked nothing and read by no rule. A rule
+ * the compiler fails under names nothing for that call. The fixed point is the Python tool's own,
+ * kept here apart: its loop reads Python's call sites, and sharing it would change that code.
+ */
+function withMayEdgeRules(rules: readonly MayEdgeRule[], ctx: RuleContext, must: readonly ToolAnswer[], sites: readonly (CallSite | null)[]): ToolAnswer[] {
+  // The node each call is written in, its caller in the graph, read once per call.
+  const owners = new Map<CallSite, number | null>();
+  const ownerOf = (site: CallSite): number | null => {
+    if (!owners.has(site)) owners.set(site, callerAround(ctx, site.node));
+    return owners.get(site)!;
+  };
+  // A candidate that names the call's own caller only because a function with no node is written in
+  // it (`runs` false: the named symbol around that function) is that symbol calling its own code,
+  // which adds no edge (CODE_GRAPH.md, "Granularity", edge case 1): it is dropped, and counts in no
+  // "1 of N". The caller named by a real reference, as recursion through a parameter, runs: it stays.
+  const asked = (rule: MayEdgeRule, site: CallSite, soFar: ToolAnswer, answered: readonly Answered[]): readonly MayCandidate[] => {
+    try {
+      return rule.candidates(site, soFar, ctx, answered).filter((c) => c.runs || c.node !== ownerOf(site));
+    } catch {
+      return [];
+    }
+  };
+  const beforePass = must.map((answer, index) => {
+    const site = sites[index];
+    if (site === null || site === undefined) return answer;
+    let soFar = answer;
+    for (const rule of rules) if (rule.pass === "each call") soFar = withMayEdges(soFar, rule, asked(rule, site, soFar, []));
+    return soFar;
+  });
+  const everyCall = rules.filter((rule) => rule.pass === "every call");
+  let answers = beforePass;
+  let called: (readonly MayCandidate[])[] = answers.map(() => []);
+  for (let round = 0; round < MAX_EVERY_CALL_ROUNDS && everyCall.length > 0; round++) {
+    const answered: Answered[] = [];
+    answers.forEach((answer, index) => {
+      const site = sites[index];
+      if (site !== null && site !== undefined) answered.push({ call: site, answer, called: called[index]! });
+    });
+    let added = false;
+    const nextCalled = called.map((c) => [...c]);
+    answers = answers.map((answer, index) => {
+      const site = sites[index];
+      if (site === null || site === undefined) return answer;
+      let soFar = beforePass[index]!;
+      let grown = answer;
+      for (const rule of everyCall) {
+        const candidates = asked(rule, site, soFar, answered);
+        soFar = withMayEdges(soFar, rule, candidates);
+        const more = withMayEdges(grown, rule, candidates);
+        if (mayEdgeCount(more) > mayEdgeCount(grown)) added = true;
+        grown = more;
+        const runs = nextCalled[index]!;
+        for (const candidate of candidates) {
+          if (!candidate.runs || runs.some((c) => c.node === candidate.node)) continue;
+          runs.push(candidate);
+          added = true;
+        }
+      }
+      return grown;
+    });
+    called = nextCalled;
+    if (!added) break;
+  }
+  return answers;
 }
 
 /** A folder's entries, or none when it cannot be read. */

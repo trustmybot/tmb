@@ -106,7 +106,12 @@ export function languageCountsLine(counts: readonly LanguageCount[]): string {
   return counts.map(({ language, files }) => `${language ?? "no language"} ${files}`).join(", ");
 }
 
+/** "; unresolved calls by reason: indirect 12, not-stated 3", the split of the unresolved calls (CODE_GRAPH.md, "The three states of a call site"); "" when there are none. */
+export function unresolvedCallsText(counts: IndexStats["unresolvedCalls"]): string {
+  return counts.length === 0 ? "" : `; unresolved calls by reason: ${counts.map(({ reason, calls }) => `${reason} ${calls}`).join(", ")}`;
+}
+
 function statsLine(stats: IndexStats): string {
   const notRead = notReadSummary(stats.notRead);
-  return `Indexed ${stats.repo ? `${stats.repo} from ` : ""}${stats.baseBranch} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions, ${stats.edges} references (${stats.unresolved} unresolved), ${stats.unresolvedImports} ${stats.unresolvedImports === 1 ? "import" : "imports"} of the repo's own code not resolved to a file; parsed ${stats.parsed}, reused ${stats.reused}; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notRead === "" ? "" : `; ${notRead}`}.`;
+  return `Indexed ${stats.repo ? `${stats.repo} from ` : ""}${stats.baseBranch} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions, ${stats.edges} references (${stats.unresolved} unresolved${unresolvedCallsText(stats.unresolvedCalls)}), ${stats.unresolvedImports} ${stats.unresolvedImports === 1 ? "import" : "imports"} of the repo's own code not resolved to a file; parsed ${stats.parsed}, reused ${stats.reused}; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notRead === "" ? "" : `; ${notRead}`}.`;
 }

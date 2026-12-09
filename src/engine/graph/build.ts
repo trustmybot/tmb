@@ -9,7 +9,7 @@ import { HEURISTICS_CONSIDER, linguist } from "../linguist/index.ts";
 import { type ExtractedExport, type ExtractedSymbol, type Extraction, extractFile, fileLanguages, languageOf, leftOutRule, moduleOfLanguages, NODE_LABELS, NODE_MODULES_RULE, type SourceLanguage, splitWords, symbolTerms } from "./extract.ts";
 import { BASE_LAYER, dropLayer, layerRow, NAME_BASED, type ResolutionStrategy, TYPE_BASED } from "./database/index.ts";
 import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.ts";
-import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, unreadLanguage, type Whose } from "./languages/index.ts";
+import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, REASON_NOT_STATED, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, type UnresolvedReason, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
 import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
@@ -18,7 +18,7 @@ import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 109;
+export const EXTRACTOR_VERSION = 118;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -36,6 +36,11 @@ export type BuildStats = {
   symbols: number;
   edges: number;
   unresolved: number;
+  /**
+   * The unresolved calls by why they have no target (CODE_GRAPH.md, "The three states of a call
+   * site"), most first; a call whose language states no reason is counted as not stated.
+   */
+  unresolvedCalls: UnresolvedCallCount[];
   /** Imports that name the repo's own code and resolve to no file; an installed package's import is not one (trustmybot/tmb#147). */
   unresolvedImports: number;
   /** Functions and methods, unnamed ones included. */
@@ -63,6 +68,15 @@ export type NotRead = {
 };
 
 export const NOTHING_UNREAD: NotRead = { languages: [], leftOut: [] };
+
+/** How many unresolved calls of a layer have one reason, or state none. */
+export type UnresolvedCallCount = { reason: UnresolvedReason | typeof REASON_NOT_STATED; calls: number };
+
+/** A layer's unresolved calls by reason, most first, then by name; a call with no reason counts as not stated. A call is counted once, on its first row. */
+export function unresolvedCallsOf(db: Database, layer: string): UnresolvedCallCount[] {
+  const rows = db.query("SELECT reason, count(*) AS n FROM edges WHERE layer = ? AND call_state = 'unresolved' GROUP BY reason").all(layer) as { reason: UnresolvedReason | null; n: number }[];
+  return sortedCounts(new Map(rows.map((r) => [r.reason ?? REASON_NOT_STATED, r.n]))).map(([reason, calls]) => ({ reason: reason as UnresolvedCallCount["reason"], calls }));
+}
 
 /** Counts, most first, then by name. */
 const sortedCounts = (counts: Map<string, number>): [string, number][] => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -284,8 +298,12 @@ function movedAnswer(answer: ToolAnswer, row: (old: number) => number): ToolAnsw
   if ("call" in answer) return answer;
   const move = ([first, ...more]: readonly [number, ...number[]]) => [row(first), ...more.map(row)] as [number, ...number[]];
   const may = answer.may === undefined ? {} : { may: answer.may.map((g) => ({ rule: g.rule, nodes: move(g.nodes) })) };
-  return "nodes" in answer ? { nodes: move(answer.nodes), ...may } : { state: answer.state, ...may };
+  return "nodes" in answer ? { nodes: move(answer.nodes), ...may } : { ...notResolved(answer), ...may };
 }
+
+/** An answer that is neither resolved nor a call's mark, without its may edges: its state, and an unresolved one's reason when it states one. */
+const notResolved = (answer: Extract<ToolAnswer, { state: string }>): ToolAnswer =>
+  answer.state === "unresolved" && answer.reason !== undefined ? { state: "unresolved", reason: answer.reason } : { state: answer.state };
 
 const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, builtWith: null };
 
@@ -487,7 +505,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       if ("nodes" in answer) {
         const [first, ...more] = answer.nodes;
         answers.set(callRows[i]!, { nodes: [nodeRows[first]!, ...more.map((n) => nodeRows[n]!)], ...may });
-      } else if ("state" in answer) answers.set(callRows[i]!, { state: answer.state, ...may });
+      } else if ("state" in answer) answers.set(callRows[i]!, { ...notResolved(answer), ...may });
       else answers.set(callRows[i]!, answer);
     });
   }
@@ -675,7 +693,7 @@ function applyLayer(
   // is an unresolved call, and no edge is made from it.
   const dropped = (edge: Extraction["edges"][number], index: number): boolean => {
     const answer = edge.inMacro === 1 ? byTool.answers.get(index) : undefined;
-    return answer !== undefined && "call" in answer;
+    return answer !== undefined && "call" in answer && answer.call === false;
   };
   const resolver = new Resolver(
     candidates,
@@ -686,7 +704,7 @@ function applyLayer(
     treeFiles,
   );
   const insertEdge = db.prepare(
-    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO edges (layer, src_id, dst_id, dst_name, kind, resolution, line, pos, hint, call_state, strategy, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const insertMayEdge = db.prepare("INSERT INTO may_edges (layer, src_id, dst_id, kind, line, pos, candidates, rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   let unresolved = 0;
@@ -698,24 +716,29 @@ function applyLayer(
       const proof = resolver.resolve(file, edge);
       if (proof === null) return;
       written++;
-      insertEdge.run(layer, ids[symbolIndex]!, ids[proof.dst]!, edge.dst_name, edge.kind, proof.how, edge.line, edge.pos ?? null, edge.hint, null, NAME_BASED);
+      insertEdge.run(layer, ids[symbolIndex]!, ids[proof.dst]!, edge.dst_name, edge.kind, proof.how, edge.line, edge.pos ?? null, edge.hint, null, NAME_BASED, null);
       return;
     }
     written++;
     if (edge.data !== undefined) {
       // An edge to a data source ends at the layer's one node of its kind and name; its hint is its
       // detail, such as CREATING_WRITE.
-      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, edge.hint, null, NAME_BASED);
+      insertEdge.run(layer, ids[symbolIndex]!, sources.get(dataSourceKey(edge.data, edge.dst_name))!, edge.dst_name, edge.kind, "exact", edge.line, null, edge.hint, null, NAME_BASED, null);
       return;
     }
     // A call its language's tool answered takes the tool's answer, and nothing else (trustmybot/tmb#311).
     const answer = byTool.answers.get(index);
     const targets = answer !== undefined && "nodes" in answer ? answer.nodes : null;
+    // A call proven to run code of the named symbol it is written in is resolved with no edge: its
+    // target is its own symbol, and no edge goes from a symbol to itself (CODE_GRAPH.md, "A call
+    // proven to run code of its own named symbol is resolved, with no edge"). Its resolution is
+    // 'exact', as its target was found, with no node at the edge's other end.
+    const own = answer !== undefined && "call" in answer && answer.call === "own";
     // A call the language's own rules prove goes to a symbol of its file has an edge to it (ExtractedEdge.target).
     const proven: ResolvedTarget | null = edge.target === undefined ? null : { dst: symbolIndex - edge.src + edge.target, how: "exact" };
     const unasked = edge.inMacro === 1 && answer === undefined;
     const target: ResolvedTarget | null = unasked ? null : answer === undefined ? (proven ?? resolver.resolve(file, edge)) : targets !== null ? { dst: targets[0], how: "exact" } : null;
-    if (!target && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
+    if (!target && !own && !NAME_ONLY_EDGES.has(edge.kind)) unresolved++;
     // A call written in a function records its state; any other reference has none (trustmybot/tmb#252).
     const state = unasked
       ? "unresolved"
@@ -728,12 +751,14 @@ function applyLayer(
           : null;
     // The edge's provenance: the resolver that made it, stored in the column `strategy`.
     const provenance = answer === undefined ? NAME_BASED : TYPE_BASED;
-    insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance);
+    // Why an unresolved call has no target, as its tool states it: on that call's row alone, never a target.
+    const reason = state === "unresolved" && answer !== undefined && "state" in answer && answer.state === "unresolved" ? (answer.reason ?? null) : null;
+    insertEdge.run(layer, ids[symbolIndex]!, target ? ids[target.dst]! : null, edge.dst_name, edge.kind, target ? target.how : own ? "exact" : "unresolved", edge.line, edge.pos ?? null, edge.hint, state, provenance, reason);
     // A call that can go to more than one node has an edge to each (trustmybot/tmb#344): one row per
     // further edge, at the call's place. The call is one call in one state, so its state is on its
     // first row alone, and every count of calls counts it once.
     for (const dst of targets?.slice(1) ?? []) {
-      insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance);
+      insertEdge.run(layer, ids[symbolIndex]!, ids[dst]!, edge.dst_name, edge.kind, "exact", edge.line, edge.pos ?? null, edge.hint, null, provenance, null);
     }
     // The call's may edges, in their own table so no count of must edges counts one (CODE_GRAPH.md,
     // "Edges on proof"): one row per candidate of each rule, at the call's place, each with the call's number of candidates.
@@ -760,6 +785,7 @@ function applyLayer(
     symbols: ids.length + sources.size,
     edges: written,
     unresolved,
+    unresolvedCalls: unresolvedCallsOf(db, layer),
     unresolvedImports,
     functions,
     notParsed,
@@ -830,6 +856,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           symbols: current.symbols,
           edges: current.edges,
           unresolved: current.unresolved,
+          unresolvedCalls: unresolvedCallsOf(db, layer),
           unresolvedImports: current.unresolved_imports,
           functions: current.functions,
           notParsed: current.not_parsed,

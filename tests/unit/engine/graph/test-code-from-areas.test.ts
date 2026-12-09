@@ -237,7 +237,8 @@ describe("the tests area across a rebuild and an upgrade", () => {
       try {
         db.run("UPDATE areas SET include = ? WHERE builtin = 1", [withPatterns ? '["src/checks"]' : "[]"]);
         db.run("UPDATE layers SET extractor = ?", [EXTRACTOR_VERSION]);
-        db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION - 1}`);
+        // Schema 22, the last before the step that reads the tests area's patterns.
+        db.run("PRAGMA user_version = 22");
       } finally {
         db.close();
       }

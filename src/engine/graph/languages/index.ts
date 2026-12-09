@@ -23,6 +23,7 @@ export {
   type NodeLabel,
   type ParamInfo,
   type Parsers,
+  REASON_NOT_STATED,
   type ReleaseAsset,
   type SourceLanguage,
   type ToolAnswer,
@@ -30,6 +31,8 @@ export {
   type ToolCopy,
   type ToolNode,
   type ToolRelease,
+  UNRESOLVED_REASONS,
+  type UnresolvedReason,
   type Whose,
 } from "./contract.ts";
 export { clip, DOC_MAX, isBannerLine, isRuleLine, md5, oneLine, splitWords, STOPWORDS } from "./kit.ts";

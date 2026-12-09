@@ -58,6 +58,8 @@ type ProjectHost = TS.CompilerHost & { useSourceOfProjectReferenceRedirect(): bo
 export type Projects = {
   /** The program of the project that owns `file`, a path from the repo's top. */
   programOf(file: string): TS.Program;
+  /** The programs made so far, in the order they were first asked for. */
+  programs(): readonly TS.Program[];
 };
 
 /**
@@ -225,5 +227,6 @@ export function projectsOf(ts: TypeScriptModule, root: string, files: CommitFile
       if (owner === undefined) throw new Error(`${file} was not given to the projects`);
       return programFor(owner);
     },
+    programs: () => [...programs.values()],
   };
 }

@@ -144,8 +144,50 @@ export function packageOf(symbol: string): string {
   return parts.length === 4 ? `${parts[1]} ${parts[2]} ${parts[3]}` : "";
 }
 
+/** A global symbol's descriptors, after its package: `<scheme> <manager> <name> <version> <descriptors>`; "" for a local. */
+function descriptorsOf(symbol: string): string {
+  const parts = symbol.split(" ");
+  return parts.length < 5 || isLocal(symbol) ? "" : parts.slice(4).join(" ");
+}
+
+/** A plain descriptor name (SCIP's symbol grammar, "simple-identifier"). */
+const SIMPLE_NAME = String.raw`[\w+\-$]+`;
+
 /**
- * The symbol a type descriptor is in: `… E#V#` is in `… E#`. Null when the symbol does not end in a
+ * Whether a symbol names a free function: namespaces, then a method descriptor `name().` with no type
+ * or implementation it is in, as rust-analyzer writes a function item of a module (`shelf/stack().`).
+ */
+export const isFreeFunction = (symbol: string): boolean => new RegExp(String.raw`^(?:${SIMPLE_NAME}/)*${SIMPLE_NAME}\(\)\.$`).test(descriptorsOf(symbol));
+
+/** A name in an implementation's brackets: plain, or in backticks with its generic arguments (`` `Bag<T>` ``). */
+const IMPL_PART = String.raw`\[(${SIMPLE_NAME}|\x60[^\x60]+\x60)\]`;
+
+/**
+ * The type and the trait of a method of an implementation of a trait, as rust-analyzer writes one
+ * (`a/impl#[Tables][Default]default().`): the symbol of the type it is for, in the same namespaces
+ * (`a/Tables#`), and the trait's own name, generic arguments dropped. Null for any other symbol.
+ */
+export function traitImplMethod(symbol: string): { type: string; trait: string } | null {
+  const descriptors = descriptorsOf(symbol);
+  const match = new RegExp(String.raw`^((?:${SIMPLE_NAME}/)*)impl#${IMPL_PART}${IMPL_PART}${SIMPLE_NAME}\(\)\.$`).exec(descriptors);
+  if (match === null) return null;
+  const bare = (part: string): string => part.replace(/^`|`$/g, "").replace(/<.*$/, "");
+  const type = bare(match[2]!);
+  if (!new RegExp(`^${SIMPLE_NAME}$`).test(type)) return null;
+  return { type: `${symbol.slice(0, symbol.length - descriptors.length)}${match[1]}${type}#`, trait: bare(match[3]!) };
+}
+
+/** The crates of Rust's standard library, whose derive macros are built in (The Rust Reference, "Derive"). */
+const STANDARD_CRATES: ReadonlySet<string> = new Set(["core", "alloc", "std"]);
+
+/** Whether a symbol is the built-in derive macro of the named trait: in a crate of the standard library, its last descriptor `<trait>:`. */
+export function isBuiltinDerive(symbol: string, trait: string): boolean {
+  const name = symbol.split(" ", 4)[2];
+  return name !== undefined && STANDARD_CRATES.has(name) && (descriptorsOf(symbol) === `${trait}:` || descriptorsOf(symbol).endsWith(`/${trait}:`));
+}
+
+/**
+ * The symbol a type descriptor is in:`… E#V#` is in `… E#`. Null when the symbol does not end in a
  * type descriptor (`name#`, the name plain or in backticks).
  */
 export function ownerOfType(symbol: string): string | null {

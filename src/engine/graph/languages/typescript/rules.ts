@@ -831,16 +831,36 @@ type FunctionName = {
 // after one as a call of the operator's expression, `(await f)<T>()` (trustmybot/tmb#326).
 const PREFIX_OPERATORS = new Set(['await_expression', 'unary_expression']);
 
+/**
+ * A call's callee read through every wrapper around it, the parentheses and the prefix operators
+ * (PREFIX_OPERATORS: `await`, `!`, `-`, `typeof` and the like, never `++` or `--`). It is the one
+ * way the rules and type-based resolution (tool.ts) both read a callee, so a callee that is no
+ * name goes by the same text in each. Each parser gives, for a node of its own tree, the node it
+ * wraps when it is such a wrapper, else undefined.
+ */
+export function unwrapCallee<N>(fn: N | null, wrapped: (n: N) => N | null | undefined): N | null {
+  let at = fn;
+  while (at !== null) {
+    const inner = wrapped(at);
+    if (inner === undefined) break;
+    at = inner;
+  }
+  return at;
+}
+
+/** What a tree-sitter-typescript node wraps, when it is parentheses or a prefix operator. */
+const treeSitterWrapped = (n: Node): Node | null | undefined => {
+  if (n.type === 'parenthesized_expression') return n.namedChildren[0] ?? null;
+  if (PREFIX_OPERATORS.has(n.type)) return n.childForFieldName('argument') ?? n.namedChildren[0] ?? null;
+  return undefined;
+};
+
 // A call's callee expression: the node the grammar names, or, where the parser put a prefix
 // operator around it, that operator's operand. The callee is never a wider node. A name in
 // parentheses is that name, so `(f)()` calls `f` and `(obj.m)()` calls `m` on obj (trustmybot/tmb#331).
 function calleeOf(call: Node): Node | null {
   if (call.type === 'binary_expression') return misreadGenericCall(call)?.callee ?? null;
-  let fn = call.childForFieldName(call.type === 'new_expression' ? 'constructor' : 'function');
-  while (fn && (PREFIX_OPERATORS.has(fn.type) || fn.type === 'parenthesized_expression')) {
-    fn = fn.type === 'parenthesized_expression' ? (fn.namedChildren[0] ?? null) : (fn.childForFieldName('argument') ?? fn.namedChildren[0] ?? null);
-  }
-  return fn;
+  return unwrapCallee(call.childForFieldName(call.type === 'new_expression' ? 'constructor' : 'function'), treeSitterWrapped);
 }
 
 // `use<import("m").T>(a)` is a call of `use` whose type argument is an import type.
@@ -1113,7 +1133,7 @@ const DATA_SIGNATURE_TEXT = 140;
 const SIGNATURE_MAX = 200;
 
 /** The longest a call's text is kept as its name when its callee is no name. */
-const CALLEE_TEXT_MAX = 80;
+export const CALLEE_TEXT_MAX = 80;
 
 // TS/JS, in one walk. `scope` is the symbol a reference made here starts at:
 // the innermost function, unnamed ones included, or a class or module-level
@@ -1390,8 +1410,9 @@ export function extractTs(file: SourceFile, out: Collector): void {
         } else receiver = objectNode && object !== undefined ? (typeOf(objectNode) ?? object) : undefined;
       }
       // A call whose callee is no name, such as `f()()` or `handlers[k]()`, is a call all the same:
-      // it is named by its callee's text and is unresolved. Its position is where its name is
-      // written, else where it starts.
+      // it is named by its callee's text, read through its wrappers (unwrapCallee), and name-based
+      // resolution leaves it unresolved; type-based resolution may answer it (tool.ts). Its
+      // position is where its name is written, else where it starts.
       const nameNode = fn?.type === 'identifier' ? fn : fn?.type === 'member_expression' ? fn.childForFieldName('property') : null;
       out.edge(
         scope,

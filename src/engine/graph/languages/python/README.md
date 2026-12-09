@@ -207,6 +207,19 @@ A name whose other bindings in its scope are all `@typing.overload` or `typing_e
 
 The rule, its examples and its edge cases are in CODE_GRAPH.md, [A decorator's calls](../../../../../docs/architecture/CODE_GRAPH.md#type-based-resolution-per-language).
 
+## Why a call is unresolved
+
+Type-based resolution gives each call the rules leave unresolved the reason pyright's own facts at the call give ([CODE_GRAPH.md, "The three states of a call site"](../../../../../docs/architecture/CODE_GRAPH.md#the-three-states-of-a-call-site)), never the call's text. [reason.ts](reason.ts) reads it once every rule has answered, so no rule reads a reason; it belongs to the tool's layer and imports only the facts, the syntax helpers and the rules' contract types.
+
+| Reason | pyright's fact |
+|---|---|
+| `indirect` | The callee is no name, as `table[k]()` or `make()(x)`; or each declaration pyright's definition gives the called name in the repo is no def and no class and no node: a parameter, a variable or an attribute |
+| `untyped-receiver` | pyright gives the called attribute `r.f` no declaration, and its type of `r` is Unknown (or Any), as an unannotated parameter or a module it cannot resolve |
+| `no-declaration` | pyright gives the called name no declaration, and it is no attribute of a value with an unknown type: a name never bound |
+| `ambiguous` | The declarations in the repo are several nodes, as one def under `if` and one under `else`, and no rule picks one |
+
+A call with no reason states none: pyright gives it no syntax tree or no name at its position, its declarations are all outside the repo, or it has one node a rule did not take. pyright raises nothing a call can be blamed for, so Python states no `tool-error`; and a declaration outside the repo says nothing of a type alone in pyright's facts, so it states no `outside-type-only`.
+
 ## Layout
 
 Type-based resolution is four layers, tool, modules, rules and facts, each importing only the ones below it:

@@ -5,6 +5,17 @@
 // downloads nothing: the caller sets GOPROXY=off, so a module not already on disk is not found,
 // and what depends on it is unresolved.
 //
+// Which files are loaded: each module's packages and their tests, as `go list ./...` lays them out
+// in the module's folder (or in the repo's go.work, when it has one). Then, per folder, the .go files
+// no module loaded that the default build configuration keeps, read through go/build's MatchFile
+// with the build context the go command reports: they are listed by name, `go list <files>`, which
+// the go command loads as one package, command-line-arguments ("go help packages"), with their tests.
+// When `go list` reports that the files belong to no module, they are checked from source like any
+// other package; when it reports a module, they are not answered, since a module's files are only
+// answered as that module lays them out. A folder whose files do not form one package, as with two
+// package names, keeps the type checker's answers that hold and is otherwise unresolved; it is no
+// package the type checker could not check at all.
+//
 // Usage: gotypes <go> <repo dir>, where <go> is the `go` that lays the packages out: the one that
 // built the helper. It writes JSON on stdout:
 //
@@ -18,6 +29,8 @@
 //
 //	{"repo": {"file", "line", "name", "what"}}  the declaration, in a file of the repo
 //	{"external": what}                           a declaration outside the repo, or predeclared
+//	{"own": true}                                 the code of a function literal of the call's own
+//	                                              function declaration (ownLiterals)
 //	{"unresolved": why}                           no answer
 //
 // An answer is no answer while the type checker reports an error inside the call, or when the
@@ -32,6 +45,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -81,8 +95,9 @@ type declared struct {
 }
 
 type answer struct {
-	Repo     *declared `json:"repo,omitempty"`
-	External  string    `json:"external,omitempty"`
+	Repo       *declared `json:"repo,omitempty"`
+	External   string    `json:"external,omitempty"`
+	Own        bool      `json:"own,omitempty"`
 	Unresolved string    `json:"unresolved,omitempty"`
 }
 
@@ -131,6 +146,10 @@ type run struct {
 	done       map[string]*checked
 	incomplete map[*types.Package]bool
 	seen       map[string]bool
+	// Whether the files being checked are a folder's files that no module holds.
+	noModule bool
+	// The standard library's packages checked for the folders no module holds, shared by all of them.
+	std map[string]*checked
 }
 
 func main() {
@@ -153,6 +172,7 @@ func main() {
 		out.Modules = append(out.Modules, filepath.ToSlash(rel))
 		r.module(dir)
 	}
+	r.outside()
 	sort.Strings(out.Loaded)
 	sort.Slice(out.Calls, func(i, j int) bool {
 		if out.Calls[i].File != out.Calls[j].File {
@@ -226,6 +246,11 @@ func (r *run) module(dir string) {
 		r.cannotCheck("the module at "+filepath.ToSlash(rel), strings.TrimSpace(stderr.String()))
 		return
 	}
+	r.answerListed(dir, text)
+}
+
+// Checks the packages one `go list -json -deps` in dir laid out, and answers the calls of the repo's own.
+func (r *run) answerListed(dir string, text []byte) {
 	r.byID = map[string]*listed{}
 	r.done = map[string]*checked{}
 	var order []*listed
@@ -260,12 +285,123 @@ func (r *run) module(dir string) {
 	}
 }
 
-// A package of the repo's own modules, not the program `go test` writes to run a package's tests.
+// A package of the repo's own modules, or of a folder's files no module holds, not the program
+// `go test` writes to run a package's tests.
 func (r *run) ownPackage(p *listed) bool {
-	if p.Module == nil || !p.Module.Main || p.Standard {
+	if p.Standard {
+		return false
+	}
+	if r.noModule {
+		if p.Module != nil {
+			return false
+		}
+		if _, in := r.rel(p.Dir); p.Dir == "" || !in {
+			return false
+		}
+	} else if p.Module == nil || !p.Module.Main {
 		return false
 	}
 	return !(p.Name == "main" && p.ForTest == "" && strings.HasSuffix(p.ImportPath, ".test"))
+}
+
+// Checks, per folder, the Go files no module loaded that the default build configuration keeps,
+// as the go command loads a list of files: one package, command-line-arguments ("go help packages").
+func (r *run) outside() {
+	var dirs []string
+	filepath.WalkDir(r.root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	sort.Strings(dirs)
+	var ctxt *build.Context
+	r.noModule, r.std = true, map[string]*checked{}
+	defer func() { r.noModule, r.std = false, nil }()
+	for _, dir := range dirs {
+		names := r.unseenGoFiles(dir)
+		if len(names) == 0 {
+			continue
+		}
+		if ctxt == nil {
+			if ctxt = r.buildContext(dir); ctxt == nil {
+				return
+			}
+		}
+		var kept []string
+		for _, name := range names {
+			// A file named on `go list`'s command line is loaded whatever its build constraints say, so
+			// the files the default build configuration leaves out are not named.
+			if ok, err := ctxt.MatchFile(dir, name); err == nil && ok {
+				kept = append(kept, filepath.Join(dir, name))
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		cmd := exec.Command(r.gocmd, append([]string{"list", "-e", "-json", "-deps", "-test"}, kept...)...)
+		cmd.Dir = dir
+		// Files no module holds are in no workspace either.
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		text, err := cmd.Output()
+		if err != nil && len(text) == 0 {
+			// Its calls are unresolved; the rest of the repo keeps its answers.
+			rel, _ := filepath.Rel(r.root, dir)
+			r.error(fmt.Sprintf("go list of the files in %s: %s", filepath.ToSlash(rel), strings.TrimSpace(stderr.String())))
+			continue
+		}
+		r.answerListed(dir, text)
+	}
+}
+
+// The .go files of a folder that no module loaded, by name.
+func (r *run) unseenGoFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		if rel, ok := r.rel(filepath.Join(dir, e.Name())); ok && !r.seen[rel] {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// The build context the go command loads packages with, as `go list` reports it (its template's
+// context function), for go/build to say which files the default build configuration keeps; nil when
+// it does not say.
+func (r *run) buildContext(dir string) *build.Context {
+	const sep = "\x1f"
+	format := strings.Join([]string{"{{context.GOOS}}", "{{context.GOARCH}}", "{{context.CgoEnabled}}", "{{context.Compiler}}",
+		`{{join context.BuildTags ","}}`, `{{join context.ToolTags ","}}`, `{{join context.ReleaseTags ","}}`}, sep)
+	cmd := exec.Command(r.gocmd, "list", "-e", "-f", format, "unsafe")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	text, err := cmd.Output()
+	fields := strings.Split(strings.TrimSpace(string(text)), sep)
+	if err != nil || len(fields) != 7 {
+		r.error(fmt.Sprintf("go list gave no build context: %s", strings.TrimSpace(stderr.String())))
+		return nil
+	}
+	tags := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(s, ",")
+	}
+	ctxt := build.Default
+	ctxt.GOOS, ctxt.GOARCH, ctxt.CgoEnabled, ctxt.Compiler = fields[0], fields[1], fields[2] == "true", fields[3]
+	ctxt.BuildTags, ctxt.ToolTags, ctxt.ReleaseTags = tags(fields[4]), tags(fields[5]), tags(fields[6])
+	return &ctxt
 }
 
 func (r *run) rel(abs string) (string, bool) {
@@ -282,9 +418,19 @@ func (r *run) check(id string) *checked {
 	if c, ok := r.done[id]; ok {
 		return c
 	}
+	p := r.byID[id]
+	// The standard library is the same for every folder no module holds: it is checked once.
+	if p != nil && p.Standard && r.std != nil {
+		if c, ok := r.std[id]; ok {
+			r.done[id] = c
+			return c
+		}
+	}
 	c := &checked{}
 	r.done[id] = c
-	p := r.byID[id]
+	if p != nil && p.Standard && r.std != nil {
+		r.std[id] = c
+	}
 	if p == nil {
 		c.broken, c.incomplete = true, true
 		return c
@@ -347,7 +493,7 @@ func (r *run) check(id string) *checked {
 		conf.GoVersion = "go" + p.Module.GoVersion
 	}
 	if own {
-		c.info = &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		c.info = &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	}
 	path := p.ImportPath
 	if i := strings.Index(path, " ["); i >= 0 {
@@ -425,6 +571,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 		return
 	}
 	var found []call
+	own := ownLiterals(f, c)
 	ast.Inspect(f, func(n ast.Node) bool {
 		ce, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -452,7 +599,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 			}
 		}
 		p := r.fset.Position(at)
-		found = append(found, call{File: rel, Off: p.Offset, Line: p.Line, Name: name, Callee: callee, Kind: kind, Answer: r.answer(ce, ident, f, c)})
+		found = append(found, call{File: rel, Off: p.Offset, Line: p.Line, Name: name, Callee: callee, Kind: kind, Answer: r.answer(ce, ident, f, c, own)})
 		return true
 	})
 	sort.Slice(found, func(i, j int) bool { return found[i].Off < found[j].Off })
@@ -474,7 +621,7 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 }
 
 // The type checker's answer for one call.
-func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked) answer {
+func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked, own map[*types.Var]bool) answer {
 	if c.incomplete {
 		return answer{Unresolved: "a file of the call's package is missing or cannot be parsed"}
 	}
@@ -489,6 +636,9 @@ func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked
 	obj := c.info.Uses[ident]
 	if obj == nil {
 		return answer{Unresolved: "the type checker names no declaration"}
+	}
+	if v, ok := obj.(*types.Var); ok && own[v] && ast.Unparen(ce.Fun) == ident {
+		return answer{Own: true}
 	}
 	switch o := obj.(type) {
 	case *types.Func:
@@ -552,4 +702,119 @@ func what(obj types.Object) string {
 		}
 	}
 	return "local"
+}
+
+// The local variables of a file whose every call that runs code runs one function literal written
+// in the same top-level function declaration, so the call runs code of its own named symbol
+// (CODE_GRAPH.md, "A call proven to run code of its own named symbol is resolved, with no edge").
+// A local variable is declared inside a function body and seen only there ("Declarations and
+// scope"), so the whole function declaration holds every place it is given a value. It holds one
+// literal when, over that declaration, it gets a value exactly once and that value is a function
+// literal:
+//   - declared with it, `x := func…` or `var x = func…`, one name and one value, and never assigned;
+//   - or declared with no value, `var x func(…)`, one name, and assigned once, `x = func…`. A call
+//     before that assignment calls a nil function, which panics and runs no code ("Calls").
+//
+// Nothing else may change it: its address is never taken (`&x`), it is never the operand of a
+// selector (a method with a pointer receiver takes its address, "Calls"), of `++` or `--`, of an
+// assignment operation, of an assignment of several values, or of a range clause. A function
+// declaration the type checker reports an error in proves none, as its facts may be missing.
+func ownLiterals(f *ast.File, c *checked) map[*types.Var]bool {
+	proven := map[*types.Var]bool{}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil || errorIn(c, fd) {
+			continue
+		}
+		eligible := map[*types.Var]bool{}
+		spoiled := map[*types.Var]bool{}
+		values := map[*types.Var][]ast.Expr{}
+		// The local variable a name refers to, or declares when declares is true.
+		local := func(e ast.Expr, declares bool) *types.Var {
+			id, ok := ast.Unparen(e).(*ast.Ident)
+			if !ok {
+				return nil
+			}
+			obj := c.info.Uses[id]
+			if declares {
+				obj = c.info.Defs[id]
+			}
+			v, _ := obj.(*types.Var)
+			if v == nil || v.IsField() {
+				return nil
+			}
+			return v
+		}
+		spoil := func(e ast.Expr) {
+			if v := local(e, false); v != nil {
+				spoiled[v] = true
+			}
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			switch s := n.(type) {
+			case *ast.AssignStmt:
+				single := len(s.Lhs) == 1 && len(s.Rhs) == 1
+				for _, l := range s.Lhs {
+					if v := local(l, true); v != nil {
+						if s.Tok == token.DEFINE && single {
+							eligible[v] = true
+							values[v] = append(values[v], s.Rhs[0])
+						}
+						continue
+					}
+					if v := local(l, false); v != nil {
+						if s.Tok == token.ASSIGN && single {
+							values[v] = append(values[v], s.Rhs[0])
+						} else {
+							spoiled[v] = true
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				if len(s.Names) == 1 && len(s.Values) <= 1 {
+					if v := local(s.Names[0], true); v != nil {
+						eligible[v] = true
+						values[v] = append(values[v], s.Values...)
+					}
+				}
+			case *ast.IncDecStmt:
+				spoil(s.X)
+			case *ast.RangeStmt:
+				if s.Tok == token.ASSIGN {
+					if s.Key != nil {
+						spoil(s.Key)
+					}
+					if s.Value != nil {
+						spoil(s.Value)
+					}
+				}
+			case *ast.UnaryExpr:
+				if s.Op == token.AND {
+					spoil(s.X)
+				}
+			case *ast.SelectorExpr:
+				spoil(s.X)
+			}
+			return true
+		})
+		for v := range eligible {
+			if spoiled[v] || len(values[v]) != 1 {
+				continue
+			}
+			if _, isLiteral := ast.Unparen(values[v][0]).(*ast.FuncLit); isLiteral {
+				proven[v] = true
+			}
+		}
+	}
+	return proven
+}
+
+// Whether the type checker reports an error inside a declaration.
+func errorIn(c *checked, d ast.Node) bool {
+	for _, e := range c.errs {
+		if e.Pos >= d.Pos() && e.Pos < d.End() {
+			return true
+		}
+	}
+	return false
 }
