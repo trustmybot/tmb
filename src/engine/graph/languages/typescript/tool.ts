@@ -521,16 +521,32 @@ const mayEdgeCount = (answer: ToolAnswer): number => ("may" in answer ? (answer.
  * kept here apart: its loop reads Python's call sites, and sharing it would change that code.
  */
 function withMayEdgeRules(rules: readonly MayEdgeRule[], ctx: RuleContext, must: readonly ToolAnswer[], sites: readonly (CallSite | null)[]): ToolAnswer[] {
-  // The named symbol each call is written in, read once per call.
+  // The node each call is written in, its caller: of the graph's nodes in the call's file whose lines
+  // hold the call's line, the one with the fewest lines; null when two such share the fewest.
+  const placeOf = new Map<CallSite, number>();
+  sites.forEach((site, index) => {
+    if (site !== null) placeOf.set(site, index);
+  });
   const owners = new Map<CallSite, number | null>();
   const ownerOf = (site: CallSite): number | null => {
-    if (!owners.has(site)) owners.set(site, namedSymbolAround(ctx, site.node));
-    return owners.get(site)!;
+    if (owners.has(site)) return owners.get(site)!;
+    const call = ctx.input.calls[placeOf.get(site)!]!;
+    const line = site.node.getSourceFile().getLineAndCharacterOfPosition(call.pos).line + 1;
+    let owner: number | null = null;
+    let fewest = Infinity;
+    ctx.input.nodes.forEach((node, index) => {
+      if (node.path !== call.path || node.start > line || node.end < line) return;
+      const lines = node.end - node.start;
+      if (lines < fewest) [owner, fewest] = [index, lines];
+      else if (lines === fewest) owner = null;
+    });
+    owners.set(site, owner);
+    return owner;
   };
-  // A candidate that names the call's own named symbol only because a function with no node is written
-  // in it (`runs` false: the named symbol around that function) is that symbol calling its own code,
+  // A candidate that names the call's own caller only because a function with no node is written in
+  // it (`runs` false: the named symbol around that function) is that symbol calling its own code,
   // which adds no edge (CODE_GRAPH.md, "Granularity", edge case 1): it is dropped, and counts in no
-  // "1 of N". The call's own symbol named by a real reference, as recursion through a parameter, runs.
+  // "1 of N". The caller named by a real reference, as recursion through a parameter, runs: it stays.
   const asked = (rule: MayEdgeRule, site: CallSite, soFar: ToolAnswer, answered: readonly Answered[]): readonly MayCandidate[] => {
     try {
       return rule.candidates(site, soFar, ctx, answered).filter((c) => c.runs || c.node !== ownerOf(site));
