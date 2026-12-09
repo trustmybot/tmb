@@ -50,6 +50,7 @@ The helper is built once, the first time a Go repo is indexed, and every later g
   - A shadowing variable of the same name is a variable of its own, judged on its own values.
   - A package-level variable keeps its answer: the variable's node.
 - It is unresolved in every other case: any other local, a parameter or a field, an error the type checker reports inside the call, a package it could not load whole (one `go list` reports an error for, as two package names in one folder), or a file the build leaves out.
+- Each unresolved call states why, as [below](#why-a-call-is-unresolved).
 - A package `go/types` cannot check at all is an error, and name-based resolution makes the edges, with a note naming it: a module `go list` cannot lay out, as one that needs a newer Go; a package `go/types` gives none for; an error `Check` returns without reporting it to `Config.Error`, which stopped it before it checked; or a file that needs a newer Go than `go/types` knows (its `TooNew` code). An ordinary type error is not this case: the calls it touches are unresolved, and counted.
 - The helper needs Go 1.22 or later (`ast.Unparen`). If it fails, name-based resolution makes the edges, and the layer's note says why.
 - Without `go` on PATH, type-based resolution for Go does not run. Name-based resolution makes the edges, and the layer's note names what is missing.
@@ -57,3 +58,18 @@ The helper is built once, the first time a Go repo is indexed, and every later g
   - Edge case: a setting that holds a temporary path, such as GOGCCFLAGS, or the scratch folder's GOMOD, is left out, as are the build cache, telemetry, proxy and checksum database settings, which do not change what is loaded: two reads with nothing changed give the same record.
 
 The coverage test compares the functions, calls and fields with Go's own parser, `go/parser`, through [go_ground_truth.go](../../../../../tests/benchmark/go_ground_truth.go).
+
+## Why a call is unresolved
+
+Type-based resolution gives each unresolved call the reason `go/types`' own facts at the call give ([CODE_GRAPH.md, "The three states of a call site"](../../../../../docs/architecture/CODE_GRAPH.md#the-three-states-of-a-call-site)). The helper, [gotypes.go](gotypes.go), decides it and passes it in its answer; [tool.ts](tool.ts) stores it:
+
+| Reason | `go/types`' fact |
+|---|---|
+| `indirect` | The name's object is a `*types.Var` that no package-level declaration binds: a local, a parameter or a field, as `f(...)` of a parameter `f`; or the callee is no name and no type, as a call's result, an element, `(*p)` or a function literal |
+| `untyped-receiver` | It names no object for the member, and the type of the value before the dot is invalid, as a variable of a type from a module not on disk |
+| `no-declaration` | It names no object for the name and the value before any dot has a type, or is a package's name, one it could not import included; or the callee is a type that declares nothing, as `[]byte` or `func()`; or it has no call at the place, as in a file the build leaves out |
+| `tool-error` | It reports an error inside the call; or a file of the call's package, or of the declaration's, is missing or cannot be parsed; or the package has errors and the answer is a predeclared name in a file with a dot import, or a promoted method |
+| `ambiguous` | Several nodes of the declaration's name hold its line alike |
+
+- Edge case: a conversion to a type that has a declaration, as `(*T)(x)` or one to a type declared in a function, states no reason; neither does a declaration in the repo that no node holds. None of the reasons is true of them.
+- A declaration outside the repo is external, so Go states no `outside-type-only`.

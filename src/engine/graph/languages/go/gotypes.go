@@ -31,10 +31,12 @@
 //	{"external": what}                           a declaration outside the repo, or predeclared
 //	{"own": true}                                 the code of a function literal of the call's own
 //	                                              function declaration (ownLiterals)
-//	{"unresolved": why}                           no answer
+//	{"unresolved": why, "reason": reason}         no answer
 //
 // An answer is no answer while the type checker reports an error inside the call, or when the
-// declaration's package could not be checked without errors.
+// declaration's package could not be checked without errors. An unresolved answer, and a repo
+// answer whose declaration is a variable, a parameter or a field, carries the reason the type
+// checker's facts give (README.md, "Why a call is unresolved"); none when no reason is true of them.
 //
 // cannotCheck names each package the type checker could not check at all, and each module `go list`
 // could not lay out at all, with why. Then no answer is one: the caller uses none of them.
@@ -99,6 +101,8 @@ type answer struct {
 	External   string    `json:"external,omitempty"`
 	Own        bool      `json:"own,omitempty"`
 	Unresolved string    `json:"unresolved,omitempty"`
+	// Why the call has no target: one of UNRESOLVED_REASONS (contract.ts); empty when none is stated.
+	Reason string `json:"reason,omitempty"`
 }
 
 type call struct {
@@ -620,22 +624,30 @@ func (r *run) calls(rel, abs string, f *ast.File, c *checked) {
 	r.out.Calls = append(r.out.Calls, found...)
 }
 
+// The reasons a call has no target (UNRESOLVED_REASONS, contract.ts; README.md, "Why a call is unresolved").
+const (
+	indirect        = "indirect"
+	untypedReceiver = "untyped-receiver"
+	noDeclaration   = "no-declaration"
+	toolError       = "tool-error"
+)
+
 // The type checker's answer for one call.
 func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked, own map[*types.Var]bool) answer {
 	if c.incomplete {
-		return answer{Unresolved: "a file of the call's package is missing or cannot be parsed"}
+		return answer{Unresolved: "a file of the call's package is missing or cannot be parsed", Reason: toolError}
 	}
 	for _, e := range c.errs {
 		if e.Pos >= ce.Pos() && e.Pos < ce.End() {
-			return answer{Unresolved: "the type checker reports an error in the call"}
+			return answer{Unresolved: "the type checker reports an error in the call", Reason: toolError}
 		}
 	}
 	if ident == nil {
-		return answer{Unresolved: "the callee is no name"}
+		return answer{Unresolved: "the callee is no name", Reason: nameless(ce, c)}
 	}
 	obj := c.info.Uses[ident]
 	if obj == nil {
-		return answer{Unresolved: "the type checker names no declaration"}
+		return answer{Unresolved: "the type checker names no declaration", Reason: undeclared(ce, c)}
 	}
 	if v, ok := obj.(*types.Var); ok && own[v] && ast.Unparen(ce.Fun) == ident {
 		return answer{Own: true}
@@ -649,18 +661,18 @@ func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked
 	if obj.Pkg() == nil {
 		// A name a failed dot import would have declared is found in the universe instead.
 		if c.broken && dotImports(f) {
-			return answer{Unresolved: "a predeclared name, in a file with a dot import, in a package with errors"}
+			return answer{Unresolved: "a predeclared name, in a file with a dot import, in a package with errors", Reason: toolError}
 		}
 		return answer{External: "predeclared"}
 	}
 	if r.incomplete[obj.Pkg()] {
-		return answer{Unresolved: "a file of the declaration's package is missing or cannot be parsed"}
+		return answer{Unresolved: "a file of the declaration's package is missing or cannot be parsed", Reason: toolError}
 	}
 	// A promoted method or field is found through embedded fields; one whose type has an error
 	// might have held the name at a shallower depth ("Selectors").
 	if sel, ok := ast.Unparen(unindex(ce.Fun)).(*ast.SelectorExpr); ok && c.broken {
 		if s := c.info.Selections[sel]; s != nil && len(s.Index()) > 1 {
-			return answer{Unresolved: "a promoted method, in a package with errors"}
+			return answer{Unresolved: "a promoted method, in a package with errors", Reason: toolError}
 		}
 	}
 	at := r.fset.Position(obj.Pos())
@@ -668,7 +680,56 @@ func (r *run) answer(ce *ast.CallExpr, ident *ast.Ident, f *ast.File, c *checked
 	if !in {
 		return answer{External: what(obj)}
 	}
-	return answer{Repo: &declared{File: rel, Line: at.Line, Name: obj.Name(), What: what(obj)}}
+	a := answer{Repo: &declared{File: rel, Line: at.Line, Name: obj.Name(), What: what(obj)}}
+	// A variable no package-level declaration binds, a local, a parameter or a field, holds the
+	// function the call runs: no node, and the call is of a value.
+	if _, ok := obj.(*types.Var); ok && a.Repo.What != "var" {
+		a.Reason = indirect
+	}
+	return a
+}
+
+// Why a call whose callee is no name has no target: a value, such as a call's result, an element
+// or a function literal, is indirect; a type that declares nothing, such as []byte or func(), has no
+// declaration. A conversion to a type with a declaration, as (*T)(x), states none: no reason is
+// true of it.
+func nameless(ce *ast.CallExpr, c *checked) string {
+	tv, ok := c.info.Types[ce.Fun]
+	if !ok || !tv.IsType() {
+		return indirect
+	}
+	t := tv.Type
+	for {
+		p, ok := t.(*types.Pointer)
+		if !ok {
+			break
+		}
+		t = p.Elem()
+	}
+	switch t.(type) {
+	case *types.Named, *types.Alias, *types.TypeParam, *types.Basic:
+		return ""
+	}
+	return noDeclaration
+}
+
+// Why a call whose name the type checker names no declaration for has no target: a member of a
+// value whose type it could not give (invalid), as one of a package it could not import, is
+// untyped-receiver; any other name, one through a package's name included, has no declaration.
+func undeclared(ce *ast.CallExpr, c *checked) string {
+	sel, ok := ast.Unparen(unindex(ce.Fun)).(*ast.SelectorExpr)
+	if !ok {
+		return noDeclaration
+	}
+	if x, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
+		if _, isPkg := c.info.Uses[x].(*types.PkgName); isPkg {
+			return noDeclaration
+		}
+	}
+	if tv, ok := c.info.Types[sel.X]; ok && tv.Type != nil && tv.Type != types.Typ[types.Invalid] {
+		return noDeclaration
+	}
+	return untypedReceiver
 }
 
 // What a declaration is: func, method, interface method, type, package-level var or const, or a
