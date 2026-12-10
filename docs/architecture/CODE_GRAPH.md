@@ -19,6 +19,22 @@ It is the middle of three levels ([README.md](README.md#three-layers-of-knowledg
 | Mid | The code graph | What lives where and what depends on what, derived from the code at each index, so it cannot drift from the code |
 | Low | The codebase | How each step is done |
 
+## Name and package
+
+The product is TMB Code Graph, "the code graph" for short. It is to ship as its own package, which tmb depends on, and the package, its repo and its command all carry one name.
+
+| What | Name |
+|---|---|
+| Product | TMB Code Graph |
+| Package | `@trustmybot/code-graph`. Planned (trustmybot/tmb#724) |
+| Repo | `trustmybot/code-graph`. It exists and stays empty until the code moves (trustmybot/tmb#725) |
+| Command | `code-graph`. Planned (trustmybot/tmb#724) |
+| License | FSL-1.1-ALv2, the same as tmb |
+
+- **Example 1.** A user who knows the command `code-graph` finds the package and the repo under the same name.
+- **Edge case 1.** Not `tmb-graph`: names that start with `tmb-` are tmb's channels, such as `tmb-dev` and `tmb-rc`. Not `graph` or `cg`: other tools install commands with those names.
+- **Edge case 2.** The split renames nothing inside: the database stays `graph.db`, and the MCP tools and the code keep their names.
+
 ## Hypotheses
 
 The graph is worth building if its hypotheses hold. H1 to H3 are the core: they decide how deep the graph goes ([Granularity](#granularity)). H4 to H9 are further gains from the same graph. Each is a hypothesis until its measure in [Benchmark](#benchmark) says otherwise. Only H3 has a measure yet, shown and not enforced.
