@@ -81,6 +81,27 @@ export function doctor(world: World): Finding[] {
   return world.tmbJson<Finding[]>(["doctor"]);
 }
 
+/** Whether doctor reports the code graph of `repo` current. */
+export function graphCurrent(findings: Finding[], repo: string): boolean {
+  return findings.some((finding) => finding.check === "code graph" && finding.status === "ok" && finding.summary.includes(` of ${repo} is current`));
+}
+
+/**
+ * Whether doctor warns that the code graph of `repo` was built without its language tool: the warning
+ * quotes the language tools' note, which names `tools install`, and its fix names the index command.
+ */
+export function graphLacksLanguageTool(findings: Finding[], repo: string, program: string): boolean {
+  return findings.some(
+    (finding) =>
+      finding.check === "code graph" &&
+      finding.status === "warn" &&
+      finding.summary.startsWith(`the code graph of ${repo}: `) &&
+      finding.summary.includes('its language tools note "') &&
+      finding.summary.includes("tools install") &&
+      finding.fix?.includes(`${program} index`) === true,
+  );
+}
+
 /** One line per finding, for a check's detail. */
 export function showFindings(findings: Finding[]): string {
   return findings

@@ -4,12 +4,12 @@ import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import type { RepoPolicies } from "../../../src/engine/workspace/setting-types.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { type Checks, doctor, showFindings, type Step } from "../chain.ts";
+import { type Checks, doctor, graphCurrent, graphLacksLanguageTool, showFindings, type Step } from "../chain.ts";
 import { FOREIGN_HOOK } from "../demo.ts";
 import { chainVersions } from "../release.ts";
 import { actorOf, readRecord } from "../record.ts";
 import { callTools } from "../tool-server.ts";
-import { PROGRAM, REPOS, type World } from "../world.ts";
+import { NEEDS_LANGUAGE_TOOL, PROGRAM, REPOS, type World } from "../world.ts";
 
 const hookOf = (world: World, repo: string) => path.join(world.repo(repo as (typeof REPOS)[number]), ".git", "hooks", "pre-push");
 const readIf = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
@@ -75,7 +75,14 @@ export const doctorStep: Step = {
     checks.ok("the host files match", of("host files").some((finding) => finding.status === "ok" && /Claude Code/.test(finding.summary)), showFindings(of("host files")));
     checks.ok("doctor warns the push gate is off in tools, with the fix (trustmybot/tmb#184, trustmybot/tmb#258)", of("host files").some((finding) => finding.status === "warn" && /another tool's/.test(finding.summary) && /--add-push-gate/.test(finding.fix ?? "")), showFindings(of("host files")));
     checks.ok("doctor warns no branching strategy is set, naming the planner and .tmb/config.toml", of("settings").some((finding) => finding.status === "warn" && /branching strategy is not set/.test(finding.summary) && /planner/.test(finding.fix ?? "") && /config\.toml/.test(finding.fix ?? "")), showFindings(of("settings")));
-    for (const repo of REPOS) checks.ok(`doctor finds the code graph of ${repo} current`, of("code graph").some((finding) => finding.status === "ok" && finding.summary.includes(` of ${repo} is current`)), showFindings(of("code graph")));
+    for (const repo of REPOS) {
+      if (NEEDS_LANGUAGE_TOOL.includes(repo)) {
+        // A fresh install holds no language tool, so the graph is built by name and doctor says so (trustmybot/tmb#728).
+        checks.ok(`doctor warns the code graph of ${repo} lacks its language tool, naming \`tools install\` and the index command (trustmybot/tmb#728)`, graphLacksLanguageTool(fresh, repo, PROGRAM), showFindings(of("code graph")));
+      } else {
+        checks.ok(`doctor finds the code graph of ${repo} current`, graphCurrent(fresh, repo), showFindings(of("code graph")));
+      }
+    }
 
     // Broken on purpose: the push hook in api goes missing, as when a repo is cloned again.
     const hook = hookOf(world, "api");
