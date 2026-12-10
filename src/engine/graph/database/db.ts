@@ -12,7 +12,7 @@ import { CALL_STATES, type CallState } from "../resolve.ts";
 import { NAME_BASED, RESOLUTION_STRATEGIES, type ResolutionStrategy } from "./strategies.ts";
 
 export const GRAPH_FILE_NAME = "graph.db";
-export const GRAPH_SCHEMA_VERSION = 25;
+export const GRAPH_SCHEMA_VERSION = 26;
 const BUSY_TIMEOUT_MS = 30_000;
 /**
  * How long a read-only open waits on a lock another process holds: a read that only informs, such as
@@ -136,7 +136,11 @@ CREATE INDEX IF NOT EXISTS shape_foreign_keys_layer ON shape_foreign_keys(layer)
 /** The rules that make may edges, as the language tools name them (MayEdgeRule in languages/contract.ts). */
 export type { MayEdgeRule };
 
-/** The layers table: one row per layer, with the strategy it was asked to be built by and why a language fell back to name-based resolution. */
+/**
+ * The layers table: one row per layer, with the strategy it was asked to be built by, why a language
+ * fell back to name-based resolution (`strategy_note`, every part of the note), and the parts of that
+ * note the user can act on (`actionable_note`, NoteKind in build.ts).
+ */
 const LAYERS_TABLE = `
 CREATE TABLE IF NOT EXISTS layers (
   layer      TEXT PRIMARY KEY,
@@ -153,7 +157,8 @@ CREATE TABLE IF NOT EXISTS layers (
   not_read   TEXT NOT NULL DEFAULT '{}',
   strategy   TEXT NOT NULL DEFAULT '${NAME_BASED}',
   strategy_note TEXT,
-  built_with TEXT
+  built_with TEXT,
+  actionable_note TEXT
 );
 `;
 
@@ -539,6 +544,15 @@ const SCHEMA_24_TO_25_EDGES = [
   "DROP TABLE edges_before_25",
 ];
 
+/**
+ * Schema 26 stores, beside a layer's note, the parts of it the user can act on, in the layers' column
+ * `actionable_note` (CODE_GRAPH.md, "Where a language's tool comes from"). A layer built before it
+ * holds none, which would read as nothing to act on: every layer is marked as built by an older
+ * extractor, so the next read rebuilds it and fills the column, even at a commit it holds already.
+ */
+const SCHEMA_25_TO_26_COLUMN = "ALTER TABLE layers ADD COLUMN actionable_note TEXT";
+const SCHEMA_25_TO_26 = ["UPDATE layers SET extractor = 0"];
+
 /*
  * Schema 20 lets an area place functions and classes by name, in a table of their own,
  * `area_placements` (CODE_GRAPH.md, "Areas"; trustmybot/tmb#308), which the schema makes. An area
@@ -549,6 +563,11 @@ const SCHEMA_24_TO_25_EDGES = [
 export function graphDbPath(projectDir: string, repo: string | null = null): string {
   if (repo === null) return path.join(projectDir, PROJECT_DIR_NAME, GRAPH_FILE_NAME);
   return `${path.join(projectDir, PROJECT_DIR_NAME, REPO_GRAPHS_DIR, ...repo.split("/"))}.db`;
+}
+
+/** Why tmb does not read the graph file `file` of schema `version`, one a newer tmb made: what to say, whoever finds it. */
+export function newerGraphRefusal(file: string, version: number): string {
+  return `the code graph at ${file} was made by a newer tmb (schema ${version}); update tmb`;
 }
 
 /** Opens a graph file, the project's or a repo's, making it and its tables when missing. Refuses one a newer tmb made. */
@@ -562,7 +581,7 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
     db.run("PRAGMA foreign_keys = ON");
     const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
     if (version > GRAPH_SCHEMA_VERSION) {
-      throw new Error(`the code graph at ${file} was made by a newer tmb (schema ${version}); update tmb`);
+      throw new Error(newerGraphRefusal(file, version));
     }
     if (version < GRAPH_SCHEMA_VERSION) {
       db.transaction(() => {
@@ -612,6 +631,10 @@ export function openGraphDb(projectDir: string, repo: string | null = null): Dat
         const hasReason = (db.query("SELECT 1 FROM pragma_table_info('edges') WHERE name = 'reason'").get() ?? null) !== null;
         if (version >= 1 && version <= 23 && !hasReason) db.run(SCHEMA_23_TO_24_COLUMN);
         if (version === 24) for (const statement of SCHEMA_24_TO_25_EDGES) db.run(statement);
+        // After the tables are made, as for schema 12: a layers table the schema, or a step above, has just made holds the column.
+        const hasActionableNote = (db.query("SELECT 1 FROM pragma_table_info('layers') WHERE name = 'actionable_note'").get() ?? null) !== null;
+        if (version >= 1 && version <= 25 && !hasActionableNote) db.run(SCHEMA_25_TO_26_COLUMN);
+        if (version >= 1 && version <= 25) for (const statement of SCHEMA_25_TO_26) db.run(statement);
         ensureTestsArea(db);
         db.run(`PRAGMA user_version = ${GRAPH_SCHEMA_VERSION}`);
       }).immediate();
@@ -696,6 +719,8 @@ export type LayerRow = {
   strategy_note: string | null;
   /** What a type-based layer was built with (BuiltWithRecord in build.ts, as JSON); null for one built by name-based resolution, or before it was recorded. */
   built_with: string | null;
+  /** The parts of `strategy_note` the user can act on (NoteKind "actionable" in build.ts); null when none is. */
+  actionable_note: string | null;
 };
 
 export function layerRow(db: Database, layer: string): LayerRow | null {

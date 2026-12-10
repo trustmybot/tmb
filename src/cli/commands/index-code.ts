@@ -2,6 +2,7 @@
 import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
+import { callCountsText } from "./graph.ts";
 import { cannotOpenLine } from "./record.ts";
 
 type IndexOptions = { readonly rebuild: boolean; readonly json: boolean };
@@ -89,9 +90,11 @@ function skippedLine(repo: string | null): string {
   return `Skipped ${repo ?? "the project's repo"}: ${NO_COMMIT}; the next index after its first commit builds its code graph.`;
 }
 
-/** The index's line, then its files per language on a line of their own. */
+/** The index's line, then the layer's note when it has one, then its files per language on a line of their own. */
 function printStats(output: ProjectContext["output"], projectDir: string, stats: IndexStats): void {
   output.out(statsLine(stats));
+  // Every part of the layer's note, of either kind, as written (layers.strategy_note).
+  if (stats.strategyNote !== null) output.out(`Note: ${stats.strategyNote}`);
   const db = openGraphDb(projectDir, stats.repo);
   try {
     const line = languageCountsLine(languageCounts(db, BASE_LAYER));
@@ -113,5 +116,5 @@ export function unresolvedCallsText(counts: IndexStats["unresolvedCalls"]): stri
 
 function statsLine(stats: IndexStats): string {
   const notRead = notReadSummary(stats.notRead);
-  return `Indexed ${stats.repo ? `${stats.repo} from ` : ""}${stats.baseBranch} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions, ${stats.edges} references (${stats.unresolved} unresolved${unresolvedCallsText(stats.unresolvedCalls)}), ${stats.unresolvedImports} ${stats.unresolvedImports === 1 ? "import" : "imports"} of the repo's own code not resolved to a file; parsed ${stats.parsed}, reused ${stats.reused}; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notRead === "" ? "" : `; ${notRead}`}.`;
+  return `Indexed ${stats.repo ? `${stats.repo} from ` : ""}${stats.baseBranch} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions, ${stats.edges} references, ${callCountsText(stats.calls, unresolvedCallsText(stats.unresolvedCalls))}, ${stats.unresolvedImports} ${stats.unresolvedImports === 1 ? "import" : "imports"} of the repo's own code not resolved to a file; parsed ${stats.parsed}, reused ${stats.reused}; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notRead === "" ? "" : `; ${notRead}`}.`;
 }

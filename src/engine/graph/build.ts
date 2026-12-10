@@ -12,13 +12,14 @@ import { commitReader, listTree, readBlobs, type TreeEntry } from "./git-source.
 import { LANGUAGES, type LanguageTool, languageNamed, type MadeNode, mayCandidates, REASON_NOT_STATED, type ToolAnswer, type ToolCall, type ToolNode, machinePlaces, type UnresolvedReason, unreadLanguage, type Whose } from "./languages/index.ts";
 import { loadParsers, type Parsers } from "./loader.ts";
 import { ImportConfig, isImportConfigPath } from "./import-config.ts";
-import { type Candidate, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
+import { type CallCounts, countsOf } from "./lookups.ts";
+import { type Candidate, type CallState, callState, NAME_ONLY_EDGES, PROOF_ONLY_EDGES, type ResolvedTarget, Resolver, shortName } from "./resolve.ts";
 import { fileSummary, isReadme, readmeSummary } from "./summary.ts";
 import { recheckAreas, recheckConcepts, testFilesOf } from "./knowledge/index.ts";
 import { type CopySearch, findCopy } from "./tooling/index.ts";
 
 /** Bumped whenever extraction changes what it returns, so cached parses and built layers are redone. */
-export const EXTRACTOR_VERSION = 120;
+export const EXTRACTOR_VERSION = 121;
 /** Files larger than this are kept as files and not parsed. */
 export const MAX_PARSE_BYTES = 1_000_000;
 /** Why a minified bundle has no symbols: by design, so the doctor does not count it as a problem. */
@@ -41,6 +42,8 @@ export type BuildStats = {
    * site"), most first; a call whose language states no reason is counted as not stated.
    */
   unresolvedCalls: UnresolvedCallCount[];
+  /** The calls written in the layer by state, resolved, external and unresolved; a reference that is no call is in none. */
+  calls: CallCounts;
   /** Imports that name the repo's own code and resolve to no file; an installed package's import is not one (trustmybot/tmb#147). */
   unresolvedImports: number;
   /** Functions and methods, unnamed ones included. */
@@ -53,6 +56,8 @@ export type BuildStats = {
   strategy: ResolutionStrategy;
   /** Why a language was resolved by name although type-based resolution was asked for, and what a checker's answers rest on that the reader should know; null when neither. */
   strategyNote: string | null;
+  /** The parts of the strategy note the user can act on (NoteKind "actionable"), in its order; null when none is. */
+  actionableNote: string | null;
   /** What a type-based layer was built with (BuiltWithRecord, as JSON); null for a layer built by name-based resolution. */
   builtWith: string | null;
 };
@@ -76,6 +81,11 @@ export type UnresolvedCallCount = { reason: UnresolvedReason | typeof REASON_NOT
 export function unresolvedCallsOf(db: Database, layer: string): UnresolvedCallCount[] {
   const rows = db.query("SELECT reason, count(*) AS n FROM edges WHERE layer = ? AND call_state = 'unresolved' GROUP BY reason").all(layer) as { reason: UnresolvedReason | null; n: number }[];
   return sortedCounts(new Map(rows.map((r) => [r.reason ?? REASON_NOT_STATED, r.n]))).map(([reason, calls]) => ({ reason: reason as UnresolvedCallCount["reason"], calls }));
+}
+
+/** A layer's calls by state (CODE_GRAPH.md, "The three states of a call site"); a call is counted once, on its first row, which alone carries its state. */
+export function callsOf(db: Database, layer: string): CallCounts {
+  return countsOf(db.query("SELECT call_state AS state, count(*) AS n FROM edges WHERE layer = ? AND call_state IS NOT NULL GROUP BY call_state").all(layer) as { state: CallState; n: number }[]);
 }
 
 /** Counts, most first, then by name. */
@@ -256,12 +266,30 @@ async function planCommit(
 export const NAME_BASED_FALLBACK = ", so name-based resolution";
 
 /**
+ * The kind of a part of a layer's note, set where the part is written (CODE_GRAPH.md, "Where a
+ * language's tool comes from"): "actionable" when its cause is on this machine or in this repo and the
+ * user can change it, such as a language tool that is missing, cannot run or failed, a user's copy
+ * passed over, or what a tool reports through its `note` (OpenedTool); "informational" when it states
+ * a fact no user can change, such as a language tmb has no language tool for.
+ */
+export type NoteKind = "actionable" | "informational";
+
+/** A layer's note as written: the parts of every kind, and the parts the user can act on; each null when it has none. */
+type LayerNote = { note: string | null; actionableNote: string | null };
+
+/** The note of parts written in order, joined by "; ". */
+function layerNote(parts: readonly { kind: NoteKind; text: string }[]): LayerNote {
+  const joined = (texts: readonly string[]) => (texts.length === 0 ? null : texts.join("; "));
+  return { note: joined(parts.map((p) => p.text)), actionableNote: joined(parts.filter((p) => p.kind === "actionable").map((p) => p.text)) };
+}
+
+/**
  * The tools' answers for the calls of a commit, by the call's place in the layer's list of edges;
  * why a language had none; what the tools were built with (BuiltWithRecord, as JSON), null
  * when no tool was asked; and the files' plans with the nodes the tools made (MadeNode), absent when
  * they made none.
  */
-type ToolEdges = { answers: Map<number, ToolAnswer>; note: string | null; builtWith: string | null; plans?: FilePlan[] };
+type ToolEdges = LayerNote & { answers: Map<number, ToolAnswer>; builtWith: string | null; plans?: FilePlan[] };
 
 /** A node a tool made in a file, beside the parser's (MadeNode). */
 export type AddedNode = Extract<MadeNode, { path: string }>;
@@ -305,7 +333,7 @@ function movedAnswer(answer: ToolAnswer, row: (old: number) => number): ToolAnsw
 const notResolved = (answer: Extract<ToolAnswer, { state: string }>): ToolAnswer =>
   answer.state === "unresolved" && answer.reason !== undefined ? { state: "unresolved", reason: answer.reason } : { state: answer.state };
 
-const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, builtWith: null };
+const NO_TOOL_EDGES: ToolEdges = { answers: new Map(), note: null, actionableNote: null, builtWith: null };
 
 /**
  * What a type-based layer was built with (CODE_GRAPH.md: a type-based graph is stale when the checker or the
@@ -401,10 +429,11 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
   const present = new Set(plans.filter((p) => p.extraction !== null && p.lang !== null).map((p) => p.lang as SourceLanguage));
   const tools = new Map<LanguageTool, SourceLanguage[]>();
   for (const language of LANGUAGES) if (language.tool) tools.set(language.tool, [...(tools.get(language.tool) ?? []), language.name]);
-  const notes: string[] = [];
+  const notes: { kind: NoteKind; text: string }[] = [];
+  const actionable = (text: string) => notes.push({ kind: "actionable", text });
   // A settings format holds no code: no call of it waits on a tool.
   const toolless = [...present].filter((lang) => languageNamed(lang)?.tool === undefined && languageNamed(lang)?.keysOnly !== 1).sort();
-  if (toolless.length > 0) notes.push(`${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}`);
+  if (toolless.length > 0) notes.push({ kind: "informational", text: `${toolless.join(", ")}: no language tool${NAME_BASED_FALLBACK}` });
   const answers = new Map<number, ToolAnswer>();
   const builtWith: BuiltWithRecord = {};
   // The nodes the tools made, by the plan of their file: renames by the symbol's index, and added nodes.
@@ -415,15 +444,15 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     // The copy of the tool, in the one find order; the layer records whose it was.
     const found = findCopy(tool.copy, machinePlaces());
     if ("missing" in found) {
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${found.missing})${NAME_BASED_FALLBACK}`);
+      actionable(`${langs.join(", ")}: ${tool.name} cannot run (${found.missing})${NAME_BASED_FALLBACK}`);
       // A tool that is missing is recorded too: once a copy is found, the layer is stale.
       builtWith[tool.name] = builtWithEntry(tool, repoDir, [], found);
       continue;
     }
-    if (found.note !== undefined) notes.push(`${langs.join(", ")}: ${tool.name}: ${found.note}`);
+    if (found.note !== undefined) actionable(`${langs.join(", ")}: ${tool.name}: ${found.note}`);
     const opened = await tool.open(repoDir, found, loadParsers);
     if ("unavailable" in opened) {
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${opened.unavailable})${NAME_BASED_FALLBACK}`);
+      actionable(`${langs.join(", ")}: ${tool.name} cannot run (${opened.unavailable})${NAME_BASED_FALLBACK}`);
       // A tool that could not run is recorded too: once it can, the layer is stale.
       builtWith[tool.name] = builtWithEntry(tool, repoDir, [], found);
       continue;
@@ -475,7 +504,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
     try {
       answered = await opened.answer(
         { files, configs: toolConfigs, read, nodes, calls },
-        (text) => notes.push(`${langs.join(", ")}: ${tool.name}: ${text}`),
+        (text) => actionable(`${langs.join(", ")}: ${tool.name}: ${text}`),
         (more) => places.push(...more),
         (nodes) => {
           for (const node of nodes) {
@@ -487,14 +516,14 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
         },
       );
     } catch (error) {
-      notes.push(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${NAME_BASED_FALLBACK}`);
+      actionable(`${langs.join(", ")}: ${tool.name} failed (${(error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_CHARS)})${NAME_BASED_FALLBACK}`);
       continue;
     } finally {
       builtWith[tool.name] = builtWithEntry(tool, repoDir, places, found);
     }
     if ("unavailable" in answered) {
       // Recorded above with the places it read: once it can run, the layer is stale.
-      notes.push(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${NAME_BASED_FALLBACK}`);
+      actionable(`${langs.join(", ")}: ${tool.name} cannot run (${answered.unavailable})${NAME_BASED_FALLBACK}`);
       continue;
     }
     answered.forEach((answer, i) => {
@@ -509,8 +538,8 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
       else answers.set(callRows[i]!, answer);
     });
   }
-  const note = notes.length === 0 ? null : notes.join("; ");
-  if (renames.size === 0 && added.size === 0) return { answers, note, builtWith: recordText(builtWith) };
+  const note = layerNote(notes);
+  if (renames.size === 0 && added.size === 0) return { answers, ...note, builtWith: recordText(builtWith) };
   // Each added node follows its file's own symbols, so a later file's symbols move down by the nodes added before them.
   const moves: { from: number; by: number }[] = [];
   let by = 0;
@@ -525,7 +554,7 @@ async function toolEdges(repoDir: string, commit: string, plans: readonly FilePl
   }
   const row = (old: number): number => old + moves.findLast((m) => m.from <= old)!.by;
   for (const [edge, answer] of answers) answers.set(edge, movedAnswer(answer, row));
-  return { answers, note, builtWith: recordText(builtWith), plans: made };
+  return { answers, ...note, builtWith: recordText(builtWith), plans: made };
 }
 
 function ancestorsOf(dir: string): string[] {
@@ -786,16 +815,18 @@ function applyLayer(
     edges: written,
     unresolved,
     unresolvedCalls: unresolvedCallsOf(db, layer),
+    calls: callsOf(db, layer),
     unresolvedImports,
     functions,
     notParsed,
     notRead,
     strategy,
     strategyNote: byTool.note,
+    actionableNote: byTool.actionableNote,
     builtWith: byTool.builtWith,
   };
   db.run(
-    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, strategy, strategy_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved, unresolved_imports, functions, not_parsed, not_read, strategy, strategy_note, actionable_note, built_with) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
     layer,
     commit,
@@ -811,6 +842,7 @@ function applyLayer(
     JSON.stringify(notRead),
     strategy,
     byTool.note,
+    byTool.actionableNote,
     byTool.builtWith,
     ],
   );
@@ -857,12 +889,14 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
           edges: current.edges,
           unresolved: current.unresolved,
           unresolvedCalls: unresolvedCallsOf(db, layer),
+          calls: callsOf(db, layer),
           unresolvedImports: current.unresolved_imports,
           functions: current.functions,
           notParsed: current.not_parsed,
           notRead: parseNotRead(current.not_read),
           strategy,
           strategyNote: current.strategy_note,
+          actionableNote: current.actionable_note,
           builtWith: current.built_with,
         };
       }

@@ -383,10 +383,14 @@ describe("the compiler tmb uses", () => {
     ].join("\n"),
   };
 
+  // The compiler runs; its only note names the packages the shop imports and does not have installed (trustmybot/tmb#728).
+  const SHOP_NOT_INSTALLED =
+    "typescript, tsx, javascript: the TypeScript compiler: the files no tsconfig owns: 2 imported packages (money-kit, rounding) could not be found, so calls into them are stored unresolved until the project's dependencies are installed";
+
   test("with no installed packages and no compiler in the repo, tmb's copy of the compiler makes the edges", async () => {
     commit(SHOP);
     const view = await indexed("type-based");
-    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: null });
+    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: SHOP_NOT_INSTALLED });
     const rows = edges(view.db, view.layer);
     expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", strategy: "type-based" });
     expect(call(rows, "lib/till.ts:ring", "fill")).toMatchObject({ dst: "lib/basket.ts:fill", call_state: "resolved", strategy: "type-based" });
@@ -429,7 +433,7 @@ describe("the compiler tmb uses", () => {
       "node_modules/typescript/lib/lib.es5.d.ts": "declare var NotTheLibrary: number;\n",
     });
     const view = await indexed("type-based");
-    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: null });
+    expect(view.freshness.resolution).toEqual({ strategy: "type-based", note: SHOP_NOT_INSTALLED });
     const rows = edges(view.db, view.layer);
     expect(call(rows, "lib/till.ts:ring", "weigh")).toMatchObject({ dst: "lib/basket.ts:Basket.weigh", call_state: "resolved", strategy: "type-based" });
     expect(call(rows, "lib/till.ts:stamp", "toISOString")).toMatchObject({ dst: null, call_state: "external", strategy: "type-based" });

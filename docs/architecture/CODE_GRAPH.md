@@ -385,6 +385,11 @@ flowchart LR
 - **Only what a repo needs.** A tool is looked for when a repo in its language is indexed.
 - **tmb installs a tool, never a language.** The `go` command, a JDK, the Rust toolchain and a Python environment are the user's. A repo cannot be built on a machine without them, and they are too large to add unasked.
 - **An install is asked for, checked, and never part of a read.** `tmb tools install` installs the tools the repo's languages miss, or one language's. Running the command is the yes: it asks nothing. `tmb init` asks nothing either ([2_ONBOARD.md](../flows/2_ONBOARD.md#init-asks-nothing)): it names the missing tools and the command. A read of the graph downloads nothing: it uses name-based resolution and names the command.
+- **Missing installed packages are named in the layer's note, as a missing tool is.** The TypeScript compiler reads the repo's files from the commit but its installed packages from `node_modules` on disk, and without them a call into a package is stored unresolved. The note names, once per project (its tsconfig's folder), the type definitions its tsconfig's `types` asks for and the imported packages the compiler's own module resolution found no file for, the first few by name, and says that calls into them stay unresolved until the project's dependencies are installed. It names no folder to install in: in a workspace whose packages are hoisted, a nested project's packages are installed in the top folder. A package installed without types, a path alias and a package of the repo itself are not missing; a built-in module such as `node:fs` that no installed type package declares is. A repo with nothing missing gets no note, and once the packages are installed the next read rebuilds the layer without it ([the TypeScript rules](../../src/engine/graph/languages/typescript/README.md#installed-packages-the-compiler-could-not-find)).
+  - **Example.** tmb's own repo, whose tsconfig sets `types: ["bun"]`, read with no `node_modules`: 51,699 calls were stored unresolved (no-declaration 25,377, untyped-receiver 23,784) against 2,658 after `bun install`, and nothing said so. The note now names `bun` and the packages the repo imports.
+- **Each part of the layer's note has a kind, set where the part is written**, never read from its text or from a language's name (`NoteKind` in [build.ts](../../src/engine/graph/build.ts)). The layers' column `strategy_note` keeps every part, so `tmb graph`, a read's freshness and `tmb index`'s `Note:` line show them all. The column `actionable_note` holds the actionable parts alone, and `tmb doctor` warns of those only, quoting them.
+  - **Actionable**: a cause on this machine or in this repo that the user can change. A language tool that is missing, cannot run or failed; a user's copy that was passed over; anything a tool reports through its `note`, such as the TypeScript compiler's packages that could not be found or a Go package that could not be checked.
+  - **Informational**: a fact no user can change, such as a language tmb has no language tool for (`bash: no language tool, so name-based resolution`). A layer whose note holds only such parts is ok in `tmb doctor`.
 - **The snapshot records whose copy built it**, with its version, so an answer can say which tool it rests on and a changed copy rebuilds the snapshot.
 - **`tmb tools` lists them.** For each language in the repo: the tool, whose copy, its version, or that it is missing.
 - **Edge case.** A copy of the TypeScript compiler or pyright in the repo's `node_modules` or on the PATH is never used. Their answers change from version to version, and each is a small library tmb loads, so tmb installs its pinned one and one tmb gives one answer.
@@ -1446,6 +1451,7 @@ erDiagram
         TEXT strategy "NOT NULL"
         TEXT strategy_note
         TEXT built_with
+        TEXT actionable_note
     }
     dirs {
         TEXT layer PK "NOT NULL"
@@ -1632,6 +1638,7 @@ erDiagram
 | `strategy` | TEXT | NOT NULL | `'name-based'` |  |
 | `strategy_note` | TEXT | nullable |  |  |
 | `built_with` | TEXT | nullable |  |  |
+| `actionable_note` | TEXT | nullable |  |  |
 
 ##### `dirs`
 

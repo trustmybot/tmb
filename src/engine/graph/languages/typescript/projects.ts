@@ -54,12 +54,17 @@ type MatchFiles = (
 /** A host as the language service gives a program: referenced projects read from their source. */
 type ProjectHost = TS.CompilerHost & { useSourceOfProjectReferenceRedirect(): boolean };
 
+/** A program made, with the config that owns its files: null for the files no config owns. */
+export type ProjectProgram = { config: string | null; program: TS.Program };
+
 /** The programs of a repo at a commit: the one each file is resolved in. */
 export type Projects = {
   /** The program of the project that owns `file`, a path from the repo's top. */
   programOf(file: string): TS.Program;
   /** The programs made so far, in the order they were first asked for. */
   programs(): readonly TS.Program[];
+  /** The programs made so far, each with its config, in the same order. */
+  projectPrograms(): readonly ProjectProgram[];
 };
 
 /**
@@ -228,5 +233,6 @@ export function projectsOf(ts: TypeScriptModule, root: string, files: CommitFile
       return programFor(owner);
     },
     programs: () => [...programs.values()],
+    projectPrograms: () => [...programs].map(([config, program]) => ({ config, program })),
   };
 }

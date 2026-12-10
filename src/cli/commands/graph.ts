@@ -204,10 +204,10 @@ function settingReaderLines(rows: SymbolCard["settingReaders"], more: number): s
   return lines;
 }
 
-/** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252). */
-function callCountsText(calls: CallCounts): string {
+/** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252); `detail` follows the unresolved count inside the brackets. */
+export function callCountsText(calls: CallCounts, detail = ""): string {
   const total = calls.resolved + calls.external + calls.unresolved;
-  return `calls written: ${total} (${calls.resolved} resolved, ${calls.external} external, ${calls.unresolved} unresolved)`;
+  return `calls written: ${total} (${calls.resolved} resolved, ${calls.external} external, ${calls.unresolved} unresolved${detail})`;
 }
 
 /** Where a listed call goes: its definition's file, external, or unresolved, as is a reference that is no call (trustmybot/tmb#477). */

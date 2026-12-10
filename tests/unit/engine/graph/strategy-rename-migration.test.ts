@@ -111,6 +111,8 @@ describe("opening a schema-14 graph", () => {
         strategy: "type-based",
         strategy_note: "bash: no language tool",
         built_with: '{"tool":"tsc"}',
+        // Schema 26 adds the parts of the note the user can act on; a layer built before it holds none until it is rebuilt.
+        actionable_note: null,
       });
       expect(layerRow(db, "task:1")).toMatchObject({ strategy: "name-based", strategy_note: null, built_with: null });
       const columns = (db.query("SELECT name FROM pragma_table_info('layers')").all() as { name: string }[]).map((c) => c.name);

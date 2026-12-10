@@ -175,8 +175,9 @@ describe(`schema ${GRAPH_SCHEMA_VERSION}: the upgrade from 23`, () => {
       try {
         expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
         expect(upgraded.query("SELECT 1 AS found FROM pragma_table_info('edges') WHERE name = 'reason'").get()).toEqual({ found: 1 });
-        // The layer keeps the older extractor it was built by, below the one that fills the column, so the next read rebuilds it.
-        expect(upgraded.query("SELECT layer, extractor FROM layers").all()).toEqual([{ layer: "base", extractor: 1 }]);
+        // The layer is marked as built by an older extractor, below the one that fills the column, so the next read rebuilds it
+        // (schema 26 marks every layer so).
+        expect(upgraded.query("SELECT layer, extractor FROM layers").all()).toEqual([{ layer: "base", extractor: 0 }]);
         expect(EXTRACTOR_VERSION).toBeGreaterThan(1);
       } finally {
         upgraded.close();

@@ -14,6 +14,12 @@ export type Result = { status: number; stdout: string; stderr: string; output: s
 export const REPOS = ["api", "tools", "notes"] as const;
 export type RepoName = (typeof REPOS)[number];
 export const REMOTE_REPOS: readonly RepoName[] = ["api", "tools"];
+/**
+ * The repos whose languages need a language tool a fresh install lacks: api's TypeScript needs the
+ * TypeScript compiler and tools' Python needs pyright. notes holds only Markdown, which needs none.
+ * The chain installs no language tool, so it runs without the network.
+ */
+export const NEEDS_LANGUAGE_TOOL: readonly RepoName[] = ["api", "tools"];
 export const BASE = "main";
 
 /** The name the dev channel installs tmb under. */

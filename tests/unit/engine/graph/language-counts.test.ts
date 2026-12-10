@@ -151,9 +151,11 @@ describe("the files per language", () => {
     if (!reopened.ok) throw reopened.error;
     store = reopened.store;
     expect(code).toBe(0);
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toStartWith("Indexed main at ");
-    expect(lines[1]).toBe("TypeScript 3, JSON 2, Markdown 2, Ignore List 1, Shell 1, no language 2");
+    // The layer's note, when the machine's language tools leave one, has its own line after the headline.
+    const counted = lines.filter((line) => !line.startsWith("Note: "));
+    expect(counted).toHaveLength(2);
+    expect(counted[0]).toStartWith("Indexed main at ");
+    expect(counted[1]).toBe("TypeScript 3, JSON 2, Markdown 2, Ignore List 1, Shell 1, no language 2");
   });
 
   test("the line names the files with no language as such, and is empty with no files", () => {
