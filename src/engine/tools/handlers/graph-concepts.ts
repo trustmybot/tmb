@@ -5,7 +5,7 @@ import { resolveRepo } from "../../workspace/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
-import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
+import { type GraphAnswer, graphActor, REPO, withView } from "./graph-view.ts";
 
 // --- code_graph_concept_set -----------------------------------------------------------------
 
@@ -40,7 +40,7 @@ export async function graphConceptUpsert(store: Store, actor: Actor, input: unkn
   );
   const repoDir = resolveRepo(store, context.projectDir, repo).dir;
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertConcept(view.db, actor, { name, kind, body, anchors: anchors.map(parseAnchor), designPage: design_page }, { repoDir, commit: view.freshness.commit });
+    const result = upsertConcept(view.db, graphActor(actor), { name, kind, body, anchors: anchors.map(parseAnchor), designPage: design_page }, { repoDir, commit: view.freshness.commit });
     if (result.concept === null) {
       const reasons = [
         ...(result.missing.length > 0 ? [`a concept is anchored only to code in the graph, and these are not in the base branch: ${result.missing.join(", ")}`] : []),

@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -174,11 +174,12 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
       // The parts of the layer's note the user can act on, quoted as written (layers.actionable_note);
       // a part that only informs, such as a language with no language tool, is no problem.
-      if (layer.actionable_note !== null) problems.push(`its language tools note "${layer.actionable_note}"`);
+      const actionable = layerNoteText(layer.actionable_note);
+      if (actionable !== null) problems.push(`its language tools note "${actionable}"`);
       if (unparsed.length > 0) problems.push(`${unparsed.length} file${unparsed.length === 1 ? "" : "s"} not parsed`);
       if (problems.length === 0) return finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` });
       // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
-      const fix = layer.actionable_note === null ? index : { say: `act on the note, then ${index.say}` };
+      const fix = actionable === null ? index : { say: `act on the note, then ${index.say}` };
       return finding("code graph", { status: "warn", summary: `${label}: ${problems.join("; ")}`, details: unparsed.slice(0, 20), fix });
     } finally {
       db.close();

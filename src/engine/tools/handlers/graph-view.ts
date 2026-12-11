@@ -1,11 +1,19 @@
 // The view every graph tool reads through: the answer type, the input fields the tools share,
 // and the area filter. withView brings the graph forward first and answers in one transaction.
-import { areaFilter, type AreaFilters, recordMiss, symbolAreaFilter, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { type Actor as GraphActor, areaFilter, type AreaFilters, recordMiss, symbolAreaFilter, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Freshness, type GraphView, openView, type ViewTarget } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type FieldSchema, NOT_BLANK, RECORD_ID } from "../input.ts";
+
+/**
+ * The actor as the code graph names who wrote a row: tmb itself is the graph's program. The graph
+ * stores it as opaque JSON in its actor columns and never reads it back.
+ */
+export function graphActor(actor: Actor): GraphActor {
+  return actor.kind === "tmb" ? { kind: "program", source: actor.source, ...(actor.remote === undefined ? {} : { remote: actor.remote }) } : actor;
+}
 
 /** Every graph answer says what it was answered from and that its text is data. */
 export type GraphAnswer<T> = T & { freshness: Freshness; untrusted: string };
@@ -77,7 +85,7 @@ export async function withView<T>(
     // A write takes the lock up front: a read transaction that later writes fails when another process committed in between.
     const transaction = view.db.transaction(() => read(view, (...miss) => misses.push(miss)));
     const answer = writes ? transaction.immediate() : transaction.deferred();
-    for (const [lookup, query, detail] of misses) recordMiss(view.db, actor, lookup, query, detail);
+    for (const [lookup, query, detail] of misses) recordMiss(view.db, graphActor(actor), lookup, query, detail);
     return { ...answer, freshness: view.freshness, untrusted: UNTRUSTED_NOTE };
   } finally {
     view.db.close();

@@ -5,7 +5,7 @@ import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
-import { type GraphAnswer, REPO, withView } from "./graph-view.ts";
+import { type GraphAnswer, graphActor, REPO, withView } from "./graph-view.ts";
 
 // --- code_graph_area_set --------------------------------------------------------------------
 
@@ -56,7 +56,7 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
   );
   const placed = placements.map((p) => ({ path: p.path.trim().replace(/^\.\//, ""), qualifiedName: p.name.trim() }));
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertArea(view.db, actor, { name: name.trim(), purpose, include, exclude, parent, placements: placed }, view.freshness.commit);
+    const result = upsertArea(view.db, graphActor(actor), { name: name.trim(), purpose, include, exclude, parent, placements: placed }, view.freshness.commit);
     if ("reason" in result) {
       const next = result.reason.startsWith(NO_SYMBOL_REFUSAL) ? "; look each name up with code_graph_find and pass the path and qualified name it prints" : "";
       throw new HandlerError("refused", `${result.reason}${next}`);
