@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/index.ts";
 import {
@@ -367,6 +367,28 @@ describe("freshness", () => {
     db.close();
     const rebuilt = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
     expect(rebuilt.freshness).toMatchObject({ commit: first.freshness.commit, broughtForwardFrom: null, readerChanged: true });
+    const current = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
+    expect(current.freshness).toMatchObject({ broughtForwardFrom: null, readerChanged: false });
+  });
+
+  test("a graph built at schema 26 is upgraded and rebuilt once when tmb opens it, not refused", async () => {
+    const first = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
+    // A schema-26 graph: before symbols_fts indexed signatures (27) and before the symbols' columns makes_objects and constructs (28).
+    const db = openGraphDb(project);
+    db.run("DROP TABLE symbols_fts");
+    db.run("ALTER TABLE symbols DROP COLUMN makes_objects");
+    db.run("ALTER TABLE symbols DROP COLUMN constructs");
+    db.run("PRAGMA user_version = 26");
+    db.close();
+    const rebuilt = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
+    expect(rebuilt.freshness).toMatchObject({ commit: first.freshness.commit, broughtForwardFrom: null, readerChanged: true });
+    expect(rebuilt.hits.flatMap((hit) => (hit.kind === "symbol" ? [hit.name] : []))).toContain("applyDiscount");
+    const upgraded = openGraphDb(project);
+    try {
+      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+    } finally {
+      upgraded.close();
+    }
     const current = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
     expect(current.freshness).toMatchObject({ broughtForwardFrom: null, readerChanged: false });
   });

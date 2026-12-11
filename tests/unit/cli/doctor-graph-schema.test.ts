@@ -24,8 +24,9 @@ function rewriteGraph(version: number, statements: string[] = []): void {
 }
 
 describe("the code graph check and the graph file's schema version", () => {
-  test("a graph one schema version behind, without the newest column: built by an older indexer, fixed by `tmb index`", () => {
-    rewriteGraph(GRAPH_SCHEMA_VERSION - 1, ["ALTER TABLE layers DROP COLUMN actionable_note"]);
+  test("a graph one schema version behind, without the newest columns: built by an older indexer, fixed by `tmb index`", () => {
+    // Schema 28 added the symbols' columns makes_objects and constructs; a schema-27 graph lacks both.
+    rewriteGraph(GRAPH_SCHEMA_VERSION - 1, ["ALTER TABLE symbols DROP COLUMN makes_objects", "ALTER TABLE symbols DROP COLUMN constructs"]);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
     expect(finding!.summary).toBe("the code graph: built by an older indexer");
