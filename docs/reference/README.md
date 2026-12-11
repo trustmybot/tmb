@@ -330,6 +330,8 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 
 ### Code graph lookups
 
+The code graph comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; its [design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) says how it is built and what each lookup answers.
+
 `tmb graph` reads the project's files with their summaries (`map`), where a name lives (`find`), what calls it (`symbol`), a draft of a task's files (`scope`), the recorded concepts (`concepts`), and the project's areas with the files in no area (`areas`).
 
 | Flag | Does |
@@ -340,7 +342,7 @@ Add `--json` to any of them for JSON output. A change you make here is recorded 
 | `--feature <name>` | Read a feature branch at its tip, with the work already merged into it. Refused together with `--task` |
 | `--repo <name>` | In a workspace of several repos: the repo whose graph to read. Left out, it is the repo whose folder the command runs in; in the workspace folder itself a lookup that names none is refused with the list of repos. A task or a feature branch reads its own repo |
 
-`symbol` (the `code_graph_symbol` tool) lists, apart from the proven callers and calls, the may edges into and out of the symbol: `mayCallers` and `mayCallees`, shown as "may be called by" and "may call", each row labelled "may, 1 of N" with the rule that made it ([Edges on proof](../architecture/CODE_GRAPH.md#edges-on-proof)).
+`symbol` (the `code_graph_symbol` tool) lists, apart from the proven callers and calls, the may edges into and out of the symbol: `mayCallers` and `mayCallees`, shown as "may be called by" and "may call", each row labelled "may, 1 of N" with the rule that made it ([Edges on proof](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#edges-on-proof)).
 
 With neither `--task` nor `--feature`, `scope` reads the repo's only open feature branch, and the base branch when several are open.
 

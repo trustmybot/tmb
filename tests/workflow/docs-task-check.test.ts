@@ -42,11 +42,11 @@ describe("a docs task is checked by file type at its close", () => {
       commitFiles(docs.worktree, { "docs/greeting.md": "# Greeting\n", "src/greet.ts": "export const greet = () => 'hi';\n" }, "docs and code");
       const refused = await callRefused(client, "task_close", { id: docs.id });
       expect(refused).toContain(`task ${docs.id} is a docs task, but its change touches files that are not prose, data or images`);
-      expect(refused).toContain("src/greet.ts (TypeScript)");
+      expect(refused).toContain("src/greet.ts");
       expect(refused).not.toContain("docs/greeting.md");
       expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "in_progress", commitSha: null });
 
-      // 2. Markup and query files that Linguist does not call programming are refused too: they are not on the list (trustmybot/tmb#185).
+      // 2. Markup and query files are refused too: they are not on the list (trustmybot/tmb#185).
       git(docs.worktree, "rm", "-q", "src/greet.ts");
       commitFiles(docs.worktree, { "docs/site.html": "<p>hi</p>\n", "web/App.vue": "<template/>\n", "web/Card.svelte": "<p/>\n", "db/q.sql": "select 1;\n" }, "markup");
       const markup = await callRefused(client, "task_close", { id: docs.id });

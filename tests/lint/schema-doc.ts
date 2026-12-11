@@ -1,6 +1,6 @@
-// The helpers the schema checks share (trustmybot/tmb#440): reading a schema section's Markdown
+// The helpers of the schema check (trustmybot/tmb#440): reading a schema section's Markdown
 // tables, and reading a fresh SQLite file's schema with its PRAGMAs. record-schema.test.ts checks
-// TRAJECTORY.md with them, graph-schema.test.ts checks CODE_GRAPH.md.
+// TRAJECTORY.md with them.
 import type { Database } from "bun:sqlite";
 
 /** The lines from a heading (exact text) to the next heading of the same or a higher level; `doc` names the file in the error. */

@@ -11,7 +11,7 @@ The engine, the role prompts and the planner decide what to do from these values
 A vocabulary is owned in one of three places:
 
 - **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and each record's fold checks them (`src/engine/record/projections.ts`).
-- **By a `CHECK` in the schema, for the code graph** (`src/engine/graph/database/db.ts`).
+- **By a `CHECK` in the schema, for the code graph** (the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package's `src/database/db.ts`).
 - **By the code that writes it**, for the rest. `tasks.state`, `features.state`, `reviews.verdict`, and `runs.outcome` are such columns. Each table below names its source.
 
 ---
@@ -358,7 +358,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmy
 | `name` | The target was matched by name only |
 | `unresolved` | The target could not be resolved |
 
-Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `external`, `unresolved`) says where it goes. An external call has `resolution = 'unresolved'` and `call_state = 'external'`, and answers show it as external, not as unresolved. `edges.strategy` and `layers.strategy` (`name-based`, `type-based`) say which resolution made an edge or a layer. `edges.reason` (`indirect`, `untyped-receiver`, `no-declaration`, `tool-error`, `ambiguous`, `outside-type-only`, `outside-produced`) says why an unresolved call has no target, null when none is stated; owned by the code (`UNRESOLVED_REASONS` in `src/engine/graph/languages/contract.ts`), each value explained in [CODE_GRAPH.md, "The three states of a call site"](../architecture/CODE_GRAPH.md#the-three-states-of-a-call-site).
+Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `external`, `unresolved`) says where it goes. An external call has `resolution = 'unresolved'` and `call_state = 'external'`, and answers show it as external, not as unresolved. `edges.strategy` and `layers.strategy` (`name-based`, `type-based`) say which resolution made an edge or a layer. `edges.reason` (`indirect`, `untyped-receiver`, `no-declaration`, `tool-error`, `ambiguous`, `outside-type-only`, `outside-produced`) says why an unresolved call has no target, null when none is stated; owned by the code (`UNRESOLVED_REASONS` in `src/engine/graph/languages/contract.ts`), each value explained in [CODE_GRAPH.md, "The three states of a call site"](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#the-three-states-of-a-call-site).
 
 ### `concepts.kind` and `concepts.status`
 
@@ -390,11 +390,11 @@ Schema enforces via `CHECK`.
 | `dirs.summary_source` | `readme`, `none` |
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
 | `files.language_type` | `programming`, `data`, `markup`, `prose`: Linguist's types, null for a file with no language |
-| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`: the node labels ([CODE_GRAPH.md](../architecture/CODE_GRAPH.md#node-labels)) |
+| `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`: the node labels ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#node-labels)) |
 | `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_data`, `writes_data`, `triggers_on`, `bundles`, `reads_config`, `covers` |
 | `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |
 
-Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in `src/engine/graph/languages/contract.ts`).
+Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in the @trustmybot/code-graph package's `src/languages/contract.ts`).
 
 ---
 

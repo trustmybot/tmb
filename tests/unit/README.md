@@ -21,7 +21,6 @@ One engine rule at a time, called directly. They run with `bun test` on every pu
 | [engine/tools/handlers/feature-update.test.ts](engine/tools/handlers/feature-update.test.ts) | feature_start cuts from origin's base, fetched first, unless the local base is ahead or origin is out of reach; feature_update merges the base into the feature branch without rewriting it, fast-forwards a branch with no commit of its own, refuses a conflict changing nothing and naming the files, and the brief says whether the tip holds the base and groups no base change under a task. |
 | [engine/tools/handlers/truest.test.ts](engine/tools/handlers/truest.test.ts) | In truest mode a task is cut from the base branch and feature_start is refused; close runs the checks and leaves the task in review with its worktree, folding nothing; a fail reopens the task and a pass covers only the commit it names; only a reviewer run reviews and only the Human waives; task_pr is the planner's and needs a pass or a waiver and an origin; a task keeps the review mode of its start. |
 | [engine/tools/handlers/pull-request-state.test.ts](engine/tools/handlers/pull-request-state.test.ts) | A feature branch in pr_open moves to merged or closed from the pull request's state; a failed read leaves it; the planner's session start names the ones that ended. |
-| [engine/linguist/linguist.test.ts](engine/linguist/linguist.test.ts) | Linguist's table marks programming languages (TypeScript, Shell, Dockerfile, Makefile) apart from prose, markup and data (Markdown, HTML, CSS, JSON, YAML, TOML, SQL); a file the table does not know, or a name with no extension it knows, is not refused; an extension of more than one type is refused only when every language left is programming. |
 
 ## Guards and hosts
 
@@ -42,10 +41,7 @@ One engine rule at a time, called directly. They run with `bun test` on every pu
 |---|---|
 | [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | Each language is parsed and looked up from the base branch commit, never the working folder; a reference links only on proof; a concept whose code is gone is marked broken and kept; a task's commit is laid on top for its reads and dropped once it closes; misses are recorded. |
 
-Two of the code graph's tests, in [engine/graph/typescript/](engine/graph/typescript/functions.test.ts) with the TypeScript rules' other tests, read a public repo, hono, at a fixed commit: that no function is left out, and that every link between files agrees with the TypeScript compiler.
-
-- The tests never use the network. On a developer's machine run `bun tests/lib/pinned-repo.ts` once to fetch that commit (about 8 MB); until then the two tests are skipped and say so.
-- CI fetches it before `bun test`, and there a missing folder or another commit fails.
+The code graph's own tests, the ones that read public repos at a fixed commit among them, are in the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; the tests here cover tmb's use of it.
 
 ## Command line
 
