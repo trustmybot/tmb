@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/index.ts";
-import { BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, graphDbPath, layerNoteText, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
@@ -225,7 +225,7 @@ describe("the default strategy", () => {
     const view = await openView(project, s);
     expect(view.freshness.resolution.strategy).toBe("type-based");
     expect(view.freshness.resolution.note).toContain("bash: no language tool");
-    expect(layerRow(view.db, BASE_LAYER)?.strategy_note).toBe(view.freshness.resolution.note);
+    expect(layerNoteText(layerRow(view.db, BASE_LAYER)?.strategy_note ?? null)).toBe(view.freshness.resolution.note);
     const rows = edges(view.db, view.layer);
     expect(call(rows, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
     const bash = rows.filter((r) => r.src.startsWith("scripts/"));
