@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { IndexCommand, languageCountsLine } from "../../../../src/cli/commands/index-code.ts";
-import { BASE_LAYER, GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
-import { languageCounts } from "../../../../src/engine/graph/knowledge/index.ts";
+import { BASE_LAYER, GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { languageCounts } from "../../../../src/engine/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";

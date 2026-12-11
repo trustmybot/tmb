@@ -85,7 +85,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 **The record holds what each issue carries, never the list.** The list is a choice, so it is a setting. Which labels an issue has, and each change to them, is what happened, so it is in the record.
 
-**Areas come from the code graph.** After the first index the planner writes the areas: the project's main parts, what their READMEs say they are, and the paths each one covers. It asks nothing, and redraws them when the code graph signals a change ([CODE_GRAPH.md](CODE_GRAPH.md#when-the-areas-change)).
+**Areas come from the code graph.** After the first index the planner writes the areas: the project's main parts, what their READMEs say they are, and the paths each one covers. It asks nothing, and redraws them when the code graph signals a change ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)).
 
 **The area labels in force are the code graph's areas** (trustmybot/tmb#417). While the project's list names no area label, the area group holds `area/<name>` for each area of the issue's repo, with the area's purpose as its description. `tests` is one of them. A project that lists its own area labels uses those instead.
 

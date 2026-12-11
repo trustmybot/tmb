@@ -72,12 +72,9 @@ jobs:
         with:
           bun-version: "1.4"
       - run: bun install --frozen-lockfile
-      # The same suite as ci.yml's test job, hono at its pinned commit included, on each build
-      # runner: the macOS runner is the only place the suite runs on macOS.
-      - run: bun tests/lib/pinned-repo.ts "$RUNNER_TEMP/pinned/hono"
+      # The same suite as ci.yml's test job, on each build runner: the macOS runner is the only
+      # place the suite runs on macOS.
       - run: bun test
-        env:
-          TMB_PINNED_HONO: ${{ runner.temp }}/pinned/hono
       - run: bun scripts/build.ts ${{ matrix.targets }}
         env:
           TMB_VERSION: ${{ needs.version.outputs.tmb_version }}

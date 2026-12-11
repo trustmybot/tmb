@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
     "lint:boundaries": "depcruise src tests scripts probe",
-    "lint:schema": "bun test ./tests/lint/record-schema.test.ts ./tests/lint/graph-schema.test.ts ./tests/lint/enums.test.ts ./tests/lint/settings-table.test.ts",
+    "lint:schema": "bun test ./tests/lint/record-schema.test.ts ./tests/lint/enums.test.ts ./tests/lint/settings-table.test.ts",
     "test:install": "bun tests/install/smoke.ts",
     "test:install:update": "bun tests/install/update.ts",
     "test:install:channels": "bun tests/install/channels.ts",
@@ -24,8 +24,7 @@
     "test:scope": "bun tests/agent-run/scope.ts",
     "test:reviewer": "bun tests/agent-run/reviewer.ts",
     "test:truest": "bun tests/agent-run/truest.ts",
-    "test:prompts": "bun tests/prompts/run.ts",
-    "test:benchmark": "bun tests/benchmark/run.ts"
+    "test:prompts": "bun tests/prompts/run.ts"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
@@ -44,6 +43,7 @@
     "@tanstack/react-table": "8.21.3",
     "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
     "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1",
+    "@trustmybot/code-graph": "0.1.0-dev.5.gh4",
     "bun-plugin-tailwind": "0.1.2",
     "cytoscape": "3.34.4",
     "react": "19.3.1",

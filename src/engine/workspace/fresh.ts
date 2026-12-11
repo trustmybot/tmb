@@ -8,7 +8,7 @@ import { HandlerError } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, layerNotRead, type LayerRow, layerRow, openGraphDb, type ResolutionStrategy, resolveCommit, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, baseCommit, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, type ResolutionStrategy, resolveCommit, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -193,7 +193,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
       toolChanged,
       task: null,
       feature: null,
-      resolution: { strategy, note: layerRow(db, BASE_LAYER)?.strategy_note ?? null },
+      resolution: { strategy, note: layerNoteText(layerRow(db, BASE_LAYER)?.strategy_note ?? null) },
       statementsNotRead: layerNotRead(db, BASE_LAYER).statements ?? 0,
     };
     const feature =

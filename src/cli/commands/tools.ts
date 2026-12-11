@@ -96,7 +96,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
         output.out(`${named} has no language tool: it is resolved name-based, and there is nothing to install`);
         return 0;
       }
-      if ("program" in tool.copy && !tool.copy.tmbInstalls) {
+      if ("program" in tool.copy && !tool.copy.programInstalls) {
         output.err(`tmb: ${named}: ${tool.copy.what} is the user's own: tmb installs a tool, never a language`);
         return 1;
       }

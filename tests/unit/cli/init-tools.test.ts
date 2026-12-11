@@ -13,13 +13,14 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
-import type { ToolRelease } from "../../../src/engine/graph/languages/contract.ts";
-import { toolsFolder } from "../../../src/engine/graph/tooling/tool-copy.ts";
-import type { InstallOptions } from "../../../src/engine/graph/tooling/tool-install.ts";
+import type { InstallOptions } from "../../../src/engine/graph/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
 
 setDefaultTimeout(30_000);
+
+/** A tool's pinned release, as an install is given it. */
+type ToolRelease = NonNullable<ReturnType<NonNullable<InstallOptions["releaseOf"]>>>;
 
 let scratch: string;
 let project: string;
@@ -99,7 +100,7 @@ function fakeRelease(): { install: InstallOptions; fetched: string[] } {
 }
 
 const init = (tools: InstallOptions) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
-const installed = () => existsSync(path.join(toolsFolder(state), "rust-analyzer", "bin", "rust-analyzer"));
+const installed = () => existsSync(path.join(state, "tools", "rust-analyzer", "bin", "rust-analyzer"));
 
 describe("tmb init and the tools a repo misses", () => {
   test("nothing is downloaded, and the missing tool and the command are named", async () => {

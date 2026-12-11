@@ -4,9 +4,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
-import { buildLayer, MAX_PARSE_BYTES } from "../../../src/engine/graph/build.ts";
-import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/database/db.ts";
-import { baseCommit } from "../../../src/engine/graph/git-source.ts";
+import { buildLayer } from "../../../src/engine/graph/index.ts";
+import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/index.ts";
+import { baseCommit } from "../../../src/engine/graph/index.ts";
 import { git } from "../../lib/git.ts";
 import { env, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
@@ -26,6 +26,9 @@ async function commitAndIndex(files: Record<string, string>): Promise<void> {
     graph.close();
   }
 }
+
+/** The code graph's parse limit in bytes: a file over it is not parsed (the package's MAX_PARSE_BYTES, which it does not export). */
+const MAX_PARSE_BYTES = 1_000_000;
 
 /** A file of `lines` over the parse limit in one language's syntax. */
 const tooLarge = (line: string) => line.repeat(Math.ceil((MAX_PARSE_BYTES + 1) / line.length));

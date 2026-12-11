@@ -43,7 +43,7 @@ The planner looks at every idea from these angles and raises only the ones that 
 
 - **Example.** A new decision says "default to dark" and an earlier one says "default to Auto". The planner asks the Human; the answer is the decision in force.
 
-**A confirmed architecture change reaches both ends.** It is written into the project's high-level design (its docs or wiki, where it has one), and the code graph picks up the code that follows ([CODE_GRAPH.md](CODE_GRAPH.md)).
+**A confirmed architecture change reaches both ends.** It is written into the project's high-level design (its docs or wiki, where it has one), and the code graph picks up the code that follows ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
 ## 2. Development and shipped runtime stay apart
 

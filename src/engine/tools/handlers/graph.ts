@@ -11,7 +11,7 @@ import { type FileIssue, issuesOfFiles } from "./file-issues.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
-import { AREA, FEATURE, filterFor, type GraphAnswer, REPO, SKIP_AREAS, TASK_ID, withView } from "./graph-view.ts";
+import { AREA, FEATURE, filterFor, type GraphAnswer, graphActor, REPO, SKIP_AREAS, TASK_ID, withView } from "./graph-view.ts";
 
 // --- code_graph_map ----------------------------------------------------------------------------
 
@@ -175,7 +175,7 @@ export function graphMiss(store: Store, actor: Actor, input: unknown, context: O
   const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("code_graph_feedback", graphMissSchema, input);
   const db = openGraphDb(context.projectDir, resolveRepo(store, context.projectDir, repo).name);
   try {
-    recordMiss(db, actor, lookup, query, detail);
+    recordMiss(db, graphActor(actor), lookup, query, detail);
   } finally {
     db.close();
   }

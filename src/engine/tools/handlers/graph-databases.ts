@@ -16,7 +16,7 @@ import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
-import { FEATURE, type GraphAnswer, REPO, TASK_ID, withView } from "./graph-view.ts";
+import { FEATURE, type GraphAnswer, graphActor, REPO, TASK_ID, withView } from "./graph-view.ts";
 
 /** Schema pattern: one line of text that is not blank. */
 const ONE_LINE = "^[^\\r\\n]*\\S[^\\r\\n]*$";
@@ -51,7 +51,7 @@ export async function graphDatabaseUpsert(store: Store, actor: Actor, input: unk
     input,
   );
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertDatabase(view.db, actor, { name, purpose, include, exclude });
+    const result = upsertDatabase(view.db, graphActor(actor), { name, purpose, include, exclude });
     // The schema already holds the name, the one-line purpose and the patterns to what upsertDatabase
     // takes, so the refusal left is two databases holding one file.
     if ("reason" in result) throw new HandlerError("refused", `${result.reason}; ${OVERLAP_FIX}`);

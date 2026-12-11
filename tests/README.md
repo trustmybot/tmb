@@ -26,7 +26,6 @@ Two more folders run beside the layers:
 | Folder | What it runs |
 |---|---|
 | [tests/chain](chain/README.md) | The whole chain: one story from install to a shipped demo app, in a container. |
-| [tests/benchmark](benchmark/README.md) | The code graph's scores on public repos, against each language's own tool. |
 
 - A lower layer passing says nothing about the layer above it. Each layer catches what the ones below cannot see.
 - Tests run from cheap to costly, and a failure stops the run.
@@ -57,8 +56,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [as-human.ts](lib/as-human.ts), [human-terminal.ts](lib/human-terminal.ts) | A step only the Human may take, run on a pseudo-terminal |
 | [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder, removed after the run |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
-| [pinned-repo.ts](lib/pinned-repo.ts), [pinned-tools.ts](lib/pinned-tools.ts) | The public repos and the language tools at their pins |
-| [jdk.ts](lib/jdk.ts) | A test that needs java on PATH: skipped without it, failed when `TMB_REQUIRE_JDK` is set ([benchmark](benchmark/README.md#pinned-repos-and-tools)) |
+| [pinned-tools.ts](lib/pinned-tools.ts) | The language tools at their pins |
 
 ## When each layer runs
 

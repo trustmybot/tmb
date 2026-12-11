@@ -7,9 +7,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { childOf, CodeGraphView } from "../../../src/dashboard/graph/index.ts";
-import { FUNCTION_KINDS } from "../../../src/engine/graph/build.ts";
+import { FUNCTION_KINDS } from "../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../src/engine/workspace/fresh.ts";
-import { lookupSymbol } from "../../../src/engine/graph/lookups.ts";
+import { lookupSymbol } from "../../../src/engine/graph/index.ts";
 import { languageCounts, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";

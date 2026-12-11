@@ -74,7 +74,7 @@ Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 - **Example 2.** One branch per task: the engine rebases the reviewed task before its first push ([below](#rebasing-a-reviewed-task)).
 - **Edge case 2.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
 
-The code graph follows the branches ([2_CODE_GRAPH.md](2_CODE_GRAPH.md)).
+The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
 ## Starting a task
 

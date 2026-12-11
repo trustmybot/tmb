@@ -8,11 +8,10 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openGraphDb } from "../../src/engine/graph/database/db.ts";
-import { CONCEPT_KINDS } from "../../src/engine/graph/knowledge/concepts.ts";
-import { NODE_LABELS } from "../../src/engine/graph/languages/contract.ts";
+import { openGraphDb } from "../../src/engine/graph/index.ts";
+import { CONCEPT_KINDS } from "../../src/engine/graph/index.ts";
+import { NODE_LABELS } from "../../src/engine/graph/index.ts";
 import { TMB_EVENT_TYPES } from "../../src/engine/hooks/decide.ts";
-import { linguist } from "../../src/engine/linguist/index.ts";
 import { CHANNELS } from "../../src/engine/platform/program.ts";
 import { ACTOR_KINDS, ROLES } from "../../src/engine/record/actor.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
@@ -100,7 +99,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "Owned by the code", column: "files.lane", source: { skip: "written as literals in graph/build.ts; no list is exported" } },
   { section: "Owned by the code", column: "dirs.summary_source", source: { skip: "written as literals by the graph's summaries; no list is exported" } },
   { section: "Owned by the code", column: "files.summary_source", source: { skip: "written as literals by the graph's summaries; no list is exported" } },
-  { section: "Owned by the code", column: "files.language_type", source: [...new Set([...linguist().languages.values()].map((language) => language.type))] },
+  { section: "Owned by the code", column: "files.language_type", source: { skip: "Linguist's types, written by the @trustmybot/code-graph package; tmb carries no Linguist and no list is exported" } },
   { section: "Owned by the code", column: "symbols.kind", source: Object.values(NODE_LABELS) },
   { section: "Owned by the code", column: "edges.kind", source: { skip: "EdgeType in languages/contract.ts is a type; no list is exported" } },
   { section: "Owned by the code", column: "misses.lookup", source: GRAPH_LOOKUPS },

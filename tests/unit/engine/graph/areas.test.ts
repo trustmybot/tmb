@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { areasOf, globMatcher, TESTS_AREA } from "../../../../src/engine/graph/knowledge/areas.ts";
+import { areasOf, TESTS_AREA } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaRemove, graphAreas, graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
@@ -203,14 +203,5 @@ describe("areas", () => {
     const { unplaced } = await graphAreas(store, PLANNER, { unplaced: 10 }, context());
     expect(unplaced).toEqual({ count: 2, files: [".gitignore", "README.md"] });
     expect((await graphAreas(store, PLANNER, { unplaced: 0 }, context())).unplaced).toEqual({ count: 2, files: [] });
-  });
-
-  test("a glob pattern: ** crosses folders, * stays in one, a folder holds its contents", () => {
-    expect(globMatcher("src/**/*.ts")("src/a/b/c.ts")).toBe(true);
-    expect(globMatcher("src/**/*.ts")("src/c.ts")).toBe(true);
-    expect(globMatcher("src/*.ts")("src/a/c.ts")).toBe(false);
-    expect(globMatcher("src/billing")("src/billing/x/y.ts")).toBe(true);
-    expect(globMatcher("src/billing")("src/billing-old/y.ts")).toBe(false);
-    expect(globMatcher("./src/billing/")("src/billing/y.ts")).toBe(true);
   });
 });
