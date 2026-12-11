@@ -10,6 +10,7 @@ import path from "node:path";
 import { featureStart, issueCreate, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { projectInWorktree } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import { testFilesAtClose } from "../../../../../src/engine/tools/handlers/close-reports.ts";
+import { graphActor } from "../../../../../src/engine/tools/handlers/graph-view.ts";
 import { indexProject, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import { graphDbPath, openGraphDb, READ_ONLY_BUSY_TIMEOUT_MS, TESTS_AREA, upsertArea } from "../../../../../src/engine/graph/index.ts";
 import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
@@ -48,7 +49,7 @@ async function seedWithTestsArea(include: string[], exclude: string[]): Promise<
   await indexProject(project, store, { rebuild: false });
   const db = openGraphDb(project);
   try {
-    const result = upsertArea(db, PLANNER, { name: TESTS_AREA, purpose: "the tests", include, exclude }, git(project, "rev-parse", "HEAD").trim());
+    const result = upsertArea(db, graphActor(PLANNER), { name: TESTS_AREA, purpose: "the tests", include, exclude }, git(project, "rev-parse", "HEAD").trim());
     if ("reason" in result) throw new Error(result.reason);
   } finally {
     db.close();
@@ -227,7 +228,7 @@ function initRepo(dir: string): void {
 function setTestsArea(projectDir: string, repo: string | null, repoDir: string, include: string[], exclude: string[]): void {
   const db = openGraphDb(projectDir, repo);
   try {
-    const result = upsertArea(db, PLANNER, { name: TESTS_AREA, purpose: "the tests", include, exclude }, git(repoDir, "rev-parse", "HEAD").trim());
+    const result = upsertArea(db, graphActor(PLANNER), { name: TESTS_AREA, purpose: "the tests", include, exclude }, git(repoDir, "rev-parse", "HEAD").trim());
     if ("reason" in result) throw new Error(result.reason);
   } finally {
     db.close();

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphConcepts, graphConceptUpsert, HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";

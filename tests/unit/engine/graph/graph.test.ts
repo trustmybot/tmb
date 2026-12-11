@@ -2,12 +2,13 @@
 // only on proof, concepts kept and marked broken, a task's commit laid on top, and every read
 // bringing the graph forward first. Runs against real git repositories.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/database/db.ts";
+import { BASE_LAYER, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { countMisses, find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/lookups.ts";
+import { find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/index.ts";
 import {
   featureStart,
   graphConcepts,
@@ -30,6 +31,9 @@ import { git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The misses the graph keeps, counted from its misses table. */
+const countMisses = (db: Database): number => (db.query("SELECT count(*) AS n FROM misses").get() as { n: number }).n;
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };

@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { graphDbPath } from "../../../../src/engine/graph/database/db.ts";
+import { graphDbPath } from "../../../../src/engine/graph/index.ts";
 import { settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, readSettings, removePushGates } from "../../../../src/engine/index.ts";
 import { resolveRepo, scanWorkspace } from "../../../../src/engine/workspace/repos.ts";

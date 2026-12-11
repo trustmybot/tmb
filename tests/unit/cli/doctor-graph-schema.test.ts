@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
-import { GRAPH_SCHEMA_VERSION, graphDbPath } from "../../../src/engine/graph/database/db.ts";
+import { GRAPH_SCHEMA_VERSION, graphDbPath } from "../../../src/engine/graph/index.ts";
 import { env, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);

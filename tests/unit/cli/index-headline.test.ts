@@ -9,8 +9,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
-import { type OpenedTool, type ToolAnswer } from "../../../src/engine/graph/languages/contract.ts";
-import { rustAnalyzer } from "../../../src/engine/graph/languages/rust/tool.ts";
+import { languageNamed } from "../../../src/engine/graph/index.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
@@ -18,6 +17,11 @@ import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+// rust-analyzer's adapter, as the code graph package registers it for Rust, and the shapes of its answers.
+const rustAnalyzer = languageNamed("rust")!.tool!;
+type OpenedTool = Exclude<Awaited<ReturnType<typeof rustAnalyzer.open>>, { unavailable: string }>;
+type ToolAnswer = Exclude<Awaited<ReturnType<OpenedTool["answer"]>>, { unavailable: string }>[number];
 
 const CARGO_TOML = '[package]\nname = "orchard"\nversion = "0.1.0"\nedition = "2021"\n';
 

@@ -8,8 +8,8 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { graphDbPath, openGraphDb } from "../../src/engine/graph/database/index.ts";
-import { GRAPH_SCHEMA_VERSION } from "../../src/engine/graph/database/db.ts";
+import { graphDbPath, openGraphDb } from "../../src/engine/graph/index.ts";
+import { GRAPH_SCHEMA_VERSION } from "../../src/engine/graph/index.ts";
 import { backticked, cells, type PragmaColumn, type PragmaIndex, type PragmaSchema, readSchema, section, tablesIn } from "./schema-doc.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).

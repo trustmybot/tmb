@@ -1,11 +1,11 @@
 // A code graph lookup that finds nothing offers the nearest names (trustmybot/tmb#145): an agent
 // that guessed a name close to a real one is pointed at it instead of falling back to text search.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
-import { countMisses } from "../../../../src/engine/graph/lookups.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphFind, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
@@ -16,6 +16,9 @@ const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" } as Actor;
 
 setDefaultTimeout(30_000);
+
+/** The misses the graph keeps, counted from its misses table. */
+const countMisses = (db: Database): number => (db.query("SELECT count(*) AS n FROM misses").get() as { n: number }).n;
 
 let project: string;
 let store: Store;
