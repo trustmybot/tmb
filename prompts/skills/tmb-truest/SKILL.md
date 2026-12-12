@@ -28,7 +28,7 @@ With several tasks in review, call `task_list` with state `in_review`: tasks tha
 On a pass, judge the design fit against the task's `doc` in `task_brief` before Step 5.
 
 ### Step 4: On a fail
-The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3.
+The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
 
 ### Step 5: On a pass, open the pull request
 On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked.

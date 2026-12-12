@@ -42,7 +42,7 @@ Parameters: issue_id (from Step 1), kind `decision`, body (the call and one line
 Wait for: the decision on the issue
 
 #### Step 3: A defect: reproduce it first
-Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `issue_create` or `task_start`.
+Reproduce it on the tip the fix lands on, the open feature branch or else the base branch, before `task_start`.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `note`, body (the command and its output, or that it no longer happens and at which commit)
 A defect you cannot reproduce gets no fix task: ask the reporter for the missing step.
@@ -122,7 +122,7 @@ Wait for: the base branch brought in; a conflict changes nothing and names the f
 Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
-Start the reviewer with that line at the head of its prompt. A fail: one task per blocking finding (back to Phase 1), then review again. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
+Start the reviewer with that line at the head of its prompt. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
 
 #### Step 13: Open the pull request

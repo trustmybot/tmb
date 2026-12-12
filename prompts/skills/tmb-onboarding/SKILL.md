@@ -87,4 +87,4 @@ Solution: apply it with `settings_set` (Step 4).
 
 Error: a worker reports a dependency that does not resolve
 Cause: Step 4's install was skipped or is stale.
-Solution: install in the main folder, then start the worker again.
+Solution: install in the main folder. If the worker marked the task failed, reopen it with `task_start` and `reopen`; then start the worker again.
