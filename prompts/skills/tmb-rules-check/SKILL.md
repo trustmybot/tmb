@@ -5,7 +5,7 @@ metadata:
   mcp-server: tmb
 ---
 
-# Checking the design docs
+# Checking the rules in docs, prompts and skills
 
 The design docs are where the Human and the planner agree, and code follows them, but nothing derives them: they drift from what the Human means, from the code and from themselves. This skill finds that drift. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it.
 
