@@ -1,0 +1,125 @@
+// The review worktree (finding 40): feature_brief hands the reviewer a clean worktree detached at the
+// feature branch's tip, its dependency folders linked as a task's are. A later brief replaces it; a verdict,
+// an abandoned branch or a merged one removes it.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewRecord, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
+import { git } from "../../../../lib/git.ts";
+import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+useFeatureProject();
+
+/** A feature branch with one task folded into it. */
+async function featureWithWork(): Promise<void> {
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  const started = startTask(["a.txt"], { feature: FEATURE });
+  commitFile(started.worktree, "a.txt");
+  await taskClose(store, WORKER, { id: started.id }, context());
+}
+
+function brief() {
+  return featureBrief(store, REVIEWER, { feature: FEATURE }, context());
+}
+
+function pass(commit: string) {
+  store.appendRun(REVIEWER, { role: "reviewer" });
+  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+}
+
+function reviewWorktree(): string {
+  return reviewWorktreePath(project, store.findFeature(FEATURE)!);
+}
+
+describe("feature_brief hands the reviewer a worktree at the tip", () => {
+  test("the brief names a clean worktree detached at the branch's tip, under tmb's worktrees folder", async () => {
+    await featureWithWork();
+    const given = brief();
+    expect(given.worktree).toBe(reviewWorktree());
+    expect(given.worktree!.startsWith(path.join(project, ".tmb", "worktrees", "review-"))).toBe(true);
+    expect(given.projectFolder).toBe(given.worktree!);
+    expect(git(given.worktree!, "rev-parse", "HEAD")).toBe(tip());
+    expect(git(given.worktree!, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+    expect(git(given.worktree!, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(existsSync(path.join(given.worktree!, "a.txt"))).toBe(true);
+  });
+
+  test("the main folder's dependency folders are linked into it, and it still reads as clean", async () => {
+    mkdirSync(path.join(project, "deps"));
+    writeFileSync(path.join(project, "deps", "lib.txt"), "a dependency\n");
+    writeSetting(store, HUMAN, "shared_folders", ["deps"]);
+    await featureWithWork();
+    const given = brief();
+    const link = path.join(given.worktree!, "deps");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe(path.join(project, "deps"));
+    expect(git(given.worktree!, "status", "--porcelain", "--untracked-files=all")).toBe("");
+  });
+
+  test("a second brief replaces the old worktree with a clean one at the new tip", async () => {
+    await featureWithWork();
+    const first = brief();
+    writeFileSync(path.join(first.worktree!, "left-behind.txt"), "a reviewer's leftover\n");
+    const started = startTask(["b.txt"], { feature: FEATURE });
+    commitFile(started.worktree, "b.txt");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const second = brief();
+    expect(second.worktree).toBe(first.worktree);
+    expect(git(second.worktree!, "rev-parse", "HEAD")).toBe(tip());
+    expect(existsSync(path.join(second.worktree!, "left-behind.txt"))).toBe(false);
+    expect(existsSync(path.join(second.worktree!, "b.txt"))).toBe(true);
+    // git lists one review worktree for the branch, not two.
+    const listed = git(project, "worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ") && line.includes("review-"));
+    expect(listed).toHaveLength(1);
+  });
+
+  test("an abandoned branch's brief hands no worktree", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
+    const given = brief();
+    expect(given.worktree).toBeNull();
+    expect(existsSync(reviewWorktree())).toBe(false);
+  });
+});
+
+describe("the review worktree goes when the review is done", () => {
+  test("recording a verdict removes it", async () => {
+    await featureWithWork();
+    const given = brief();
+    const result = pass(tip());
+    expect(result.covered).toBe(true);
+    expect(result.cleanupProblem).toBeUndefined();
+    expect(existsSync(given.worktree!)).toBe(false);
+    expect(git(project, "worktree", "list", "--porcelain")).not.toContain("review-");
+  });
+
+  test("a change left in the review worktree refuses the verdict, records nothing and keeps the worktree", async () => {
+    await featureWithWork();
+    const given = brief();
+    writeFileSync(path.join(given.worktree!, "a.txt"), "edited by the reviewer\n");
+    const error = refusal(() => pass(tip()));
+    expect(error.message).toContain(`the folder under review at ${given.worktree}`);
+    expect(error.message).toContain("a.txt: put it back");
+    expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
+    expect(existsSync(given.worktree!)).toBe(true);
+  });
+
+  test("abandoning the branch removes it", async () => {
+    await featureWithWork();
+    const given = brief();
+    featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
+    expect(existsSync(given.worktree!)).toBe(false);
+  });
+
+  test("a merged branch's worktree is removed at the next refresh of the pull requests' states", async () => {
+    await featureWithWork();
+    const given = brief();
+    store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "merged" });
+    refreshPullRequestStates(store, HUMAN, project);
+    expect(existsSync(given.worktree!)).toBe(false);
+  });
+});

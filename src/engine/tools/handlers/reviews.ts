@@ -3,6 +3,7 @@
 // on that commit. Only then does the engine push the branch and open its one pull request into
 // the base branch. The push gate reads the same coverage, so a commit no pass or waiver covers
 // never reaches the base branch by a push either.
+import { existsSync } from "node:fs";
 import { runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
@@ -14,7 +15,7 @@ import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { featureBriefOf, requireTipHoldsBase, reviewLine } from "./review-brief.ts";
+import { featureBriefOf, openReviewWorktree, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal } from "./review-tree.ts";
 import {
   type FeatureBrief,
@@ -45,10 +46,14 @@ export class FeatureReviewService {
   brief(input: unknown): FeatureBrief {
     const { store, actor } = this;
     const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
-    const brief = featureBriefOf(store, this.context.projectDir, this.requireFeature(feature));
+    const found = this.requireFeature(feature);
+    const brief = featureBriefOf(store, this.context.projectDir, found);
+    // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
+    const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
+    if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
     // A reviewer host that already gave a verdict in this session reviews again in a new run.
     if (actor.kind === "agent" && actor.role === "reviewer") ensureHostReviewerRun(store, actor.host, actor.session);
-    return brief;
+    return { ...brief, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null };
   }
 
   record(input: unknown): ReviewRecordResult {
@@ -84,6 +89,9 @@ export class FeatureReviewService {
     // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
     const underReview = featureReviewFolder(dir, feature, tip);
     requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
+    // The review worktree feature_brief handed over is where the reviewer ran: it too is clean and at the tip.
+    const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature);
+    if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
     requireTipTmbMade(store, feature, tip);
     requireTipHoldsBase(dir, feature, tip, "the verdict was not recorded");
     refuseReviewerWhoWrote(store, actor, feature);
@@ -106,13 +114,15 @@ export class FeatureReviewService {
     const review = summaryOf(store.listFeatureReviews(feature.id).find((each) => each.id === id)!);
     if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
     const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
+    // The verdict is recorded, so the review worktree has done its work.
+    const cleanupProblem = removeReviewWorktree(store, this.context.projectDir, feature);
     const covered = given.verdict === "pass";
     const next = covered
       ? hasOrigin(dir)
         ? `the pull request may open: the planner calls feature_pr for ${feature.name}`
         : `the repository has no remote, so no pull request opens: the planner calls feature_pr for ${feature.name}, which records it approved for the Human to merge locally`
       : `the planner reworks each blocking finding as a task on ${feature.name}, then starts the reviewer again`;
-    return { review, feature: feature.name, covered, next, mark };
+    return { review, feature: feature.name, covered, next, mark, ...(cleanupProblem === null ? {} : { cleanupProblem }) };
   }
 
   waive(input: unknown): WaiveResult {

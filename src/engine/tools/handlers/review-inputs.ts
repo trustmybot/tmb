@@ -51,9 +51,24 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
+  /**
+   * The worktree feature_brief hands the reviewer: detached at the tip, clean, its dependency folders
+   * linked. Null on a branch that takes no review; absent where no feature_brief made the brief.
+   */
+  worktree?: string | null;
+  /** The project's folder inside that worktree, where the reviewer reads the code and runs the tests. */
+  projectFolder?: string | null;
 };
 
-export type ReviewRecordResult = { review: ReviewSummary; feature: string; covered: boolean; next: string; mark: MarkResult };
+export type ReviewRecordResult = {
+  review: ReviewSummary;
+  feature: string;
+  covered: boolean;
+  next: string;
+  mark: MarkResult;
+  /** Why the review worktree could not be removed once the verdict was recorded; absent when it was. */
+  cleanupProblem?: string;
+};
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
 export type WaiveResult = Waiver & { mark: MarkResult };
 export type FeaturePrResult = {

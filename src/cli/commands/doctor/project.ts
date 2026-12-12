@@ -7,7 +7,7 @@ import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
 import { AREA_LESS_CHECK, areaLessCheck } from "./area-less-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
-import { checkoutChecks, graphChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
+import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
@@ -42,6 +42,7 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
   { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
   { name: "done tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
+  { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
   { name: "code graph", run: ({ env, projectDir, settings }) => graphChecks(env, projectDir, settings) },
   { name: "remote sync", run: ({ env, projectDir, store, settings }) => remoteSyncCheck(env, projectDir, store, settings) },
   // The rules only GitHub can enforce on a Feature branch base; a report only, never a failure.

@@ -26,6 +26,7 @@ import { coveringRecordOf } from "./truest-coverage.ts";
 import { truestBase } from "./truest-base.ts";
 import { issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
+import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
 export { CLOSED_UNMERGED, MERGED };
 
@@ -205,7 +206,14 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
   } catch {
     // A read or a write that fails leaves the feature as it was; the next read tries again.
   }
-  return [...moved, ...refreshLocalMerges(store, actor, projectDir)];
+  moved.push(...refreshLocalMerges(store, actor, projectDir));
+  try {
+    // A branch that ended, here or by the syncer, needs no review worktree any more.
+    removeEndedReviewWorktrees(store, projectDir);
+  } catch {
+    // A worktree that stays is removed at the next refresh, or by doctor.
+  }
+  return moved;
 }
 
 /**

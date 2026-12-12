@@ -1,18 +1,18 @@
 // A dry run of the checks: the project's checks, and any commands the planner adds, run on a
 // branch tip in a throwaway worktree, before a task is started on it. Nothing is recorded: no
 // task, no check run, no close. The worktree goes whatever happens.
-import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, runCheck } from "../../gates/index.ts";
-import { gitFailure, newId, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
-import { readSettings, repoChecks, resolveRepo, SharedFolders, sharedFoldersOf } from "../../workspace/index.ts";
+import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
+import { readSettings, repoChecks, resolveRepo, sharedFoldersOf } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
 import { featureDir, featureTip, knownBase, noBaseBranch } from "./feature-branches.ts";
 import { type CheckCommandView } from "./trail.ts";
-import { projectPrefix, shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
+import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
+import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 
 export const checkDryRunSchema: InputSchema = {
   type: "object",
@@ -49,32 +49,6 @@ function dryRunPath(projectDir: string): string {
   return path.join(projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `dry-run-${shortTaskId(newId())}`);
 }
 
-/**
- * Removes the worktree, its shared-folder links first, so nothing in the main folder they point to
- * is touched. Returns why it could not, or null.
- */
-function removeDryRun(repoDir: string, worktree: string, shared: readonly string[]): string | null {
-  for (const folder of shared) {
-    const link = path.join(worktree, ...folder.split("/"));
-    try {
-      if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true) unlinkSync(link);
-    } catch {
-      // The removal below says whether the worktree went.
-    }
-  }
-  const removed = runGit(repoDir, ["worktree", "remove", "--force", worktree]);
-  if (!removed.ok && existsSync(worktree)) {
-    try {
-      rmSync(worktree, { recursive: true, force: true });
-    } catch (error) {
-      runGit(repoDir, ["worktree", "prune"]);
-      return `the dry run's worktree ${worktree} was not removed: ${gitFailure(removed)}; ${error instanceof Error ? error.message : String(error)}`;
-    }
-  }
-  runGit(repoDir, ["worktree", "prune"]);
-  return existsSync(worktree) ? `the dry run's worktree ${worktree} was not removed: ${gitFailure(removed)}` : null;
-}
-
 export async function checkDryRun(store: Store, _actor: Actor, input: unknown, context: OperationContext): Promise<CheckDryRunResult> {
   const request = validateInput<{ feature?: string; repo?: string; commands?: string[] }>("check_dry_run", checkDryRunSchema, input);
   if (request.feature !== undefined && request.repo !== undefined) {
@@ -104,18 +78,13 @@ export async function checkDryRun(store: Store, _actor: Actor, input: unknown, c
 
   const worktree = dryRunPath(projectDir);
   const shared = sharedFoldersOf(readSettings(store), repoName);
-  const added = runGit(repoDir, ["worktree", "add", "--detach", worktree, tip.commit]);
-  if (!added.ok) {
-    const problem = removeDryRun(repoDir, worktree, shared);
-    throw new HandlerError("refused", `git could not add the dry run's worktree at ${tip.commit}: ${gitFailure(added)}${problem === null ? "" : `; ${problem}`}`);
-  }
+  // The worktree is set up as a task's: the dependency folders are linked from the repo's main folder.
+  const added = addDetachedWorktree(repoDir, worktree, tip.commit, shared);
+  if ("problem" in added) throw new HandlerError("refused", `git could not add the dry run's worktree at ${tip.commit}: ${added.problem}`);
   const results: CheckCommandView[] = [];
   let cleanupProblem: string | null = null;
   try {
-    // The worktree is set up as a task's: the dependency folders are linked from the repo's main folder.
-    new SharedFolders().link(repoDir, worktree, shared);
-    const prefix = projectPrefix(repoDir);
-    const folder = prefix === "" ? worktree : path.join(worktree, ...prefix.split("/").filter((part) => part !== ""));
+    const folder = added.projectFolder;
     for (const command of commands) {
       const result = await runCheck(command, folder, context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, context.hostCheckVariables);
       results.push({
@@ -128,7 +97,7 @@ export async function checkDryRun(store: Store, _actor: Actor, input: unknown, c
       });
     }
   } finally {
-    cleanupProblem = removeDryRun(repoDir, worktree, shared);
+    cleanupProblem = removeDetachedWorktree(repoDir, worktree, shared);
   }
   const passed = results.every((result) => result.status === "passed");
   return { tip, passed, results, ...(cleanupProblem === null ? {} : { cleanupProblem }) };

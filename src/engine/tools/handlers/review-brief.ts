@@ -1,8 +1,14 @@
 // A feature branch's review brief: where it leaves the base branch, its tip, each task's commits
-// as the groups to review in, its reviews and waivers, and whether one covers the tip.
-import { runGit } from "../../platform/index.ts";
+// as the groups to review in, its reviews and waivers, and whether one covers the tip. The reviewer
+// reviews in a worktree of its own, detached at the tip, which feature_brief hands it.
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
-import { docOf } from "./common.ts";
+import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { APPROVED, docOf, FEATURE_OPEN, PR_OPEN } from "./common.ts";
+import { addDetachedWorktree, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
+import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
@@ -128,4 +134,60 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     prUrl: feature.prUrl,
     reviewLine: reviewLine(feature.name),
   };
+}
+
+/** The start of a review worktree's folder name, beside the tasks' worktrees, which no task's name takes. */
+export const REVIEW_WORKTREE_PREFIX = "review-";
+
+/** Where the review worktree of a feature branch goes: one per branch, named by the end of its id. */
+export function reviewWorktreePath(projectDir: string, feature: Feature): string {
+  return path.join(projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `${REVIEW_WORKTREE_PREFIX}${shortTaskId(feature.id)}`);
+}
+
+/** Whether a feature branch takes a review, so a review worktree of it may stand: open, with its pull request open, or approved. */
+export function takesReview(feature: Feature): boolean {
+  return feature.state === FEATURE_OPEN || feature.state === PR_OPEN || feature.state === APPROVED;
+}
+
+/**
+ * Hands the reviewer a clean worktree of the feature branch, detached at `tip`, with the repo's
+ * dependency folders linked as a task's are. An earlier review worktree of the branch is removed first,
+ * so a later brief replaces it. Refuses with git's reason when the worktree cannot be added.
+ */
+export function openReviewWorktree(store: Store, projectDir: string, feature: Feature, tip: string): DetachedWorktree {
+  const repoDir = featureDir(store, projectDir, feature);
+  const worktree = reviewWorktreePath(projectDir, feature);
+  const shared = sharedFoldersOf(readSettings(store), feature.repo);
+  const old = removeDetachedWorktree(repoDir, worktree, shared);
+  if (old !== null) throw new HandlerError("refused", `the review worktree of ${feature.name} from an earlier feature_brief could not be replaced: ${old}`);
+  const added = addDetachedWorktree(repoDir, worktree, tip, shared);
+  if ("problem" in added) throw new HandlerError("refused", `git could not add the review worktree of ${feature.name} at ${tip}: ${added.problem}`);
+  return added;
+}
+
+/**
+ * The removal of a feature branch's review worktree, read from the record now and run later, when
+ * the record may be closed, as doctor's fix is. It removes the worktree when it is on disk, and
+ * returns why it could not, or null.
+ */
+export function reviewWorktreeRemoval(store: Store, projectDir: string, feature: Feature): () => string | null {
+  const worktree = reviewWorktreePath(projectDir, feature);
+  const repoDir = featureDir(store, projectDir, feature);
+  const shared = sharedFoldersOf(readSettings(store), feature.repo);
+  return () => (existsSync(worktree) ? removeDetachedWorktree(repoDir, worktree, shared) : null);
+}
+
+/** Removes the review worktree of a feature branch when it is on disk. Returns why it could not, or null. */
+export function removeReviewWorktree(store: Store, projectDir: string, feature: Feature): string | null {
+  return reviewWorktreeRemoval(store, projectDir, feature)();
+}
+
+/** The feature branches that ended, merged, closed or abandoned, whose review worktree is still on disk. */
+export function endedReviewWorktrees(store: Store, projectDir: string): Feature[] {
+  return store.listFeatures().filter((feature) => !takesReview(feature) && existsSync(reviewWorktreePath(projectDir, feature)));
+}
+
+/** Removes the review worktree of each feature branch that ended. Returns why each one that stays could not go. */
+export function removeEndedReviewWorktrees(store: Store, projectDir: string): string[] {
+  return endedReviewWorktrees(store, projectDir).flatMap((feature) => removeReviewWorktree(store, projectDir, feature) ?? []);
 }

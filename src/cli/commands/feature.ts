@@ -62,6 +62,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
     `Tip: ${brief.tip}  (review the diff from ${brief.mergeBase})`,
     `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; bring it in with feature_update before the review`}`,
     `Covered at the tip: ${cover}`,
+    ...(brief.projectFolder == null ? [] : [`Review in: ${brief.projectFolder}  (a clean worktree at the tip; it goes when the verdict is recorded)`]),
     ...(brief.prUrl === null ? [] : [`Pull request: ${brief.prUrl}`]),
     "Task groups:",
     ...(brief.groups.length === 0 ? ["  (none)"] : brief.groups.map((group) => `  ${group.task}  ${group.from.slice(0, 12)}..${group.to.slice(0, 12)}  ${group.title}`)),

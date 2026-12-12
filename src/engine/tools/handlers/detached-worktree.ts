@@ -1,0 +1,58 @@
+// A throwaway worktree at one commit, set up as a task's: detached at the commit, with the repo's
+// dependency folders linked from its main folder. A dry run of the checks and a feature branch's
+// review each work in one, and remove it the same way.
+import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
+import path from "node:path";
+import { gitFailure, runGit } from "../../platform/index.ts";
+import { SharedFolders } from "../../workspace/index.ts";
+import { projectPrefix } from "./task-brief.ts";
+
+/** Where a detached worktree was added, and the project's folder inside it. */
+export type DetachedWorktree = { worktree: string; projectFolder: string };
+
+/**
+ * Adds a worktree at `worktree`, detached at `commit` of the repo at `repoDir`, and links `shared`
+ * from the repo's main folder. Returns it, or why git could not add it; what was half-made is removed.
+ */
+export function addDetachedWorktree(repoDir: string, worktree: string, commit: string, shared: readonly string[]): DetachedWorktree | { problem: string } {
+  const added = runGit(repoDir, ["worktree", "add", "--detach", worktree, commit]);
+  if (!added.ok) {
+    const problem = removeDetachedWorktree(repoDir, worktree, shared);
+    return { problem: `${gitFailure(added)}${problem === null ? "" : `; ${problem}`}` };
+  }
+  try {
+    new SharedFolders().link(repoDir, worktree, shared);
+  } catch (error) {
+    removeDetachedWorktree(repoDir, worktree, shared);
+    throw error;
+  }
+  const prefix = projectPrefix(repoDir);
+  const projectFolder = prefix === "" ? worktree : path.join(worktree, ...prefix.split("/").filter((part) => part !== ""));
+  return { worktree, projectFolder };
+}
+
+/**
+ * Removes the worktree, its shared-folder links first, so nothing in the main folder they point to
+ * is touched. Returns why it could not, or null; a worktree not on disk is pruned from git's list.
+ */
+export function removeDetachedWorktree(repoDir: string, worktree: string, shared: readonly string[]): string | null {
+  for (const folder of shared) {
+    const link = path.join(worktree, ...folder.split("/"));
+    try {
+      if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() === true) unlinkSync(link);
+    } catch {
+      // The removal below says whether the worktree went.
+    }
+  }
+  const removed = runGit(repoDir, ["worktree", "remove", "--force", worktree]);
+  if (!removed.ok && existsSync(worktree)) {
+    try {
+      rmSync(worktree, { recursive: true, force: true });
+    } catch (error) {
+      runGit(repoDir, ["worktree", "prune"]);
+      return `the worktree ${worktree} was not removed: ${gitFailure(removed)}; ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  runGit(repoDir, ["worktree", "prune"]);
+  return existsSync(worktree) ? `the worktree ${worktree} was not removed: ${gitFailure(removed)}` : null;
+}

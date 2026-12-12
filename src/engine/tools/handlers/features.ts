@@ -13,6 +13,7 @@ import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
 import { featureDir, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
+import { removeReviewWorktree } from "./review-brief.ts";
 import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
 
 function summaryOf(store: Store, feature: Feature): FeatureSummary {
@@ -300,6 +301,8 @@ export class FeatureService {
     const dir = featureDir(store, this.projectDir(), feature);
     const exists = this.git.run(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]).ok;
     const keptBranch = exists ? `the branch ${feature.name} was kept. Delete it once nothing there is needed: git branch -D ${feature.name}` : null;
+    // The branch ended, so its review worktree goes; one that stays is removed at the next refresh, or by doctor.
+    removeReviewWorktree(store, this.projectDir(), feature);
     return { feature: summaryOf(store, feature), keptBranch };
   }
 
