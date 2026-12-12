@@ -29,10 +29,11 @@ describe("tools loaded at session start", () => {
     }
   });
 
-  test("every other tmb tool has no _meta field at all", () => {
+  test("every other tmb tool's _meta holds no always-load flag, only a group if any", () => {
     const others = tools.filter((tool) => !PINNED.includes(tool.name) && isOperationName(tool.name));
     expect(others.length).toBeGreaterThan(0);
-    expect(others.filter((tool) => "_meta" in tool).map((tool) => tool.name)).toEqual([]);
+    const unexpected = others.filter((tool) => tool._meta !== undefined && Object.keys(tool._meta).some((key) => key !== TOOL_GROUP_KEY));
+    expect(unexpected.map((tool) => tool.name)).toEqual([]);
   });
 
   test("code-graph's tools keep only code-graph's _meta, its group, and are never pinned", () => {

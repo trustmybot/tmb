@@ -14,6 +14,7 @@ import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
+import type { ToolGroup } from "@trustmybot/code-graph/mcp";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -48,6 +49,11 @@ type OperationBody = {
    * most-called tools; at most five, as tests/lint/tool-budget.test.ts holds.
    */
   alwaysLoad?: true;
+  /**
+   * The code-graph group the tool belongs to, sent in tools/list under code-graph's TOOL_GROUP_KEY,
+   * so tmb's own graph tools read as one grouped list with the code-graph tools tmb passes through.
+   */
+  group?: ToolGroup;
   /** Returns the result, or a promise of it for an operation that waits, such as running checks. */
   run(store: Store, actor: Actor, input: unknown, context: task.OperationContext): unknown;
 };
@@ -373,6 +379,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concept_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Record a flow or rule in the code graph for later sessions, anchored to the files and symbols carrying it out and optionally its design page, all on the base.",
@@ -381,6 +388,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concept_list: {
+    group: "planning",
     permission: "code_graph.read",
     description: "List the code graph's concepts or read one by name, with anchors, design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
@@ -388,6 +396,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_area_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Write an area, a project part such as billing: path patterns in and out, functions and classes placed by name, and a purpose; find and scope filter by it. A pattern matching no file or a placement naming no symbol is refused. Use it at onboarding and when parts change.",
@@ -396,6 +405,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_area_remove: {
+    group: "planning",
     permission: "code_graph.write",
     description: "Remove an area that no longer fits, by name. \"tests\" is built in and stays.",
     inputSchema: graphAreas.graphAreaRemoveSchema,
@@ -403,6 +413,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_area_list: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area. Use it before writing or redrawing an area.",
@@ -411,6 +422,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_database_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Name an SQL database of the project, such as shop: a one-line purpose and the path patterns where the statements creating its tables are written; its diagram holds the tables those files create. A file another database already holds is refused. Use it when the project's databases are not named yet or move. Returns the database as written.",
@@ -419,6 +431,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_database_remove: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Remove a named database by name or id; its tables go back to the diagram of the tables in no named database. Use it when a database is gone from the project or was named by mistake. Returns the removed name.",
@@ -427,6 +440,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_database_list: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "List which SQL databases are named: each with its purpose, patterns and how many tables its files create, marked when its patterns hold no creating statement, and how many tables are in no named database. Use it before naming or redrawing a database; code_graph_database_diagram reads one database's tables.",
@@ -435,6 +449,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_database_diagram: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "Read one database's entity-relationship diagram, from the repo's SQL statements: its tables with columns and marks, the links its foreign keys state, and the same as Mermaid erDiagram text. Use it to see how a database's tables relate; code_graph_database_list names the databases, and code_graph_symbol answers which code reads or writes a table.",
@@ -443,6 +458,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_feedback: {
+    group: "coding",
     permission: "code_graph.read",
     description:
       "Report a code graph lookup that answered wrong or missed what you found another way, to measure its value. Empty lookups are recorded already.",

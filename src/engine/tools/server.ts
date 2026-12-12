@@ -9,6 +9,7 @@ import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
+import { TOOL_GROUP_KEY } from "@trustmybot/code-graph/mcp";
 import { graphDbPath } from "../graph/index.ts";
 import { openProjectStore, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
@@ -33,17 +34,23 @@ export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
  * With no listing, the tools for every graph.
  */
 export function listTools(listing?: CodeGraphListing): Tool[] {
-  const own: Tool[] = Object.entries(OPERATIONS).map(([name, operation]) => ({
-    name,
-    description: operation.description,
-    annotations: { ...operation.annotations },
-    inputSchema: {
-      ...operation.inputSchema,
-      properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
-      required: [...operation.inputSchema.required],
-    },
-    ...("alwaysLoad" in operation && operation.alwaysLoad ? { _meta: { [ALWAYS_LOAD_KEY]: true } } : {}),
-  }));
+  const own: Tool[] = Object.entries(OPERATIONS).map(([name, operation]) => {
+    const meta = {
+      ...("alwaysLoad" in operation && operation.alwaysLoad ? { [ALWAYS_LOAD_KEY]: true } : {}),
+      ...("group" in operation && operation.group ? { [TOOL_GROUP_KEY]: operation.group } : {}),
+    };
+    return {
+      name,
+      description: operation.description,
+      annotations: { ...operation.annotations },
+      inputSchema: {
+        ...operation.inputSchema,
+        properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
+        required: [...operation.inputSchema.required],
+      },
+      ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+    };
+  });
   return [...own, ...codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD)];
 }
 
