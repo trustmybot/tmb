@@ -36,13 +36,14 @@ flowchart TD
 
 | Part | Means |
 |---|---|
-| `X.Y.Z` | The version in `package.json`. |
+| `X.Y.Z` | One patch past the highest stable `vX.Y.Z` tag, so a stable tag moves the next dev build up with no manual bump. With no stable tag yet, the version in `package.json`. |
 | `<n>` | The count of first-parent commits on `dev` since the highest stable `vX.Y.Z` tag: one per merged pull request. rc tags do not count. `n` orders builds. |
 | `gh<PR>` | The pull request whose merge produced the build, read from the commit subject. It is a label, not an order. |
 
-- **Example 1.** `1.2.0-dev.7.gh512` is the seventh merge to `dev` since the last stable tag, and pull request 512 produced it.
-- **Example 2. Is a fix in my build?** `tmb-dev --version` prints the build's name. The fix shipped in `1.2.0-dev.7.gh512` and you run `1.2.0-dev.9.gh530`: 9 is at least 7 and `X.Y.Z` is the same, so you have it.
-- **Example 3. Dev channel or rc?** The dev channel serves each merged pull request as soon as it lands. Its only checks are that pull request's own; the dev run tests nothing itself. Cut an rc when you have a candidate to ship.
+- **Example 1.** `1.2.1-dev.7.gh512` is the seventh merge to `dev` since the stable tag `v1.2.0`, and pull request 512 produced it.
+- **Example 2. Is a fix in my build?** `tmb-dev --version` prints the build's name. The fix shipped in `1.2.1-dev.7.gh512` and you run `1.2.1-dev.9.gh530`: 9 is at least 7 and `X.Y.Z` is the same, so you have it. A build with a higher `X.Y.Z` came after a newer stable tag, and has every fix that tag has.
+- **Example 3. After a stable tag.** `v1.2.0` is tagged. The next merge to `dev` builds `1.2.1-dev.1`, which sorts after `1.2.0`; nobody edits `package.json`.
+- **Example 4. Dev channel or rc?** The dev channel serves each merged pull request as soon as it lands. Its only checks are that pull request's own; the dev run tests nothing itself. Cut an rc when you have a candidate to ship.
 - **Edge case.** A commit subject names no pull request. The build omits `gh<PR>`.
 
 ## 3. A tag run tests what it publishes; a dev run only publishes
@@ -86,6 +87,7 @@ Why the installer script is the only route on macOS, and the package-manager rou
 | `release.yml` | The build, the publish and the install and update tests in section 3 |
 
 - **Example 1.** The build passes and `packaging-probe.yml` is still running. The rc is published already.
+- **Example 2.** A tag's own publish waits for none of them, but a later stable tag does: it is refused until the rc on its commit has [passed rc](#8-what-a-stable-release-must-hold), every one of these workflows green.
 - **Edge case.** A tag workflow goes red after the publish. The release stays public; the fix is a new rc (section 6).
 
 Planned (trustmybot/tmb#260): a gate on GitHub that an rc must pass before it publishes.
@@ -106,17 +108,17 @@ Planned (trustmybot/tmb#260): a gate on GitHub that an rc must pass before it pu
 flowchart LR
     A["1. Land everything on dev, empty the milestone"] --> B["2. Run the whole chain locally on the commit"]
     B --> C["3. Tag vX.Y.Z-rc.N on that commit, push the tag"]
-    C --> D{"Tag workflows green?"}
+    C --> D{"Passed rc? (section 8)"}
     D -->|"yes"| E["Candidate for stable"]
     D -->|"no"| F["4. Fix on dev, cut rc.N+1"]
 ```
 
 - **Example 1.** Everything for the release is on `dev` through normal pull requests, and every open item in the milestone is closed, moved or shipped. The chain passes locally. The maintainer pushes `v1.2.0-rc.1`; the release run publishes it and the tag workflows in section 4 check it.
-- **Edge case.** A tag workflow goes red on `rc.1`. The maintainer fixes on `dev` and cuts `rc.2`. A published release is never replaced.
+- **Edge case.** A tag workflow goes red on `rc.1`, so `rc.1` has not [passed rc](#8-what-a-stable-release-must-hold). The maintainer fixes on `dev` and cuts `rc.2`. A published release is never replaced.
 
 ## 7. Cut stable: tag `vX.Y.Z`
 
-**A maintainer tags `vX.Y.Z` on the commit an rc passed and pushes the tag. The release run checks the rules in section 8, publishes it as stable, and moves `main` to it.**
+**A maintainer tags `vX.Y.Z` on a commit that [passed rc](#8-what-a-stable-release-must-hold) and pushes the tag. The release run checks the rules in section 8, publishes it as stable, and moves `main` to it.**
 
 - **Example 1.** The maintainer pushes `v1.2.0`. The stable channel gets `1.2.0`, marked latest when it is the highest version.
 - **Edge case.** A stable release is broken. It is already public, so the maintainer ships a fix in a new release at once.
@@ -125,10 +127,12 @@ flowchart LR
 
 **A stable tag sits on a commit that passed rc, and `main` moves to it. The version comes from the tag alone. `scripts/release-rules.ts` holds each rule, and `release.yml` runs it.**
 
-- **Example 1.** `v1.2.0-rc.2` passed. The maintainer tags `v1.2.0` on that same commit. The version job's `check-stable` finds `v1.2.0-rc.2` on the commit, with its prerelease in `trustmybot/tmb-releases`, before anything builds. After the publish, the `move-main` job fast-forwards `main` to the commit.
+**Passed rc.** A commit passed rc when an rc tag `vX.Y.Z-rc.N` of the stable tag's version points at it, its prerelease is published in `trustmybot/tmb-releases`, and every workflow the push of that rc tag started in `trustmybot/tmb` (section 4) concluded success. The release run's `check-stable` reads those runs through GitHub's actions API, with the token the run already uses; of a workflow run more than once on the tag, the newest run counts.
+
+- **Example 1.** `v1.2.0-rc.2` passed. The maintainer tags `v1.2.0` on that same commit. The version job's `check-stable` finds `v1.2.0-rc.2` on the commit, with its prerelease in `trustmybot/tmb-releases` and every tag workflow of `v1.2.0-rc.2` green, before anything builds. After the publish, the `move-main` job fast-forwards `main` to the commit.
 - **Example 2.** A release's notes are the ones GitHub generates from its pull requests, since the newest earlier tag of the same kind: `v1.2.0` since `v1.1.0`, `v1.2.0-rc.2` since `v1.2.0-rc.1`. tmb keeps no changelog file.
 - **Example 3.** The version job sets the version from the tag name; no step reads `package.json`'s version. A unit test checks `release.yml` for it.
-- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, or an rc tag on the commit with no published prerelease. An rc tag is never refused this way.
+- **Edge case.** A stable tag is pushed on a commit no rc passed. The release run refuses it before any build, and names what is missing: no rc tag of that version, an rc tag of that version on another commit only, an rc tag on the commit with no published prerelease, or an rc whose tag workflow run is red or unfinished, named with its link. An rc tag is never refused this way.
 - **Edge case.** The generate-notes API fails. The release gets the one-line note instead: `tmb X.Y.Z (stable) from trustmybot/tmb@<sha>.`
 - **Edge case.** `main` has commits the stable tag does not. The `move-main` job cannot fast-forward, fails with that message and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
 - **Edge case.** `main` is protected, so GitHub refuses the workflow's push. The `move-main` job fails with a message saying `main` is protected and pushes nothing; the release stays published, and the maintainer settles `main` by hand.

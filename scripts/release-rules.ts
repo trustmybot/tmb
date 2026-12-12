@@ -1,7 +1,8 @@
 // The release rules release.yml enforces (trustmybot/tmb#469; docs/contributing/RELEASE.md, section 8).
 //   bun scripts/release-rules.ts check-stable <tag> <sha>
-//       a stable tag vX.Y.Z passes only when an rc tag vX.Y.Z-rc.N points at <sha> and its
-//       prerelease exists in trustmybot/tmb-releases; an rc tag always passes
+//       a stable tag vX.Y.Z passes only when an rc tag vX.Y.Z-rc.N points at <sha>, its
+//       prerelease exists in trustmybot/tmb-releases, and every workflow its tag push started
+//       in trustmybot/tmb concluded success ("passed rc"); an rc tag always passes
 //   bun scripts/release-rules.ts notes <tag>
 //       prints GitHub's generated release notes for trustmybot/tmb since the newest earlier tag
 //       of the same kind (stable or rc), or the one-line note when the API fails
@@ -94,12 +95,66 @@ function hasPrerelease(run: Runner, tag: string): boolean {
   return result.status === 0 && result.stdout.trim() === "true";
 }
 
-/** A stable tag may publish only on a commit an rc of the same version passed. */
+/** One workflow run from GitHub's actions API. */
+type WorkflowRun = {
+  id: number;
+  name: string;
+  workflow_id: number;
+  head_branch: string | null;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+};
+
+function describeRun(run: WorkflowRun): string {
+  return `"${run.name}" (${run.html_url})`;
+}
+
+/**
+ * Why the workflows the push of `rcTag` started did not all conclude success, or undefined when
+ * they did. A tag push's runs carry the tag as their head_branch; a re-pushed tag counts its
+ * newest run of each workflow.
+ */
+function rcRunsFailure(run: Runner, rcTag: string, sha: string): string | undefined {
+  const result = run("gh", ["api", `repos/${SOURCE_REPO}/actions/runs?head_sha=${sha}&event=push&per_page=100`]);
+  if (result.status !== 0) return `could not read the workflow runs of ${rcTag}: ${result.stderr.trim() || `exit ${result.status}`}`;
+  let runs: WorkflowRun[];
+  try {
+    const parsed = JSON.parse(result.stdout) as { workflow_runs?: WorkflowRun[] };
+    if (!Array.isArray(parsed.workflow_runs)) throw new Error("no workflow_runs array");
+    runs = parsed.workflow_runs;
+  } catch (error) {
+    return `could not read the workflow runs of ${rcTag}: GitHub's answer is not a run list (${(error as Error).message})`;
+  }
+  const newest = new Map<number, WorkflowRun>();
+  for (const candidate of runs) {
+    if (candidate.head_branch !== rcTag) continue;
+    const kept = newest.get(candidate.workflow_id);
+    if (!kept || candidate.id > kept.id) newest.set(candidate.workflow_id, candidate);
+  }
+  if (newest.size === 0) return `${rcTag} has no workflow runs in ${SOURCE_REPO}`;
+  const unfinished = [...newest.values()].filter((r) => r.status !== "completed");
+  if (unfinished.length > 0) {
+    return `${rcTag}'s tag workflow run ${unfinished.map(describeRun).join(", ")} has not finished. Wait for it, then push the stable tag again.`;
+  }
+  const red = [...newest.values()].filter((r) => r.conclusion !== "success");
+  if (red.length > 0) {
+    const named = red.map((r) => `${describeRun(r)} concluded ${r.conclusion ?? "with no conclusion"}`).join(", ");
+    return `${rcTag}'s tag workflow run ${named}. Fix on dev and cut a new rc.`;
+  }
+  return undefined;
+}
+
+/**
+ * A stable tag may publish only on a commit that passed rc: an rc tag of the same version on the
+ * commit, with its published prerelease, whose tag workflows all concluded success.
+ */
 export function checkStable(tag: string, sha: string, run: Runner): Verdict {
   const parsed = parseTag(tag);
   if (!parsed) return { ok: false, message: `${tag} is neither vX.Y.Z nor vX.Y.Z-rc.N` };
   if (parsed.rc !== null) return { ok: true, message: `${tag} is an rc: no rc is needed before it` };
-  if (!sha.trim()) return { ok: false, message: `no commit given for ${tag}` };
+  const commit = sha.trim();
+  if (!commit) return { ok: false, message: `no commit given for ${tag}` };
 
   const listed = run("git", ["tag", "--list", `${parsed.tag}-rc.*`]);
   if (listed.status !== 0) return { ok: false, message: `git tag --list failed: ${listed.stderr.trim()}` };
@@ -108,26 +163,32 @@ export function checkStable(tag: string, sha: string, run: Runner): Verdict {
     .filter((t): t is ReleaseTag => t !== null && t.rc !== null && compareTags({ ...t, rc: null }, parsed) === 0)
     .sort((a, b) => compareTags(b, a));
   if (rcTags.length === 0) {
-    return { ok: false, message: `${tag} is refused: no rc tag ${tag}-rc.N exists. Cut an rc on ${sha} and let it publish first.` };
+    return { ok: false, message: `${tag} is refused: no rc tag ${tag}-rc.N exists. Cut an rc on ${commit} and let it publish first.` };
   }
 
-  const onCommit = rcTags.filter((t) => tagCommit(run, t.tag) === sha.trim());
+  const onCommit = rcTags.filter((t) => tagCommit(run, t.tag) === commit);
   if (onCommit.length === 0) {
     const names = rcTags.map((t) => t.tag).join(", ");
     return {
       ok: false,
-      message: `${tag} is refused: no rc tag of ${tag} points at ${sha} (${names} point at other commits). Tag ${tag} on the commit an rc passed.`,
+      message: `${tag} is refused: no rc tag of ${tag} points at ${commit} (${names} point at other commits). Tag ${tag} on the commit an rc passed.`,
     };
   }
-  const published = onCommit.find((t) => hasPrerelease(run, t.tag));
-  if (!published) {
+  const published = onCommit.filter((t) => hasPrerelease(run, t.tag));
+  if (published.length === 0) {
     const names = onCommit.map((t) => t.tag).join(", ");
     return {
       ok: false,
-      message: `${tag} is refused: ${names} points at ${sha} but has no published prerelease in ${RELEASES_REPO}.`,
+      message: `${tag} is refused: ${names} points at ${commit} but has no published prerelease in ${RELEASES_REPO}.`,
     };
   }
-  return { ok: true, message: `${tag} on ${sha} passed as ${published.tag}` };
+  const failures: string[] = [];
+  for (const rc of published) {
+    const failure = rcRunsFailure(run, rc.tag, commit);
+    if (failure === undefined) return { ok: true, message: `${tag} on ${commit} passed as ${rc.tag}` };
+    failures.push(failure);
+  }
+  return { ok: false, message: `${tag} is refused: no rc on ${commit} passed. ${failures.join(" ")}` };
 }
 
 /** GitHub's generated notes since the previous tag of the same kind, or the one-line note when the API fails. */

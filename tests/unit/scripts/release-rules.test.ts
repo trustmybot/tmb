@@ -40,9 +40,38 @@ function stub(handlers: ((call: Call) => RunResult | undefined)[]): { run: Runne
 const ok = (stdout = ""): RunResult => ({ status: 0, stdout, stderr: "" });
 const fail = (stderr: string, status = 1): RunResult => ({ status, stdout: "", stderr });
 
-/** A repo with tags pointing at commits, and the prereleases published in the release repo. */
-function repo(tags: Record<string, string>, published: string[]): ((call: Call) => RunResult | undefined)[] {
+type Run = { id: number; name: string; workflow_id: number; head_branch: string; status: string; conclusion: string | null; html_url: string };
+
+/** A workflow run of `workflow` started by the push of `tag`. */
+function wfRun(tag: string, workflow: string, id: number, status = "completed", conclusion: string | null = "success", workflowId = 0): Run {
+  return {
+    id,
+    name: workflow,
+    workflow_id: workflowId || workflow.length,
+    head_branch: tag,
+    status,
+    conclusion,
+    html_url: `https://github.com/trustmybot/tmb/actions/runs/${id}`,
+  };
+}
+
+/** Every tag's push started ci and release, and both concluded success. */
+function greenRuns(tags: Record<string, string>): Run[] {
+  return Object.keys(tags).flatMap((tag, i) => [wfRun(tag, "ci", 100 + i * 2, "completed", "success", 1), wfRun(tag, "release", 101 + i * 2, "completed", "success", 2)]);
+}
+
+/**
+ * A repo with tags pointing at commits, the prereleases published in the release repo, and the
+ * workflow runs GitHub's actions API lists (all green by default).
+ */
+function repo(tags: Record<string, string>, published: string[], runs: Run[] = greenRuns(tags)): ((call: Call) => RunResult | undefined)[] {
   return [
+    ({ program, args }) => {
+      if (program !== "gh" || args[0] !== "api" || !args[1]!.includes("/actions/runs?")) return undefined;
+      const sha = /head_sha=([0-9a-f]+)/.exec(args[1]!)![1];
+      const onSha = runs.filter((r) => tags[r.head_branch] === sha || !(r.head_branch in tags));
+      return ok(JSON.stringify({ total_count: onSha.length, workflow_runs: onSha }));
+    },
     ({ program, args }) => {
       if (program !== "git" || args[0] !== "tag" || args[1] !== "--list") return undefined;
       const pattern = new RegExp(`^${args[2]!.replace(/[.]/g, "\\.").replace(/\*/g, ".*")}$`);
@@ -104,6 +133,73 @@ describe("check-stable", () => {
   test("refuses a tag of any other shape", () => {
     const { run } = stub([]);
     expect(checkStable("v1.2", SHA, run)).toEqual({ ok: false, message: "v1.2 is neither vX.Y.Z nor vX.Y.Z-rc.N" });
+  });
+
+  test("asks GitHub's actions API for the rc's runs on the commit", () => {
+    const { run, calls } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]));
+    expect(checkStable("v1.2.0", SHA, run).ok).toBe(true);
+    const api = calls.find((c) => c.program === "gh" && c.args[0] === "api")!;
+    expect(api.args[1]).toBe(`repos/trustmybot/tmb/actions/runs?head_sha=${SHA}&event=push&per_page=100`);
+  });
+
+  test("refuses when an rc tag workflow concluded failure, naming the run", () => {
+    const tags = { "v1.2.0-rc.1": SHA };
+    const runs = [wfRun("v1.2.0-rc.1", "ci", 7, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "release", 8, "completed", "success", 2)];
+    const { run } = stub(repo(tags, ["v1.2.0-rc.1"], runs));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain('v1.2.0-rc.1\'s tag workflow run "ci" (https://github.com/trustmybot/tmb/actions/runs/7) concluded failure');
+    expect(verdict.message).not.toContain("runs/8");
+  });
+
+  test("refuses when an rc tag workflow has not finished, naming the run", () => {
+    const runs = [wfRun("v1.2.0-rc.1", "packaging-probe", 9, "in_progress", null, 3), wfRun("v1.2.0-rc.1", "release", 10, "completed", "success", 2)];
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], runs));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain('"packaging-probe" (https://github.com/trustmybot/tmb/actions/runs/9) has not finished');
+  });
+
+  test("refuses a cancelled or skipped run: only success passes", () => {
+    const runs = [wfRun("v1.2.0-rc.1", "ci", 11, "completed", "cancelled", 1)];
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], runs));
+    expect(checkStable("v1.2.0", SHA, run).message).toContain("concluded cancelled");
+  });
+
+  test("refuses an rc with no workflow runs at all", () => {
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], []));
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain("v1.2.0-rc.1 has no workflow runs in trustmybot/tmb");
+  });
+
+  test("ignores the runs of other tags on the same commit", () => {
+    const runs = [...greenRuns({ "v1.2.0-rc.1": SHA }), wfRun("v1.2.0", "release", 50, "in_progress", null, 2)];
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA, "v1.2.0": SHA }, ["v1.2.0-rc.1"], runs));
+    expect(checkStable("v1.2.0", SHA, run).ok).toBe(true);
+  });
+
+  test("counts only the newest run of each workflow when the rc tag was pushed again", () => {
+    const runs = [wfRun("v1.2.0-rc.1", "ci", 20, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "ci", 21, "completed", "success", 1)];
+    const { run } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"], runs));
+    expect(checkStable("v1.2.0", SHA, run).ok).toBe(true);
+  });
+
+  test("passes on a green rc when another rc on the same commit went red", () => {
+    const tags = { "v1.2.0-rc.1": SHA, "v1.2.0-rc.2": SHA };
+    const runs = [wfRun("v1.2.0-rc.2", "ci", 31, "completed", "failure", 1), wfRun("v1.2.0-rc.1", "ci", 30, "completed", "success", 1)];
+    const { run } = stub(repo(tags, ["v1.2.0-rc.1", "v1.2.0-rc.2"], runs));
+    expect(checkStable("v1.2.0", SHA, run)).toEqual({ ok: true, message: `v1.2.0 on ${SHA} passed as v1.2.0-rc.1` });
+  });
+
+  test("refuses when the actions API fails, saying so", () => {
+    const { run } = stub([
+      ({ program, args }) => (program === "gh" && args[0] === "api" ? fail("HTTP 403: Resource not accessible") : undefined),
+      ...repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]),
+    ]);
+    const verdict = checkStable("v1.2.0", SHA, run);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.message).toContain("could not read the workflow runs of v1.2.0-rc.1: HTTP 403");
   });
 
   test("the command exits non-zero on a refusal and zero on a pass", () => {
