@@ -9,6 +9,7 @@ import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: 
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
+import designCheckAudit from "../../../prompts/skills/tmb-design-check/references/audit.md" with { type: "text" };
 import designCheckModels from "../../../prompts/skills/tmb-design-check/references/models.md" with { type: "text" };
 import designCheckToolchain from "../../../prompts/skills/tmb-design-check/references/toolchain.md" with { type: "text" };
 import designCheck from "../../../prompts/skills/tmb-design-check/SKILL.md" with { type: "text" };
