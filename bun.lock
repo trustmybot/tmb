@@ -11,7 +11,7 @@
         "@tanstack/react-table": "8.21.3",
         "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
         "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1",
-        "@trustmybot/code-graph": "0.1.0-dev.6.gh7",
+        "@trustmybot/code-graph": "0.1.0-dev.7.gh30",
         "bun-plugin-tailwind": "0.1.2",
         "cytoscape": "3.34.4",
         "react": "19.3.1",
@@ -94,7 +94,7 @@
 
     "@tree-sitter-grammars/tree-sitter-yaml": ["@tree-sitter-grammars/tree-sitter-yaml@0.7.1", "", { "dependencies": { "node-addon-api": "^8.3.1", "node-gyp-build": "^4.8.4" }, "peerDependencies": { "tree-sitter": "^0.22.4" }, "optionalPeers": ["tree-sitter"], "hasInstallScript": true }, "sha512-AynBwkIoQCTgjDR33bDUp9Mqq+YTco0is3n5hRApMqG9of/6A4eQsfC1/uSEeHSUyMQSYawcAWamsexnVpIP4Q=="],
 
-    "@trustmybot/code-graph": ["@trustmybot/code-graph@0.1.0-dev.6.gh7", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@tree-sitter-grammars/tree-sitter-toml": "0.7.0", "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1", "tree-sitter-bash": "0.25.1", "tree-sitter-c": "0.24.1", "tree-sitter-cpp": "0.23.4", "tree-sitter-go": "0.25.0", "tree-sitter-java": "0.23.5", "tree-sitter-javascript": "0.25.0", "tree-sitter-json": "0.24.8", "tree-sitter-python": "0.25.0", "tree-sitter-rust": "0.24.0", "tree-sitter-typescript": "^0.23.2", "typescript5": "npm:typescript@5.9.3", "web-tree-sitter": "^0.27.2" }, "bin": { "code-graph": "src/cli/main.ts" } }, "sha512-HxJRWN20Y7ALh2m1PyT0vQZuPLDvFGxY/pS7S6Flr3dqOh70VFVbzoxS5o21ZAGXk3Q49rfiLNBa9lwHK5Z7Tg=="],
+    "@trustmybot/code-graph": ["@trustmybot/code-graph@0.1.0-dev.7.gh30", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "@tree-sitter-grammars/tree-sitter-toml": "0.7.0", "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1", "tree-sitter-bash": "0.25.1", "tree-sitter-c": "0.24.1", "tree-sitter-cpp": "0.23.4", "tree-sitter-go": "0.25.0", "tree-sitter-java": "0.23.5", "tree-sitter-javascript": "0.25.0", "tree-sitter-json": "0.24.8", "tree-sitter-python": "0.25.0", "tree-sitter-rust": "0.24.0", "tree-sitter-typescript": "^0.23.2", "typescript5": "npm:typescript@5.9.3", "web-tree-sitter": "^0.27.2" }, "bin": { "code-graph": "src/cli/main.ts" } }, "sha512-ev4nV5/0JbliaodlvRtu9YiOYEIQJDqNKwu8BHw4IzO9sFej8xppf8jy0FsGKRMuLph1ymtKR7OMcAI4tUNJ0A=="],
 
     "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 
