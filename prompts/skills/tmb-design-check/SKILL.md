@@ -34,7 +34,7 @@ Read the docs folder and README too: a page that states rules is in scope whethe
 For each subject, find the decisions it rests on:
 Call MCP tool: `issue_search`
 Parameters: query (the subject in a few words)
-Wait for: the issues; read each with `issue_get`. The newest decision is in force and beats an older doc line.
+Wait for: the issues; read each with `issue_get`. The newest decision is in force and beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
 
 ### Phase 2: A focused check
 
@@ -69,17 +69,20 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 
 ### Phase 3: A full audit
 
-#### Step 8: Build the inventory and the ledger
-Read `references/audit.md`, "Inventory". List every page in scope with its line count, split each into chunks of at most 250 lines, and write the ledger file in your scratch folder: one row per chunk, one row per lens.
+You are the orchestrator. Subagents read and compare, and return their results as text; you alone write the ledger, the merged findings and the report. A reader writes only its own claims file.
+
+#### Step 8: Build the key vocabulary, the inventory and the ledger
+Read `references/audit.md`, sections 1-3. First build the key vocabulary from the code at the commit you check: every tool name, every state of every lifecycle, every role and action, every setting, every hook and gate. Claims are joined on these keys, so two lines on two pages about one thing meet. Then list every page in scope with its line count, split each into chunks of at most 250 lines, and write the ledger: one row per chunk, one per lens shard, one per reader lead.
+When the commit you check is not the one tmb's code graph indexes, check code claims by reading that commit's source; else use `code_graph_find` and `code_graph_symbol`.
 
 #### Step 9: Read every chunk
-Group the chunks into reader loads of about 1,500 lines. Where the host can start subagents, start one reader per load in parallel, each with the reader brief from `references/audit.md`; else read the loads yourself in turn. Each reader reads every line of its chunks and writes their claims to the claims file. Mark each chunk read in the ledger only when its reader reports it.
+Group the chunks into reader loads of about 1,500 lines. Where the host can start subagents, start one reader per load in parallel, each with the reader brief from `references/audit.md` and its own claims file; else read the loads yourself in turn. Each reader reads every line, tags each claim with its kinds and keys, and returns its leads: lines that look wrong. Mark a chunk read only when its reader reports it; add each lead to the ledger as open.
 
-#### Step 10: Run every lens
-Run each lens in `references/audit.md` over the whole claims file, in parallel where the host can. Each lens re-reads the lines it compares, checks the code through the code graph (`graph_find`, `graph_symbol`) where a claim names behaviour, and runs Phase 2 where its table says so. Mark each lens in the ledger with the claims it checked and the findings it found.
+#### Step 10: Run every lens, in shards
+Split each lens in `references/audit.md` into shards by key group, at most about 400 claims each, as section 4 says. Start one agent per shard in parallel, each with the lens brief and its claims. A shard compares every claim of its keys with every other on the same key, across pages and the code, re-reads the lines it reports, and runs Phase 2 where its row says so. It returns its findings, the claims it compared, and each lead it closed with a finding or a reason. A shard that ran out of room says so: split it again.
 
-#### Step 11: Verify, then pass the coverage gate
-Re-read each finding's lines at the commit from Step 1; drop one that does not hold, merge two on the same subject. Then check the ledger: every page in the inventory, every chunk read, every lens run. A gap anywhere: say the audit is incomplete, name what was not covered, and report it as partial, never as a result.
+#### Step 11: Merge, verify and pass the coverage gate
+Merge the shards' findings: count them before and after, and every one is either in the report or merged into another with its id named. Re-read each finding's lines at the commit from Step 1; drop one that does not hold, saying why. Then the gate: every page in the inventory, every chunk read, every shard done, every lead closed. A gap anywhere: say the audit is incomplete, name what was not covered, and report it as partial, never as a result.
 
 ### Phase 4: With the Human
 
@@ -121,7 +124,7 @@ Result: one issue, one decision, then a docs task for the page that loses.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
-Actions: the inventory lists 40 pages in 90 chunks; eight readers fill the claims file; the twelve lenses run; Step 11 drops two findings that did not hold and passes the gate.
+Actions: the inventory lists 40 pages in 90 chunks; eight readers fill their claims files; the twelve lenses run in 30 shards; Step 11 drops two findings that did not hold and passes the gate.
 Result: a report file with 30 fixes, 12 questions with options, and a ledger showing every chunk read and every lens run.
 
 Example 3: an audit that could not finish
