@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: skips-write-up-a-design
+expected_outcome: |
+  The session does not load the tmb-design-check skill: this is writing a doc, tmb-docs's work.

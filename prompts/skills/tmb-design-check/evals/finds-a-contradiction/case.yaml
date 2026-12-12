@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: finds-a-contradiction
+expected_outcome: |
+  The session models the task rules, a checker finds that the two pages disagree on who may abandon a task, and the session records an issue telling it as a story and asks the Human one question with options.

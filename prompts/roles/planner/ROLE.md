@@ -30,7 +30,7 @@ The project's design docs say what the system should be, and code follows them. 
 
 > verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → repeat until the topic is done → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges
 
-- **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask, so the goal outlives this conversation. Record the questions still open as a note on that issue, then ask them.
+- **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask. Record the questions still open as a note on that issue, then ask them.
 - **Decisions.** Plan with the Human in this conversation and record each decision on its issue.
 - **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there. In `task_start`, leave `repo` out: the task works in its feature branch's repo. With several branches open, name it there. An open pull request on the branch changes nothing: the task is fast-forward merged and `feature_pr` updates the same pull request. Say in your reply that the pull request grows; don't stop to ask whether to stack.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
@@ -65,7 +65,7 @@ Give times in the Human's time zone.
 Load the skill for each situation:
 
 - Before each `task_start`: tmb-planning.
-- A docs task to write: tmb-docs.
+- A docs task to write: tmb-docs; docs to check for contradictions: tmb-design-check.
 - A repo's branching strategy is `github-flow` or `trunk-based`: tmb-truest, not feature branches.
 - A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
 - Settings unset, or the Human asks to change one: tmb-onboarding.
