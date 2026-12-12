@@ -9,6 +9,7 @@ import {
   previousTag,
   releaseNotes,
   RELEASES_REPO,
+  RUNS_TOKEN_VAR,
   type RunResult,
   type Runner,
 } from "../../../scripts/release-rules.ts";
@@ -20,13 +21,13 @@ setDefaultTimeout(30_000);
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
 
-type Call = { program: string; args: readonly string[] };
+type Call = { program: string; args: readonly string[]; env?: Readonly<Record<string, string>> };
 
 /** A stub for git and gh: each call is answered by the first handler that returns a result. */
 function stub(handlers: ((call: Call) => RunResult | undefined)[]): { run: Runner; calls: Call[] } {
   const calls: Call[] = [];
-  const run: Runner = (program, args) => {
-    const call = { program, args };
+  const run: Runner = (program, args, env) => {
+    const call = { program, args, env };
     calls.push(call);
     for (const handler of handlers) {
       const result = handler(call);
@@ -208,6 +209,27 @@ describe("check-stable", () => {
     const passed = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]));
     expect(main(["check-stable", "v1.2.0", SHA], passed.run)).toBe(0);
   });
+
+  const runsCall = (calls: Call[]) => calls.find((c) => c.program === "gh" && c.args[0] === "api" && c.args[1]!.includes("/actions/runs"))!;
+  const releaseCall = (calls: Call[]) => calls.find((c) => c.program === "gh" && c.args[0] === "release")!;
+
+  test("reads the runs with the workflow's own token when it is given, and the prerelease with the ambient one", () => {
+    const { run, calls } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]));
+    expect(main(["check-stable", "v1.2.0", SHA], run, { GH_TOKEN: "releases-secret", [RUNS_TOKEN_VAR]: "workflow-token" })).toBe(0);
+    expect(runsCall(calls).env).toEqual({ GH_TOKEN: "workflow-token" });
+    expect(releaseCall(calls).args).toContain(RELEASES_REPO);
+    expect(releaseCall(calls).env).toBeUndefined();
+    for (const call of calls.filter((c) => c.program === "git")) expect(call.env).toBeUndefined();
+  });
+
+  test("falls back to the ambient GH_TOKEN for the runs when the workflow's token is absent or blank", () => {
+    for (const env of [{ GH_TOKEN: "releases-secret" }, { GH_TOKEN: "releases-secret", [RUNS_TOKEN_VAR]: "  " }]) {
+      const { run, calls } = stub(repo({ "v1.2.0-rc.1": SHA }, ["v1.2.0-rc.1"]));
+      expect(main(["check-stable", "v1.2.0", SHA], run, env)).toBe(0);
+      expect(runsCall(calls).env).toBeUndefined();
+      expect(releaseCall(calls).env).toBeUndefined();
+    }
+  });
 });
 
 describe("previousTag", () => {
@@ -365,6 +387,14 @@ describe("release.yml", () => {
     const versionJob = workflow.slice(workflow.indexOf("  version:"), workflow.indexOf("  build:"));
     expect(versionJob).toContain('bun scripts/release-rules.ts check-stable "$GITHUB_REF_NAME" "$GITHUB_SHA"');
     expect(workflow).toMatch(/ {2}build:\n {4}needs: version/);
+  });
+
+  test("check-stable reads the runs with the workflow's own token, which the version job may use for actions: read", () => {
+    const versionJob = workflow.slice(workflow.indexOf("  version:"), workflow.indexOf("  build:"));
+    expect(versionJob).toMatch(/permissions:\n {6}contents: read\n {6}actions: read/);
+    const step = versionJob.slice(versionJob.indexOf("Check the stable tag has a passed rc"));
+    expect(step).toContain("GH_TOKEN: ${{ secrets.TMB_RELEASES_TOKEN }}");
+    expect(step).toContain(`${RUNS_TOKEN_VAR}: \${{ github.token }}`);
   });
 
   test("the release takes its notes from the notes command, and main moves only after a stable publish", () => {

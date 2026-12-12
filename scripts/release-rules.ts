@@ -8,18 +8,22 @@
 //       of the same kind (stable or rc), or the one-line note when the API fails
 //   bun scripts/release-rules.ts move-main <sha>
 //       fast-forwards origin's main to <sha>, and fails when main is not an ancestor of it
+//   The actions/runs read uses the token in RUNS_TOKEN_VAR (the workflow's own token, which
+//   release.yml grants actions: read) when it is set, else the ambient GH_TOKEN.
 // Every git and gh call goes through a runner, so the tests stub both.
 import { spawnSync } from "node:child_process";
 
 export const SOURCE_REPO = "trustmybot/tmb";
 export const RELEASES_REPO = "trustmybot/tmb-releases";
+/** The variable release.yml sets to the workflow's own token (github.token) for the actions/runs read. */
+export const RUNS_TOKEN_VAR = "TMB_RUNS_TOKEN";
 
 export type RunResult = { status: number; stdout: string; stderr: string };
-/** Runs a program (git or gh) with its arguments. */
-export type Runner = (program: string, args: readonly string[]) => RunResult;
+/** Runs a program (git or gh) with its arguments; `env` overrides variables of the ambient environment for that call. */
+export type Runner = (program: string, args: readonly string[], env?: Readonly<Record<string, string>>) => RunResult;
 
-export const spawnRunner: Runner = (program, args) => {
-  const result = spawnSync(program, [...args], { encoding: "utf8", timeout: 60_000 });
+export const spawnRunner: Runner = (program, args, env) => {
+  const result = spawnSync(program, [...args], { encoding: "utf8", timeout: 60_000, env: env ? { ...process.env, ...env } : process.env });
   return {
     status: result.status ?? 1,
     stdout: result.stdout ?? "",
@@ -113,10 +117,11 @@ function describeRun(run: WorkflowRun): string {
 /**
  * Why the workflows the push of `rcTag` started did not all conclude success, or undefined when
  * they did. A tag push's runs carry the tag as their head_branch; a re-pushed tag counts its
- * newest run of each workflow.
+ * newest run of each workflow. `runsToken`, when given, is the GH_TOKEN for this read alone.
  */
-function rcRunsFailure(run: Runner, rcTag: string, sha: string): string | undefined {
-  const result = run("gh", ["api", `repos/${SOURCE_REPO}/actions/runs?head_sha=${sha}&event=push&per_page=100`]);
+function rcRunsFailure(run: Runner, rcTag: string, sha: string, runsToken: string | undefined): string | undefined {
+  const args = ["api", `repos/${SOURCE_REPO}/actions/runs?head_sha=${sha}&event=push&per_page=100`];
+  const result = runsToken ? run("gh", args, { GH_TOKEN: runsToken }) : run("gh", args);
   if (result.status !== 0) return `could not read the workflow runs of ${rcTag}: ${result.stderr.trim() || `exit ${result.status}`}`;
   let runs: WorkflowRun[];
   try {
@@ -147,9 +152,10 @@ function rcRunsFailure(run: Runner, rcTag: string, sha: string): string | undefi
 
 /**
  * A stable tag may publish only on a commit that passed rc: an rc tag of the same version on the
- * commit, with its published prerelease, whose tag workflows all concluded success.
+ * commit, with its published prerelease, whose tag workflows all concluded success. The runs are
+ * read with `runsToken` when it is given, else with the ambient GH_TOKEN.
  */
-export function checkStable(tag: string, sha: string, run: Runner): Verdict {
+export function checkStable(tag: string, sha: string, run: Runner, runsToken?: string): Verdict {
   const parsed = parseTag(tag);
   if (!parsed) return { ok: false, message: `${tag} is neither vX.Y.Z nor vX.Y.Z-rc.N` };
   if (parsed.rc !== null) return { ok: true, message: `${tag} is an rc: no rc is needed before it` };
@@ -184,7 +190,7 @@ export function checkStable(tag: string, sha: string, run: Runner): Verdict {
   }
   const failures: string[] = [];
   for (const rc of published) {
-    const failure = rcRunsFailure(run, rc.tag, commit);
+    const failure = rcRunsFailure(run, rc.tag, commit, runsToken);
     if (failure === undefined) return { ok: true, message: `${tag} on ${commit} passed as ${rc.tag}` };
     failures.push(failure);
   }
@@ -240,7 +246,7 @@ const USAGE = "usage: release-rules.ts check-stable <tag> <sha> | notes <tag> | 
 
 export function main(argv: readonly string[], run: Runner = spawnRunner, env: NodeJS.ProcessEnv = process.env): number {
   const [command, ...rest] = argv;
-  if (command === "check-stable" && rest.length === 2) return report(checkStable(rest[0]!, rest[1]!, run));
+  if (command === "check-stable" && rest.length === 2) return report(checkStable(rest[0]!, rest[1]!, run, env[RUNS_TOKEN_VAR]?.trim() || undefined));
   if (command === "move-main" && rest.length === 1) return report(moveMain(rest[0]!, run));
   if (command === "notes" && rest.length === 1) {
     const tag = rest[0]!;

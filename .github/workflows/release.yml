@@ -22,6 +22,10 @@ permissions:
 jobs:
   version:
     runs-on: ubuntu-latest
+    # actions: read lets the workflow's own token read the rc tag's runs in check-stable.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       tmb_version: ${{ steps.version.outputs.tmb_version }}
       channel: ${{ steps.version.outputs.channel }}
@@ -41,8 +45,9 @@ jobs:
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
       # A stable tag must sit on a commit that passed rc, before anything builds: an rc tag of the
       # same version on the commit, its prerelease published, and every workflow its tag push
-      # started concluded success (docs/contributing/RELEASE.md, section 8). The token reads those
-      # runs through GitHub's actions API. An rc tag always passes.
+      # started concluded success (docs/contributing/RELEASE.md, section 8). It reads those
+      # runs through GitHub's actions API with the workflow's own token (TMB_RUNS_TOKEN); the
+      # prerelease read in trustmybot/tmb-releases uses TMB_RELEASES_TOKEN. An rc tag always passes.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -52,6 +57,7 @@ jobs:
       - name: Check the stable tag has a passed rc
         env:
           GH_TOKEN: ${{ secrets.TMB_RELEASES_TOKEN }}
+          TMB_RUNS_TOKEN: ${{ github.token }}
         run: bun scripts/release-rules.ts check-stable "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
   build:
