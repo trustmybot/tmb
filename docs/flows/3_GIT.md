@@ -164,7 +164,7 @@ flowchart TD
 - **Example 1.** The Human resets a feature branch and types `git push --force`. The new tip does not hold the tip the remote has, so the gate denies it and says to fetch, merge or put the commits on top, and push without forcing.
 - **Example 2.** A reopen after a squash merge moved the branch to the base tip (`moved_to_base`), so its next push does not descend from the old round on the remote. The engine pushes it with a lease on that old tip. The gate allows it only when the remote's old tip is the one the reopen moved away from, and the new tip is the last one tmb made on the branch, both read from the record. A caller cannot claim the exception: no flag or environment variable grants it.
 - **Example 3.** A lease push whose old tip is any other commit, such as one someone else pushed since, is denied.
-- **Example 4.** Deleting a feature branch on the remote is denied while it is open, its pull request is open, or it is approved. A merged, closed or dropped one's copy may be deleted; its rewrite is still denied, since a reopen carries the same branch on.
+- **Example 4.** Deleting a feature branch on the remote is denied while it is open, its pull request is open, or it is approved. A merged, closed or abandoned one's copy may be deleted; its rewrite is still denied, since a reopen carries the same branch on.
 - **Edge case.** A branch the record does not hold as a feature branch, or one recorded in another repo, is not judged here. `--no-verify` skips the hook for this rule as for the others.
 
 ### What the gate counts

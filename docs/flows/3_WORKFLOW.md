@@ -43,7 +43,7 @@ One pull request is one review, so what one branch holds is also the unit of rev
 
 **What the engine does with each axis:**
 - **One branch holds a topic or an issue:** a feature branch, its tasks fast-forward merged into it, reviewed once as a whole ([Feature branch](#feature-branch)). **A task:** no feature branch; each task is reviewed and opened as its own pull request ([One branch per task](#one-branch-per-task)).
-- **The pull request opens when the unit is done.** `feature_pr` is refused while a task on the branch is open, unless it names `needed_by`, the branch that needs this one's code now. A task's pull request opens only after its review passes.
+- **The pull request opens when the unit is done.** `feature_pr` is refused while a task on the branch is not done or abandoned, unless it names `needed_by`, the branch that needs this one's code now. A task's pull request opens only after its review passes.
 - **Merge style.** The Human merges, so the engine names the merge style in the pull request's body.
 - **Bringing the base in.** A feature branch merges the base in (`feature_update`); a task branch is rebased onto it ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
 
@@ -116,7 +116,7 @@ flowchart TD
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and `feature_pr` still needs a pass or a Human waiver at the tip. The engine refuses `feature_pr` while a task on the branch is open and `needed_by` is not given, and refuses `feature_review` while one is open even then, so an early pull request with a task still open is covered by the Human's waiver.
+- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code: the planner names that branch in `feature_pr`'s `needed_by`, and `feature_pr` still needs a pass or a Human waiver at the tip. The engine refuses `feature_pr` while a task on the branch is not done or abandoned and `needed_by` is not given, and refuses `feature_review` while one is not done or abandoned even then, so an early pull request with such a task is covered by the Human's waiver.
 - **One open feature branch per planner session, in each repo.** A session carries one topic to its end. `feature_start` is refused while the same session has an open feature branch in that repo; the refusal names it. Parallel sessions each carry their own.
 - **One open feature branch per code graph area.** Each feature branch belongs to one area of its repo's code graph, by the area's name. In a Feature branch repo with areas, `feature_start` takes `area`: a new branch without one, or with an area the graph does not list, is refused, and the refusal lists the areas. It is refused while another branch of that area is open, its pull request open or approved; the refusal names that branch. A new name for an area whose newest branch merged or closed is refused too, pointing to reopening that branch with `feature_start <its name>`. A reopened branch keeps its area, and one with none must be given one. A repo with no code graph, or no areas yet, starts a branch with no area and a warning, so a project before onboarding is not blocked. A branch open with no area keeps working.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch: the work belongs on that branch, or should be split. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
@@ -196,6 +196,9 @@ flowchart LR
     CL -- "a new task, or a new pull request" --> O
     O -- "abandoned with a reason" --> D["Abandoned: final"]
     CL -- "abandoned with a reason" --> D
+    RD -- "a fix task" --> O
+    RD -- "abandoned with a reason" --> D
+    PR -- "a fix task moves the tip" --> PR
 ```
 
 - **Example 1.** The newest verdict on the tip is a pass, or the Human waived the review on it. The tip is covered.
@@ -294,7 +297,7 @@ flowchart TD
 
 The gates are the same as on a feature branch ([Merge gate](#merge-gate)). Every failure path is in [3_TASKS.md](3_TASKS.md#retry-and-escalation).
 
-The task stays in review, with its worktree, while its pull request is open, and closes when it merges: the sync with the remote (trustmybot/tmb#70) records the merge and who made it, and the task's worktree goes while its branch stays. With issue sync off, the task is done once the fetched base branch holds its commit. A fix reopens the same task on the same branch ([3_TASKS.md](3_TASKS.md#reopening-a-task)), and its new commit is reviewed or waived before `task_pr` pushes it to the same pull request. A pull request closed without a merge leaves the task in review. The session start names it at every start while it stays so, with its pull request, and it is taken up like [a closed feature branch](#a-closed-feature-branch-taken-up-again): a new pull request with `task_pr` once the task is reopened and its new commit reviewed, a reopen with `task_start`, or abandoning it with `task_abandon`.
+The task stays in review, with its worktree, while its pull request is open, and is done when it merges: the sync with the remote (trustmybot/tmb#70) records the merge and who made it, and the task's worktree goes while its branch stays. With issue sync off, the task is done once the fetched base branch holds its commit. A fix reopens the same task on the same branch ([3_TASKS.md](3_TASKS.md#reopening-a-task)), and its new commit is reviewed or waived before `task_pr` pushes it to the same pull request. A pull request closed without a merge leaves the task in review. The session start names it at every start while it stays so, with its pull request, and it is taken up like [a closed feature branch](#a-closed-feature-branch-taken-up-again): a new pull request with `task_pr` while its commit is still covered by a pass or a waiver; otherwise a reopen with `task_start`, rework, or abandoning it with `task_abandon`.
 
 ### The review queue
 

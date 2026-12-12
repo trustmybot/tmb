@@ -221,7 +221,7 @@ At each session start and in `tmb doctor`, the `extensions` rows are checked aga
 
 Acquisition must be reversible. In one transaction, an uninstall reverses each recorded attachment, removes the artifact through the host's own uninstall path, and records the removal. It is idempotent.
 
-- **The Human confirms; no gate holds it.** Removing is safer than adding, so the planner proposes an uninstall and the Human confirms it.
+- **The planner proposes; the Human runs it.** The Human runs `tmb skill remove` on a terminal with a typed yes, the action `extension.remove` ([the rule](#nothing-is-written-without-the-humans-approval)).
 - **Example 1.** Uninstalling a standalone skill removes its file and its name from every role it was attached to.
 - **Example 2.** An open task depends on the published extension. The planner says so before removing it.
 - **Edge case.** Teardown fails. The entry stays, marked broken, and the result says so instead of claiming a clean removal.

@@ -176,7 +176,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 - **Example 1.** A check fails at close. The close is refused and names the check. The worker fixes and closes again.
 - **Example 2.** A feature branch fails its review. The planner starts a fix task per blocking finding, and the new tip is reviewed again.
-- **Example 3.** The approach is wrong. The planner or the Human abandons the task with a reason, and a new task names the one it replaces.
+- **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
 - **Edge case.** A run started and never ended. No timer ends it. It is named at the next session start and by the health check, and the planner decides.
 
 **Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge.
@@ -202,11 +202,11 @@ Every failure and its path, in the order a task meets them:
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
-| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
-| Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose current pull request the record shows merged stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
-| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose pull request merged with no pass or waiver on its commit goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
+| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new `task_pr` while its commit is still covered by a pass or a waiver, otherwise a reopen, rework or abandoning it takes it up |
+| Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose merged pull request does not hold its current commit stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
+| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose merged pull request holds its current commit with no pass or waiver goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
-| Wrong approach, or nobody will finish | The planner or the Human abandons the task with a reason; a new task names the one it replaces |
+| Wrong approach, or nobody will finish | The planner abandons the task with a reason, on its own call or on the Human's ask; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is abandoned with a reason and kept in git |
 | A run started and never ended | Named at the next session start and by the health check; the planner decides |
 
@@ -237,6 +237,8 @@ flowchart TD
 stateDiagram-v2
     [*] --> in_progress: the planner starts the task
     in_progress --> done: feature branch, checks pass and the task is fast-forward merged
+    in_progress --> done: a merge holds its commit, merged or merged_unreviewed
+    in_progress --> in_progress: reopened with a new spec
     in_progress --> in_review: own branch, checks pass
     in_review --> in_progress: review fails, the rebase conflicts or fails its checks, or its pull request needs a fix
     in_review --> done: its pull request merged
@@ -303,7 +305,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 ### Reopening a task
 
-**The planner reopens a task in review, failed or open with `task_start` and `reopen` naming it, and a note saying why. It goes back to in_progress on the same branch, and any spec fields given replace the old ones, which stay in the record.**
+**The planner reopens a task in review, failed or in progress with `task_start` and `reopen` naming it, and a note saying why. It goes back to in_progress on the same branch, and any spec fields given replace the old ones, which stay in the record.**
 
 - **Example 1.** A check fails on a task branch's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and `task_pr` pushes it to the same pull request.
 - **Example 2.** The worker marked a task failed on a contradictory spec. The planner reopens it with the corrected criteria, and the next worker reads the new spec.

@@ -48,7 +48,7 @@ The decisions about the steps. The first column names the page that holds the de
 | [1_INSTALL](1_INSTALL.md) | Install and updates | One-step install. Three channels: dev, rc and stable. Updates are pushed to each channel. |
 | [3_WORKFLOW](3_WORKFLOW.md) | Branching strategies | Presets on six axes, one per repo. The planner applies the one it recommends from the repo; the Human may change it. |
 | [3_TASKS](3_TASKS.md) | Sync with the remote | The remote's issues, comments, milestones and pull requests are read into the record, and a change to a mirrored issue goes to the remote first. Pull request comments are named at session start and sorted into tasks. |
-| [4_EXTENDING](4_EXTENDING.md) | Created agents | Planned (trustmybot/tmb#437). An agent a project creates is recorded and harnessed like the worker and the reviewer. |
+| [4_EXTENDING](4_EXTENDING.md) | Created agents | An agent a project creates is recorded and harnessed like the worker and the reviewer. |
 
 ## Glossary
 
@@ -72,4 +72,4 @@ The words for the steps. The first column names the page a word comes from. The 
 | [3_TASKS](3_TASKS.md) | Abandon | Ending a task or a feature branch without its work, with a reason. Its worktree and branch stay if they hold work. |
 | [3_WORKFLOW](3_WORKFLOW.md#feature-branch-review) | Review group | One task's commits on a feature branch, listed in the branch's brief in the order they landed. The reviewer reads each group against its task's spec. |
 | [4_EXTENDING](4_EXTENDING.md) | Skill | Guidance tmb ships for a role, loaded on demand. |
-| [4_EXTENDING](4_EXTENDING.md) | Published extension | Planned (trustmybot/tmb#112). A published skill, tool server or host plugin that the planner finds, vets and installs after the Human's yes. |
+| [4_EXTENDING](4_EXTENDING.md) | Published extension | A published skill, tool server or host plugin that the planner finds, vets and installs after the Human's yes. A published skill from git ships; the registry, tool servers and host plugins are Planned (trustmybot/tmb#112). |

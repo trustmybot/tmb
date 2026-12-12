@@ -87,8 +87,8 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
 - **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
-- **Example 4.** Every setting is stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
+- **Example 4.** The base branch, the branching strategy and the checks are stored. Later session starts say nothing more about settings.
+- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, until the Human answers.
 
 ## Changing the branching strategy is the Human's
 
@@ -217,9 +217,9 @@ Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
 
 ## Re-runs keep what stands
 
-**Init and the planner's onboarding can both run again. Neither changes a setting the Human did not change.**
+**Init and the planner's onboarding can both run again. A re-run fills only empty settings and never overwrites a stored one.**
 
-- **Example 1.** The planner asks again only for what is empty, and changes a stored value only when the Human asks.
+- **Example 1.** The planner's re-run asks only for what is empty and overwrites no stored value.
 - **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each.
 - **Example 3.** The same answers change no file and record nothing.
 - **Edge case.** Init run again keeps a host's stored role unless `--role` names another.

@@ -8,7 +8,7 @@ flowchart LR
     G2 --> G3["3. Agent task handling"]
     G3 --> C["Gates: task close, review, merge"]
     C --> M["Human merges"]
-    G4["4. Extending the team (Planned)"] -.-> G3
+    G4["4. Extending the team"] -.-> G3
     G5["5. Reporting tmb bugs"]
 ```
 
@@ -44,8 +44,8 @@ The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each
 **A flow that is designed but not built has "Planned" and its GitHub issue in the State column. A built flow says "Built" and names no issue.**
 
 - **Example 1.** Flow 3.1, the task, is Built.
-- **Example 2.** Flow 4.1, Published extension lifecycle, is Planned (trustmybot/tmb#112).
-- **Edge case.** A whole group can be Planned: every flow of group 4 is.
+- **Example 2.** Flow 4.2, Creating an agent or a skill, is Built.
+- **Edge case.** A flow can be built in part. Flow 4.1 ships a published skill from git; the registry search, tool servers and host plugins are Planned (trustmybot/tmb#112).
 
 ## 5. One test per flow
 
@@ -60,15 +60,15 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | # | Flow | What happens | State | Steps |
 |---|---|---|---|---|
 | 1.1 | [Install and session start](#11-install-and-session-start) | The Human installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
-| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while one of its own tasks is open, or while other sessions' tasks are open and the new build would reshape the record. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
+| 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself. A running session keeps its build while one of its own tasks is in progress, or while other sessions' tasks are in progress and the new build would reshape the record. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and the branching strategy it recommends from a scan of the repo, and tells the Human which and why ([The planner recommends the branching strategy](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). | Built | [2_ONBOARD.md](2_ONBOARD.md) |
 | 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or `tmb index` builds a code graph per repo from its base branch. A lookup that finds the graph behind brings it forward first. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the Human merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checks and are fast-forward merged into one feature branch per topic. The branch is reviewed once and merges as one pull request when the topic is done. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
 | 3.10 | [One branch per task](#310-one-branch-per-task) | Each task is cut from the base branch, is reviewed after its checks pass, and gets its own pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
-| 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Planned (trustmybot/tmb#437) | [4_EXTENDING.md](4_EXTENDING.md) |
+| 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Built for a published skill from git; the rest Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
+| 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 
 ## Ideal cases
@@ -94,7 +94,7 @@ flowchart LR
     A["Session start, at most once an hour, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
     C --> D["Install at the session's end, or on tmb update"]
-    D --> E["A running session moves at its next tool call, once none of its own tasks is open; with other sessions' tasks open, only to a build that keeps the record's schema"]
+    D --> E["A running session moves at its next tool call, once none of its own tasks is in progress; with other sessions' tasks in progress, only to a build that keeps the record's schema"]
     E --> F["Next session start with no task open: the project's wiring is refreshed and the refresh recorded"]
 ```
 
@@ -168,7 +168,7 @@ flowchart LR
     B --> C["Checks pass; the task waits in review"]
     C --> D["Reviewer reviews the task's commit"]
     D -- "pass, or Human waiver" --> E["Engine rebases if the base moved, pushes and opens the pull request"]
-    E --> F["Human merges; the task closes"]
+    E --> F["Human merges; the task is done"]
     D -. fail .-> G["Task reopens; the worker reworks it"]
     G -.-> C
 ```
