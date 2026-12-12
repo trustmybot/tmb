@@ -35,7 +35,9 @@ export class GraphCommand extends RecordCommand {
   override readonly actions = ["map", "find", "symbol", "scope", "concepts", "areas", "stats", "edges", "unresolved", "dead", "duplicates", "impact", "tests-for", "path"] as const;
 
   usage(): string {
-    return `Planning:
+    return `  tmb graph <action> [<args>]
+                            Read the code graph with one of the actions below, listed by group
+Planning:
   tmb graph map [<dir>] [--depth <n>]
                             Show the project's directories and files with their summaries
   tmb graph find <words> [--area <name>] [--skip-area <name>]...

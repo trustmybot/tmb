@@ -10,7 +10,7 @@ import { GraphCommand } from "../../../src/cli/commands/index.ts";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { featureStart, graphAreaUpsert, issueCreate, taskStart } from "../../../src/engine/tools/handlers/index.ts";
-import { UsageError } from "../../../src/cli/program/index.ts";
+import { actionUsage, UsageError } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -231,5 +231,15 @@ describe("usage", () => {
       const heading = lines.slice(0, at).filter((line) => Object.values(HEADINGS).includes(line as never)).at(-1);
       expect(heading).toBe(HEADINGS[TOOLS[tool].group]);
     }
+  });
+
+  test("the usage opens with an entry, and one action's usage keeps no group heading", () => {
+    const usage = new GraphCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).usage();
+    expect(usage).toStartWith("  tmb graph ");
+    const symbol = actionUsage(usage, "graph", "symbol").split("\n");
+    for (const heading of Object.values(HEADINGS)) expect(symbol).not.toContain(heading);
+    expect(symbol[0]).toStartWith("  tmb graph symbol <name>");
+    expect(symbol.filter((line) => line.startsWith("  tmb graph "))).toHaveLength(1);
+    expect(symbol.at(-1)).toBe("  Add --json for JSON output.");
   });
 });

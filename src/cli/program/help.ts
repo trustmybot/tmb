@@ -150,9 +150,15 @@ function startsEntry(line: string): boolean {
   return line.startsWith("  tmb ");
 }
 
+/** Whether a usage line heads a group of entries, as `Planning:` does at the left margin. */
+function headsGroup(line: string): boolean {
+  return /^\S.*:$/.test(line);
+}
+
 /**
  * The lines of `usage` for one action, such as `tmb task waive`: that action's entries and the
- * notes that hold for every action. All of `usage` when no action is named.
+ * notes that hold for every action, without the group headings. All of `usage` when no action is
+ * named.
  */
 export function actionUsage(usage: string, command: string, action?: string): string {
   if (action === undefined) return usage;
@@ -160,6 +166,7 @@ export function actionUsage(usage: string, command: string, action?: string): st
   const kept: string[] = [];
   let keeping = false;
   for (const line of usage.split("\n")) {
+    if (headsGroup(line)) continue;
     if (startsEntry(line)) keeping = line === head || line.startsWith(`${head} `);
     else if (!line.startsWith("   ")) keeping = true; // a note such as "  Add --json ..." holds for every action
     if (keeping) kept.push(line);
