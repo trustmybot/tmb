@@ -66,7 +66,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The worker | Rule |
 |---|---|
-| **Is started for one open task** | The gate denies a start whose prompt names no open task with a ready worktree. The worker reads its brief first. |
+| **Is started for one open task** | The gate denies a start whose prompt names no task in progress whose worktree is present. The worker reads its brief first. |
 | **Works in the worktree only** | It edits, tests and commits on the task branch, never in the main folder. |
 | **Keeps to the spec, and says when it could not** | When the work needs a file outside the spec, it changes the file and names it in its report. The close names every such file for the planner or the reviewer to check. |
 | **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close. A refused close names what failed. The worker fixes it and closes again. |
@@ -89,7 +89,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
 | **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
-- **Edge case 1.** A verdict needs the reviewer run the host started.
+- **Edge case 1.** A verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.
 
 ## Each role hands the next a ready environment
@@ -135,7 +135,7 @@ flowchart TD
 
 ## Parallel sessions
 
-**tmb keeps no record of parallel sessions and manages none. It gives every session the same record, and its tools tell the planner what it needs to stay out of another session's way.**
+**tmb records each session, as a [`sessions`](TRAJECTORY.md#sessions) row with the work it took, and schedules none. It gives every session the same record, and its tools tell the planner what it needs to stay out of another session's way.**
 
 A parallel session is one session with the work it took. The host starts sessions, carries messages between them and lists them.
 
@@ -184,7 +184,7 @@ Two sessions may both be planners.
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
 - **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
-- **Runs.** A created agent's runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
+- **Runs.** A created agent's start is not gated; its runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 
 A consultant is one kind of created agent, created with `team_role_create`'s `consultant` flag. It keeps three rules:
 

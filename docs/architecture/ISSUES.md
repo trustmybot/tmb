@@ -26,8 +26,8 @@ flowchart LR
 
 | Fact | Per issue | In the record | On GitHub |
 |---|---|---|---|
-| Type: what kind of work | Exactly one | A field of the issue | The issue type |
-| Priority: how soon | Exactly one | A field of the issue | The Priority field |
+| Type: what kind of work | At most one | A field of the issue | The issue type |
+| Priority: how soon | At most one | A field of the issue | The Priority field |
 | Milestone: which body of work | At most one | A field of the issue | The milestone |
 | Everything else worth a search | See [the label groups](#the-label-groups) | Labels | Labels |
 
@@ -161,7 +161,7 @@ On tmb's own board, a bug report tmb drafts and the web form share one field lis
 | The planner | The part of the code, the versions, the steps and the exact output | Every field it knows |
 
 - **A form asks a person only what they know.** Each issue form requires its opening questions, written in plain words, and nothing that needs knowledge of the project's internals. Everything else is optional.
-- **The planner supplies the rest.** The Human reads the planner's draft whole and says yes before it is filed. An issue a person files with fields left empty is completed at triage, by the planner or the Human.
+- **The planner supplies the rest.** The planner fills every field it knows when it files. An issue a person files with fields left empty is completed at triage, by the planner or the Human.
 - **An empty answer is honest.** A field a person cannot answer stays empty and the issue is marked for triage, by the same rule as a label: a wrong answer misleads every later reader, a missing one is filled in.
 
 ## What labels do not do

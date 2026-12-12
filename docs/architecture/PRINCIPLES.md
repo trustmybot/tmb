@@ -74,7 +74,7 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 |---|---|---|
 | Human | Intent | "Default to dark." |
 | Planner | The environment, the spec and the architecture | Judges whether the change fits the whole system. It does not re-run checks or re-read the diff. |
-| Worker | Functionality | Before closing, confirms every criterion has a change behind it, nothing outside the task was touched, and the tests pass. |
+| Worker | Functionality | Before closing, confirms every criterion has a change behind it, every file changed outside the spec is named in its report, and the tests pass. |
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 
 - **Edge case.** The spec contradicts itself or a fact is missing. The worker stops and reports. It does not guess.

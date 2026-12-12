@@ -111,7 +111,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the Human: the host's main agent. It is addressed as bro in conversation. |
 | [ROLES](ROLES.md) | Worker | The role that carries out one task, of any kind. |
 | [ROLES](ROLES.md) | Reviewer | The role that judges a diff and records a verdict. It edits nothing. |
-| [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb keeps no record of them. |
+| [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb records each one as a [`sessions`](TRAJECTORY.md#sessions) row, and schedules none. |
 | [ROLES](ROLES.md) | Consultant | A created agent that advises: it writes analyses as notes on the issue and cannot write workflow state. |
 | [PERMISSIONS](PERMISSIONS.md) | Permission | A named step a role may take, such as closing a task. Each role holds a set of them. |
 | [ADAPTERS](ADAPTERS.md) | Host | An agent program, such as Claude Code, that runs the agents. |

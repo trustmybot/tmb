@@ -108,7 +108,7 @@ labels.mapping."Billing Bug" = "area/billing"
 
 ## Unset means not set
 
-**Every key is null until it is first set. Readers treat null as "not set", never as a silent default.**
+**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `branching_strategy`, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
 
 - **Example 1.** `branching_strategy` is null. No task starts, and tmb's engine does not fall back to a preset.
 - **Example 2.** A session starts as the planner and `base_branch`, `branching_strategy` or `checks` is empty. The session start says so, and the planner applies the base branch, the checks and the branching strategy it recommends ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
@@ -137,7 +137,7 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Example 2.** Three workers run at once. Their worktrees link the same folder, which none of them writes.
 - **Example 3.** git does not see the links: tmb hides each shared folder in the repository's own exclude list, so a worktree with links still reads as clean.
 - **Example 4.** A task changes the dependencies. Its worker replaces the link with a real install inside its worktree, so the shared folder never changes under the other workers.
-- **Edge case.** The list is empty, or the main folder lacks a folder it names. The worktree has no link there: `task_start` names the missing folder, and a worker that finds the worktree not ready reports it to the planner.
+- **Edge case.** The list is empty, or the main folder lacks a folder it names. The worktree has no link there: `task_start` names the missing folder, and a worker that finds a shared folder not linked reports it to the planner.
 
 ## Kept per machine, not in the record
 

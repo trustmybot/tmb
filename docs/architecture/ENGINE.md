@@ -31,7 +31,7 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
 
-Those steps are: waiving a review, of a feature branch or of a task; changing a role's permissions; removing tmb from a project, or purging its record. An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
+The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
@@ -188,7 +188,7 @@ flowchart TD
 | tmb's, edited since | Kept, and named in the conflict log. Init and the health check say so, and that deleting it and running init brings tmb's back; init then exits 1, and the session start names it |
 | tmb's, unchanged, for something this version no longer ships | Removed |
 | The same, edited | Kept, named in the conflict log, and named by init and the health check |
-| A created agent, or a skill the Human approved (Planned, trustmybot/tmb#437) | Never removed. It is in the record, and is written again from it when missing |
+| A created agent, or a skill the Human approved | Never removed. It is in the record; a skill whose file is missing is marked broken, and the health check names it. Writing a missing file again from the record is Planned (trustmybot/tmb#112) |
 | Missing | Written |
 
 **The conflict log.** After writing tmb's files, `tmb init` and the session-start refresh both rewrite `.tmb/init-conflicts.log`, one line per edited file kept. A line gives the file's path from the project folder, whether this version still ships it, and the two ways to settle it. To take tmb's version back, delete the file and run `tmb init` again. To keep it as yours, delete tmb's marker line; tmb then never touches the file again. A run with no edited file deletes the log. The record keeps nothing of it: the file on disk is the truth.
@@ -200,7 +200,7 @@ flowchart TD
 - **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
 - **Edge case 2.** A file under an earlier marker, written before init kept edits or by `tmb setup`, still counts as tmb's.
 
-The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the created agents' files, and the skill and published extension files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
+The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. The created agents' files and the skills the Human approved are checked against the record at each session start ([4_EXTENDING.md](../flows/4_EXTENDING.md#the-record-is-checked-against-the-disk)). Planned (trustmybot/tmb#112): writing them, and published extension files, again from the record.
 
 **On the machine.** tmb is one program for every project, so two things live outside any project. Each channel's program has its own, and one never touches another's.
 

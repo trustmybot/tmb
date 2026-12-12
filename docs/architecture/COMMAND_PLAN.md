@@ -54,7 +54,7 @@ Without the plan, an agent can only run a command and explain its output afterwa
 
 **The plan gives tmb's suggestion for each question, with its reason, and the options in tmb's fixed order. The planner chooses what to recommend and in what order to show it, and says why. tmb checks only that each answer is an allowed value.**
 
-A suggestion is not a default. The default is the value a question takes when nobody answers it, with `--yes` or in an unattended run. A question only the Human may answer has a suggestion and no default.
+A suggestion is not a default. The default is the value a question takes when nobody answers it, with `--yes` or in an unattended run. A question only the Human may answer has no default; it has a suggestion unless it is a consent question.
 
 - **Example 1.** tmb's suggestion for the worker's model is Opus at medium effort. The project is a small docs site, so the planner recommends a cheaper model first and tells the Human why.
 - **Example 2.** tmb found three check commands. The planner shows the two that matter first and offers the third.
@@ -85,7 +85,7 @@ A suggestion is not a default. The default is the value a question takes when no
 | Mark | What it means | How the answer comes back | Example |
 |---|---|---|---|
 | The Human must answer | The planner asks and never picks | The planner's card | Issue sync |
-| A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | The planner's card, taken through the planner's tools only on the Human's ask, in the Human's words. On a terminal, the Human types yes | A role's actions, in a plan of `tmb role grant` |
+| A step only the Human may take | The Human decides it ([PERMISSIONS.md](PERMISSIONS.md)) | The planner names the terminal command and never takes the step; the Human types yes on a terminal. Only the branching strategy goes through the planner's tools on the Human's ask ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)) | A role's actions, in a plan of `tmb role grant` |
 
 - **Example 1.** Onboarding's issue sync card is the Human's: the planner shows it, the Human picks, and the planner stores the answer. It comes from `settings_questions`, not from a plan.
 - **Example 2.** The Human asks to remove tmb. `tmb remove` asks no questions and has no plan. The planner gives the Human the command to type on a terminal.

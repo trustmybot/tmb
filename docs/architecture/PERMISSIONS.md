@@ -25,7 +25,7 @@ flowchart LR
 | `issue.publish` | Publish a local issue to its repo's remote, with `tmb issue publish` | ✓ | | | |
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
-| `extension.install`, `extension.remove` | Install a project skill or a published extension and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for published extensions (trustmybot/tmb#112) | ✓ | | | |
+| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
 | `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review, with `tmb feature waive` or `tmb task waive` after a typed yes; an agent's `feature_waive` or `task_waive` is refused, and no role is granted either | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.abandon`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
@@ -84,7 +84,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, and installing or removing an extension, are never granted | They are command-line steps with no tool: remove, purge and uninstall end tmb's work in a project; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)) |
+| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze, publish and the extension steps are command-line steps with no tool: remove, purge and uninstall end tmb's work in a project; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant permissions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 
