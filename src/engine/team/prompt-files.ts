@@ -92,6 +92,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
     name: "tmb-design-check",
     main: designCheck,
     references: {
+      "references/audit.md": designCheckAudit,
       "references/toolchain.md": designCheckToolchain,
       "references/models.md": designCheckModels,
     },
