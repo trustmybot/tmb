@@ -298,8 +298,8 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
-- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task, a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
+- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 

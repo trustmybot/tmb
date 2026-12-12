@@ -1,5 +1,5 @@
-// The freeze at the gate (trustmybot/tmb#64): while the Human has frozen the project, no worker or
-// reviewer starts; the denial is a recorded gate decision, and after the freeze is lifted they start again.
+// The freeze at the gate (trustmybot/tmb#64): while the Human has frozen the project, no worker,
+// reviewer or created role's agent starts; the denial is a recorded gate decision, and after the freeze is lifted they start again.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
@@ -73,5 +73,26 @@ describe("the gate while the project is frozen", () => {
     expect(answer.decision).toBe("deny");
     expect(answer.reason).toContain("the project is frozen");
     expect(answer.reason).not.toContain("names no task");
+  });
+
+  test("denies a created role's start with the freeze reason, records the denial and opens no run; after unfreeze it starts", () => {
+    createRecord();
+    const taskId = openTask();
+    withStore((store) => store.createRole(PLANNER, { name: "consultant", purpose: "advise", prompt: "You advise." }));
+    const freezeId = withStore((store) => store.recordFreeze(HUMAN, { reason: "the release is out" }));
+    const at = withStore((store) => store.activeFreeze()!.createdAt);
+
+    const answer = decide(event({ type: "before-agent-start", role: "consultant", action: `task_id=${taskId}` }));
+    expect(answer.decision).toBe("deny");
+    expect(answer.reason).toContain("a consultant's start is refused and nothing was done");
+    expect(answer.reason).toContain(`the Human froze it at ${at}`);
+    expect(answer.reason).toContain("because: the release is out");
+    expect(answer.reason).toContain("`tmb unfreeze`");
+    withStore((store) => expect(store.openRuns("consultant")).toEqual([]));
+    expect(gateDecisions().map((decision) => [decision.decision, decision.reason])).toEqual([["deny", answer.reason!]]);
+
+    withStore((store) => store.liftFreeze(HUMAN, freezeId, new Date().toISOString()));
+    expect(decide(event({ type: "before-agent-start", role: "consultant", action: `task_id=${taskId}` })).decision).toBe("allow");
+    withStore((store) => expect(store.openRuns("consultant")).toHaveLength(1));
   });
 });

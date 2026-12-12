@@ -199,10 +199,13 @@ class EventRules {
   }
 
   /**
-   * A created role's agent may start on anything: no rule gates it (trustmybot/tmb#437). Its start is
-   * recorded as a run of that role, naming the task of its prompt's task_id= line when that task is open.
+   * A created role's agent may start on anything: no role rule gates it (trustmybot/tmb#437), but a freeze
+   * denies it like any agent start. Its start is recorded as a run of that role, naming the task of its
+   * prompt's task_id= line when that task is open.
    */
   private createdStart(role: RoleName): Decision {
+    const frozen = this.frozen(`a ${role}'s start`);
+    if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
     const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.event) });
     this.run = runId;
