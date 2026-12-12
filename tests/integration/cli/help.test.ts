@@ -63,6 +63,24 @@ describe("tmb help", () => {
     }
   });
 
+  test("tmb graph's help lists its actions by group, and an action's help drops the group headings", () => {
+    const headings = ["Planning:", "Coding:", "Debugging and review:"];
+    const full = run(["graph", "--help"]).stdout;
+    expect(full).toStartWith("Usage:\n  tmb graph");
+    const at = (text: string) => full.split("\n").indexOf(text);
+    for (const heading of headings) expect(at(heading)).toBeGreaterThan(-1);
+    expect(at("Planning:")).toBeLessThan(at("Coding:"));
+    expect(at("Coding:")).toBeLessThan(at("Debugging and review:"));
+    for (const action of ["map", "find", "scope", "concepts", "areas", "stats", "impact", "tests-for", "symbol", "edges", "duplicates", "path", "unresolved", "dead"]) {
+      const result = run(["graph", action, "--help"]);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toStartWith(`Usage:\n  tmb graph ${action}`);
+      const lines = result.stdout.split("\n");
+      for (const heading of headings) expect(lines).not.toContain(heading);
+      expect(result.stdout).toContain("Add --json for JSON output.");
+    }
+  });
+
   test("a sub-command answers --help with its own lines only", () => {
     const result = run(["task", "waive", "--help"]);
     expect(result.status).toBe(0);

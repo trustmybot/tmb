@@ -8,10 +8,13 @@ import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as feedback from "./feedback.ts";
+import { callCodeGraphTool, codeGraphInputFields, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
+import { HandlerError } from "../errors.ts";
 import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
+import type { ToolGroup } from "@trustmybot/code-graph/mcp";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -46,6 +49,11 @@ type OperationBody = {
    * most-called tools; at most five, as tests/lint/tool-budget.test.ts holds.
    */
   alwaysLoad?: true;
+  /**
+   * The code-graph group the tool belongs to, sent in tools/list under code-graph's TOOL_GROUP_KEY,
+   * so tmb's own graph tools read as one grouped list with the code-graph tools tmb passes through.
+   */
+  group?: ToolGroup;
   /** Returns the result, or a promise of it for an operation that waits, such as running checks. */
   run(store: Store, actor: Actor, input: unknown, context: task.OperationContext): unknown;
 };
@@ -370,39 +378,8 @@ const DEFINITIONS = {
     run: roles.roleDelete,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
-  code_graph_map: {
-    permission: "code_graph.read",
-    description:
-      "Show the project's directories and files from the code graph, with summaries and symbol counts. Use it to start planning.",
-    inputSchema: graph.graphMapSchema,
-    run: graph.graphMap,
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  code_graph_find: {
-    permission: "code_graph.read",
-    description:
-      "Find where something lives: a symbol by name, a file by path, or words in names, docs and summaries; ranked hits with paths and lines.",
-    inputSchema: graph.graphFindSchema,
-    run: graph.graphFind,
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  code_graph_symbol: {
-    permission: "code_graph.read",
-    description:
-      "Look up a symbol, or a file by path, in the code graph: definition, callers or importers, calls, tests and issues whose tasks changed its file; references link only on proof. May edges, possible but unproven calls such as to an override, are listed apart as mayCallers and mayCallees, labelled \"may, 1 of N\" (CODE_GRAPH.md, \"Edges on proof\"). tableReaders lists the symbols that read a table it writes, with the table's name. settingsRead lists the keys it reads, with file and line. settingReaders lists the readers of a setting or a key below it. Use it before a change to see what may break.",
-    inputSchema: graph.graphSymbolSchema,
-    run: graph.graphSymbol,
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  code_graph_scope: {
-    permission: "code_graph.read",
-    description:
-      "Draft a task's scope from an objective and anchors: files and why, their tests, concepts anchored there, and a file list for task_start. It widens what it finds by callers, importers and tests, and follows table reads and writes to the file that defines the table, giving defines:<table> as the why. Without task_id or feature, it reads the one open feature branch. Use it instead of reading files.",
-    inputSchema: graph.graphScopeSchema,
-    run: graph.graphScope,
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
   code_graph_concept_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Record a flow or rule in the code graph for later sessions, anchored to the files and symbols carrying it out and optionally its design page, all on the base.",
@@ -411,6 +388,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_concept_list: {
+    group: "planning",
     permission: "code_graph.read",
     description: "List the code graph's concepts or read one by name, with anchors, design page and whether they still exist.",
     inputSchema: graphConcepts.graphConceptsSchema,
@@ -418,6 +396,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_area_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Write an area, a project part such as billing: path patterns in and out, functions and classes placed by name, and a purpose; find and scope filter by it. A pattern matching no file or a placement naming no symbol is refused. Use it at onboarding and when parts change.",
@@ -426,6 +405,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_area_remove: {
+    group: "planning",
     permission: "code_graph.write",
     description: "Remove an area that no longer fits, by name. \"tests\" is built in and stays.",
     inputSchema: graphAreas.graphAreaRemoveSchema,
@@ -433,6 +413,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_area_list: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "List the areas with patterns, placements, file counts and whether each still matches, a placement whose symbol is gone marked gone, and the files in no area. Use it before writing or redrawing an area.",
@@ -441,6 +422,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_database_set: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Name an SQL database of the project, such as shop: a one-line purpose and the path patterns where the statements creating its tables are written; its diagram holds the tables those files create. A file another database already holds is refused. Use it when the project's databases are not named yet or move. Returns the database as written.",
@@ -449,6 +431,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_database_remove: {
+    group: "planning",
     permission: "code_graph.write",
     description:
       "Remove a named database by name or id; its tables go back to the diagram of the tables in no named database. Use it when a database is gone from the project or was named by mistake. Returns the removed name.",
@@ -457,6 +440,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   code_graph_database_list: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "List which SQL databases are named: each with its purpose, patterns and how many tables its files create, marked when its patterns hold no creating statement, and how many tables are in no named database. Use it before naming or redrawing a database; code_graph_database_diagram reads one database's tables.",
@@ -465,6 +449,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_database_diagram: {
+    group: "planning",
     permission: "code_graph.read",
     description:
       "Read one database's entity-relationship diagram, from the repo's SQL statements: its tables with columns and marks, the links its foreign keys state, and the same as Mermaid erDiagram text. Use it to see how a database's tables relate; code_graph_database_list names the databases, and code_graph_symbol answers which code reads or writes a table.",
@@ -473,6 +458,7 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   code_graph_feedback: {
+    group: "coding",
     permission: "code_graph.read",
     description:
       "Report a code graph lookup that answered wrong or missed what you found another way, to measure its value. Empty lookups are recorded already.",
@@ -546,10 +532,31 @@ export function possiblePermissionsOf(operation: Operation): readonly Permission
 }
 
 /**
- * The tools a role holding `permissions` may never call: those whose every possible permission it lacks.
- * A tool whose permission depends on its input stays when the role holds any permission it can need; the
- * call-time gate then decides on the input.
+ * The tools a role holding `permissions` may never call: those whose every possible permission it lacks,
+ * and code-graph's tools tmb serves when it lacks code_graph.read. A tool whose permission depends on its
+ * input stays when the role holds any permission it can need; the call-time gate then decides on the input.
  */
-export function toolsOutOfReach(permissions: ReadonlySet<Permission>): OperationName[] {
-  return (Object.keys(DEFINITIONS) as OperationName[]).filter((name) => !possiblePermissionsOf(DEFINITIONS[name]).some((permission) => permissions.has(permission)));
+export function toolsOutOfReach(permissions: ReadonlySet<Permission>): string[] {
+  const own = (Object.keys(DEFINITIONS) as OperationName[]).filter((name) => !possiblePermissionsOf(DEFINITIONS[name]).some((permission) => permissions.has(permission)));
+  return permissions.has("code_graph.read") ? own : [...own, ...servedCodeGraphToolNames()];
+}
+
+/**
+ * Runs a tool by name for `actor`: one of tmb's operations, or a code-graph tool tmb serves. The
+ * tool server and the record commands both call through here.
+ */
+export async function runTool(name: string, store: Store, actor: Actor, input: Record<string, unknown>, context: task.OperationContext): Promise<unknown> {
+  if (isOperationName(name)) return OPERATIONS[name].run(store, actor, input, context);
+  if (isServedCodeGraphTool(name)) return callCodeGraphTool(store, actor, name, input, context);
+  throw new HandlerError("not_found", `unknown tool ${name}; tools/list names the tools`);
+}
+
+/** A tool the server answers: one of tmb's operations, or a code-graph tool tmb serves. */
+export function isToolName(name: unknown): name is string {
+  return isOperationName(name) || (typeof name === "string" && isServedCodeGraphTool(name));
+}
+
+/** A tool's input field names, without the role, so a cut answer can point at its paging field. */
+export function inputFieldsOf(name: string): string[] {
+  return isOperationName(name) ? Object.keys(OPERATIONS[name].inputSchema.properties) : codeGraphInputFields(name);
 }

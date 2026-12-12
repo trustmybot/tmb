@@ -7,6 +7,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -14,8 +15,13 @@ setDefaultTimeout(30_000);
 
 // The description cap is the decision recorded on trustmybot/tmb#420 on 2026-12-01; the
 // session-start budgets replace its full-listing budgets (decision 01M91PPTH7Y8YE0NW6Z51Y8PMM).
-/** The most characters one tool's description may hold. */
+/** The most characters one of tmb's own tools' descriptions may hold. */
 const DESCRIPTION_BUDGET = 600;
+/**
+ * The most characters a description of a code-graph tool tmb serves may hold: code-graph writes them,
+ * and the longest, code_graph_symbol's with tmb's sentence on issues, is 794 (code-graph 0.1.0-dev.7.gh30).
+ */
+const CODE_GRAPH_DESCRIPTION_BUDGET = 794;
 /** The most characters a role may load at session start, counting only the tools the role can reach. */
 const SESSION_START_BUDGET: Readonly<Record<string, number>> = { planner: 8_000, worker: 4_000, reviewer: 4_000 };
 /** The most tools pinned to load up front; Anthropic advises keeping 3–5 most-used tools non-deferred. */
@@ -48,8 +54,9 @@ describe("tool budget", () => {
     expect(tools.length).toBeGreaterThan(0);
   });
 
-  test(`every tool's description is at most ${DESCRIPTION_BUDGET} characters`, () => {
-    const over = tools.filter((tool) => (tool.description ?? "").length > DESCRIPTION_BUDGET).map((tool) => `${tool.name}: ${tool.description!.length} characters`);
+  test(`every tmb tool's description is at most ${DESCRIPTION_BUDGET} characters, and every code-graph tool's at most ${CODE_GRAPH_DESCRIPTION_BUDGET}`, () => {
+    const budgetOf = (tool: Tool): number => (isOperationName(tool.name) ? DESCRIPTION_BUDGET : CODE_GRAPH_DESCRIPTION_BUDGET);
+    const over = tools.filter((tool) => (tool.description ?? "").length > budgetOf(tool)).map((tool) => `${tool.name}: ${tool.description!.length} characters, over ${budgetOf(tool)}`);
     expect(over).toEqual([]);
   });
 

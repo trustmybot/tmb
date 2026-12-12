@@ -8,8 +8,10 @@ import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { HandlerError, isOperationName, OPERATIONS, type RemoteIssueWriter, type RoleChangeResult, type SkillEvaluator } from "./handlers/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
+import { TOOL_GROUP_KEY } from "@trustmybot/code-graph/mcp";
+import { graphDbPath } from "../graph/index.ts";
+import { openProjectStore, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
@@ -26,18 +28,30 @@ export const SERVER_INSTRUCTIONS: string | undefined = undefined;
 /** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
 export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
 
-export function listTools(): Tool[] {
-  return Object.entries(OPERATIONS).map(([name, operation]) => ({
-    name,
-    description: operation.description,
-    annotations: { ...operation.annotations },
-    inputSchema: {
-      ...operation.inputSchema,
-      properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
-      required: [...operation.inputSchema.required],
-    },
-    ...("alwaysLoad" in operation && operation.alwaysLoad ? { _meta: { [ALWAYS_LOAD_KEY]: true } } : {}),
-  }));
+/**
+ * tmb's operations, then code-graph's read tools tmb serves, as the graph `listing` names lists them
+ * now: a tool for a part the graph does not hold yet, such as its areas, is listed once it does.
+ * With no listing, the tools for every graph.
+ */
+export function listTools(listing?: CodeGraphListing): Tool[] {
+  const own: Tool[] = Object.entries(OPERATIONS).map(([name, operation]) => {
+    const meta = {
+      ...("alwaysLoad" in operation && operation.alwaysLoad ? { [ALWAYS_LOAD_KEY]: true } : {}),
+      ...("group" in operation && operation.group ? { [TOOL_GROUP_KEY]: operation.group } : {}),
+    };
+    return {
+      name,
+      description: operation.description,
+      annotations: { ...operation.annotations },
+      inputSchema: {
+        ...operation.inputSchema,
+        properties: { ...operation.inputSchema.properties, role: ROLE_FIELD },
+        required: [...operation.inputSchema.required],
+      },
+      ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+    };
+  });
+  return [...own, ...codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD)];
 }
 
 function textResult(text: string, isError = false): CallToolResult {
@@ -164,7 +178,7 @@ export class ToolSession {
   }
 
   async call(name: string, args: Record<string, unknown> | undefined): Promise<CallToolResult> {
-    if (!isOperationName(name)) return textResult(`unknown tool ${name}; the tools are ${Object.keys(OPERATIONS).join(", ")}`, true);
+    if (!isToolName(name)) return textResult(`unknown tool ${name}; the tools are ${listTools(this.listing()).map((tool) => tool.name).join(", ")}`, true);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
@@ -176,7 +190,7 @@ export class ToolSession {
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models) : null;
-      const result = await OPERATIONS[name].run(store, actor, input, {
+      const result = await runTool(name, store, actor, input, {
         projectDir: this.projectDir,
         unattended: this.unattended,
         feedback: this.feedback,
@@ -210,11 +224,21 @@ export class ToolSession {
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(result), Object.keys(OPERATIONS[name].inputSchema.properties), cap, input));
+      const answer = textResult(capAnswer(JSON.stringify(result), inputFieldsOf(name), cap, input));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
       return textResult(error instanceof HandlerError ? error.message : describe(error), true);
+    }
+  }
+
+  /** Where tools/list reads which code-graph tools the project's graph lists: its default repo's graph, or the project's own folder with no record. */
+  listing(): CodeGraphListing {
+    try {
+      const repo = resolveRepo(this.openStore(), this.projectDir, undefined);
+      return { repoDir: repo.dir, db: graphDbPath(this.projectDir, repo.name) };
+    } catch {
+      return projectListing(this.projectDir);
     }
   }
 
@@ -275,7 +299,7 @@ export async function serveTools(options: {
     capabilities: { tools: {} },
     ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
   });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools() }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools(session.listing()) }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => session.call(request.params.name, request.params.arguments));
 
   const closed = new Promise<void>((resolve) => {

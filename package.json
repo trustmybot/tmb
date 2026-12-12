@@ -43,7 +43,7 @@
     "@tanstack/react-table": "8.21.3",
     "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
     "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1",
-    "@trustmybot/code-graph": "0.1.0-dev.6.gh7",
+    "@trustmybot/code-graph": "0.1.0-dev.7.gh30",
     "bun-plugin-tailwind": "0.1.2",
     "cytoscape": "3.34.4",
     "react": "19.3.1",

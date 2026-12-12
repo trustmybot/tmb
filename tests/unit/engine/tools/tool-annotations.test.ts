@@ -2,13 +2,13 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { OPERATIONS, possiblePermissionsOf, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
+import { isOperationName, OPERATIONS, possiblePermissionsOf, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-/** The tools that only read. */
+/** tmb's own tools that only read; every code-graph tool tmb serves only reads too. */
 const READ_ONLY = [
   "issue_list",
   "issue_get",
@@ -25,10 +25,6 @@ const READ_ONLY = [
   "settings_questions",
   "branching_strategy_scan",
   "team_role_list",
-  "code_graph_map",
-  "code_graph_find",
-  "code_graph_symbol",
-  "code_graph_scope",
   "code_graph_concept_list",
   "code_graph_area_list",
   "code_graph_database_list",
@@ -71,7 +67,11 @@ describe("tools/list annotations", () => {
   });
 
   test("readOnlyHint is true on exactly the tools that only read", () => {
-    expect(tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort()).toEqual([...READ_ONLY].sort());
+    const own = tools.filter((tool) => isOperationName(tool.name));
+    expect(own.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort()).toEqual([...READ_ONLY].sort());
+    const served = tools.filter((tool) => !isOperationName(tool.name));
+    expect(served.map((tool) => tool.name)).toContain("code_graph_symbol");
+    expect(served.filter((tool) => tool.annotations?.readOnlyHint !== true)).toEqual([]);
   });
 
   test("openWorldHint is true on exactly the tools that may reach the remote", () => {
@@ -107,6 +107,14 @@ describe("tools out of a role's reach", () => {
     expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
     // Only the Human waives, so the planner holds neither waiver; the tools stay for the command line.
     expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive", "task_review", "task_waive"]);
+  });
+
+  test("a role without code_graph.read is denied every code-graph tool tmb serves; one with it keeps them", () => {
+    const served = listTools().filter((tool) => !isOperationName(tool.name)).map((tool) => tool.name);
+    const without = toolsOutOfReach(new Set<Permission>(["record.read"]));
+    for (const name of served) expect(without).toContain(name);
+    const withRead = toolsOutOfReach(new Set<Permission>(["record.read", "code_graph.read"]));
+    for (const name of served) expect(withRead).not.toContain(name);
   });
 
   test("a tool whose action depends on its input stays for a role holding any action it can need", () => {

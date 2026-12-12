@@ -79,12 +79,22 @@ export async function withView<T>(
   read: (view: GraphView, miss: Miss) => T,
   writes = false,
 ): Promise<GraphAnswer<T>> {
+  return withViewAsync(store, actor, context, target, async (view, miss) => {
+    // A write takes the lock up front: a read transaction that later writes fails when another process committed in between.
+    const transaction = view.db.transaction(() => read(view, miss));
+    return writes ? transaction.immediate() : transaction.deferred();
+  });
+}
+
+/**
+ * withView for a read that takes its own transaction, such as code-graph's GraphSession.call, which
+ * answers each call in one: the graph is brought forward, read, its misses recorded, then closed.
+ */
+export async function withViewAsync<T>(store: Store, actor: Actor, context: OperationContext, target: ViewTarget, read: (view: GraphView, miss: Miss) => Promise<T>): Promise<GraphAnswer<T>> {
   const view = await openView(context.projectDir, store, target);
   try {
     const misses: Parameters<Miss>[] = [];
-    // A write takes the lock up front: a read transaction that later writes fails when another process committed in between.
-    const transaction = view.db.transaction(() => read(view, (...miss) => misses.push(miss)));
-    const answer = writes ? transaction.immediate() : transaction.deferred();
+    const answer = await read(view, (...miss) => misses.push(miss));
     for (const [lookup, query, detail] of misses) recordMiss(view.db, graphActor(actor), lookup, query, detail);
     return { ...answer, freshness: view.freshness, untrusted: UNTRUSTED_NOTE };
   } finally {

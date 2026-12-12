@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGraphDb } from "../../../../src/engine/graph/index.ts";
-import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/index.ts";
+import { graphFind, graphScope, graphSymbol } from "./code-graph-calls.ts";
 import { FILE_ISSUES_MAX } from "../../../../src/engine/tools/handlers/file-issues.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";

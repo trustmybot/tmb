@@ -8,7 +8,7 @@ import path from "node:path";
 import { areasOf, TESTS_AREA } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaRemove, graphAreas, graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
-import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
+import { graphFind, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 import { HandlerError } from "../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
@@ -152,7 +152,7 @@ describe("areas", () => {
     expect(lean.files.map((f) => f.path)).toContain("src/billing/invoice.ts");
 
     const unknown = await refusal(graphFind(store, PLANNER, { query: "invoice", area: "shipping" }, context()));
-    expect(unknown.code).toBe("not_found");
+    expect(unknown.code).toBe("invalid_input");
     expect(unknown.message).toContain("billing");
   });
 

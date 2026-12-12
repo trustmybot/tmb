@@ -1,31 +1,71 @@
-// `tmb graph`: find code by symbol, file or topic in the code graph.
-import { type Area, type CalleeRow, type CallCounts, type Concept, DEFAULT_RESOLUTION_STRATEGY, type GraphAnswer, type Hit, type MapResult, NODE_LABELS, notReadLines, type NotReadNote, type RefRow, repoOf, type ScopeResult, type Store, type SymbolCard, workspaceRepos } from "../../engine/index.ts";
+// `tmb graph`: find code by symbol, file or topic in the code graph, and pass code-graph's other read
+// tools through: stats, edges, unresolved, dead, duplicates, impact, tests-for and path.
+import { type Area, type AreaEdges, type CalleeRow, type CallCounts, type Concept, type CoveringTest, DEAD_CODE_CATEGORIES, type DeadCodeAnswer, DEFAULT_RESOLUTION_STRATEGY, type DuplicatesResult, type GraphAnswer, type Hit, type ImpactAnswer, type ImpactCaller, type ImpactNode, type MapResult, type NameMiss, NODE_LABELS, notReadLines, type NotReadNote, type PathAnswer, type RefRow, repoOf, type ScopeResult, type Store, type SymbolCard, type TestsForAnswer, type UnresolvedCalls, type UnresolvedCallSite, workspaceRepos } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError, words } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 const REPO_OPTION = { repo: { type: "string" } } as const;
 // What a lookup reads: a repo of a workspace, a task's view or a feature branch's tip.
 const VIEW_OPTIONS = { ...REPO_OPTION, task: { type: "string" }, feature: { type: "string" } } as const;
+// The passed-through tools' flags are their input fields with `_` written as `-`, but for one exception:
+// skip_areas is the repeatable --skip-area, as in find, scope and code-graph's own CLI.
 const AREA_OPTIONS = { area: { type: "string" }, "skip-area": { type: "string", multiple: true } } as const;
+const PAGE_OPTIONS = { limit: { type: "string" }, offset: { type: "string" } } as const;
+
+/** The view fields every graph tool takes, from the --task, --feature and --repo options. */
+const viewInput = (values: { task?: string; feature?: string; repo?: string }) => ({ task_id: values.task, feature: values.feature, repo: values.repo });
+
+/** A whole-number option as the tool's integer field; the tool's schema checks its range. */
+function wholeNumber(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (value.trim() === "" || !Number.isSafeInteger(n)) throw new UsageError(`--${flag} must be a whole number, got ${value}`);
+  return n;
+}
+
+/** Throws when a passed-through action that takes only flags was given words. */
+function flagsOnly(action: string, positionals: readonly string[]): void {
+  if (positionals.length > 0) throw new UsageError(`graph ${action} takes no arguments, got ${positionals.join(" ")}`);
+}
 
 export class GraphCommand extends RecordCommand {
   readonly name = "graph";
   readonly summary = "Find code by symbol, file or topic";
   readonly listing = listed("Code");
-  override readonly actions = ["map", "find", "symbol", "scope", "concepts", "areas"] as const;
+  override readonly actions = ["map", "find", "symbol", "scope", "concepts", "areas", "stats", "edges", "unresolved", "dead", "duplicates", "impact", "tests-for", "path"] as const;
 
   usage(): string {
-    return `  tmb graph map [<dir>] [--depth <n>]
+    return `  tmb graph <action> [<args>]
+                            Read the code graph with one of the actions below, listed by group
+Planning:
+  tmb graph map [<dir>] [--depth <n>]
                             Show the project's directories and files with their summaries
   tmb graph find <words> [--area <name>] [--skip-area <name>]...
                             Find where a symbol, file or topic lives in the code
-  tmb graph symbol <name> [--path <file>]
-                            Show a symbol's (or a file's) callers, importers, callees and tests
   tmb graph scope <objective> [--anchor <symbol-or-path>]... [--area <name>] [--skip-area <name>]...
                             Draft a task's files and tests from the code graph
   tmb graph concepts [<words>]
                             List the concepts recorded in the code graph
   tmb graph areas           List the project's areas and the files in none
+  tmb graph stats           Show what the code graph holds and how far to trust it
+  tmb graph impact <name-or-file> [--path <file>] [--depth <n>] [--may] [--limit <n>] [--offset <n>]
+                            List what a change to a symbol may break: its callers at every depth and their tests
+  tmb graph tests-for <name-or-file>...
+                            List the tests to run for a change to these symbols or files
+Coding:
+  tmb graph symbol <name> [--path <file>]
+                            Show a symbol's (or a file's) callers, importers, callees and tests
+  tmb graph edges [--from <area>] [--to <area>] [--kind call|import] [--limit <n>] [--offset <n>]
+                            List the calls and imports from one area into another
+  tmb graph duplicates [--by name|signature] [--kind <kind>] [--min <n>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
+                            List symbols that look like copies, by name or signature
+Debugging and review:
+  tmb graph path <from> <to> [--max-depth <n>]
+                            List the call paths from one symbol to another, shortest first
+  tmb graph unresolved [--by reason|name] [--reason <reason>] [--name <name>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
+                            List the calls the graph could not resolve, by reason or name
+  tmb graph dead [--category <list>] [--kind <kind>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
+                            List unused, test-only and file-local code, and unwritten tables
   Add --task <id> to a lookup to read as that task sees the code, or --feature <name> to read a
   feature branch at its tip. scope reads the only open feature branch when neither is given.
   In a workspace of several repos, --repo <name> names the repo whose graph to read; left out,
@@ -83,6 +123,109 @@ ${JSON_NOTE}`;
         const { values, positionals } = parseWithJson(rest, REPO_OPTION);
         if (positionals.length > 0) throw new UsageError("graph areas takes no arguments");
         return { operation: "code_graph_area_list", input: { repo: values.repo }, json: values.json === true, format: formatAreas };
+      }
+      case "stats": {
+        const { values, positionals } = parseWithJson(rest, VIEW_OPTIONS);
+        flagsOnly(action, positionals);
+        return { operation: "code_graph_stats", input: viewInput(values), json: values.json === true, format: formatStats };
+      }
+      case "edges": {
+        const { values, positionals } = parseWithJson(rest, { from: { type: "string" }, to: { type: "string" }, kind: { type: "string" }, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        flagsOnly(action, positionals);
+        return {
+          operation: "code_graph_edges",
+          input: { from: values.from, to: values.to, kind: values.kind, limit: wholeNumber("limit", values.limit), offset: wholeNumber("offset", values.offset), ...viewInput(values) },
+          json: values.json === true,
+          format: formatEdges,
+        };
+      }
+      case "unresolved": {
+        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, reason: { type: "string" }, name: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        flagsOnly(action, positionals);
+        return {
+          operation: "code_graph_unresolved",
+          input: {
+            by: values.by,
+            reason: values.reason,
+            name: values.name,
+            area: values.area,
+            skip_areas: values["skip-area"],
+            limit: wholeNumber("limit", values.limit),
+            offset: wholeNumber("offset", values.offset),
+            ...viewInput(values),
+          },
+          json: values.json === true,
+          format: formatUnresolved,
+        };
+      }
+      case "dead": {
+        const { values, positionals } = parseWithJson(rest, { category: { type: "string" }, kind: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        flagsOnly(action, positionals);
+        return {
+          operation: "code_graph_dead",
+          input: {
+            category: values.category,
+            kind: values.kind,
+            area: values.area,
+            skip_areas: values["skip-area"],
+            limit: wholeNumber("limit", values.limit),
+            offset: wholeNumber("offset", values.offset),
+            ...viewInput(values),
+          },
+          json: values.json === true,
+          format: formatDead,
+        };
+      }
+      case "duplicates": {
+        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, kind: { type: "string" }, min: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        flagsOnly(action, positionals);
+        return {
+          operation: "code_graph_duplicates",
+          input: {
+            by: values.by,
+            kind: values.kind,
+            min: wholeNumber("min", values.min),
+            area: values.area,
+            skip_areas: values["skip-area"],
+            limit: wholeNumber("limit", values.limit),
+            offset: wholeNumber("offset", values.offset),
+            ...viewInput(values),
+          },
+          json: values.json === true,
+          format: formatDuplicates,
+        };
+      }
+      case "impact": {
+        const { values, positionals } = parseWithJson(rest, { path: { type: "string" }, depth: { type: "string" }, may: { type: "boolean" }, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        return {
+          operation: "code_graph_impact",
+          input: {
+            name: only(positionals, "symbol name or file path"),
+            path: values.path,
+            depth: wholeNumber("depth", values.depth),
+            may: values.may,
+            limit: wholeNumber("limit", values.limit),
+            offset: wholeNumber("offset", values.offset),
+            ...viewInput(values),
+          },
+          json: values.json === true,
+          format: formatImpact,
+        };
+      }
+      case "tests-for": {
+        const { values, positionals } = parseWithJson(rest, VIEW_OPTIONS);
+        if (positionals.length === 0) throw new UsageError("graph tests-for needs at least one symbol name or file path");
+        return { operation: "code_graph_tests_for", input: { names: positionals, ...viewInput(values) }, json: values.json === true, format: formatTestsFor };
+      }
+      case "path": {
+        const { values, positionals } = parseWithJson(rest, { "max-depth": { type: "string" }, ...VIEW_OPTIONS });
+        if (positionals.length !== 2) throw new UsageError(`graph path takes two symbol names, from and to, got ${positionals.length}`);
+        return {
+          operation: "code_graph_path",
+          input: { from: positionals[0], to: positionals[1], max_depth: wholeNumber("max-depth", values["max-depth"]), ...viewInput(values) },
+          json: values.json === true,
+          format: formatPath,
+        };
       }
       default:
         throw this.actionError(action);
@@ -279,5 +422,133 @@ function formatAreas(answer: GraphAnswer<{ areas: Area[]; unplaced: { count: num
   );
   lines.push(answer.unplaced.count === 0 ? "Every file is in an area." : `${answer.unplaced.count} files in no area:`, ...answer.unplaced.files.map((f) => `  ${f}`));
   if (answer.unplaced.count > answer.unplaced.files.length) lines.push(`  …and ${answer.unplaced.count - answer.unplaced.files.length} more`);
+  return lines.join("\n");
+}
+
+// The passed-through tools' answers, each after tmb's freshness line, in the short form `code-graph`'s own commands print.
+
+function formatStats(answer: GraphAnswer<{ text: string }>): string {
+  return [freshnessLine(answer), answer.text].join("\n");
+}
+
+function formatEdges(answer: GraphAnswer<AreaEdges>): string {
+  const kinds = answer.kind === null ? "calls and imports" : `${answer.kind}s`;
+  const edges = `${answer.edges} ${answer.edges === 1 ? "edge" : "edges"}`;
+  const shown = answer.view === "pairs" ? answer.pairs.length : answer.rows.length;
+  const page = answer.total > shown ? `; showing ${shown === 0 ? "none" : `${answer.offset + 1}-${answer.offset + shown}`} of ${answer.total} (--offset, --limit)` : "";
+  const lines = [freshnessLine(answer)];
+  if (answer.view === "pairs") {
+    lines.push(`${kinds} from ${answer.from} to ${answer.to}: ${edges} in ${answer.total} file ${answer.total === 1 ? "pair" : "pairs"}${page}`);
+    for (const pair of answer.pairs) {
+      lines.push(`  ${pair.source} -> ${pair.target}  (${pair.count})`, ...pair.samples.map((e) => `    ${e.kind.padEnd(6)} ${e.caller} -> ${e.callee}  line ${e.line ?? "?"}`));
+      if (pair.more > 0) lines.push(`    …and ${pair.more} more`);
+    }
+  } else if (answer.view === "matrix") {
+    lines.push(...(answer.total === 0 ? [`No ${kinds} between areas.`] : [`${kinds} between areas: ${edges}${page}`, ...answer.rows.map((row) => `  ${row.from} -> ${row.to}  ${row.count}`)]));
+  } else {
+    lines.push(answer.view === "from" ? `${kinds} from ${answer.from} to other areas: ${edges}${page}` : `${kinds} into ${answer.to} from other areas: ${edges}${page}`);
+    lines.push(...answer.rows.map((row) => `  ${answer.view === "from" ? "to" : "from"} ${row.area ?? "(no area)"}  ${row.count}`));
+  }
+  return lines.join("\n");
+}
+
+function formatUnresolved(answer: GraphAnswer<UnresolvedCalls>): string {
+  const lines = [freshnessLine(answer)];
+  if (answer.totalCalls === 0) return [...lines, "No unresolved calls."].join("\n");
+  const shown = answer.groups.length === 0 ? "none on this page" : `${answer.offset + 1} to ${answer.offset + answer.groups.length}`;
+  lines.push(`Unresolved calls: ${answer.totalCalls} in ${answer.totalGroups} ${answer.totalGroups === 1 ? "group" : "groups"} by ${answer.by}; showing ${shown}.`);
+  const sites = (rows: readonly UnresolvedCallSite[], more: number) => [
+    ...(rows.length === 0 ? [] : ["  called at:", ...rows.map((s) => `    ${s.caller}  ${s.path}:${s.line ?? "?"}`)]),
+    ...(rows.length > 0 && more > 0 ? [`    …and ${more} more`] : []),
+  ];
+  const calls = (n: number) => `${n} ${n === 1 ? "call" : "calls"}`;
+  if (answer.by === "reason") {
+    for (const group of answer.groups) {
+      lines.push(`${group.reason}  ${calls(group.calls)}`, `  names: ${group.names.map((n) => `${n.name} ${n.calls}`).join(", ")}${group.moreNames > 0 ? ` (+${group.moreNames} more)` : ""}`, ...sites(group.sites, group.more));
+    }
+  } else {
+    for (const group of answer.groups) lines.push(`${group.name}  ${calls(group.calls)}`, `  reasons: ${group.reasons.map((r) => `${r.reason} ${r.calls}`).join(", ")}`, ...sites(group.sites, group.more));
+  }
+  if (answer.nextOffset !== undefined) lines.push(`…more groups; pass --offset ${answer.nextOffset}.`);
+  return lines.join("\n");
+}
+
+function formatDuplicates(answer: GraphAnswer<DuplicatesResult>): string {
+  const lines = [freshnessLine(answer)];
+  if (answer.groups.length === 0) return [...lines, answer.total === 0 ? "No duplicates." : `No groups past ${answer.offset}; there are ${answer.total}.`].join("\n");
+  for (const group of answer.groups) {
+    lines.push(`${group.by === "name" ? `name ${group.key} (${group.family})` : `signature ${group.key}`}: ${group.count}`);
+    lines.push(...group.members.map((m) => `  ${m.kind.padEnd(9)} ${m.qualifiedName}  ${m.path}:${m.startLine ?? "?"}-${m.endLine ?? "?"}`));
+    if (group.more > 0) lines.push(`  …and ${group.more} more`);
+  }
+  if (answer.more > 0) lines.push(`…${answer.more} more groups; pass --offset ${answer.offset + answer.groups.length}.`);
+  return lines.join("\n");
+}
+
+function formatDead(answer: GraphAnswer<DeadCodeAnswer>): string {
+  const lines = [freshnessLine(answer), `Totals: ${DEAD_CODE_CATEGORIES.map((category) => `${category} ${answer.totals[category]}`).join(", ")}`];
+  if (answer.rows.length === 0) lines.push("No rows.");
+  let heading = "";
+  for (const row of answer.rows) {
+    if (row.category !== heading) {
+      heading = row.category;
+      lines.push(`${heading}:`);
+    }
+    const where = row.path === "" ? "" : `  ${row.path}:${row.line ?? "?"}`;
+    const unresolved = row.unresolvedSameName === 0 ? "" : `  (${row.unresolvedSameName} unresolved ${row.unresolvedSameName === 1 ? "call shares" : "calls share"} its name)`;
+    lines.push(`  ${row.kind.padEnd(11)} ${row.qualifiedName}${where}${unresolved}`);
+  }
+  if (answer.more > 0) lines.push(`…and ${answer.more} more; pass --offset ${answer.offset + answer.rows.length}.`);
+  return lines.join("\n");
+}
+
+const nodeText = (node: ImpactNode): string => `${node.qualifiedName}  ${node.path}:${node.line ?? "?"}`;
+
+/** A name that resolved to no single symbol: its candidates, or the nearest names. */
+function missLines(miss: NameMiss): string[] {
+  if (miss.candidates !== undefined) return [`${miss.name} names ${miss.candidates.length} symbols; pick one with --path <file> or path#name:`, ...miss.candidates.map((c) => `  ${c.kind.padEnd(9)} ${nodeText(c)}`)];
+  const lines = [`No symbol or file ${miss.name} in the graph.`];
+  if (miss.nearest !== undefined) lines.push("Nearest names:", ...miss.nearest.map((n) => `  ${n.kind.padEnd(9)} ${n.qualifiedName}  ${n.path}`));
+  return lines;
+}
+
+const testLine = (t: CoveringTest): string => `  ${t.test}  depth ${t.depth}, reaches ${t.reaches.qualifiedName}  ${t.reaches.path}`;
+
+function formatImpact(answer: GraphAnswer<ImpactAnswer & Partial<NotReadNote>>): string {
+  const lines = [freshnessLine(answer)];
+  if (answer.symbol === null) return [...lines, ...missLines(answer.miss), ...notReadLines(answer as NotReadNote)].join("\n");
+  const callerLine = (c: ImpactCaller) => `  ${String(c.depth).padStart(2)}  ${c.qualifiedName}  ${c.path}:${c.callLine ?? "?"}  calls ${c.calls}`;
+  lines.push(`Impact of ${answer.symbol.kind} ${nodeText(answer.symbol)}${answer.depth === null ? "" : `, to depth ${answer.depth}`}:`, `Callers (${answer.total}):`);
+  if (answer.total === 0) lines.push("  none proven");
+  lines.push(...answer.callers.map(callerLine));
+  if (answer.more > 0) lines.push(`  …and ${answer.more} more; pass --offset ${answer.offset + answer.callers.length}.`);
+  if (answer.mayCallers !== undefined) {
+    lines.push(`May callers, reached only through a may edge (${answer.mayTotal}):`, ...answer.mayCallers.map((c) => `${callerLine(c)}  [${c.label}]`));
+    if ((answer.mayMore ?? 0) > 0) lines.push(`  …and ${answer.mayMore} more; pass --offset ${answer.offset + answer.mayCallers.length}.`);
+  }
+  lines.push(`Tests (${answer.tests.length}):`, ...(answer.tests.length === 0 ? ["  none found"] : answer.tests.map(testLine)));
+  if (answer.mayTests !== undefined && answer.mayTests.length > 0) lines.push(`May tests (${answer.mayTests.length}):`, ...answer.mayTests.map(testLine));
+  return lines.join("\n");
+}
+
+function formatTestsFor(answer: GraphAnswer<TestsForAnswer>): string {
+  const lines = [freshnessLine(answer), ...answer.misses.flatMap(missLines)];
+  if (answer.symbols.length > 0) {
+    lines.push(`Tests for ${answer.symbols.map((s) => s.qualifiedName).join(", ")} (${answer.tests.length}):`);
+    if (answer.tests.length === 0) lines.push("  none found");
+    lines.push(...answer.tests.map((t) => `${testLine(t)}, for ${t.symbol}`));
+  }
+  return lines.join("\n");
+}
+
+function formatPath(answer: GraphAnswer<PathAnswer>): string {
+  const lines = [freshnessLine(answer)];
+  if ("misses" in answer) return [...lines, ...answer.misses.flatMap(missLines)].join("\n");
+  if (answer.paths.length === 0) return [...lines, answer.note ?? `No call path within ${answer.maxDepth} calls.`].join("\n");
+  answer.paths.forEach((p, i) => {
+    lines.push(`Path ${i + 1} (${p.length} ${p.length === 1 ? "call" : "calls"}):`);
+    for (const step of p.steps) lines.push(step.callLine === undefined ? `  ${nodeText(step)}` : `  → ${step.qualifiedName}  ${step.path}:${step.line ?? "?"}  (called at line ${step.callLine ?? "?"})`);
+  });
+  if (answer.cut) lines.push(`…cut at ${answer.paths.length} paths.`);
   return lines.join("\n");
 }
