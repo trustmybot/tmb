@@ -21,10 +21,10 @@ flowchart LR
 
 ## Nothing is written without the Human's approval
 
-This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and write it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
+This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the Human approves each item, and only then does tmb record it and attach it. A draft may sit in the host's skill folder before then, as the install reads it from there; it is not in the record, so no work is routed to it. The approval is the Human's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the Human holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
 
 - **Example 1.** The planner drafts a skill and the Human says yes. The skill lands in the project.
-- **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is written.
+- **Example 2.** The planner drafts a skill and the Human says no. The draft is discarded and nothing is recorded.
 - **Edge case 1.** The Human asks for a change to the draft. The planner revises it and asks again.
 - **Where.** Each recorded item is one `extensions` row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
 - **Edge case 2.** An agent writes the file itself, around the approval. tmb watches no file write, but the file is not in the record, so tmb never routes work to it. `tmb doctor` names it as a file the record does not hold ([The record is checked against the disk](#the-record-is-checked-against-the-disk)).
@@ -81,7 +81,7 @@ flowchart TD
     Q2 --> D
     D --> H{"Human approves?"}
     H -- revise --> D
-    H -- no --> Z["Draft discarded; nothing is written"]
+    H -- no --> Z["Draft discarded; nothing is recorded"]
     H -- yes --> S["Skill lands in the project"]
     S --> O["Attached to a role; the adapter writes it into the host's files"]
 ```

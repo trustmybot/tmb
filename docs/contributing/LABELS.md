@@ -39,9 +39,9 @@ Type is GitHub's issue type, set on the issue, not a label.
 | Research | Papers, experiments and open design questions |
 | Task | Work that fits none of the types above |
 
-### Priority — exactly one
+### Priority — at most one
 
-Priority is GitHub's built-in Priority field. The board has no priority label.
+Priority is tmb's own field, local to the record and never synced: GitHub has no built-in issue priority ([TRAJECTORY.md](../architecture/TRAJECTORY.md)). The board has no priority label.
 
 | Value | Means |
 |---|---|
