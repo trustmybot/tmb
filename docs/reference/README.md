@@ -186,7 +186,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
-Running init again changes no file and records nothing.
+Run again with the same tmb and the folder unchanged, init changes no file and records nothing.
 
 Once the project is set up:
 
@@ -201,7 +201,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 - **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
 - **The branching strategy is set only where none is.** With none set, the planner applies the preset it recommends; one already set is never changed ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)).
-- **Nothing is stored in the project,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
+- **The unattended mode itself is not stored,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
 ## Help and mistyped commands
 
@@ -254,7 +254,7 @@ For more information, try 'tmb --help'.
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
-| Worktrees and branches of closed and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
+| Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | A code graph whose layer's note names something on this machine or in the repo that you can change, such as a language tool that is missing or cannot run, or packages not installed: the finding names the repo and quotes those parts of the note. A part that only informs, such as a language with no language tool, is no finding | Act on the note, such as `tmb tools install` or installing the project's dependencies, then `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
@@ -404,7 +404,7 @@ tmb remove backend
 
 It removes only what `tmb init` added:
 
-- The five hooks, keeping your own hooks and settings.
+- tmb's hooks, keeping your own hooks and settings.
 - The agent files tmb wrote in `.claude/agents/`, keeping any you wrote.
 - The tool server's entry and its enabled line.
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.

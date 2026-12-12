@@ -30,7 +30,7 @@ Recognizable by the verb. **Anything that is *classifying*, *composing*, or *wei
 | **Classify / decide** | "Is this an architectural change?" "Is this scope creep?" |
 | **Draft / compose** | Spec body, commit messages, issue descriptions, Q+A wording, discussion notes |
 | **Weigh / trade off** | "Should I raise this concern with the human?" "Is the simpler alternative acceptable?" "Should the scope split into multiple tasks?" |
-| **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (consultants: Planned, trustmybot/tmb#437) |
+| **Synthesize from novel context** | Code review qualitative assessment, consultant-style analysis (a consultant is a created agent) |
 | **Recognize patterns in unfamiliar input** | "Does this diff match the spec?" "Is this a regression in the diff?" |
 | **Order the tools around a judgment** | "Read the issue with `issue_get`; when the goal is vague, ask the Human; then draft the scope with `code_graph_scope`": the recipe a skill over tmb's tools holds, each fixed step naming its tool |
 
@@ -81,7 +81,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Every code change goes to a worker | 6 only |
 | The planner's docs task commits pass the same checks and merge gate as code; the reviewer sees them in the same review | 1 (close) + 2 (push) |
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
-| A published extension installs only after the Human approves that candidate | Planned (trustmybot/tmb#112) |
+| A skill installs only after the Human approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | Project `.gitignore` excludes tmb's project folder | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
@@ -91,7 +91,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
-| Project skill and published extension files change only with the Human's approval; a created agent's only through the planner's recorded call | Planned (trustmybot/tmb#437) |
+| A project skill's files change only with the Human's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, pull request, settings and areas are the planner's tools alone | 1 |
 | A pull request opens only when a pass or a Human waiver covers the tip | 1 + 2 (push) |
@@ -136,7 +136,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 
 ### Consultants
 
-Planned (trustmybot/tmb#437): a consultant is one kind of created agent, recorded and harnessed like the worker and the reviewer ([`4_EXTENDING.md`](../flows/4_EXTENDING.md)). No rows until it is built.
+A consultant is one kind of created agent, recorded and harnessed like the worker and the reviewer ([`4_EXTENDING.md`](../flows/4_EXTENDING.md)). It reads and advises through notes on an issue: tmb refuses it a decision and every permission beyond reading and notes.
 
 ### Universal
 

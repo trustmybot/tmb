@@ -65,7 +65,7 @@ flowchart TD
 | Publish | Uploads the five programs, a `<program>.gz` copy of each, `install.sh`, `install.ps1`, a `VERSION` file and `SHA256SUMS`, which lists the programs and their `.gz` copies. Dev deletes and recreates its one release. |
 | Install test | Tag run only. Installs the published release with the real installer on macOS, Linux and Windows. |
 | Update test | Tag run only. Checks an install updating itself on the same three systems. |
-| Package managers | Fills the Homebrew cask, the Scoop manifest and the winget manifests from `SHA256SUMS`, only when the release is the newest on its channel. |
+| Package managers | (`package-managers.yml`, called by the run) Fills the Homebrew cask, the Scoop manifest and the winget manifests from `SHA256SUMS`, only when the release is the newest on its channel. |
 
 - **Example 1.** The tag `v1.2.0-rc.1` is pushed. The run names the version `1.2.0-rc.1`, builds five programs, publishes them and tests the install and the update on three systems.
 - **Example 2.** A tag is neither `vX.Y.Z` nor `vX.Y.Z-rc.N`. The run fails.

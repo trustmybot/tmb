@@ -1,6 +1,6 @@
 ---
 name: tmb-prompt-engineering
-description: Writes, reviews and grades tmb's own prompts - its skills, roles, rules, tool descriptions and prompt test cases - against the Agent Skills spec and Anthropic's skills guide. Use when the user says "write a skill", "fix this prompt", "grade this skill against the guide", "the skill never loads" or "the agent ignores its prompt". Covers the code-or-prompt boundary test, frontmatter, step format, the checker script and triggering tests. Do NOT use for the prompts of a user's own project (use skill-creator instead).
+description: Writes, reviews and grades tmb's own prompts - its skills, roles, rules, tool descriptions and prompt test cases - against the Agent Skills spec and Anthropic's skills guide. Use when the user says "write a skill", "fix this prompt", "grade this skill against the guide", "the skill never loads" or "the agent ignores its prompt". Covers the code-or-prompt boundary test, frontmatter, step format, the checker script and triggering tests. Do NOT use for a skill in a project tmb runs in (use tmb-skill-creator instead).
 ---
 
 # Writing tmb's prompts

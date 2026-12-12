@@ -1,6 +1,6 @@
 # tmb
 
-**Coding agents you can trust with real work.** tmb sits beside Claude Code and makes its agents follow one path: plan, write, check, review, then push. It records every step, and nothing reaches your main branch until it has passed the gate.
+**Coding agents you can trust with real work.** tmb sits beside Claude Code and makes its agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; a merge you make by hand is recorded as unreviewed.
 
 Free. Runs on your Claude subscription, with no API key. Status: early, before v1.0.0.
 
