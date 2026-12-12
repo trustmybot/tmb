@@ -50,6 +50,14 @@ tmb keeps each fact in exactly one of three layers: the lowest layer that can ho
 - **Exception 2.** The install and debugging sections of a detail page may name what a user types or sees: commands, settings, environment variables, messages and file locations. They never name internal functions or tables.
 - **Where the rule comes from.** Our experience of design and code drifting apart, not research evidence that it prevents that drift.
 
+The high-level design matters most, and it drifts most: the code graph and the code are derived from or checked against something, and nothing derives the design. It can drift three ways, each caught by a different check:
+
+| Drift | Caught by |
+|---|---|
+| From what the Human means | The Human alone. The planner records each decision on its issue, and a conflict between these docs and a request goes to the Human before either changes. |
+| From the code | The layering above: these docs name no code. Each code graph concept names the design page it carries out, and the graph flags one whose page or heading is gone. Freshness tests check the tables of Exception 1. |
+| From itself, one rule contradicting another | **Open, for the Human.** A model checker such as Quint, Alloy or TLA+, over a model of the lifecycles and permissions, is being explored. |
+
 **In a user's project** tmb offers the same three layers. The code graph and the code are always there. Where the top layer is kept, onboarding asks: Planned (trustmybot/tmb#302), in [2_ONBOARD.md](../flows/2_ONBOARD.md#steps).
 
 - **Edge case 2.** A project wants no docs in its code. It keeps the design in the record, and the planner reads and writes it there.

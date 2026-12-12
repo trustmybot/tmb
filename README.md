@@ -4,6 +4,24 @@
 
 Free. Runs on your Claude subscription, with no API key. Status: early, before v1.0.0.
 
+## The core design: three levels, kept connected
+
+tmb's goal is to keep what you mean, how your code fits together, and the code itself saying the same thing.
+
+| Level | Kept in | What it is for |
+|---|---|---|
+| **High: the design** | Docs, including any design doc such as a wiki | Where you and the planner agree on what the system should be. The design lives here, and code follows it. |
+| **Mid: the map** | The code graph | The bridge between the design and the code: what lives where and what depends on what, derived from the code. |
+| **Low: the code** | A self-explaining codebase | How each step is done, in clear names and tests. |
+
+The high level matters most, and it is the one most likely to drift, because nothing derives it. Each kind of drift has its own check:
+
+- **From what you mean.** Only you can tell. The planner records each decision on its issue and raises any conflict between the docs and a request to you.
+- **From the code.** The docs name no code, so a refactor does not make them stale. In the code graph, each concept, a flow or rule that spans files, names both its code and the design page it carries out, and the graph flags a concept whose page is gone. Tests check the few tables that name code.
+- **From itself.** A rule in one page that contradicts another. A logic check for this is **Open, for the Human**: we are exploring model checkers such as Quint, Alloy and TLA+.
+
+The detail is in [docs/architecture](docs/architecture/README.md#three-layers-of-knowledge).
+
 ## How it works
 
 | Part | What it does |
