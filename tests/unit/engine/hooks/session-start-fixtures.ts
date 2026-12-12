@@ -31,6 +31,7 @@ export function onboarded(store: Store): void {
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["bun test"]);
+  writeSetting(store, HUMAN, "issue_sync", "open");
 }
 
 /** The per-test setup every test file of this subject runs; bun runs all files in one process, so each file calls it. */

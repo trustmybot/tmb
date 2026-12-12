@@ -27,13 +27,13 @@ const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branch
 
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
- * found in the project. Facts only; what the planner does with them is the onboarding skill's. Empty
- * when all are set.
+ * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
+ * all are set, only the issue sync line while the Human has not answered it, else empty.
  */
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  if (empty.length === 0) return "";
+  if (empty.length === 0) return settings.issue_sync === null ? `\n\n${issueSyncUnansweredLine()}` : "";
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -49,6 +49,14 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
+}
+
+/**
+ * Issue sync is the Human's own question with no default of theirs, so it stays named at each
+ * session start until they answer, even once the other settings are set (finding 26).
+ */
+function issueSyncUnansweredLine(): string {
+  return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}. The Human answers it on its card from settings_questions, stored with settings_answer.`;
 }
 
 function oneLine(error: unknown): string {

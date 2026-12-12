@@ -162,3 +162,45 @@ describe("empty settings", () => {
     expect(contextWith(false)).not.toContain(EMPTY_SETTINGS_HEADING);
   });
 });
+
+// Finding 26: issue sync is the Human's own question, so an unattended onboarding that set the rest
+// leaves it named at each session start until the Human answers.
+describe("issue sync unanswered with the other settings set", () => {
+  const unansweredLine =
+    "Issue sync is not answered yet; until it is, it reads as open. The Human answers it on its card from settings_questions, stored with settings_answer.";
+  function setTheRest(store: Parameters<typeof onboarded>[0]): void {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
+    writeSetting(store, HUMAN, "checks", ["bun test"]);
+  }
+
+  for (const unattended of [false, true]) {
+    test(`names issue sync and how to answer it in one line (${unattended ? "unattended" : "attended"})`, () => {
+      withStore(setTheRest);
+      const text = handleEvent({ type: "session-start", projectDir: project, unattended }).context;
+      expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
+      expect(text).toContain(`\n\n${unansweredLine}`);
+      expect(text.split("Issue sync is not answered yet").length).toBe(2);
+    });
+  }
+
+  test("the line stays inside a small budget", () => {
+    withStore((store) => {
+      setTheRest(store);
+      for (let i = 0; i < 40; i++) store.createIssue({ kind: "human" }, { title: `Open issue ${i} ${"x".repeat(160)}` });
+    });
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget: 4_000 } }).context;
+    expect(text.length).toBeLessThanOrEqual(4_000);
+    expect(text).toContain(unansweredLine);
+  });
+
+  test("once answered, the line is gone", () => {
+    withStore((store) => {
+      setTheRest(store);
+      writeSetting(store, HUMAN, "issue_sync", "off");
+    });
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    expect(text).not.toContain("Issue sync");
+    expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
+  });
+});
