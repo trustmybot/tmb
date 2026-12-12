@@ -250,7 +250,7 @@ stateDiagram-v2
     approved --> abandoned: abandoned with a reason
     in_progress --> failed: the worker stops on a broken environment or a contradictory spec
     failed --> in_progress: the planner reopens it
-    failed --> abandoned: abandoned with a reason
+    failed --> abandoned: abandoned with a reason, or with its feature branch
     done --> [*]
     abandoned --> [*]
 ```
@@ -262,7 +262,7 @@ stateDiagram-v2
 | approved | Covered by a pass or a waiver in a repo with no remote, waiting for the Human's local merge |
 | done | Final. A feature-branch task is fast-forward merged, with its mode recorded; the review or waiver is on the feature branch. A task branch's pull request merged |
 | abandoned | Final, with a reason in `abandon_reason`. The task that replaces it names it |
-| failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it |
+| failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it, and abandoning its feature branch abandons it too |
 
 A record from before schema version 31 named these states `open`, `closed`, `ready` and `dropped`, and the reason `drop_reason`; the upgrade renames the stored values, and an old event reads with the new names.
 
@@ -292,7 +292,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **Closing an issue with open work:**
 
-- Closing an issue in tmb is refused while a task on it is in progress, in review, approved or failed, and the refusal names those tasks: abandon them with `task_abandon` or finish them first, as with `feature_abandon`. A close on GitHub cannot be refused, so it leaves the tasks as they are.
+- Closing an issue in tmb is refused while a task on it is in progress, in review, approved or failed, and the refusal names those tasks: abandon them with `task_abandon` or finish them first. `feature_abandon` has its own rule ([3_WORKFLOW.md](3_WORKFLOW.md#merge-gate)). A close on GitHub cannot be refused, so it leaves the tasks as they are.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
   - **Edge case.** The issue is closed on GitHub while its task is in progress. The task stays in progress, and every session start lists it under the closed issue, with the way out: finish it, or abandon it with `task_abandon`.
 

@@ -4,10 +4,11 @@ import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { graphDbPath, listAreas, openGraphDb } from "../../graph/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -258,8 +259,10 @@ export class FeatureService {
    * Ends a feature branch without a merge tmb saw, with the reason (trustmybot/tmb#214): one nobody
    * will merge, or one whose work reached the base branch in a way tmb cannot tell. Open, closed and
    * ready branches are dropped; one whose pull request is open is not, since GitHub could still merge
-   * it: the Human closes the pull request first. Refused while a task on it is in progress or in review. The
-   * branch itself is kept, so nothing committed is lost.
+   * it: the Human closes the pull request first. Refused while a task on it is in progress, since its
+   * worker may still be running, or in review. A failed task on it is abandoned with the branch, with
+   * the same reason, so the session start stops naming it. The branch itself is kept, so nothing
+   * committed is lost.
    */
   drop(input: unknown): FeatureDropResult {
     const { store, actor } = this;
@@ -285,9 +288,15 @@ export class FeatureService {
           `the feature branch ${feature.name} has tasks still in progress or in review (${busy.map((task) => `${task.id} ${task.state}`).join(", ")}); close or abandon them first`,
         );
       }
-      store.updateFeature(actor, feature.id, { state: ABANDONED, abandonReason: given.reason.trim() });
+      const reason = given.reason.trim();
+      store.updateFeature(actor, feature.id, { state: ABANDONED, abandonReason: reason });
+      for (const task of store.listFeatureTasks(feature.id).filter((task) => task.state === FAILED)) {
+        store.updateTask(actor, task.id, { state: ABANDONED, move: { cause: "abandoned", causeRef: null, note: reason }, abandonReason: reason });
+      }
     });
     const feature = store.findFeature(given.feature)!;
+    // Abandoning a failed task can leave its issue's work all finished, as task_abandon can.
+    void closeIssuesIfDone(store, lifecycleActor(actor), [...new Set(store.listFeatureTasks(feature.id).map((task) => task.issueId))], this.context?.remoteIssues);
     const dir = featureDir(store, this.projectDir(), feature);
     const exists = this.git.run(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]).ok;
     const keptBranch = exists ? `the branch ${feature.name} was kept. Delete it once nothing there is needed: git branch -D ${feature.name}` : null;
