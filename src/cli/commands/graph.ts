@@ -7,9 +7,9 @@ import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 const REPO_OPTION = { repo: { type: "string" } } as const;
 // What a lookup reads: a repo of a workspace, a task's view or a feature branch's tip.
 const VIEW_OPTIONS = { ...REPO_OPTION, task: { type: "string" }, feature: { type: "string" } } as const;
+// The passed-through tools' flags are their input fields with `_` written as `-`, but for one exception:
+// skip_areas is the repeatable --skip-area, as in find, scope and code-graph's own CLI.
 const AREA_OPTIONS = { area: { type: "string" }, "skip-area": { type: "string", multiple: true } } as const;
-// The passed-through tools' flags are their input fields with `_` written as `-`, so skip_areas is --skip-areas.
-const PASSED_AREA_OPTIONS = { area: { type: "string" }, "skip-areas": { type: "string", multiple: true } } as const;
 const PAGE_OPTIONS = { limit: { type: "string" }, offset: { type: "string" } } as const;
 
 /** The view fields every graph tool takes, from the --task, --feature and --repo options. */
@@ -55,14 +55,14 @@ Coding:
                             Show a symbol's (or a file's) callers, importers, callees and tests
   tmb graph edges [--from <area>] [--to <area>] [--kind call|import] [--limit <n>] [--offset <n>]
                             List the calls and imports from one area into another
-  tmb graph duplicates [--by name|signature] [--kind <kind>] [--min <n>] [--area <name>] [--skip-areas <name>]... [--limit <n>] [--offset <n>]
+  tmb graph duplicates [--by name|signature] [--kind <kind>] [--min <n>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
                             List symbols that look like copies, by name or signature
 Debugging and review:
   tmb graph path <from> <to> [--max-depth <n>]
                             List the call paths from one symbol to another, shortest first
-  tmb graph unresolved [--by reason|name] [--reason <reason>] [--name <name>] [--area <name>] [--skip-areas <name>]... [--limit <n>] [--offset <n>]
+  tmb graph unresolved [--by reason|name] [--reason <reason>] [--name <name>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
                             List the calls the graph could not resolve, by reason or name
-  tmb graph dead [--category <list>] [--kind <kind>] [--area <name>] [--skip-areas <name>]... [--limit <n>] [--offset <n>]
+  tmb graph dead [--category <list>] [--kind <kind>] [--area <name>] [--skip-area <name>]... [--limit <n>] [--offset <n>]
                             List unused, test-only and file-local code, and unwritten tables
   Add --task <id> to a lookup to read as that task sees the code, or --feature <name> to read a
   feature branch at its tip. scope reads the only open feature branch when neither is given.
@@ -138,7 +138,7 @@ ${JSON_NOTE}`;
         };
       }
       case "unresolved": {
-        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, reason: { type: "string" }, name: { type: "string" }, ...PASSED_AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, reason: { type: "string" }, name: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
         flagsOnly(action, positionals);
         return {
           operation: "code_graph_unresolved",
@@ -147,7 +147,7 @@ ${JSON_NOTE}`;
             reason: values.reason,
             name: values.name,
             area: values.area,
-            skip_areas: values["skip-areas"],
+            skip_areas: values["skip-area"],
             limit: wholeNumber("limit", values.limit),
             offset: wholeNumber("offset", values.offset),
             ...viewInput(values),
@@ -157,7 +157,7 @@ ${JSON_NOTE}`;
         };
       }
       case "dead": {
-        const { values, positionals } = parseWithJson(rest, { category: { type: "string" }, kind: { type: "string" }, ...PASSED_AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        const { values, positionals } = parseWithJson(rest, { category: { type: "string" }, kind: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
         flagsOnly(action, positionals);
         return {
           operation: "code_graph_dead",
@@ -165,7 +165,7 @@ ${JSON_NOTE}`;
             category: values.category,
             kind: values.kind,
             area: values.area,
-            skip_areas: values["skip-areas"],
+            skip_areas: values["skip-area"],
             limit: wholeNumber("limit", values.limit),
             offset: wholeNumber("offset", values.offset),
             ...viewInput(values),
@@ -175,7 +175,7 @@ ${JSON_NOTE}`;
         };
       }
       case "duplicates": {
-        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, kind: { type: "string" }, min: { type: "string" }, ...PASSED_AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
+        const { values, positionals } = parseWithJson(rest, { by: { type: "string" }, kind: { type: "string" }, min: { type: "string" }, ...AREA_OPTIONS, ...PAGE_OPTIONS, ...VIEW_OPTIONS });
         flagsOnly(action, positionals);
         return {
           operation: "code_graph_duplicates",
@@ -184,7 +184,7 @@ ${JSON_NOTE}`;
             kind: values.kind,
             min: wholeNumber("min", values.min),
             area: values.area,
-            skip_areas: values["skip-areas"],
+            skip_areas: values["skip-area"],
             limit: wholeNumber("limit", values.limit),
             offset: wholeNumber("offset", values.offset),
             ...viewInput(values),

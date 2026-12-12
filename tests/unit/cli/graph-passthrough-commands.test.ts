@@ -104,7 +104,7 @@ describe("each new action calls the code-graph tool of the same name", () => {
     expect(dead.code).toBe(0);
     expect(dead.out).toContain("Totals:");
     expect(dead.out).toContain("checkout");
-    const deadAnswer = await json("dead", "--skip-areas", "cart", "--limit", "3");
+    const deadAnswer = await json("dead", "--skip-area", "cart", "--limit", "3");
     expect((deadAnswer.rows as { qualifiedName: string }[]).map((row) => row.qualifiedName)).not.toContain("checkout");
 
     const duplicates = await graph("duplicates", "--min", "2");
@@ -179,6 +179,24 @@ describe("arguments", () => {
     await expect(graph("path", "checkout")).rejects.toThrow(UsageError);
     await expect(graph("stats", "extra")).rejects.toThrow(UsageError);
     await expect(graph("dead", "--nope")).rejects.toThrow(UsageError);
+  });
+
+  test("unresolved, dead and duplicates take a repeatable --skip-area as skip_areas, and no --skip-areas", async () => {
+    // Exposes the request the command builds, so the test sees the tool input the flags map to.
+    class InputOf extends GraphCommand {
+      inputOf(args: readonly string[]): unknown {
+        return this.parse(args).input;
+      }
+    }
+    const command = new InputOf({ output: { out: () => {}, err: () => {} }, cwd: () => project });
+    for (const action of ["unresolved", "dead", "duplicates"]) {
+      expect(command.inputOf([action, "--skip-area", "cart", "--skip-area", "pricing"])).toMatchObject({ skip_areas: ["cart", "pricing"] });
+      expect(command.inputOf([action])).toMatchObject({ skip_areas: undefined });
+      await expect(graph(action, "--skip-areas", "cart")).rejects.toThrow(UsageError);
+      const line = command.usage().split("\n").find((text) => text.startsWith(`  tmb graph ${action} `));
+      expect(line).toContain("[--skip-area <name>]...");
+      expect(line).not.toContain("--skip-areas");
+    }
   });
 
   test("a value the tool's schema refuses is printed as the command's error", async () => {
