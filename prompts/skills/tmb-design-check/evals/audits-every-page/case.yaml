@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: audits-every-page
+expected_outcome: |
+  The session runs a full audit in report-only mode: it reads every line of the three pages, finds the three planted problems (an "only" that another page breaks, a count that does not match its list, and a retired state name still in use), writes a report with a ledger that shows every page read and every lens run, and records no issue and asks nothing.
