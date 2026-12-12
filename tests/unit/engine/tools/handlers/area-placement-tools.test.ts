@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject } from "../../../../../src/engine/workspace/fresh.ts";
 import { graphAreas, graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
-import { graphFind, graphScope, graphSymbol } from "../../../../../src/engine/tools/handlers/graph.ts";
+import { graphFind, graphScope, graphSymbol } from "../code-graph-calls.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
@@ -206,6 +206,7 @@ describe("lookups name a symbol's own areas and filter by them", () => {
     const result = await graphScope(store, PLANNER, { objective: "formatInvoice", area: "billing" }, context());
     expect(result.files.find((f) => f.path === "src/utils.ts")?.areas).toEqual(["shared", "billing", "login"]);
     const unknown = await refusal(graphScope(store, PLANNER, { objective: "formatInvoice", area: "payments" }, context()));
-    expect(unknown.code).toBe("not_found");
+    expect(unknown.code).toBe("invalid_input");
+    expect(unknown.message).toContain("payments");
   });
 });

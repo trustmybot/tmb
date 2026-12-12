@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { graphScope, OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
+import { listTools } from "../../../../src/engine/tools/server.ts";
+import { graphScope } from "./code-graph-calls.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -48,7 +49,7 @@ afterAll(() => {
 
 describe("code_graph_scope follows table edges", () => {
   test("the description says the draft follows table edges to the file that defines a table, and names the reason", () => {
-    const { description, inputSchema } = OPERATIONS.code_graph_scope;
+    const { description, inputSchema } = listTools().find((tool) => tool.name === "code_graph_scope")!;
     expect(description).toContain("file that defines the table");
     expect(description).toContain("defines:<table>");
     expect(inputSchema.additionalProperties).toBe(false);

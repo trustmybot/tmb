@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
-import { graphFind, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
+import { graphFind, graphSymbol } from "../tools/code-graph-calls.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";

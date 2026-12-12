@@ -8,7 +8,7 @@ import path from "node:path";
 import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { notReadLines, notReadSummary } from "../../../../src/engine/graph/index.ts";
-import { graphFind, graphScope, graphSymbol } from "../../../../src/engine/tools/handlers/graph.ts";
+import { graphFind, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";

@@ -13,11 +13,7 @@ import {
   featureStart,
   graphConcepts,
   graphConceptUpsert,
-  graphFind,
-  graphMap,
   graphMiss,
-  graphScope,
-  graphSymbol,
   HandlerError,
   issueCreate,
   taskClose,
@@ -28,6 +24,7 @@ import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engin
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
+import { graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
