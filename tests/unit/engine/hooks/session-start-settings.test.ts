@@ -166,8 +166,7 @@ describe("empty settings", () => {
 // Finding 26: issue sync is the Human's own question, so an unattended onboarding that set the rest
 // leaves it named at each session start until the Human answers.
 describe("issue sync unanswered with the other settings set", () => {
-  const unansweredLine =
-    "Issue sync is not answered yet; until it is, it reads as open. The Human answers it on its card from settings_questions, stored with settings_answer.";
+  const unansweredLine = "Issue sync is not answered yet; until it is, it reads as open.";
   function setTheRest(store: Parameters<typeof onboarded>[0]): void {
     writeSetting(store, HUMAN, "base_branch", "main");
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
@@ -175,12 +174,15 @@ describe("issue sync unanswered with the other settings set", () => {
   }
 
   for (const unattended of [false, true]) {
-    test(`names issue sync and how to answer it in one line (${unattended ? "unattended" : "attended"})`, () => {
+    test(`names issue sync as a fact alone in one line (${unattended ? "unattended" : "attended"})`, () => {
       withStore(setTheRest);
       const text = handleEvent({ type: "session-start", projectDir: project, unattended }).context;
       expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
       expect(text).toContain(`\n\n${unansweredLine}`);
       expect(text.split("Issue sync is not answered yet").length).toBe(2);
+      const line = text.slice(text.indexOf(unansweredLine)).split("\n")[0];
+      expect(line).toBe(unansweredLine);
+      for (const tool of ["settings_set", "settings_questions", "settings_answer"]) expect(line).not.toContain(tool);
     });
   }
 

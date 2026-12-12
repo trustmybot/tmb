@@ -46,17 +46,18 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   if (empty.includes("branching_strategy")) facts.push("task_start is refused until the branching strategy is set.");
-  if (settings.issue_sync === null) facts.push(`Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`);
+  if (settings.issue_sync === null) facts.push(issueSyncUnansweredLine());
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
 
 /**
  * Issue sync is the Human's own question with no default of theirs, so it stays named at each
- * session start until they answer, even once the other settings are set (finding 26).
+ * session start until they answer, even once the other settings are set (finding 26). A fact
+ * only, as the rest of the section: acting on it is the onboarding skill's.
  */
 function issueSyncUnansweredLine(): string {
-  return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}. The Human answers it on its card from settings_questions, stored with settings_answer.`;
+  return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`;
 }
 
 function oneLine(error: unknown): string {
