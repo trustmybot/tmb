@@ -87,8 +87,8 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
 - **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
-- **Example 4.** The base branch, the branching strategy and the checks are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, until the Human answers.
+- **Example 4.** The base branch, the branching strategy, the checks and issue sync are stored. Later session starts say nothing more about settings.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
 
 ## Changing the branching strategy is the Human's
 
@@ -158,7 +158,7 @@ flowchart TD
 
 - **Example 1.** The Human answers the planner's card with all. The closed issues come in at the next poll.
 - **Example 2.** The Human writes `issue_sync = "off"` in `.tmb/config.toml`.
-- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues.
+- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues. Each session start names it in one line until the Human answers.
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).

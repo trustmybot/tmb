@@ -19,6 +19,8 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
+An unattended first contact stores the base branch, the checks, the shared folders and the branching strategy, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with how to answer it ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+
 ## Install: one program, three channels
 
 **tmb is one compiled program per platform, installed by the installer script.** It is not a plugin of Claude Code, and the script is the only supported way to install it.
