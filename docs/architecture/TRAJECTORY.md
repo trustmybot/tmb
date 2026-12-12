@@ -71,7 +71,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 ### When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and nothing runs while no session is open.
+**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then.
 
 ```mermaid
 flowchart LR
@@ -118,7 +118,7 @@ flowchart LR
 
 ### How much of the remote comes in
 
-**The Human chooses the open issues, all of them, or none ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Under open, the first import asks the remote for its open issues only; every later poll asks for every issue changed since the last, and copies a change only to an issue the record holds.** So a held issue that closes on the remote is closed in the record by the next poll, and a closed issue the record never held is never copied in.
+**The Human chooses the open issues, all of them, or none ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Under open, the first import asks the remote for its open issues only; every later poll asks for every issue changed since the last, copies a change to a held issue, and copies in a new open one; it never copies in a closed issue the record doesn't hold.** So a held issue that closes on the remote is closed in the record by the next poll, and a closed issue the record never held is never copied in.
 
 | Choice | First import | Later polls | The weekly whole read |
 |---|---|---|---|
@@ -161,10 +161,10 @@ flowchart LR
 - **Edge case 1.** An issue is assigned only to a teammate. The account is not the user's, which is a setting, so session start and `issue_list` mark the issue. It is not hidden.
 - **Edge case 2.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
 
-| The project is | What the record does | |
+| The project is | What the record does | Planned |
 |---|---|---|
 | A repo with no remote | Everything is local. The backup push is recorded as not run | |
-| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record (trustmybot/tmb#411), and the comments on pull requests, review comments on a line of the change included, are mirrored onto their pull request (trustmybot/tmb#70) | |
+| A repo with the user's own remote, worked on alone | Mirrors the remote's issues, comments, milestones and pull requests. A comment can be on a pull request in the record, and the comments on pull requests, review comments on a line of the change included, are mirrored onto their pull request | |
 | A repo shared with teammates | The same, and each mirrored row names the account that wrote it. Which account is the user's is a setting. Work assigned only to someone else is marked, not hidden | trustmybot/tmb#411 |
 | A fork | Two remotes. Issues come from the upstream, the branch is pushed to the fork, and the pull request opens on the upstream. Its row names the upstream in `remote` and the fork in `head_remote`. Which remote is the upstream is a setting | trustmybot/tmb#411 |
 | A repo that takes pull requests from other people's forks | Each is a pull request row whose branch is in another remote, with its author and no task (trustmybot/tmb#405) | |
@@ -272,14 +272,14 @@ Agents, the command line and the dashboard change the record only through the en
 - **Writes stay cheap.** The database takes one writer at a time, so a record at a gate is one small insert.
 - **Reads return small pieces** ([MEMORY.md](MEMORY.md#3-load-a-page-through-an-index)).
 
-## 5. A run is one start of a worker or the reviewer
+## 5. A run is one start of a worker, the reviewer or a created agent
 
-A run opens when the gate allows the start, and ends as finished or stopped.
+A run opens when the gate allows a worker's or the reviewer's start. A created agent's start, and a reviewer host's session, open one with no gate. A run ends as finished or stopped.
 
 ```mermaid
 stateDiagram-v2
     [*] --> running: the gate allows the start
-    running --> finished: a worker's task left the open state
+    running --> finished: a worker's task left in progress
     running --> finished: a reviewer recorded a verdict
     running --> stopped: any other end
     running --> stopped: the host failed to make the agent
@@ -289,7 +289,7 @@ stateDiagram-v2
 
 | A run ends as | When |
 |---|---|
-| Finished | A worker's task left the open state, or a reviewer recorded a verdict |
+| Finished | A worker's task left in progress, or a reviewer recorded a verdict |
 | Stopped | Any other end, or the host failed to make the agent |
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
@@ -298,7 +298,7 @@ stateDiagram-v2
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
-- **A reviewer that is a host's main agent** is in [ADAPTERS.md](ADAPTERS.md).
+- **A reviewer that is a host's main agent** gets a run when its session starts, and a new one when it calls `feature_brief` after giving a verdict, so each verdict it records has a run.
 
 **Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter.
 
@@ -382,8 +382,8 @@ tmb has no watcher and no timer: it runs only when something calls it.
 
 ```mermaid
 flowchart TD
-    A["A session start, or the health check"] --> B["List runs, check runs and sessions with a start and no end<br/>and open code tasks with no run"]
-    B --> C["Named to the planner in one line, and listed in full by the health check"]
+    A["A session start, or the health check"] --> B["List runs and check runs with a start and no end<br/>and code tasks in progress with no run"]
+    B --> C["Named to the planner in one line, and listed in full, with each open session, by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
     D --> F["Resume: start a worker on the task in progress again"]
@@ -427,7 +427,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | Question | Where the answer is |
 |---|---|
-| What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and open code tasks with no run |
+| What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and code tasks in progress with no run |
 | Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
@@ -468,14 +468,14 @@ Every table, and every change to one, meets these requirements.
 
 - **The work's history.** The record exists to keep the history of the work. Every table either records a step in it (a fact) or describes something that takes part in it (a dimension). Anything else does not belong in it: a setting's value is in the config, and a choice is never a column.
 - **Consistency.** A projection table is plural and its record kind is the singular: `tasks` → `task`, `check_runs` → `check_run`. Every projection row carries its id, `created_by` (the JSON actor of its first event) and `created_at` (that event's time). Ids are ULIDs, never autoincrement.
-- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked by the engine ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
+- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
 - **Local first.** No table needs a remote. Every column that describes the remote is nullable, and a row with no `remote_id` is local.
 
 ### Diagram
 
-A solid line is built and a dashed line is Planned. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run.
 
 ```mermaid
 erDiagram
@@ -569,7 +569,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
 | `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Set in the record or mirrored from the remote |  |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to (trustmybot/tmb#466): a mirrored issue names the repo the syncer polls, set once when it first comes in; a local issue made with no repo names the record's only `repos` row when it holds exactly one, else NULL; the first task started on an issue with none gives it the task's repo, by one `updated` event in the task's transaction. An issue that names a repo keeps it. The upgrade to version 30 filled an older issue that named none by the same rules, in order: a mirrored issue its remote's repo, else the record's only repo when it holds exactly one, else the repo of its oldest task that names one, each by one `updated` event stamped at the issue's own last change. NULL stays on a local issue of a record with several repos and no task naming a repo |  |
+| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to: a mirrored issue names the repo the syncer polls, set once when it first comes in; a local issue made with no repo names the record's only `repos` row when it holds exactly one, else NULL; the first task started on an issue with none gives it the task's repo, by one `updated` event in the task's transaction. An issue that names a repo keeps it. The upgrade to version 30 filled an older issue that named none by the same rules, in order: a mirrored issue its remote's repo, else the record's only repo when it holds exactly one, else the repo of its oldest task that names one, each by one `updated` event stamped at the issue's own last change. NULL stays on a local issue of a record with several repos and no task naming a repo |  |
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
@@ -671,7 +671,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 |---|---|---|---|---|
 | `id` | TEXT | PK |  |  |
 | `issue_id` | TEXT | nullable | FK → `issues.id`. The issue it is on. CHECK: exactly one of `issue_id` and `pull_request_id` is set, and the engine refuses neither or both. Every row from before version 28 names its issue |  |
-| `pull_request_id` | TEXT | nullable | FK → `pull_requests.id`. The pull request it is on, in place of an issue (trustmybot/tmb#411). NULL on every row from before version 28 |  |
+| `pull_request_id` | TEXT | nullable | FK → `pull_requests.id`. The pull request it is on, in place of an issue. NULL on every row from before version 28 |  |
 | `kind` | TEXT | NOT NULL | `note`, `decision`, or `comment` for one mirrored from the remote. Only the syncer writes a comment |  |
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
@@ -718,9 +718,9 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `base_branch` | TEXT | NOT NULL |  |  |
 | `base_commit` | TEXT | NOT NULL | The commit the branch was cut from. It never changes |  |
 | `base_merged_commit` | TEXT | nullable | The base branch's commit last brought into the branch |  |
-| `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)); the upgrade to version 31 renamed `ready` to `approved` and `dropped` to `abandoned` |  |
+| `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)) |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
-| `abandon_reason` | TEXT | nullable | Why it was abandoned. `drop_reason` before version 31 |  |
+| `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start sets it, and a reopen of a branch that had none; NULL on branches started before version 36 or where the repo had no areas. One open branch per area ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -738,7 +738,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `doc_id` | TEXT | nullable | FK → `docs.id`. The design it implements: a `current` doc when the task is made. NULL on a task from before version 27 or that names none |  |
 | `title` | TEXT | NOT NULL | CHECK `length(trim(title)) > 0` |  |
 | `spec` | TEXT | NOT NULL | Default `''` |  |
-| `state` | TEXT | NOT NULL | `in_progress`, `in_review`, `approved`, `done`, `failed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)); the upgrade to version 31 renamed `open` to `in_progress`, `closed` to `done`, `ready` to `approved` and `dropped` to `abandoned`. An event an older tmb wrote keeps the old name and is read by the new one |  |
+| `state` | TEXT | NOT NULL | `in_progress`, `in_review`, `approved`, `done`, `failed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)). An event an older tmb wrote keeps the old name and is read by the new one |  |
 | `kind` | TEXT | nullable |  |  |
 | `review_mode` | TEXT | nullable |  |  |
 | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
@@ -749,7 +749,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `main_snapshot` | TEXT | nullable |  |  |
 | `push_result` | TEXT | nullable |  |  |
 | `push_detail` | TEXT | nullable |  |  |
-| `abandon_reason` | TEXT | nullable | Why it was abandoned. `drop_reason` before version 31 |  |
+| `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -767,7 +767,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
-| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', written with its end (trustmybot/tmb#254). NULL with no end, or no usage read |
+| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', written with its end. NULL with no end, or no usage read |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -785,9 +785,9 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
-| `role` | TEXT | NOT NULL | `planner`, `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine. A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
+| `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
-| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it (trustmybot/tmb#411). Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
+| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model`, else at its stop from its transcript: the model with the most output tokens. A model set already is not overwritten. Both NULL where the host gives neither, and on a run from before version 28 |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
 | `effort` | TEXT | nullable | The effort it was given, when the host says. Claude Code's Agent call does not, so NULL there |  |
 | `started_at` | TEXT | NOT NULL |  |  |
@@ -900,7 +900,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `state` | TEXT | NOT NULL | What the remote is told: `success` or `failure` |
 | | `sent_at` | TEXT | nullable | NULL until the remote has it |
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
-| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's (trustmybot/tmb#466) |
+| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
 | | `how` | TEXT | nullable | The way a branching strategy (in older rows, a review mode) was set: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
@@ -911,7 +911,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `url` | TEXT | nullable | Where it landed |
 | | `issue_id` | TEXT | nullable | FK → `issues.id` |
 | `imports` | `source` | TEXT | NOT NULL | What was imported from, such as the plugin |
-| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo the import names; NULL when it names none (trustmybot/tmb#466) |
+| | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo the import names; NULL when it names none |
 | | `detail` | TEXT | NOT NULL | JSON: what was carried and what was left behind |
 | `role_changes` | `role` | TEXT | NOT NULL | The role whose permission changed: one tmb ships or one a project added |
 | | `permission` | TEXT | NOT NULL | The permission, as `task.abandon` ([PERMISSIONS.md](PERMISSIONS.md)). Named `action` before version 33; an older event's `action` reads as `permission`. `task.drop` and `feature.drop` before version 35, and an older event's `task.drop` reads as `task.abandon` and its `feature.drop` as `feature.abandon` |
@@ -989,7 +989,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 
 | Column | Holds |
 |---|---|
-| `remote` | FK → `remotes.id`: the remote repository the row is mirrored from (trustmybot/tmb#467). For a fork it is the upstream |
+| `remote` | FK → `remotes.id`: the remote repository the row is mirrored from. For a fork it is the upstream |
 | `remote_id` | The remote's own id for the item, which a rename does not change. UNIQUE with `remote`. NULL for a local row, which the syncer leaves alone |
 | `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped. When only this time moved, the syncer keeps the new one by one `updated` event carrying only this column, so the next poll does not ask for the item's details again and a rebuild gives the time back. Such an event leaves the row's `updated_at` as it was. Such an event is left out of the planner's list of changes made outside its chat |
 | `remote_gone_at` | When the syncer found it deleted or out of reach. NULL while it is there |
@@ -1007,8 +1007,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 
 | On GitHub | In the record | Why |
 |---|---|---|
-| Priority, a built-in field | `issues.priority`, the same four values | The planner orders work by it. On the remote it is the field, not a label (trustmybot/tmb#403) |
-| Type | `issues.type` | One fact per issue, so a column. On the remote it is GitHub's issue type, not a `type/` label (trustmybot/tmb#403) |
+| No built-in priority; only a Projects field, which tmb leaves out | `issues.priority`, the same four values, local only | The planner orders work by it. It stays in the record and is never synced |
+| Type | `issues.type` | One fact per issue, so a column. On the remote it is GitHub's issue type, not a `type/` label |
 | Labels | `issues.labels` | Free words a project chooses. The project's list of them is a setting, not in the record ([ISSUES.md](ISSUES.md#the-list-is-a-setting)) |
 | Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state, and a misspelt name cannot make a second one |
 | Relationships: parent, blocked by, duplicate | `issue_links` | The order of work depends on them |
@@ -1073,8 +1073,6 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
 | `idx_issues_remote`, `idx_comments_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
-
-Planned, with each table above: one index per new foreign key column, in the same shape (the column, then `id`), and the unique indexes its table names.
 
 ### Triggers
 
