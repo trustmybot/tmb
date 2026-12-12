@@ -86,6 +86,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **One branch per task: once per task** | On the task's commit, before that task's pull request opens. |
 | **Judges what the diff breaks** | A success criterion, a caller or reader of the changed code, a security property, a stated performance budget. Style, naming and design fit are the planner's call, not findings. |
 | **Reviews from the record and its own probes** | It reads the branch's and each task's brief, asks the code graph what calls or reads each changed thing, and probes with read-only commands. |
+| **Reviews in the folder its brief names** | `feature_brief` hands it a worktree of its own, detached at the branch's tip under tmb's worktrees folder, with the main folder's dependency folders linked as a task's are; it reads the code and runs the tests there. A later `feature_brief` replaces it, and recording the verdict or ending the branch removes it; `doctor` removes one an ended branch left. A task review (`review_task=`) works in the task's worktree. |
 | **Signs off with a recorded verdict** | Pass or fail on the exact commit. Each finding is marked blocking, not blocking, or already there. |
 | **Never edits files** | It also never pushes and never opens a pull request. A verdict is taken (trustmybot/tmb#303) only when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict names. Otherwise the verdict is refused and nothing is recorded; the refusal names each dirty file, or the HEAD and the tip. |
 
@@ -98,7 +99,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 - **Example 1.** At onboarding the planner names the shared folders and installs the dependencies in the main folder. Every later worktree starts ready.
 - **Example 2.** A merge changed the dependencies. The planner installs them in the main folder again before it starts the next worker.
-- **Example 3.** The worker leaves its worktree with the checks runnable, so the reviewer starts from it as it is.
+- **Example 3.** The worker leaves its worktree with the checks runnable, so a task's reviewer starts from it as it is. A feature branch's reviewer starts from the worktree `feature_brief` makes at the tip, linked the same way.
 - **Edge case.** A worker finds an import that does not resolve. It reports the environment to the planner and changes no code to work around it.
 
 ## How roles are enforced
