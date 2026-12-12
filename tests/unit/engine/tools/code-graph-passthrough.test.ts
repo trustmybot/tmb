@@ -188,6 +188,34 @@ describe("tools/call runs code-graph's tool on tmb's view", () => {
     expect(answer.text as string).toContain("files");
   });
 
+  test("a text answer read on a task or a feature carries tmb's freshness, not code-graph's lines judging it against HEAD", async () => {
+    const issueId = issueCreate(store, HUMAN, { title: "Taxes" }).id;
+    featureStart(store, HUMAN, { name: "feat/tax" }, context());
+    const task = taskStart(
+      store,
+      PLANNER,
+      { issue_id: issueId, kind: "code", intent: "Add tax\n\nAdd a tax step.", files: ["src/pricing"], criteria: ["SC1: tax is added"], feature: "feat/tax" },
+      context(),
+    );
+    const taskCommit = commit(task.worktree!, { "src/pricing/tax.ts": "export function addTax(total: number) { return total * 1.2; }\n" }, "tax");
+    git(project, "checkout", "-q", "feat/tax");
+    commit(project, { "src/pricing/fee.ts": "export function addFee(total: number) { return total + 1; }\n" }, "fee");
+    git(project, "checkout", "-q", "main");
+
+    const onTask = await call("code_graph_stats", { task_id: task.id }, WORKER);
+    const onFeature = await call("code_graph_stats", { feature: "feat/tax" });
+    for (const answer of [onTask, onFeature]) {
+      const text = answer.text as string;
+      expect(text).toContain("files");
+      expect(text).not.toContain("is behind");
+      expect(text).not.toContain("code-graph index");
+      expect(text).not.toContain("Code graph of ");
+      expect(answer.untrusted).toBe(UNTRUSTED_NOTE);
+    }
+    expect(onTask.freshness.task).toMatchObject({ id: task.id, commit: taskCommit });
+    expect(onFeature.freshness.feature).toEqual({ name: "feat/tax", commit: git(project, "rev-parse", "feat/tax") });
+  });
+
   test("a feature or a task_id answers from that branch tip's or task commit's layer, brought forward first", async () => {
     const issueId = issueCreate(store, HUMAN, { title: "Taxes" }).id;
     featureStart(store, HUMAN, { name: "feat/tax" }, context());

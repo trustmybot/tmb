@@ -4,7 +4,7 @@
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
 import { GraphSession, type Tool, type ToolName, TOOLS } from "@trustmybot/code-graph/mcp";
 import { type Permission, requirePermission } from "../../gates/index.ts";
-import { graphDbPath, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { graphDbPath, PROGRAM_NAME, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { GraphView } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -103,20 +103,34 @@ export async function callCodeGraphTool(store: Store, actor: Actor, name: string
 /**
  * code-graph's answer as tmb gives it: its JSON without code-graph's freshness, which tmb's replaces,
  * and without the lines that follow it, which judge the graph against the repo's HEAD rather than the
- * commit tmb read; a text answer as `text`.
+ * commit tmb read; a text answer as `text`, without code-graph's freshness lines for the same reason.
  */
 function withTmbFields(store: Store, view: GraphView, name: string, input: Record<string, unknown>, texts: string[], miss: Miss): object {
   let parsed: unknown;
   try {
     parsed = JSON.parse(texts[0] ?? "");
   } catch {
-    return { text: texts.join("\n") };
+    return { text: withoutTheirFreshness(texts.join("\n")) };
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { text: texts.join("\n") };
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { text: withoutTheirFreshness(texts.join("\n")) };
   const { freshness: _theirs, untrusted: _note, ...answer } = parsed as Record<string, unknown>;
   noteMisses(name, input, answer, miss);
   if (name === "code_graph_symbol" && Array.isArray(answer.cards) && answer.cards.length > 0) return { ...answer, cards: withIssues(store, view, answer.cards as SymbolCardJson[]) };
   return answer;
+}
+
+// How code-graph's freshnessLines opens a text answer: what it was read from, then whether the graph is
+// behind HEAD and whether another version of its reader built it. The package does not export the function.
+const THEIR_OPENING_LINE = "Code graph of ";
+const THEIR_FRESHNESS_FOLLOWERS = ["The code graph is behind: ", `The code graph was built by another version of ${PROGRAM_NAME}'s reader`];
+
+/** A text answer without the freshness lines code-graph opens it with, which tmb's freshness replaces. */
+function withoutTheirFreshness(text: string): string {
+  const lines = text.split("\n");
+  if (!lines[0]?.startsWith(THEIR_OPENING_LINE)) return text;
+  let start = 1;
+  while (start < lines.length && THEIR_FRESHNESS_FOLLOWERS.some((opening) => lines[start]?.startsWith(opening))) start += 1;
+  return lines.slice(start).join("\n");
 }
 
 type SymbolCardJson = { symbol: { path: string } } & Record<string, unknown>;
