@@ -22,6 +22,7 @@ import { writeSettings } from "../lib/config.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
+import codeReview from "./tmb-code-review.ts";
 import docs from "./tmb-docs.ts";
 import feedback from "./tmb-feedback.ts";
 import onboarding from "./tmb-onboarding.ts";
@@ -31,7 +32,7 @@ import programming from "./tmb-programming.ts";
 import recovery from "./tmb-recovery.ts";
 import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, docs, feedback, onboarding, parallelSessions, planning, programming, recovery, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, codeReview, docs, feedback, onboarding, parallelSessions, planning, programming, recovery, truest];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";

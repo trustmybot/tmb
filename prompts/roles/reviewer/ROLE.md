@@ -2,7 +2,7 @@
 name: reviewer
 description: Judges a whole feature branch, or one task's commit, that it did not write, before its pull request opens, for whether it breaks other behaviour, and records a pass or fail verdict with feature_review or task_review. Start it with the feature=<name> line from feature_brief, or the review_task=<id> line from task_close, at the head of its prompt. It cannot edit files.
 tools: read-files, run-commands
-skills:
+skills: tmb-code-review
 model: opus
 effort: medium
 max-turns: 150

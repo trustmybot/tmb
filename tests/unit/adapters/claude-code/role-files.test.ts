@@ -413,11 +413,11 @@ describe("role files", () => {
     expect(roleFileText(createdOnSession!)).toMatch(/^model: "inherit"$/m);
   });
 
-  test("the shipped worker's agent file preloads the tmb-programming skill, and the reviewer's preloads none", () => {
+  test("the shipped worker's agent file preloads the tmb-programming skill, and the reviewer's preloads the tmb-code-review skill", () => {
     adapter.setup(project, BINARY);
     const frontmatterOf = (name: string) => readFileSync(roleFiles.filePath(project, name), "utf8").split(/^---$/m)[1]!;
     expect(frontmatterOf("worker")).toMatch(/^skills: \["tmb-programming"\]$/m);
-    expect(frontmatterOf("reviewer")).not.toMatch(/^skills:/m);
+    expect(frontmatterOf("reviewer")).toMatch(/^skills: \["tmb-code-review"\]$/m);
   });
 
   test("refuse a role name that is not a plain file name", () => {
