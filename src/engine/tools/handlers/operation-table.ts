@@ -531,7 +531,9 @@ function guarded(operation: Operation): Operation {
         const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
         for (const permission of permissions) requirePermission(actor, permission, changes, consultant);
       }
-      return operation.run(store, actor, input, context.toolCatalog === undefined ? { ...context, toolCatalog: toolCatalog() } : context);
+      // A caller with no context gets none: only the operations that read the project need one.
+      const withCatalog = context === undefined || context.toolCatalog !== undefined ? context : { ...context, toolCatalog: toolCatalog() };
+      return operation.run(store, actor, input, withCatalog);
     },
   };
 }

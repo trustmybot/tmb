@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, HandlerError, issueCreate, taskList } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, HandlerError, issueCreate, taskList, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -47,7 +47,8 @@ export function useTaskProject(): void {
 }
 
 export const FEATURE = "feat/goal";
-export const context = () => ({ projectDir: project });
+/** The context the operation table gives a handler: the project, with tmb's tool catalog for the close's doc review. */
+export const context = () => ({ projectDir: project, toolCatalog: toolCatalog() });
 
 export function spec(fields: Record<string, unknown> = {}) {
   return { issue_id: issueId, kind: "code", intent: "Add the feature\n\nIn detail.", files: ["src/a"], criteria: ["SC1: it works"], ...fields };

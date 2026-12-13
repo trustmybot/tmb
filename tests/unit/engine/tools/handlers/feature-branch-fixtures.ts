@@ -4,7 +4,7 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, issueCreate, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -49,7 +49,8 @@ export function useFeatureProject(): void {
   });
 }
 
-export const context = () => ({ projectDir: project });
+/** The context the operation table gives a handler: the project, with tmb's tool catalog for the close's doc review. */
+export const context = () => ({ projectDir: project, toolCatalog: toolCatalog() });
 
 export function refusal(call: () => unknown): HandlerError {
   try {
