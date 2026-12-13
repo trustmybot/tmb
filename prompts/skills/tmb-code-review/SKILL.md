@@ -1,0 +1,145 @@
+---
+name: tmb-code-review
+description: Reviews a finished change the reviewer did not write, a whole feature branch or one task's commit, and records a pass or fail verdict. Use when a reviewer starts from a feature=<name> or review_task=<id> line, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers found through the code graph, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+metadata:
+  mcp-server: tmb
+---
+
+# Reviewing a change
+
+A review answers one question: does this diff break behaviour beyond what it meant to change? Every finding needs a file, a line and a scenario someone can run. The verdict counts only once tmb has recorded it, and tmb records it only while your run is open, so record it before you report and never end your turn with a review half done.
+
+## Instructions
+
+### Phase 1: Read what you judge
+
+#### Step 1: Read the brief
+For a `feature=<name>` line:
+Call MCP tool: `feature_brief`
+Parameters: feature (the name on the line)
+Wait for: the tip, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+
+For a `review_task=<id>` line:
+Call MCP tool: `task_brief`
+Parameters: id (from the line)
+Wait for: the spec, the commit, `reviewRange`, earlier reviews and the task's worktree. Several such lines are one group: review each at its own commit, then how they meet.
+
+#### Step 2: Judge the brief's reviewRange
+The brief's `reviewRange` is what you judge: `from`..`to`, the tip or the task's commit. tmb fixes it from the workflow mode and the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
+
+Run `git -C <projectFolder> log --oneline <from>..<to>` and `git -C <projectFolder> diff --stat <from>..<to>` to see the range. Your prompt may narrow it further; it never widens what you may change, which is nothing.
+
+#### Step 3: Read each task's spec
+Call MCP tool: `task_brief`
+Parameters: id (each task in the range, from Step 1)
+Wait for: the intent, the files, the success criteria and the kind (`code` or `docs`). A task's brief may name its design `doc`: read it, since the planner judges the design fit and you judge what breaks.
+
+### Phase 2: Find what the change reaches
+
+#### Step 4: Find the callers
+For each changed or removed function, type, file or table:
+Call MCP tool: `code_graph_symbol`
+Parameters: name (the symbol or file), feature (the branch's name) or task_id (for one task), so the graph reads the code under review; with neither it reads the base branch
+Wait for: what calls, imports, reads and tests it, and the references it could not resolve
+Read those places. Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
+
+Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:
+
+| The question | Call MCP tool |
+|---|---|
+| A signature or a relied-on behaviour changed: who calls it at any depth, and which tests cover them? | `code_graph_impact` with name |
+| Does a test reach each changed symbol? | `code_graph_tests_for` with names (the changed symbols); a symbol with no test is a finding to weigh |
+| Does the change let one part reach another it must not, or how does a request reach the changed function? | `code_graph_path` with from and to |
+| Did the range add code nothing calls? | `code_graph_dead` with area (where the range landed); judge only rows the range added |
+| A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
+
+#### Step 5: Probe
+Run read-only commands in the brief's folder: git, searches, the project's tests and checks, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
+
+### Phase 3: Judge
+
+#### Step 6: Walk the checklist
+Look at each, where the diff reaches it:
+
+| Look at | Ask |
+|---|---|
+| Security | Does input, a path, a command or a secret open an injection, a path escape or a leak, or let through what the code should refuse? |
+| Performance | Is there new work on a hot path, or a loop over many rows or files? |
+| Tests | Would each new or changed test fail if the code it covers broke? |
+| Special-casing | Is a value hardcoded where the spec's rule says it lives elsewhere, or does a branch exist that only a test reaches, such as `if (name === "fixture-a")`? This blocks. |
+| Changed expectations | Run `git diff --numstat <from>..<to>`: for each test file that existed before and lost or changed lines while code changed too, judge each changed expected value against the spec. Added test lines need no such check. |
+| Edge cases | Empty input, a missing file, a second run, a failure halfway. |
+| Files outside the spec | Compare the files each task's commits changed with the files in its spec. Report each one outside by name; judge its content with the rest. |
+| Docs tasks | A docs task changes no program behaviour. A config value or a switch in a data file that does is blocking: name the part to redo as a code task. A prompt, skill or role file is docs even when it changes what an agent does; every tool, parameter, error text and file it names must match the code. |
+
+#### Step 7: Check the brief's doc findings
+A feature branch's brief carries `docFindings`: the doc review's findings on the lines `reviewRange` changed, a page, a line and a type each. Read each cited line and say whether the finding holds. When the brief has `docReviewProblem` instead, the review could not run: say so in your report. You cannot run the doc scan yourself.
+
+#### Step 8: Classify each finding
+Each finding names the file and line, the scenario (the input or state, and what goes wrong) and one class:
+
+| Class | When |
+|---|---|
+| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it |
+| Not blocking | Worth fixing, but the change is correct without it |
+| Already there | The defect is on the base, not from this diff |
+
+Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker.
+
+### Phase 4: Record, then report
+
+#### Step 9: Record the verdict
+CRITICAL: record before you write the report, in the same turn.
+For a feature branch:
+Call MCP tool: `feature_review`
+Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
+Wait for: the review's id
+
+For one task:
+Call MCP tool: `task_review`
+Parameters: id, commit (from its brief), verdict, blocking, notes
+Wait for: the review's id; a fail reopens the task
+
+When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
+
+#### Step 10: Report
+The verdict and the review's id first, then each finding with its class, then the probes you ran and their results, then what you did not check.
+
+## Examples
+
+Example 1: a first review
+User says: "feature=feat/csv-export"
+Actions:
+1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
+2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder.
+3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
+4. `feature_review` with `fail` and that finding, then the report.
+Result: a recorded fail the planner turns into one fix task.
+
+Example 2: the round after the fix
+User says: "feature=feat/csv-export" and the brief's `reviewRange` has round `later`, from the commit of the recorded fail.
+Actions: the range holds the one fix commit → the quote probe now passes → the fix touches only the task's files → `feature_review` with `pass` at the new tip.
+Result: a recorded pass in a fraction of the first round's reading.
+
+## Troubleshooting
+
+Error: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start`
+For one task, `task_review` says it shorter: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, and tmb records that start`
+Cause: your run ended before the call, usually because the turn stopped while a background job ran.
+Solution: report the verdict and every finding to the planner in full and say it was not recorded; the planner starts a new review.
+
+Error: `the feature branch <name> is at <tip>, not at the commit reviewed (<commit>); read feature_brief again and review the branch at its tip`
+Cause: the branch moved while you reviewed.
+Solution: `feature_brief` again, judge its new `reviewRange` (Step 2), and record at the new tip.
+
+Error: `<n> task(s) on <name> are not done or abandoned (…), so the verdict was not recorded: …`
+Cause: the review was started mid-way.
+Solution: report it; the planner closes or abandons each task and starts you again.
+
+Error: `the feature branch <name> at <tip> does not hold the tip of its base branch <base> (…), so …`
+Cause: the base moved since the branch last took it in.
+Solution: report it; the planner runs `feature_update` and starts you again at the new tip.
+
+Error: the refusal names a file in the folder under review as untracked or staged
+Cause: a probe wrote into the review folder.
+Solution: move the file out of the review folder to a scratch folder, unstaging it first when the refusal says it is staged; never commit it or add it to .gitignore, though the refusal offers both. Then record again, and write probe output to a scratch folder next time.

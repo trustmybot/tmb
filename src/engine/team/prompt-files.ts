@@ -8,6 +8,7 @@ import plannerFile from "../../../prompts/roles/planner/ROLE.md" with { type: "t
 import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: "text" };
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
+import codeReview from "../../../prompts/skills/tmb-code-review/SKILL.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
 import docReviewAudit from "../../../prompts/skills/tmb-doc-review/references/audit.md" with { type: "text" };
 import docReviewModels from "../../../prompts/skills/tmb-doc-review/references/models.md" with { type: "text" };
@@ -78,6 +79,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-feedback", main: feedback, references: {} },
   { name: "tmb-onboarding", main: onboarding, references: {} },
   { name: "tmb-programming", main: programming, references: {} },
+  { name: "tmb-code-review", main: codeReview, references: {} },
   { name: "tmb-parallel-sessions", main: parallelSessions, references: {} },
   {
     name: "tmb-skill-creator",

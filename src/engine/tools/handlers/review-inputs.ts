@@ -1,6 +1,7 @@
 // The input schemas and result types of the feature branch review operations, and summaryOf,
 // which turns a recorded review into the summary a result shows.
 import type { Actor, Review } from "../../record/index.ts";
+import type { Finding as DocFinding } from "../../rules/index.ts";
 import { type LocalMerge, PR_OPEN, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
@@ -28,6 +29,13 @@ export type Waiver = { id: string; feature: string; commit: string; reason: stri
 /** One task's commits on the feature branch, the group a reviewer judges it in; `doc` is the design doc the task names, absent when it names none. */
 export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string; doc?: TaskDoc };
 
+/**
+ * The commits a review judges, from..to, as tmb fixes them from the workflow mode and the record:
+ * a first review reads from where the work leaves its base, a later one only the commits since the
+ * last recorded verdict. `why` says which rule applied.
+ */
+export type ReviewRange = { from: string; to: string; round: "first" | "later"; why: string };
+
 export type FeatureBrief = {
   name: string;
   state: string;
@@ -51,6 +59,16 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
+  /** What this review judges: from..to, the tip. */
+  reviewRange: ReviewRange;
+  /**
+   * The doc review's mechanical findings on the lines reviewRange changed, as task_close's doc review
+   * finds them; information for the reviewer, never a refusal. Empty when it finds none or the range
+   * touches no doc or prompt page; absent where no feature_brief made the brief.
+   */
+  docFindings?: DocFinding[];
+  /** Why the doc review could not run over reviewRange; absent when it ran. */
+  docReviewProblem?: string;
   /**
    * The worktree feature_brief hands the reviewer: detached at the tip, clean, its dependency folders
    * linked. Null on a branch that takes no review; absent where no feature_brief made the brief.

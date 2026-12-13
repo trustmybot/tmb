@@ -1,6 +1,6 @@
 ---
 name: tmb-doc-review
-description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, the pages a feature branch changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", before a feature branch that changed docs goes to review, or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
+description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -21,11 +21,10 @@ Take the first row that fits:
 | What happened | Scope | Agents it starts |
 |---|---|---|
 | `task_close` was refused with "the doc review finds defects" | The change: Phase 2 | None |
-| A feature branch that changed docs or prompts is ready for its review | The branch: Phase 3 | None |
 | The Human asks about one rule, lifecycle or page ("model the review states") | Focused: Phases 4 and 5 | None |
 | The Human asks for the docs as a whole ("audit the docs", "are the docs consistent") | Audit: Phases 4 and 6 | Up to 4 |
 
-Never start an audit on your own: it reads every page with agents, and the first two scopes already cover each change as it lands.
+Never start an audit on your own: it reads every page with agents, and the close and the review's brief already cover each change as it lands (Phase 3).
 A focused check or an audit is **report-only** when the Human asks for a report, or tmb's tools are not loaded: every finding goes to a report file (Step 14) and nothing is recorded or asked. Read-only tool calls (`doc`, `issue_search`, `issue_get`, the code graph) still run.
 
 ### Phase 2: A refused close
@@ -45,14 +44,10 @@ A line that is right as written keeps the finding out with a comment on that lin
 A task that renames a thing adds the old name to the retired column of the vocabulary (`docs/models/vocabulary.md` where the project commits one) in the same commit.
 Commit, then call `task_close` again.
 
-### Phase 3: A feature branch before its review
+### Phase 3: A feature branch's review
 
-#### Step 3: Scan the pages the branch changed
-Run `git diff --name-only <base>...<feature> -- '*.md'` in the main folder. No page: skip this phase.
-Call MCP tool: `rules_scan`
-Parameters: commit (the feature branch), paths (the pages from the diff), vocabulary (`docs/models/vocabulary.md`, when the branch holds it)
-Wait for: the summary and its mechanical findings.
-Each close already reviewed its own lines, so a finding here sits on a line no task touched, or on one a later task broke. No finding: go on to the review. Else start one docs task for the fixes (tmb-planning, then tmb-docs), or, when a finding needs judgment, put the list in the reviewer's prompt after its `feature=<name>` line. Start no agent for this phase.
+#### Step 3: Run no scan before it
+The review's brief carries the doc findings for its review range, so the reviewer reads them there; start no scan or task for the branch first.
 
 ### Phase 4: Before a model check or an audit
 

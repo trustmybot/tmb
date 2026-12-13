@@ -158,18 +158,23 @@ flowchart TD
     B -- "a conflict" --> BH["Nothing changes; settled in a task, or raised to the Human"]
     BH --> B
     B --> D["Planner starts the reviewer on the branch"]
-    D --> E["Reviewer reads each task's group of commits against its spec"]
+    D --> R{"feature_brief's review range"}
+    R -- "first review" --> E["Reviewer reads each task's group of commits against its spec"]
     E --> W["Then the whole diff, from where the branch leaves the base to its tip"]
+    R -- "later review" --> L["Reviewer reads only the commits since the last recorded verdict"]
     W --> F{"Verdict on the exact tip"}
-    F -- "the branch moved meanwhile" --> E
+    L --> F
+    F -- "the branch moved meanwhile" --> R
     F -- fail --> H["Planner starts a task for each blocking finding"]
     H --> D
     F -- pass --> J["Planner judges the design fit"]
     J --> P["One pull request into the base branch"]
 ```
 
-- **A group per task.** The branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
-- **Whole diff.** The review reads what the feature branch adds to the base branch.
+- **tmb fixes the range.** `feature_brief` returns `reviewRange`, from..to, with the rule that applied, and the reviewer judges that range and never chooses another. A first review reads from where the branch leaves the base branch. A later review reads from the commit of the newest recorded verdict, pass or fail, on the tip's history; a recorded commit a rebase took off that history is ignored, and a waiver is no verdict. With one branch per task, `task_brief` returns the task's range, from where it leaves the base branch to its commit.
+- **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
+- **Whole diff.** A first review then reads what the feature branch adds to the base branch. A later review reads only the commits since the last recorded verdict, and checks that each blocking finding of an earlier fail is fixed.
+- **Doc findings in the brief.** `feature_brief` also returns `docFindings`: the close's doc review run over the lines the range changed. They are information for the reviewer, never a refusal; when the doc review cannot run, `docReviewProblem` says why.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
 - **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold the base branch's tip (the fetched one on origin, else the local one), when a commit reached the branch outside a task's fold or `feature_update`, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
