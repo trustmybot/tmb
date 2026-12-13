@@ -43,6 +43,16 @@ Parameters: name (the symbol or file), feature (the branch's name) or task_id (f
 Wait for: what calls, imports, reads and tests it, and the references it could not resolve
 Read those places. Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
 
+Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:
+
+| The question | Call MCP tool |
+|---|---|
+| A signature or a relied-on behaviour changed: who calls it at any depth, and which tests cover them? | `code_graph_impact` with name |
+| Does a test reach each changed symbol? | `code_graph_tests_for` with names (the changed symbols); a symbol with no test is a finding to weigh |
+| Does the change let one part reach another it must not, or how does a request reach the changed function? | `code_graph_path` with from and to |
+| Did the range add code nothing calls? | `code_graph_dead` with area (where the range landed); judge only rows the range added |
+| A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
+
 #### Step 5: Probe
 Run read-only commands in the brief's folder: git, searches, the project's tests and checks, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
 
@@ -101,7 +111,7 @@ Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
 1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
-2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; its test still passes in the review folder.
+2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
 4. `feature_review` with `fail` and that finding, then the report.
 Result: a recorded fail the planner turns into one fix task.
