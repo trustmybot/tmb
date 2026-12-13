@@ -111,6 +111,12 @@ describe("rules merge", () => {
     expect(() => mergeRules(repo, "nowhere")).toThrow(/run rules_scan first/);
   });
 
+  test("refuses an out folder inside the repo's git folder, writing nothing there", () => {
+    const before = readdirSync(path.join(repo, ".git")).sort();
+    for (const named of [".git", ".git/doc-review"]) expect(() => mergeRules(repo, named)).toThrow(/inside the repo's git folder/);
+    expect(readdirSync(path.join(repo, ".git")).sort()).toEqual(before);
+  });
+
   test("refuses an out folder outside the repo, by ../, an absolute path or a symlink, and the repo itself, writing nothing there", () => {
     const outside = mkdtempSync(path.join(tmpdir(), "tmb-rules-victim-"));
     try {

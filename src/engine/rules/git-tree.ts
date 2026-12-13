@@ -27,6 +27,13 @@ export function readCommitTree(dir: string, named: string): CommitTree {
   return { commit, committedAt, files };
 }
 
+/** The git folders of the repo at `dir`: its own git dir and, for a worktree, the common one it shares; empty when git cannot say. */
+export function gitFoldersOf(dir: string): string[] {
+  const output = git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+  if (output === null) return [];
+  return [...new Set(output.toString("utf8").split("\n").filter((line) => line !== ""))];
+}
+
 /** The text of each of `paths` at `commit`; a path that is not a file there is left out. */
 export function readFilesAt(dir: string, commit: string, paths: readonly string[]): Map<string, string> {
   const texts = new Map<string, string>();

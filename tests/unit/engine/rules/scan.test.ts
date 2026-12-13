@@ -216,6 +216,22 @@ describe("writing the scan", () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+  test("refuses an out folder inside the repo's git folder, and writes nothing there", () => {
+    const before = readdirSync(path.join(repo, ".git")).sort();
+    for (const out of [".git", ".git/doc-review", "./.git/../.git/x"]) {
+      expect(() => writeRulesScan(repo, scan({ out }))).toThrow(/inside the repo's git folder/);
+    }
+    expect(readdirSync(path.join(repo, ".git")).sort()).toEqual(before);
+  });
+
+  test("refuses an out folder inside a worktree's own git folder or its .git file", () => {
+    const worktree = path.join(repo, ".tmb", "wt");
+    git(repo, "worktree", "add", "-q", "--detach", worktree, "main");
+    const ownGitDir = git(worktree, "rev-parse", "--absolute-git-dir");
+    for (const out of [".git", ".git/x"]) expect(() => writeRulesScan(worktree, scan({ dir: worktree, out }))).toThrow(/inside the repo's git folder/);
+    expect(() => writeRulesScan(repo, scan({ out: path.relative(repo, path.join(ownGitDir, "x")) }))).toThrow(/inside the repo's git folder/);
+    expect(existsSync(path.join(ownGitDir, "x"))).toBe(false);
+  });
 });
 
 describe("refusals", () => {
