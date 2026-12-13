@@ -12,6 +12,7 @@ import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
 import { type TruestReview, truestReviewOf } from "./truest-coverage.ts";
+import type { ReviewRange } from "./review-inputs.ts";
 
 export const WORKTREES_DIR = "worktrees";
 const SHORT_ID_LENGTH = 8;
@@ -51,6 +52,8 @@ export type TaskBrief = {
   startLine: string;
   /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
   review?: TruestReview;
+  /** What a review of a truest task judges: from where it leaves the base to its commit; absent in agile mode or before it has a commit. */
+  reviewRange?: ReviewRange;
   /** Why the task was abandoned; null unless it is. */
   abandonReason: string | null;
   /** The abandoned task this one replaces; null when it replaces none. */
@@ -185,13 +188,20 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     spec,
     checks: [...repoChecks(store, task.repo), ...spec.checks],
     startLine: taskStartLine(task.id),
-    ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task) } : {}),
+    ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task), ...truestRangeOf(task) } : {}),
     abandonReason: task.abandonReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),
     ...commitsSinceBaseOf(task),
   };
+}
+
+/** A truest task's review range once it has a commit: its own change, from the base it was cut from or rebased onto, in one first round. */
+function truestRangeOf(task: Task): { reviewRange?: ReviewRange } {
+  if (task.state === IN_PROGRESS || task.commitSha === null || task.baseCommit === null) return {};
+  const why = "A task on a branch of its own is reviewed as one change, from where it leaves the base branch to its commit.";
+  return { reviewRange: { from: task.baseCommit, to: task.commitSha, round: "first", why } };
 }
 
 /**

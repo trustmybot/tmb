@@ -110,6 +110,14 @@ describe("truest mode", () => {
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).review).toMatchObject({ to: task.sha, covered: false, reviewLine: `review_task=${task.id}` });
   });
 
+  test("task_brief gives a task in review its reviewRange from its base to its commit, and none while it has no commit", async () => {
+    const main = git(project, "rev-parse", "main");
+    const open = taskStart(store, PLANNER, spec(["b.txt"]), context());
+    expect(taskBrief(store, PLANNER, { id: open.id }, context()).reviewRange).toBeUndefined();
+    const task = await inReview();
+    expect(taskBrief(store, PLANNER, { id: task.id }, context()).reviewRange).toMatchObject({ from: main, to: task.sha, round: "first" });
+  });
+
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
     expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });

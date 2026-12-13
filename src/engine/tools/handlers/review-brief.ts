@@ -4,15 +4,17 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
-import type { Feature, Store } from "../../record/index.ts";
+import type { Feature, Review, Store } from "../../record/index.ts";
+import { reviewChange } from "../../rules/index.ts";
 import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
-import { APPROVED, docOf, FEATURE_OPEN, PR_OPEN } from "./common.ts";
+import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
-import { type FeatureBrief, type ReviewGroup, summaryOf } from "./review-inputs.ts";
+import { type FeatureBrief, type ReviewGroup, type ReviewRange, summaryOf } from "./review-inputs.ts";
+import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 
 /** The line that names a feature branch to the reviewer. */
@@ -102,6 +104,44 @@ export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, 
   );
 }
 
+/**
+ * What a review of the branch at `tip` judges. A later review reads from the commit of the newest
+ * recorded review, pass or fail, that is an ancestor of the tip and not the tip itself; with none,
+ * the first review reads from `mergeBase`. A review whose commit left the tip's history, as after a
+ * rebase, is ignored. A waiver is no review, so it never moves the start.
+ */
+export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase: string, tip: string): ReviewRange {
+  const recorded = reviews.filter((review) => review.commitSha !== "" && review.commitSha !== tip);
+  const last = recorded.filter((review) => isAncestor(dir, review.commitSha, tip)).at(-1);
+  if (last !== undefined) {
+    return {
+      from: last.commitSha,
+      to: tip,
+      round: "later",
+      why: `A ${last.verdict} was recorded at ${last.commitSha.slice(0, 12)}, an ancestor of the tip, so this later review reads only the commits since that verdict.`,
+    };
+  }
+  const why =
+    recorded.length === 0
+      ? "No earlier review of this branch is recorded, so this first review reads from where the branch leaves its base branch to the tip."
+      : "No recorded review's commit is an ancestor of the tip, as after a rebase, so this review reads from where the branch leaves its base branch to the tip, as a first one does.";
+  return { from: mergeBase, to: tip, round: "first", why };
+}
+
+/**
+ * The doc review of the lines `range` changed, as task_close runs it on a task's commit, with the
+ * same tool catalog and record. Information for the reviewer: never a refusal. A review that cannot
+ * run leaves the findings empty and says why.
+ */
+export function docReviewOf(store: Store, dir: string, range: ReviewRange, context: OperationContext): Pick<FeatureBrief, "docFindings" | "docReviewProblem"> {
+  try {
+    const findings = reviewChange({ dir, base: range.from, head: range.to, tools: () => toolCatalogOf(context, "feature_brief's doc review"), record: rulesRecordOf(store) });
+    return { docFindings: findings ?? [] };
+  } catch (error) {
+    return { docFindings: [], docReviewProblem: `the doc review of ${range.from.slice(0, 12)}..${range.to.slice(0, 12)} could not run: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
 /** The brief of a feature branch; `projectDir` is the project's folder, and git runs in the feature's repo. */
 export function featureBriefOf(store: Store, projectDir: string, feature: Feature): FeatureBrief {
   const dir = featureDir(store, projectDir, feature);
@@ -133,6 +173,7 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     coveredBy,
     prUrl: feature.prUrl,
     reviewLine: reviewLine(feature.name),
+    reviewRange: reviewRangeOf(dir, reviews, mergeBase, tip),
   };
 }
 

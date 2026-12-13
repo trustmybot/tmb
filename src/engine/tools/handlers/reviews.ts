@@ -15,7 +15,7 @@ import { featureDir, featureTip } from "./feature-branches.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
-import { featureBriefOf, openReviewWorktree, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { docReviewOf, featureBriefOf, openReviewWorktree, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal } from "./review-tree.ts";
 import {
   type FeatureBrief,
@@ -53,7 +53,8 @@ export class FeatureReviewService {
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
     // A reviewer host that already gave a verdict in this session reviews again in a new run.
     if (actor.kind === "agent" && actor.role === "reviewer") ensureHostReviewerRun(store, actor.host, actor.session);
-    return { ...brief, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null };
+    const docs = docReviewOf(store, featureDir(store, this.context.projectDir, found), brief.reviewRange, this.context);
+    return { ...brief, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null };
   }
 
   record(input: unknown): ReviewRecordResult {
