@@ -2,7 +2,7 @@
 // commit through git, writes the scan's files to its out folder and returns the summary.
 import path from "node:path";
 import type { Actor, Store } from "../../record/index.ts";
-import { mergeRules, type RecordEntry, type RulesMergeSummary, type RulesRecord, type RulesScanSummary, scanRules, writeRulesScan } from "../../rules/index.ts";
+import { mergeRules, type RecordEntry, type RulesMergeSummary, type RulesRecord, type RulesScanSummary, scanRules, type ToolCatalog, writeRulesScan } from "../../rules/index.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -10,6 +10,7 @@ import { servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
 import type { OperationContext } from "./common.ts";
 import { knownBase, noBaseBranch } from "./feature-branches.ts";
 import { inputFieldsOf, isToolName, OPERATIONS } from "./operation-table.ts";
+import { provideDocReviewSources } from "./task-close.ts";
 
 // --- rules_scan ---------------------------------------------------------------------------------
 
@@ -85,6 +86,14 @@ function recordOf(store: Store): RulesRecord {
   };
 }
 
+/** tmb's tools as the scan's unknown-tool check reads them: every tool's name and input field. */
+function toolCatalog(): ToolCatalog {
+  const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
+  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
+}
+
+provideDocReviewSources((store) => ({ tools: toolCatalog(), record: recordOf(store) }));
+
 /** The base branch's tip, the commit both tools read when none is named. */
 function baseTip(target: ReturnType<typeof resolveRepo>, cutting: string): string {
   if (target.baseBranch === null) throw new HandlerError("refused", noBaseBranch(target.name));
@@ -95,9 +104,7 @@ export function rulesScan(store: Store, _actor: Actor, input: unknown, context: 
   const named = validateInput<{ repo?: string; commit?: string; paths?: string[]; vocabulary?: string; examples?: string[]; out?: string }>("rules_scan", rulesScanSchema, input);
   const target = resolveRepo(store, context.projectDir, named.repo);
   const commit = named.commit ?? baseTip(target, "the rules scan");
-  const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
-  const tools = { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
-  const result = scanRules({ dir: target.dir, commit, paths: named.paths, vocabulary: named.vocabulary, examples: named.examples, out: named.out, tools, record: recordOf(store) });
+  const result = scanRules({ dir: target.dir, commit, paths: named.paths, vocabulary: named.vocabulary, examples: named.examples, out: named.out, tools: toolCatalog(), record: recordOf(store) });
   writeRulesScan(target.dir, result);
   return result.summary;
 }

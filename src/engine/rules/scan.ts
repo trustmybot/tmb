@@ -82,7 +82,8 @@ export function globPattern(glob: string): RegExp {
   return new RegExp(/[*?]/.test(trimmed) ? `^${source}$` : `^${source}(?:/.*)?$`);
 }
 
-function inScope(files: readonly string[], paths: readonly string[] | undefined): string[] {
+/** The files of `files` the scan reads as pages: those `paths` matches; left out, every .md file but CHANGELOG*. */
+export function pagesInScope(files: readonly string[], paths: readonly string[] | undefined): string[] {
   if (paths === undefined) return files.filter((file) => file.endsWith(".md") && !path.posix.basename(file).startsWith("CHANGELOG"));
   const patterns = paths.map(globPattern);
   return files.filter((file) => patterns.some((pattern) => pattern.test(file)));
@@ -174,7 +175,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
     terms = orderTerms(parseVocabulary(text, vocabulary));
   }
   const vocabularyPath = input.vocabulary?.replace(/^\.\//, "") ?? null;
-  const pages = inScope(tree.files, input.paths).filter((file) => file !== vocabularyPath);
+  const pages = pagesInScope(tree.files, input.paths).filter((file) => file !== vocabularyPath);
   const texts = readFilesAt(input.dir, tree.commit, pages);
   const facts = new Map<string, LineFacts[]>();
   let linesInScope = 0;

@@ -5,6 +5,7 @@ import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } f
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
+import { type Finding, reviewChange, type RulesRecord, type ToolCatalog } from "../../rules/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "../errors.ts";
@@ -109,7 +110,40 @@ export function committedHead(task: Task, store: Store): string {
     throw new HandlerError("refused", `HEAD ${head} does not build on the task's base commit ${base}; the work must be committed on top of it`);
   }
   if (task.kind === "docs") refuseNonDocsFiles(task, base, head);
+  refuseDocFindings(task, store, base, head);
   return head;
+}
+
+/** What the doc review reads beyond the repo: tmb's tools, for unknown tool names, and the record, for closed issues. */
+export type DocReviewSources = (store: Store) => { tools: ToolCatalog; record: RulesRecord };
+
+let docReviewSources: DocReviewSources | null = null;
+
+/**
+ * Hands the close the doc review's sources. The rules_scan handler calls it as it loads: it reads the
+ * operation table for tmb's tools, and the operation table imports this file, so this file cannot import it.
+ */
+export function provideDocReviewSources(sources: DocReviewSources): void {
+  docReviewSources = sources;
+}
+
+const siteLine = (finding: Finding) => finding.sites.map((site) => `${site.page}:${site.line}`).join(", ");
+
+/**
+ * Refuses the close, naming each finding, when the scan's mechanical findings at the head sit on a
+ * doc line the task added or changed; a task of any kind. Scans nothing when no doc page changed.
+ */
+function refuseDocFindings(task: Task, store: Store, base: string, head: string): void {
+  if (docReviewSources === null) throw new Error("the close's doc review has no tool catalog: load tools/handlers/rules-scan.ts, which provides it");
+  const findings = reviewChange({ dir: task.worktree!, base, head, ...docReviewSources(store) });
+  if (findings === null || findings.length === 0) return;
+  const lines = findings.map((finding) => `${finding.type}: ${finding.subject} at ${siteLine(finding)}${finding.detail === "" ? "" : ` (${finding.detail})`}`);
+  const shown = lines.slice(0, DIRTY_LINES_SHOWN).join("\n");
+  const more = lines.length > DIRTY_LINES_SHOWN ? `\n…and ${lines.length - DIRTY_LINES_SHOWN} more` : "";
+  throw new HandlerError(
+    "refused",
+    `task ${task.id}'s change adds doc lines the doc review finds defects on, so it stays in progress:\n${shown}${more}\nFix each line, or, when a line is right as written, add <!-- doc-review-ignore: <type> --> to it with the finding's type; then commit and close again.`,
+  );
 }
 
 /**

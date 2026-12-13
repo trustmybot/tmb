@@ -47,3 +47,47 @@ export function readFilesAt(dir: string, commit: string, paths: readonly string[
   }
   return texts;
 }
+
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+
+/** A path as git's patch header writes it: C-quoted when it holds a quote, a backslash or a control character. */
+function patchPath(written: string): string {
+  if (!written.startsWith('"')) return written;
+  try {
+    return JSON.parse(written) as string;
+  } catch {
+    return written.slice(1, -1);
+  }
+}
+
+/**
+ * The lines the change `base`..`head` added or changed, by path at `head` and 1-based line there, from
+ * git's patch with no context lines; a renamed file counts as added whole, and a deleted one holds none.
+ */
+export function changedLines(dir: string, base: string, head: string): Map<string, Set<number>> {
+  const args = ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--"];
+  const output = base.startsWith("-") || head.startsWith("-") ? null : git(dir, args);
+  if (output === null) throw new HandlerError("refused", `git could not diff ${base}..${head} in ${dir}`);
+  const changed = new Map<string, Set<number>>();
+  let lines: Set<number> | null = null;
+  // A file's header runs from its "diff --git" line to its "+++" line; after it, a "+++" line is an added "++" line.
+  let inHeader = false;
+  for (const line of output.toString("utf8").split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      lines = null;
+      inHeader = true;
+    } else if (inHeader && line.startsWith("+++ ")) {
+      inHeader = false;
+      const written = line.slice(4);
+      const file = written === "/dev/null" ? null : patchPath(written).replace(/^b\//, "");
+      lines = file === null ? null : (changed.get(file) ?? changed.set(file, new Set()).get(file)!);
+    } else if (lines !== null) {
+      const hunk = HUNK.exec(line);
+      if (hunk === null) continue;
+      const start = Number(hunk[1]);
+      const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      for (let at = start; at < start + count; at++) lines.add(at);
+    }
+  }
+  return changed;
+}
