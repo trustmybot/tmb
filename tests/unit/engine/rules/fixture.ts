@@ -33,8 +33,9 @@ export const PAGES: Record<string, string> = {
 
 /**
  * Pages with the trial run's false positives (fe8affe), none of which is a defect: units, a heading
- * count, a table's header and separator, a bullet starting "Two ... hooks", a count introducing no
- * list, a prefix mention, a name the vocabulary defines, and example paths on prompt pages.
+ * count, a table's header and separator, a count in a table row, a bullet starting "Two ... hooks", a
+ * count introducing no list, a rule's example items, a numbered list followed by a bulleted one, a
+ * prefix mention, a name the vocabulary defines, and example paths on prompt pages.
  */
 export const NOISE_PAGES: Record<string, string> = {
   "docs/noise.md": [
@@ -54,7 +55,7 @@ export const NOISE_PAGES: Record<string, string> = {
     "",
     "| layer | does |",
     "|---|---|",
-    "| ui | shows |",
+    "| ui | shows two panes |",
     "| engine | runs |",
     "| record | keeps |",
     "",
@@ -73,6 +74,20 @@ export const NOISE_PAGES: Record<string, string> = {
     "",
     "- a",
     "- b",
+    "",
+    "**A close reports two things.**",
+    "",
+    "- **Example 1.** A file outside the spec.",
+    "- **Example 2.** A changed main folder.",
+    "- **Edge case.** A renamed test.",
+    "",
+    "Three checks run after every step:",
+    "",
+    "1. one",
+    "2. two",
+    "3. three",
+    "",
+    "- an aside",
     "",
     "Every `task_` tool reads `task_run` and `task_runs`, never `task_append`.",
     "",

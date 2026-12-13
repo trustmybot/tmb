@@ -39,8 +39,8 @@ export const rulesScanSchema: InputSchema = {
   additionalProperties: false,
 };
 
-/** Tool-name prefixes, as the prompt lint reads them: a backticked name with one that is not a tool is reported. */
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_dry_run", "branching_strategy_", "rules_"];
+/** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_"];
 const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/;
 
 /** The record as the scan reads it: issues by the references pages cite, their state at a time, and their decisions and notes. */

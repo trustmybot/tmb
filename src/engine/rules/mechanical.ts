@@ -72,19 +72,30 @@ function linkTarget(page: string, target: string): string | null {
 const TABLE_ROW = /^\s*\|/;
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const ENDS_WITH_COLON = /:[*_]*\s*$/;
+/** An item of the docs template's example list ("- **Example 1.** ..."), which illustrates the rule above it and enumerates nothing. */
+const EXAMPLE_ITEM = /^\s*(?:\d+[.)]|[-*+])\s+[*_]*(?:Example|Edge case)\b/i;
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** How many items a list starting at `start` holds at its indentation; an item that starts with a count, such as "Two hooks", counts as that many. */
+const isOrdered = (item: RegExpExecArray) => /^\s*\d/.test(item[0]);
+
+/**
+ * How many items a list starting at `start` holds at its indentation; an item that starts with a count,
+ * such as "Two hooks", counts as that many. The list ends where the marker changes between numbered and
+ * bulleted, as markdown starts a new list there, and where the template's example items begin.
+ */
 function listLength(lines: readonly string[], start: number): number {
-  const indent = LIST_ITEM.exec(lines[start]!)![1]!.length;
+  const first = LIST_ITEM.exec(lines[start]!)!;
+  const indent = first[1]!.length;
   let length = 0;
   for (let next = start; next < lines.length; next++) {
     const line = lines[next]!;
     if (line.trim() === "") continue;
     const item = LIST_ITEM.exec(line);
-    if (item !== null && item[1]!.length === indent) length += leadingCount(line.slice(item[0].length - 1).replace(/^\s*/, "")) ?? 1;
-    else if (indentOf(line) <= indent || HEADING.test(line)) break;
+    if (item !== null && item[1]!.length === indent) {
+      if (isOrdered(item) !== isOrdered(first) || EXAMPLE_ITEM.test(line)) break;
+      length += leadingCount(line.slice(item[0].length - 1)) ?? 1;
+    } else if (indentOf(line) <= indent || HEADING.test(line)) break;
   }
   return length;
 }
@@ -109,8 +120,8 @@ function listedAfter(lines: readonly string[], index: number, claimIndent: numbe
     if (line.trim() === "") continue;
     const item = LIST_ITEM.exec(line);
     if (item !== null) {
-      if (claimIndent === null || item[1]!.length > claimIndent) return listLength(lines, next);
-      return null;
+      if (claimIndent !== null && item[1]!.length <= claimIndent) return null;
+      return EXAMPLE_ITEM.test(line) ? null : listLength(lines, next);
     }
     if (TABLE_ROW.test(line) && (claimIndent === null || indentOf(line) > claimIndent)) return tableLength(lines, next);
     if (!searches || HEADING.test(line)) return null;
@@ -153,7 +164,8 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
           if (closedAt !== null) findings.add("planned_closed_issue", ref, `closed ${closedAt}`, site);
         }
       }
-      if (fact.count !== null && !HEADING.test(lines[fact.row.line - 1]!)) {
+      // A heading names a section and a table row is itself an item: neither introduces a list.
+      if (fact.count !== null && !HEADING.test(lines[fact.row.line - 1]!) && !TABLE_ROW.test(lines[fact.row.line - 1]!)) {
         const indent = LIST_ITEM.exec(lines[fact.row.line - 1]!)?.[1]!.length ?? null;
         const listed = listedAfter(lines, fact.row.line - 1, indent);
         if (listed !== null && listed !== fact.count.said) findings.add("count_mismatch", fact.count.claim, `says ${fact.count.said}, lists ${listed}`, site);

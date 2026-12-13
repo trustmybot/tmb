@@ -114,7 +114,7 @@ describe("mechanical.jsonl", () => {
 });
 
 describe("mechanical.jsonl false positives from the trial run", () => {
-  test("units, a heading count, a table's header and separator, a bullet starting with a count and a count introducing no list give no count_mismatch", () => {
+  test("units, a heading count, a table's header and separator, a table row, a bullet starting with a count, a count introducing no list, example items and a change of list marker give no count_mismatch", () => {
     commitNoisePages(repo);
     const findings = scan().mechanical;
     expect(findings.filter((finding) => finding.type === "count_mismatch").map((finding) => [finding.subject, finding.detail])).toEqual([["three hooks", "says 3, lists 4"]]);
