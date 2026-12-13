@@ -50,7 +50,9 @@ const FENCE = /^\s*(```+|~~~+)\s*([\w-]*)/;
 const ARROW = /(--\s+([^>|]+?)\s+-->|-\.->|-\.-|==>|===|-->|---|--[xo](?=\s))\s*(?:\|([^|]*)\|)?/g;
 const PATH_EXTENSIONS = /\.(?:md|mdx|ts|tsx|js|mjs|cjs|jsx|json|jsonl|toml|ya?ml|sh|py|txt|sql|html|css|lock)$/;
 const IDENTIFIER = /^[A-Za-z_@.~][\w.:/@~-]*$/;
-const RENAME_NOTE = /\bformer names?\b|\bformerly\b|\brenamed\b|\bbefore version\b/i;
+const RENAME_NOTE = /\bformer names?\b|\bformerly\b|\brenamed\b|\bbefore (?:schema )?version\b/i;
+/** The text before a retired name that says it is the old name: "(was `settings.review-mode`)". */
+const WAS_BEFORE = /\bwas\s+`$/i;
 
 /** True for a backticked span that reads as a file path: no spaces, and a folder or a known extension. */
 export function isPathLike(span: string): boolean {
@@ -67,7 +69,9 @@ export function orderTerms(terms: readonly VocabularyTerm[]): VocabularyTerm[] {
 
 /**
  * The vocabulary keys a line holds, each at its first position, and the retired names it uses but
- * does not explain: a retired name is explained where the line also names its key, as the key itself.
+ * does not explain: a retired name is explained where the line also names its key, as the key itself
+ * or as one of its aliases in backticks (`abandon_reason` beside `drop_reason`), or where the line
+ * says it was that name ("was `settings.review-mode`").
  */
 function vocabularyHits(text: string, terms: readonly VocabularyTerm[]): { hits: { at: number; key: string }[]; retired: string[]; masked: boolean[] } {
   const lower = text.toLowerCase();
@@ -83,8 +87,10 @@ function vocabularyHits(text: string, terms: readonly VocabularyTerm[]): { hits:
       if (masked.slice(at, end).some(Boolean)) continue;
       masked.fill(true, at, end);
       hits.push({ at, key: term.key });
-      if (term.retired) retiredHits.push(term);
-      else if (term.term.toLowerCase() === term.key.toLowerCase()) keysNamed.add(term.key);
+      const backticked = text[at - 1] === "`" && text[end] === "`";
+      if (term.retired) {
+        if (!(backticked && WAS_BEFORE.test(text.slice(0, at)))) retiredHits.push(term);
+      } else if (backticked || term.term.toLowerCase() === term.key.toLowerCase()) keysNamed.add(term.key);
     }
   }
   const retired = [...new Set(retiredHits.filter((term) => !keysNamed.has(term.key)).map((term) => term.term))];

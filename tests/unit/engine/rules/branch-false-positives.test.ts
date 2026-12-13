@@ -22,7 +22,15 @@ const TOOLS: ToolCatalog = {
 };
 
 /** The fixture's vocabulary with the renames the real lines explain. */
-const RENAMES = `${VOCABULARY}| issue_note | | discussion_append |\n| comments | | discussions |\n`;
+const RENAMES = [
+  `${VOCABULARY}| issue_note | | discussion_append |`,
+  "| comments | | discussions |",
+  "| term:abandon_reason | abandon_reason | drop_reason |",
+  "| term:gate_decisions | gate_decisions | guard_decisions |",
+  "| term:stop_cause.max_turns | `max_turns`, turn limit | out_of_turns |",
+  "| act:settings.branching-strategy | change the branching strategy | settings.review-mode |",
+  "",
+].join("\n");
 
 let repo: string;
 
@@ -51,6 +59,22 @@ describe("retired_name", () => {
   test("a line saying Former names or before version, or naming the retired name's current key, reports no retired name; a bare retired name still is", () => {
     const findings = findingsOn({ "docs/retired.md": [real.FORMER, real.BEFORE_VERSION, "`discussion_append` is `issue_note` now.", "Call `discussion_append` to add a note."] });
     expect(findings.filter((finding) => finding.type === "retired_name").map((finding) => [finding.subject, finding.sites.map((site) => site.line)])).toEqual([["discussion_append", [9]]]);
+  });
+
+  /** Each retired name the scan reports on `lines`, with the lines it is on. */
+  const retiredOn = (lines: string[]) =>
+    findingsOn({ "docs/retired.md": lines }).filter((finding) => finding.type === "retired_name").map((finding) => [finding.subject, finding.sites.map((site) => site.line)]);
+
+  test("a line saying before schema version reports no retired name; a bare retired name still is", () => {
+    expect(retiredOn([real.ENUMS_TASK_STATES, real.TASKS_OLD_RECORD, real.ENUMS_GATE_DECISION, real.ENUMS_STOP_CAUSE, "Set `drop_reason` on the task."])).toEqual([["drop_reason", [11]]]);
+  });
+
+  test("a line saying the name was the retired one reports no retired name; a bare retired name still is", () => {
+    expect(retiredOn([real.PERMISSIONS_BRANCHING, "Grant `settings.review-mode` to the planner."])).toEqual([["settings.review-mode", [5]]]);
+  });
+
+  test("a line naming an alias of the retired name's key in backticks reports no retired name; an alias without backticks does not explain it", () => {
+    expect(retiredOn([real.VOCABULARY_ABANDON_ROW, "`abandon_reason` replaces `drop_reason`.", "`max_turns` replaces `out_of_turns`.", "The abandon_reason field replaces `drop_reason`."])).toEqual([["drop_reason", [9]]]);
   });
 
   test("the former tool names on the Former names line are no unknown tools either", () => {
