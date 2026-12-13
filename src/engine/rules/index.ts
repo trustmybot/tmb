@@ -5,4 +5,4 @@ export { type Finding, FINDING_TYPES, type FindingType, type Site, type ToolCata
 export { DEFAULT_EXAMPLES, type DecisionRow, globPattern, type RecordEntry, type RulesRecord, type RulesScanInput, type RulesScanResult, type RulesScanSummary, scanRules, type TableRow, writeRulesScan } from "./scan.ts";
 export { FINDING_KINDS, type JudgedFinding, ITEMS_FILE, MERGE_SUMMARY_FILE, type MergedItem, mergeRules, type RulesMergeSummary } from "./merge.ts";
 export { parseVocabulary, type VocabularyTerm } from "./vocabulary.ts";
-export { type DocReviewInput, REVIEW_VOCABULARY, reviewChange } from "./review.ts";
+export { type DocReviewInput, keepOnChangedLines, REVIEW_VOCABULARY, reviewChange } from "./review.ts";

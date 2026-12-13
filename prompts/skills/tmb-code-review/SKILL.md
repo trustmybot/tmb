@@ -27,7 +27,7 @@ Wait for: the spec, the commit, `reviewRange`, earlier reviews and the task's wo
 #### Step 2: Judge the brief's reviewRange
 The brief's `reviewRange` is what you judge: `from`..`to`, the tip or the task's commit. tmb fixes it from the workflow mode and the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
-Run `git -C <projectFolder> log --oneline <from>..<to>` and `git -C <projectFolder> diff --stat <from>..<to>` to see the range. Your prompt may narrow it further; it never widens what you may change, which is nothing.
+Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only its conflict resolutions with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. Your prompt may narrow the range further; it never widens what you may change, which is nothing.
 
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`

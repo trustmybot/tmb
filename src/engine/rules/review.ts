@@ -69,3 +69,14 @@ export function reviewChange(input: DocReviewInput): Finding[] | null {
     .map(({ finding, sites }) => ({ ...finding, sites: sites.filter((site) => !ignoredTypes(lineOf(site)).has(finding.type)) }))
     .filter((finding) => finding.sites.length > 0);
 }
+
+/**
+ * `findings` narrowed to the sites on a line `base`..`head` added or changed too, as a review
+ * range whose own change is what two diffs both changed reads them; a finding left with no site is dropped.
+ */
+export function keepOnChangedLines(findings: readonly Finding[], dir: string, base: string, head: string): Finding[] {
+  const changed = changedLines(dir, base, head);
+  return findings
+    .map((finding) => ({ ...finding, sites: finding.sites.filter((site) => changed.get(site.page)?.has(site.line) ?? false) }))
+    .filter((finding) => finding.sites.length > 0);
+}

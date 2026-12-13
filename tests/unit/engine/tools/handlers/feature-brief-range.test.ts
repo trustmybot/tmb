@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureWaive, OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { docReviewOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
+import { docReviewOf, featureBriefOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { git } from "../../../../lib/git.ts";
 import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
@@ -32,6 +32,27 @@ function recordReview(commit: string, verdict: "pass" | "fail"): void {
   store.appendReview(REVIEWER, { featureId: store.findFeature(FEATURE)!.id, commitSha: commit, verdict });
 }
 
+/** Commits `files` on the base branch, main, checked out in the project folder; returns the new commit. */
+function commitOnBase(files: Record<string, string>): string {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    writeFileSync(path.join(project, file), text);
+  }
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "base");
+  return git(project, "rev-parse", "HEAD");
+}
+
+/** Merges the base branch into the feature branch with a merge commit, as feature_update does; returns the merge. */
+function mergeBaseIn(): string {
+  const holder = `${project}-holder`;
+  git(project, "worktree", "add", "-q", holder, FEATURE);
+  git(holder, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  const merge = git(holder, "rev-parse", "HEAD");
+  git(project, "worktree", "remove", "--force", holder);
+  return merge;
+}
+
 /** Commits `files` on the feature branch outside any task, through a checkout of its own; returns the new tip. */
 function commitOnFeature(files: Record<string, string>): string {
   const holder = `${project}-holder`;
@@ -51,7 +72,8 @@ describe("feature_brief's reviewRange", () => {
   test("a first review reads from the merge base to the tip", async () => {
     const tip = await landTask("src/a/one.ts");
     const brief = featureBrief();
-    expect(brief.reviewRange).toMatchObject({ from: brief.mergeBase, to: tip, round: "first" });
+    expect(brief.reviewRange).toMatchObject({ from: brief.mergeBase, to: tip, round: "first", baseMerges: [] });
+    expect(brief.reviewRange.files).toContain("src/a/one.ts");
     expect(brief.reviewRange.why).toContain("No earlier review");
   });
 
@@ -90,6 +112,38 @@ describe("feature_brief's reviewRange", () => {
   });
 });
 
+describe("feature_brief's reviewRange after a merge of the base branch", () => {
+  test("names the merge in baseMerges, and its files hold the branch's commit and none only the base changed", async () => {
+    const verdict = await landTask("src/a/one.ts");
+    recordReview(verdict, "fail");
+    const based = commitOnBase({ "src/base/only.ts": "export const base = 1;\n" });
+    const merge = mergeBaseIn();
+    const tip = commitOnFeature({ "src/a/own.ts": "export const own = 1;\n" });
+    const brief = featureBrief();
+    expect(brief.reviewRange).toMatchObject({ from: verdict, to: tip, round: "later", baseMerges: [{ commit: merge, base: based }] });
+    expect(brief.reviewRange.files).toEqual(["src/a/own.ts"]);
+    expect(brief.reviewRange.why).toContain(merge.slice(0, 12));
+    expect(brief.reviewRange.why).toContain("conflict resolutions");
+  });
+
+  test("with no merge of the base in the range, baseMerges is empty and files are the range's", async () => {
+    const verdict = await landTask("src/a/one.ts");
+    recordReview(verdict, "pass");
+    const tip = await landTask("src/a/two.ts");
+    const brief = featureBrief();
+    expect(brief.reviewRange).toMatchObject({ from: verdict, to: tip, baseMerges: [], files: ["src/a/two.ts"] });
+  });
+});
+
+describe("featureBriefOf, as session start reads it", () => {
+  test("carries no review range, so it runs none of the range's git lookups", async () => {
+    await landTask("src/a/one.ts");
+    const brief = featureBriefOf(store, project, store.findFeature(FEATURE)!);
+    expect("reviewRange" in brief).toBe(false);
+    expect(brief.groups.length).toBe(1);
+  });
+});
+
 const VOCABULARY = "| key | aliases | retired |\n|---|---|---|\n| listener | | watcher |\n";
 const GUIDE = "# Guide\n\nHello.\n";
 
@@ -112,6 +166,19 @@ describe("feature_brief's docFindings", () => {
     expect(types).toEqual(["missing_path", "retired_name"]);
   });
 
+  test("after a merge of the base branch, leaves out a defect the base brought in and names one the branch added", async () => {
+    const verdict = commitOnFeature({ "docs/models/vocabulary.md": VOCABULARY, "docs/guide.md": GUIDE });
+    recordReview(verdict, "fail");
+    commitOnBase({ "docs/base.md": "# Base\n\nThe watcher reads [the old plan](old-plan.md).\n" });
+    mergeBaseIn();
+    commitOnFeature({ "docs/guide.md": `${GUIDE}See [the plan](plan.md).\n` });
+    const brief = featureBrief();
+    expect(brief.reviewRange.baseMerges.length).toBe(1);
+    const sites = brief.docFindings!.flatMap((finding) => finding.sites.map((site) => `${finding.type} ${finding.subject} ${site.page}:${site.line}`));
+    expect(sites).toEqual(["missing_path docs/plan.md docs/guide.md:4"]);
+    expect(brief.docReviewProblem).toBeUndefined();
+  });
+
   test("is empty when the range touches no doc page", async () => {
     await landTask("src/a/one.ts");
     const brief = featureBrief();
@@ -122,7 +189,7 @@ describe("feature_brief's docFindings", () => {
   test("says why when the doc review cannot run, and refuses nothing", async () => {
     const tip = commitOnFeature({ "docs/guide.md": `${GUIDE}See it.\n` });
     const missing = "0".repeat(40);
-    const docs = docReviewOf(store, project, { from: missing, to: tip, round: "later", why: "" }, context());
+    const docs = docReviewOf(store, project, { from: missing, to: tip, round: "later", why: "", baseMerges: [], files: [] }, missing, context());
     expect(docs.docFindings).toEqual([]);
     expect(docs.docReviewProblem).toContain(`the doc review of ${missing.slice(0, 12)}..${tip.slice(0, 12)} could not run`);
   });

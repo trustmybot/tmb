@@ -36,6 +36,17 @@ export type ReviewGroup = { task: string; title: string; kind: string | null; fr
  */
 export type ReviewRange = { from: string; to: string; round: "first" | "later"; why: string };
 
+/** A merge of the base branch into the feature branch inside a review range: the merge commit and the base commit it brought in. */
+export type BaseMerge = { commit: string; base: string };
+
+/**
+ * A feature branch's review range. The branch's own change inside it is what both from..to and
+ * mergeBase..to change: a base commit a merge brought in shows in the first and not in the second.
+ * `baseMerges` are the merges of the base branch on the branch's first-parent line in from..to,
+ * empty when none; `files` are the paths both diffs change.
+ */
+export type FeatureReviewRange = ReviewRange & { baseMerges: BaseMerge[]; files: string[] };
+
 export type FeatureBrief = {
   name: string;
   state: string;
@@ -59,10 +70,10 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
-  /** What this review judges: from..to, the tip. */
-  reviewRange: ReviewRange;
+  /** What this review judges: from..to, the tip, less what merges of the base branch brought in. */
+  reviewRange: FeatureReviewRange;
   /**
-   * The doc review's mechanical findings on the lines reviewRange changed, as task_close's doc review
+   * The doc review's mechanical findings on the lines reviewRange changed and mergeBase..tip changed too, as task_close's doc review
    * finds them; information for the reviewer, never a refusal. Empty when it finds none or the range
    * touches no doc or prompt page; absent where no feature_brief made the brief.
    */
