@@ -274,7 +274,7 @@ The engine checks it.
 
 ### `gate_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the events below. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); `before-push` is the push gate's, raised by git.
+`event` holds JSON whose `type` is one of the events below. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); The push gate also records its decisions here, with the type before-push, raised by git and carrying no role; it is not in the host events' list in code.
 
 | Value | Raised when |
 |---|---|
@@ -283,7 +283,6 @@ The engine checks it.
 | `agent-start-failed` | A subagent's start failed |
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
-| `before-push` | git's pre-push hook runs; it carries no role |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting.
 
