@@ -160,6 +160,8 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
   for (const [page, facts] of pages) {
     const lines = texts.get(page)!.split("\n").map((line) => line.replace(/\r$/, ""));
     for (const fact of facts) {
+      // A code block quotes code or output verbatim: its names and paths are not the page's claims.
+      if (fact.fenced) continue;
       const site = { page, line: fact.row.line };
       for (const name of fact.retired) findings.add("retired_name", name, "", site);
       for (const target of fact.links) {

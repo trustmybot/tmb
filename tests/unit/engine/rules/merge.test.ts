@@ -1,7 +1,8 @@
 // The rules merge: the scan's mechanical findings and the judgment agents' findings in one list of
 // items, findings that share a site joined, every id, site and text kept, the same bytes each run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError } from "../../../../src/engine/platform/index.ts";
 import { type MergedItem, mergeRules, scanRules, writeRulesScan } from "../../../../src/engine/rules/index.ts";
@@ -108,5 +109,19 @@ describe("rules merge", () => {
 
   test("refuses a folder rules_scan did not write", () => {
     expect(() => mergeRules(repo, "nowhere")).toThrow(/run rules_scan first/);
+  });
+
+  test("refuses an out folder outside the repo, by ../, an absolute path or a symlink, and the repo itself, writing nothing there", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "tmb-rules-victim-"));
+    try {
+      cpSync(out, outside, { recursive: true });
+      symlinkSync(outside, path.join(repo, "link"));
+      const before = readdirSync(outside).sort();
+      for (const named of [path.relative(repo, outside), outside, "link"]) expect(() => mergeRules(repo, named)).toThrow(/outside the repo/);
+      expect(() => mergeRules(repo, ".")).toThrow(/not the repo itself/);
+      expect(readdirSync(outside).sort()).toEqual(before);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

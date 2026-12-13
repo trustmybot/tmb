@@ -57,14 +57,48 @@ describe("reviewChange", () => {
     expect(review(head)).toEqual([]);
   });
 
-  test("an unknown tool, a planned mark on a closed issue and a count that misses its list are reported on added lines too, with their detail", () => {
-    const head = commit(appended("docs/c.md", "Call `task_gone`.", "Planned: the queue (trustmybot/tmb#7).", "", "The two steps:", "", "- one", "- two", "- three"));
+  test("a planned mark on a closed issue and a count that misses its list are reported on added lines too, with their detail", () => {
+    const head = commit(appended("docs/c.md", "Planned: the queue (trustmybot/tmb#7).", "", "The two steps:", "", "- one", "- two", "- three"));
     const findings = review(head)!;
     expect(findings.map((finding) => [finding.type, finding.subject, finding.detail])).toEqual([
-      ["unknown_tool", "task_gone", ""],
       ["planned_closed_issue", "trustmybot/tmb#7", "closed 2020-01-01T00:00:00.000Z"],
       ["count_mismatch", "two steps", "says 2, lists 3"],
     ]);
+  });
+
+  test("raises unknown_tool only on prompt and skill pages: a README or docs page naming a tool-shaped name finds nothing", () => {
+    const head = commit({
+      "README.md": "# Readme\n\nRun `task_server` with `task_flags`.\n",
+      "docs/c.md": `${PAGES["docs/c.md"]}Call \`task_gone\`.\n`,
+      "skills/x/SKILL.md": "# X\n\nCall `task_gone`.\n",
+      "prompts/p.md": "# P\n\nCall `task_gone`.\n",
+    });
+    expect(review(head)).toEqual([{ type: "unknown_tool", subject: "task_gone", detail: "", sites: [{ page: "prompts/p.md", line: 3 }, { page: "skills/x/SKILL.md", line: 3 }] }]);
+  });
+
+  test("a vocabulary the parser refuses does not refuse the review: it runs with no vocabulary, so no retired names", () => {
+    commit({ [REVIEW_VOCABULARY]: "# Keys\n\nNo table here.\n" });
+    base = git(dir, "rev-parse", "HEAD").trim();
+    const head = commit(appended("docs/b.md", "", "The watcher reads [the plan](plan.md)."));
+    expect(review(head)).toEqual([{ type: "missing_path", subject: "docs/plan.md", detail: "", sites: [{ page: "docs/b.md", line: 8 }] }]);
+  });
+
+  test("a line inside a fenced code block, ``` or ~~~, raises no finding", () => {
+    const fenced = ["", "```", "The watcher reads [the plan](plan.md) and `src/gone.ts`.", "Call `task_gone`.", "The two steps:", "", "- one", "- two", "- three", "```", "", "~~~text", "The watcher again.", "~~~", ""];
+    const head = commit({ "docs/b.md": `${PAGES["docs/b.md"]}${fenced.join("\n")}`, "skills/x/SKILL.md": `# X\n${fenced.join("\n")}` });
+    expect(review(head)).toEqual([]);
+  });
+
+  test("a moved page reports only the lines the move added or changed, not its old defects", () => {
+    git(dir, "mv", "docs/a.md", "docs/a-moved.md");
+    const head = commit({ "docs/a-moved.md": `${PAGES["docs/a.md"]}A watcher came back.\n` });
+    expect(review(head)).toEqual([{ type: "retired_name", subject: "watcher", detail: "", sites: [{ page: "docs/a-moved.md", line: 15 }] }]);
+  });
+
+  test("a page moved without a change finds nothing", () => {
+    git(dir, "mv", "docs/a.md", "docs/a-moved.md");
+    git(dir, "commit", "-q", "-m", "move");
+    expect(review(git(dir, "rev-parse", "HEAD").trim())).toBeNull();
   });
 
   test("a doc-review-ignore comment for the finding's type drops it, and one for another type does not", () => {

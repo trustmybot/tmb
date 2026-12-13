@@ -78,6 +78,5 @@ export function rulesMerge(store: Store, _actor: Actor, input: unknown, context:
   const named = validateInput<{ repo?: string; out?: string }>("rules_merge", rulesMergeSchema, input);
   const target = resolveRepo(store, context.projectDir, named.repo);
   const out = named.out ?? path.posix.join(".tmb", "doc-review", baseTip(target, "the rules merge").slice(0, 8));
-  if (path.resolve(target.dir, out) === path.resolve(target.dir)) throw new HandlerError("invalid_input", "out must be the rules_scan out folder, not the repo itself");
   return mergeRules(target.dir, out);
 }

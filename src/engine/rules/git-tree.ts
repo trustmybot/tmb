@@ -62,10 +62,11 @@ function patchPath(written: string): string {
 
 /**
  * The lines the change `base`..`head` added or changed, by path at `head` and 1-based line there, from
- * git's patch with no context lines; a renamed file counts as added whole, and a deleted one holds none.
+ * git's patch with no context lines; a renamed file holds only the lines the change added or changed
+ * in it, and a deleted one holds none.
  */
 export function changedLines(dir: string, base: string, head: string): Map<string, Set<number>> {
-  const args = ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--"];
+  const args = ["-c", "core.quotePath=false", "diff", "--unified=0", "--find-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--"];
   const output = base.startsWith("-") || head.startsWith("-") ? null : git(dir, args);
   if (output === null) throw new HandlerError("refused", `git could not diff ${base}..${head} in ${dir}`);
   const changed = new Map<string, Set<number>>();

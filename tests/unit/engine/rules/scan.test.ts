@@ -1,7 +1,8 @@
 // The rules scan's library: every line in scope read at the commit, one finding per mechanical defect,
 // each claim in one per-key table, decisions pinned to the commit's time, and the same files each run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError } from "../../../../src/engine/platform/index.ts";
 import { globPattern, type LineRow, parseVocabulary, type RulesScanInput, scanRules, writeRulesScan } from "../../../../src/engine/rules/index.ts";
@@ -198,6 +199,22 @@ describe("writing the scan", () => {
   test("refuses the repo itself as the out folder", () => {
     expect(() => writeRulesScan(repo, scan({ out: "." }))).toThrow(HandlerError);
     expect(existsSync(path.join(repo, "lines.jsonl"))).toBe(false);
+  });
+
+  test("refuses an out folder outside the repo, by ../, an absolute path or a symlink, and touches no file there", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "tmb-rules-victim-"));
+    try {
+      mkdirSync(path.join(outside, "tables"));
+      writeFileSync(path.join(outside, "tables", "keep.jsonl"), "keep\n");
+      symlinkSync(outside, path.join(repo, "link"));
+      for (const out of [path.relative(repo, outside), outside, "link", "link/deeper"]) {
+        expect(() => writeRulesScan(repo, scan({ out }))).toThrow(/outside the repo/);
+      }
+      expect(readdirSync(outside)).toEqual(["tables"]);
+      expect(readFileSync(path.join(outside, "tables", "keep.jsonl"), "utf8")).toBe("keep\n");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

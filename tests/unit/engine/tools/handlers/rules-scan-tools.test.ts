@@ -56,11 +56,11 @@ function outputs(out: string): Record<string, string> {
 }
 
 describe("rules_scan", () => {
-  test("is in the catalog as a read with a closed schema, and every role may call it", () => {
+  test("is in the catalog as a write to its out folder with a closed schema, and every role may call it", () => {
     const operation = OPERATIONS.rules_scan;
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.inputSchema.required).toEqual([]);
-    expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
     expect("permission" in operation && operation.permission).toBe("record.read");
     for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_scan");
   });
@@ -110,11 +110,11 @@ describe("rules_scan", () => {
 });
 
 describe("rules_merge", () => {
-  test("is in the catalog as a read with a closed schema taking repo and out, and every role may call it", () => {
+  test("is in the catalog as a write to its out folder with a closed schema taking repo and out, and every role may call it", () => {
     const operation = OPERATIONS.rules_merge;
     expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(["repo", "out"]);
     expect(operation.inputSchema.additionalProperties).toBe(false);
-    expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
     expect("permission" in operation && operation.permission).toBe("record.read");
     for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_merge");
   });

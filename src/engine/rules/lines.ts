@@ -20,6 +20,8 @@ export type LineFacts = {
    * every one when the line explains renames, and one whose current key the line also names.
    */
   retired: string[];
+  /** True for a line of a fenced code block, its fences included: the mechanical checks skip it. */
+  fenced: boolean;
   /** True when the line says it explains a rename: "Former names", "formerly", "renamed" or "before version". */
   explainsRename: boolean;
   /** Issue references, as cited: #N or owner/repo#N. */
@@ -132,6 +134,7 @@ export function classifyPage(page: string, text: string, terms: readonly Vocabul
     if (line.trim() === "") return;
     const opened = FENCE.exec(line);
     const inMermaid = fence !== null && fence.mermaid && opened === null;
+    const fenced = fence !== null || opened !== null;
     if (opened !== null) {
       if (fence === null) fence = { marker: opened[1]!, mermaid: opened[2]!.toLowerCase() === "mermaid" };
       else if (opened[1]!.startsWith(fence.marker[0]!) && opened[1]!.length >= fence.marker.length) fence = null;
@@ -165,7 +168,7 @@ export function classifyPage(page: string, text: string, terms: readonly Vocabul
     if (kinds.length === 0) kinds.push("prose");
     const row: LineRow = { page, line: index + 1, kinds, keys, text: line };
     if (edges.length > 0) row.edges = edges;
-    facts.push({ row, retired, explainsRename, issues, links, backticked, count: count.last });
+    facts.push({ row, retired, fenced, explainsRename, issues, links, backticked, count: count.last });
   });
   return facts;
 }

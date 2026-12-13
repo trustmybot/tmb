@@ -172,7 +172,7 @@ Result: a report file with 34 fixes, 14 questions with options, and coverage cou
 
 Example 3: a refused close
 User says: "The close says the doc review finds defects."
-Actions: the refusal lists `retired_name: review_record at docs/guide.md:41`; the line gets the current name, `feature_review`; commit; `task_close` again.
+Actions: the refusal lists `retired_name: review_record at docs/guide.md:41`; the line gets the current name, `feature_review`; commit; `task_close` again. <!-- doc-review-ignore: retired_name -->
 Result: the task closes, and no agent ran.
 
 Example 4: an audit that could not finish

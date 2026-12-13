@@ -345,7 +345,7 @@ const DEFINITIONS = {
       "Scan the docs, prompts and skills at one commit for the doc-review audit, through git. Writes to its out folder: every non-blank line with its kinds and keys; mechanical defects (retired names, missing paths, unknown tool names, Planned marks on closed issues, counts that miss their list), one per defect with every site; claims per key; the cited issues' decisions as of the commit. vocabulary: a table | key | aliases | retired |. Returns the summary.",
     inputSchema: rulesScan.rulesScanSchema,
     run: rulesScan.rulesScan,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   rules_merge: {
     permission: "record.read",
@@ -353,7 +353,7 @@ const DEFINITIONS = {
       "Merge a rules_scan out folder's mechanical.jsonl and every findings/*.jsonl ({id, check, kind: fix|question, sites: [{page, line}], keys, text}) into items.jsonl: findings sharing a page and line are one item keeping every id, site and text. Refuses a malformed row, naming file and line. Returns the counts and whether every id is in one item.",
     inputSchema: rulesScan.rulesMergeSchema,
     run: rulesScan.rulesMerge,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   settings_answer: {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,

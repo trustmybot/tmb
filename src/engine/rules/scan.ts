@@ -7,6 +7,7 @@ import { HandlerError } from "../platform/index.ts";
 import { readCommitTree, readFilesAt } from "./git-tree.ts";
 import { classifyPage, type Kind, KINDS, type LineFacts, type LineRow, orderTerms } from "./lines.ts";
 import { type Finding, FINDING_TYPES, mechanicalFindings, type Site, type ToolCatalog } from "./mechanical.ts";
+import { outFolderIn } from "./out-folder.ts";
 import { parseVocabulary, type VocabularyTerm } from "./vocabulary.ts";
 
 /** A decision or note on an issue, as the record holds it. */
@@ -221,11 +222,11 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
 /**
  * Writes a scan's files into its out folder, resolved from `dir`: lines.jsonl, mechanical.jsonl,
  * tables/<key>.jsonl, decisions.jsonl and summary.json. Earlier tables there are removed first, so
- * the folder holds only this scan's; nothing outside the folder is touched.
+ * the folder holds only this scan's; nothing outside the folder is touched, and a folder that is the
+ * repo itself or resolves outside it is refused.
  */
 export function writeRulesScan(dir: string, result: RulesScanResult): string {
-  const out = path.resolve(dir, result.summary.out);
-  if (out === path.resolve(dir)) throw new HandlerError("invalid_input", "out must be a folder, not the repo itself; leave it out for .tmb/doc-review/<commit>/");
+  const out = outFolderIn(dir, result.summary.out);
   const tablesDir = path.join(out, "tables");
   mkdirSync(tablesDir, { recursive: true });
   for (const entry of readdirSync(tablesDir)) if (entry.endsWith(".jsonl")) rmSync(path.join(tablesDir, entry), { force: true });

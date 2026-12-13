@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HandlerError } from "../platform/index.ts";
 import { FINDING_TYPES, type Site } from "./mechanical.ts";
+import { outFolderIn } from "./out-folder.ts";
 
 export const FINDING_KINDS = ["fix", "question"] as const;
 
@@ -121,10 +122,11 @@ function joinBySite(findings: readonly JudgedFinding[]): MergedItem[] {
 /**
  * Merges the findings in a rules_scan out folder: mechanical.jsonl and every findings/*.jsonl.
  * Writes items.jsonl and merge-summary.json there and returns the summary; refuses a missing scan,
- * a malformed row (naming its file and line) and an id two rows share.
+ * a malformed row (naming its file and line), an id two rows share, and an out folder that is the
+ * repo itself or resolves outside it.
  */
 export function mergeRules(dir: string, out: string): RulesMergeSummary {
-  const folder = path.resolve(dir, out);
+  const folder = outFolderIn(dir, out);
   const mechanicalFile = path.join(folder, "mechanical.jsonl");
   if (!existsSync(mechanicalFile)) throw new HandlerError("not_found", `no mechanical.jsonl in ${out}: run rules_scan first, or give the out folder it wrote`);
   const sources: { file: string; findings: JudgedFinding[] }[] = [{ file: "mechanical.jsonl", findings: mechanicalFindings(mechanicalFile) }];
