@@ -22,9 +22,20 @@ function filesUnder(dir: string): string[] {
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// docs/models is not a page of tmb's docs but the folder where a user's project commits its
+// vocabulary and models, a path tmb's skills and its doc review name in the user's own repo; tmb's
+// repo holds one too, so naming it is never a citation of tmb's docs.
+const PROJECT_DOCS_ENTRIES = new Set(["models"]);
+
+/** A path into tmb's docs, built from the entries of docs/ but the ones a user's project holds too. */
+function docsPathPattern(entries: string[]): RegExp {
+  const cited = entries.filter((entry) => !PROJECT_DOCS_ENTRIES.has(entry));
+  return new RegExp(`(?<![\\w.-])docs/(?:${cited.map(escapeRegExp).join("|")})(?![\\w-]|\\.\\w)`);
+}
+
 /** tmb's docs folders and top pages, read from docs/ now, so a new page is guarded without an edit here. */
 const docsEntries = readdirSync(DOCS);
-const DOCS_PATH = new RegExp(`(?<![\\w.-])docs/(?:${docsEntries.map(escapeRegExp).join("|")})(?![\\w-]|\\.\\w)`);
+const DOCS_PATH = docsPathPattern(docsEntries);
 
 /** The test layers' names and folders, read from tests/README.md's layer table. */
 function testLayers(): { names: string[]; folders: string[] } {
@@ -156,6 +167,14 @@ describe("the lint catches what it guards and passes what it does not", () => {
     ["a project's own tests folder", "Run the tests in tests/e2e."],
   ])("it passes %s", (_case, text) => {
     expect(citations("case", text)).toEqual([]);
+  });
+
+  test("with a docs/models folder in the repo, a path into it passes and a page of tmb's docs still fails", () => {
+    const pattern = docsPathPattern([...docsEntries, "models"]);
+    expect(pattern.test('export const REVIEW_VOCABULARY = "docs/models/vocabulary.md";')).toBe(false);
+    expect(pattern.test("Commit the vocabulary under `docs/models/`.")).toBe(false);
+    expect(pattern.test("Read docs/architecture/PERMISSIONS.md first.")).toBe(true);
+    expect(pattern.test("As docs/README.md says.")).toBe(true);
   });
 
   test("a string literal is shipped text and a comment is not", () => {
