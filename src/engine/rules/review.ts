@@ -11,7 +11,8 @@ import { parseVocabulary } from "./vocabulary.ts";
 export const REVIEW_VOCABULARY = "docs/models/vocabulary.md";
 
 /** The comment that opts a line out of finding types, such as `<!-- doc-review-ignore: retired_name, missing_path -->`. */
-const IGNORE_COMMENT = /<!--\s*doc-review-ignore:\s*([^>]*?)\s*-->/g;
+// An HTML comment ends at --> or at --!>, so both close the opt-out.
+const IGNORE_COMMENT = /<!--\s*doc-review-ignore:\s*([^>]*?)\s*--!?>/g;
 
 /** `tools` is read only when the change touches a page in scope, so a close that changes no doc never needs it. */
 export type DocReviewInput = { dir: string; base: string; head: string; tools: () => ToolCatalog; record: RulesRecord };

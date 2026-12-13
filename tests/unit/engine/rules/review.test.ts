@@ -112,6 +112,11 @@ describe("reviewChange", () => {
     expect(review(head)).toEqual([{ type: "missing_path", subject: "docs/gone.md", detail: "", sites: [{ page: "docs/b.md", line: 8 }] }]);
   });
 
+  test("a doc-review-ignore comment ending in --!> opts out as one ending in --> does", () => {
+    const head = commit(appended("docs/b.md", "The watcher stays here. <!-- doc-review-ignore: retired_name --!>", "The watcher and [gone](gone.md). <!-- doc-review-ignore: missing_path, retired_name --!>"));
+    expect(review(head)).toEqual([]);
+  });
+
   test("a finding keeps only the changed sites that do not opt out", () => {
     const head = commit(appended("docs/c.md", "A watcher. <!-- doc-review-ignore: retired_name -->", "Another watcher."));
     expect(review(head)).toEqual([{ type: "retired_name", subject: "watcher", detail: "", sites: [{ page: "docs/c.md", line: 11 }] }]);

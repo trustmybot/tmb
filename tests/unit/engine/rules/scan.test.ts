@@ -77,6 +77,17 @@ describe("lines.jsonl", () => {
     expect(row("docs/c.md", "flowchart LR").kinds).toEqual(["prose"]);
   });
 
+  test("a labelled mermaid arrow may end in --> or --!>, as an HTML comment may", () => {
+    writeFileSync(path.join(repo, "docs/m.md"), ["```mermaid", "flowchart LR", "  A -- push --> B", "  C -- pull --!> D", "```", ""].join("\n"));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "arrows");
+    const rows = scan({ paths: ["docs/m.md"] }).lines;
+    expect(rows.filter((row) => row.edges !== undefined).map((row) => row.edges)).toEqual([
+      [{ from: "A", to: "B", label: "push" }],
+      [{ from: "C", to: "D", label: "pull" }],
+    ]);
+  });
+
   test("maps a key, an alias and a retired name to one key, case-insensitive and word-bounded, plus backticked identifiers", () => {
     const rows = scan().lines;
     const keysOf = (page: string, text: string) => rows.find((held) => held.page === page && held.text === text)!.keys;

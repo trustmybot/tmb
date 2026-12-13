@@ -49,7 +49,8 @@ const ROUTING = /\buse\s+\S.*?\s+instead\b|\bdo not use\b/i;
 const LINK = /!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g;
 const BACKTICKED = /`([^`\n]+)`/g;
 const FENCE = /^\s*(```+|~~~+)\s*([\w-]*)/;
-const ARROW = /(--\s+([^>|]+?)\s+-->|-\.->|-\.-|==>|===|-->|---|--[xo](?=\s))\s*(?:\|([^|]*)\|)?/g;
+/** A mermaid arrow; one ending like an HTML comment ends in --> or --!>, as an HTML parser reads either. */
+const ARROW = /(--\s+([^>|]+?)\s+--!?>|-\.->|-\.-|==>|===|--!?>|---|--[xo](?=\s))\s*(?:\|([^|]*)\|)?/g;
 const PATH_EXTENSIONS = /\.(?:md|mdx|ts|tsx|js|mjs|cjs|jsx|json|jsonl|toml|ya?ml|sh|py|txt|sql|html|css|lock)$/;
 const IDENTIFIER = /^[A-Za-z_@.~][\w.:/@~-]*$/;
 const RENAME_NOTE = /\bformer names?\b|\bformerly\b|\brenamed\b|\bbefore (?:schema )?version\b/i;
