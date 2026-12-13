@@ -7,7 +7,7 @@ metadata:
 
 # When a step fails
 
-A failure goes back to its owner. Only a question the Human alone can settle waits on the Human: the spec's meaning, the architecture, the scope, and their own steps such as a merge. tmb waits for no timer: it acts only when something calls it, so a stalled step stays stalled until you move it.
+A failure goes back to its owner. Only a question the Human alone can settle waits on the Human: the spec's meaning, the architecture, the scope, and their own steps such as a merge. No timer ends or resumes a stalled step, so it stays stalled until you move it.
 
 ## Instructions
 

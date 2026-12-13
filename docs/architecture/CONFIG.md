@@ -48,7 +48,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
 - **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
-- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: branching strategy must be one of feature-branch, github-flow, trunk-based, got "feature"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
+- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: branching strategy must be feature-branch, github-flow, trunk-based, got "feature"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
@@ -101,7 +101,7 @@ labels.mapping."Billing Bug" = "area/billing"
 ```
 
 - **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. Every mapping target is a label in the list; the mapping's keys are the project's own names, so the naming rule spares them. A refusal names the entry and the rule it breaks.
-- **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and an empty `area`. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
+- **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and `area`, which names no label of its own and is filled with `area/<name>` for each of the code graph's areas. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
 - **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line.
 - **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
@@ -127,7 +127,7 @@ labels.mapping."Billing Bug" = "area/billing"
 
 - **Example 1.** A workspace holds `api` and `web`. Each has its own base branch and checks under `repos`.
 - **Example 2.** In that workspace the planner sets the project key `base_branch`. tmb refuses the write.
-- **Edge case.** There is no key for a branching model. A repo has one base branch, and feature branches are cut from it ([`3_GIT.md`](../flows/3_GIT.md)).
+- **Edge case.** There is no key for a second long-lived branch, such as GitFlow's `develop`. A repo has one base branch, and every branch tmb makes is cut from it ([`3_GIT.md`](../flows/3_GIT.md)).
 
 ## Shared folders are linked, not installed
 

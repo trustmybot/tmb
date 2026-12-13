@@ -29,7 +29,7 @@ Show the Human the report word for word, say it becomes a public issue, and offe
 CRITICAL: Pass human_answer `yes` only after the Human's own yes in this chat; `feedback_send` cannot tell who said it.
 Call MCP tool: `feedback_send`
 Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answer `yes`, add_to (the match's url, only when the Human chose to add to that match)
-Wait for: the issue's link, or with add_to the comment's link, or the match opened for the Human to add to without gh; give it to the Human. On a no, or no answer, send nothing.
+Wait for: the issue's link, or with add_to the comment's link, or the match opened for the Human to add to without gh; give it to the Human. When the answer is a filled bug form instead, ask the Human to submit it; no issue link comes back. On a no, or no answer, send nothing.
 
 ### Step 4: The feedback program at the first session
 The session start shows the program's section, with what a report holds and never holds: the notice once per program on this machine, the question at each session start until the Human answers.
@@ -65,7 +65,7 @@ Result: the Human gets the comment's link, and no second issue is filed.
 ## Troubleshooting
 
 Error: `feedback_draft: the feedback program is off: <why>. Do not offer a report; …`
-Cause: the Human has not joined.
+Cause: the program is off on this machine, as the refusal says: the Human never joined or left it, or an environment variable turns it off.
 Solution: offer no report; the Human can still run `tmb feedback`.
 
 Error: `feedback_send: no one can answer in this run, so no report is sent; …`

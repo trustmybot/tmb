@@ -39,7 +39,7 @@ flowchart LR
         I["Issues, comments, milestones, pull requests"]
     end
     I -->|"the syncer reads"| R
-    R -->|"a backup push, a pull request, a change to a mirrored issue"| I
+    R -->|"what tmb sends (table below)"| I
 ```
 
 A person working with agents needs a memory that a remote has no place for: which task an agent took, what it cost, which commit a verdict judged, why the gate said no. The record keeps that on the user's machine, whether or not the project has a remote.
@@ -255,7 +255,7 @@ flowchart TD
 
 | Record | Names |
 |---|---|
-| Run | Its task, or its feature branch for a branch review, and the session that started it |
+| Run | Its task, or its feature branch for a branch review, or neither when its start prompt named none; and the session that started it |
 | Review | The run that wrote it |
 | Check run | Its task and its commit |
 
@@ -378,7 +378,7 @@ A step that did not run is recorded as not run, with the reason.
 
 ## 10. Stuck work is listed, never ended
 
-tmb has no watcher and no timer: it runs only when something calls it.
+tmb has no watcher of stuck work and no timer that ends it: besides the session listener for remote events, it runs only when something calls it.
 
 ```mermaid
 flowchart TD
@@ -471,7 +471,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. Every column that describes the remote is nullable, and a row with no `remote_id` is local.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -658,7 +658,7 @@ One row per milestone, made by the syncer, or by issue_create or issue_update na
 | `id` | TEXT | PK |  |
 | `kind` | TEXT | NOT NULL | `agent`, `skill`, `tool_server` or `host_plugin` |
 | `name` | TEXT | NOT NULL | UNIQUE with `kind` and `source`, a NULL source included |
-| `source` | TEXT | nullable | Where it was published, with its version. NULL when it was written in the project |
+| `source` | TEXT | nullable | Where it was published, with its version. `project` for a project skill, NULL for a created agent |
 | `state` | TEXT | NOT NULL | `installed`, `broken` or `removed` |
 | `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. On an agent's row, it also marks a consultant; only tmb writes it, so the engine trusts the mark ([Consultants](../flows/4_EXTENDING.md#consultants)). Default `'[]'` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
@@ -904,7 +904,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
 | | `how` | TEXT | nullable | The way a branching strategy (in older rows, a review mode) was set: `init`, `onboard` or `planner`. NULL for every other key |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
-| | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. The upgrade to version 23 cleared a value no session matched |
+| | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. NULL on every freeze `tmb freeze` writes, since the Human at a terminal names no session. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |
 | | `lifted_at` | TEXT | nullable | NULL while frozen |
 | `feedback_reports` | `route` | TEXT | NOT NULL | How it was sent |

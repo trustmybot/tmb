@@ -34,7 +34,7 @@ The task reopens in the same worktree. Start a worker on it again with the block
 On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked.
 Call MCP tool: `task_pr`
 Parameters: id (from Step 1), title, body
-Wait for: the pull request's link, which you give the Human. The Human merges it.
+Wait for: the pull request's link, which you give the Human. The Human merges it. With no remote: the local merge command instead, which you give the Human to run.
 
 ## Examples
 

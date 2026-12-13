@@ -1,6 +1,6 @@
 # Releasing
 
-For maintainers: how a build moves from `dev` to an rc (release candidate) to stable. The page states only what the workflows in `.github/workflows` do. Contributors need none of this; see [`README.md`](README.md).
+For maintainers: how a build moves from `dev` to an rc (release candidate) to stable. The page states what the workflows in `.github/workflows` do, and the few steps a maintainer takes by hand around them. Contributors need none of this; see [`README.md`](README.md).
 
 ```mermaid
 flowchart TD

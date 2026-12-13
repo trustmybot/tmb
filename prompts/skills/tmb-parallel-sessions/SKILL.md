@@ -32,7 +32,7 @@ Wait for: the new issue's id.
 Call MCP tool: `code_graph_scope`
 Parameters: objective (the issue's goal in a few words, from Step 1), anchors (the symbols or files the issue names, if any)
 Wait for: the files likely in scope and the tests that cover them.
-Fill a gap with one `code_graph_find` per missing thing. A draft that comes back empty or off-target: record it with `code_graph_feedback`, and mark that issue's files as unknown rather than guessing.
+Fill a gap with one `code_graph_find` per missing thing. A draft that comes back off-target: record it with `code_graph_feedback`. An empty one is recorded already. Either way, mark that issue's files as unknown rather than guessing.
 
 ### Step 3: Group the issues by shared files
 Decide the sessions on this evidence:
@@ -77,7 +77,7 @@ Solution: pass the issue's goal as the objective.
 
 Error: the scope comes back empty for an issue
 Cause: the issue names nothing the graph knows, or the graph has not read that part of the project.
-Solution: record the miss with `code_graph_feedback`, treat the issue's files as unknown (Step 3) and tell the Human.
+Solution: treat the issue's files as unknown (Step 3) and tell the Human.
 
 Error: two sessions report a conflict at close
 Cause: an overlap the split left, or one no scope foresaw.

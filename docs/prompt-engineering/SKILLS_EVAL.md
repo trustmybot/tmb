@@ -39,7 +39,7 @@ A skill's cases live in its own `evals/` folder, which the prompt loader never r
 
 A skill is done when every case passes and each function case's difference is above 0. The templates are in the skill's [`references/evaluation.md`](../../prompts/skills/tmb-skill-creator/references/evaluation.md).
 
-tmb's own shipped skills still keep their cases in `tests/prompts/` ([PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md), step 8); whether they move to this layout is open.
+Most of tmb's own shipped skills still keep their cases in `tests/prompts/` ([PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md), step 8); two keep theirs in an `evals/` folder, and whether the rest move is open.
 
 ## Hosts
 

@@ -102,10 +102,11 @@ Planned:
 | After an agent stop | A subagent has ended | Its run is ended, with the tokens it used where the host tells | Host | Its subagent stop event, with the subagent's token use |
 | Before the planner's turn | The Human sends the main agent a message | The issues changed outside the chat since the planner was last told, or nothing | Host | Its prompt submit event, in the main agent only |
 | Before a push | A push is about to leave the machine | Refused only when it brings unreviewed commits to the base branch, or deletes it | git | git's pre-push hook |
+| Session end | The host's session ends | Nothing. The engine ends the session's row and a reviewer host's run, and records the session's tokens | Host | Its session end event |
 
 - **Example 1.** An event carries the same fields whatever raised it: the role, the task and what is about to happen. A push tmb makes for an agent carries that agent's role. A push typed by hand is the Human's.
 - **Example 2.** A push is judged by git's pre-push hook, not by reading an agent's command.
-- **Edge case 1.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision.
+- **Edge case 1.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision. One refusal is an event's: a worker's close from inside another task's worktree is denied at "A worker in its folder", with a recorded decision.
 - **Edge case 2.** tmb ships its own rules only. Users cannot add rules of their own on these events.
 
 **The planner is told what changed outside its chat, each change once.** A change the Human makes on the dashboard is recorded, but the planner would not see it, so at a session start and before its next turn the planner gets a short list: which issue, what changed, who and when. The record keeps the newest change the planner was told of, so nothing is told twice; when nothing is new, nothing is said. Workers and the reviewer are not told: the planner fits their work to the change.

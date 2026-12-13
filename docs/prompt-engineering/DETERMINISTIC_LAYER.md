@@ -9,7 +9,7 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | # | Layer | What it is for | What it guarantees |
 |---|---|---|---|
 | 1 | **Engine** (behind the tool server and the command line) | Role-bound tool access, input validation, server-side defaults for omitted args, and atomic composite tools that run a multi-step workflow as one call. | Wire-level rejection (`is_error: true`) regardless of prompt content; a composite's steps land together or not at all. |
-| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds; SubagentStop records the run's end; SessionStart and UserPromptSubmit inject context. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
+| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds, and ties a worker's brief or close to its worktree; SubagentStop records the run's end; PostToolUseFailure ends the run of an agent start that failed; SessionStart and UserPromptSubmit inject context; SessionEnd ends the session's row. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the record's database. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
@@ -86,14 +86,14 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Project `.gitignore` excludes tmb's project folder | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
 | Feature branch cut from the fetched base branch; a task on its own branch rebased onto a moved base before its pull request | 1 |
-| Base branch brought into a feature branch before its review | 6 only; the brief says whether the branch holds the base |
+| Base branch brought into a feature branch before its review | 1: the verdict and the pull request are refused on a tip that lacks the base |
 | Worktree cleanup on task close | 1 (close) |
 | No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the Human's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
-| Feature branch, task start and abandon, pull request, settings and areas are the planner's tools alone | 1 |
+| Feature branch, task start and abandon, pull request, settings and areas are the planner's tools by default: the Human shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | A pull request opens only when a pass or a Human waiver covers the tip | 1 + 2 (push) |
 | Issue sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
 | Verify-context before answering, voice | 6 only |
@@ -104,7 +104,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 |---|---|
 | Started only when its prompt names an open task whose worktree is ready | 2 |
 | A role's model and effort written into its role file; no effort per task | 3 |
-| Rework after a failed review | 1 with one branch per task (a fail reopens the task); 6 only on a feature branch. Escalation after two fails since the last pass: 2 with one branch per task (trustmybot/tmb#400) |
+| Rework after a failed review | 1 with one branch per task (a fail reopens the task); 6 only on a feature branch. Escalation after two fails since the last pass: 2 with one branch per task |
 | Runs in the task's own worktree, which tmb cut or adopted from the host | 1 + 2 |
 | Its start and stop recorded as a run | 2 |
 | Cannot create branches | 6 only |
@@ -151,7 +151,7 @@ A consultant is one kind of created agent, recorded and harnessed like the worke
 | The planner's role injected in every session | 2 |
 | Project map at session start | 2 |
 | Pull request comments brought in and named at session start; sorting them stays the planner's judgment | 2 |
-| Task close as one composite: checks, fast-forward merge, backup push | 1 |
+| A close on a feature branch as one composite: checks, fast-forward merge, backup push. With one branch per task: checks, then in review | 1 |
 
 ## How to add a deterministic check
 
@@ -175,7 +175,7 @@ Claude Code's prompt cache matches from the start of the assembled prompt and st
 
 **Contract for hook authors:** a hook that injects `additionalContext` puts its stable descriptive text first and its volatile fields at the tail of its own output, because a hook that opens with a volatile line breaks the cache for everything after it. Volatile fields include the branch name, commit and dirty-path counts, open-issue and pending-task counts, recent commit messages, the record's and tmb's paths, and any timestamp or PID.
 
-In tmb two hooks inject context. The session-start hook puts the role first and the record's sections after it, with the list of changes made outside the chat last. The prompt-submit hook adds that list only when it has something new, and Claude Code places it after the Human's message, at the very tail. Review holds both to this order.
+In tmb three hook commands inject context. At session start the role is one hook's text and the record's sections another's, with the list of changes made outside the chat last. The prompt-submit hook adds that list only when it has something new, and Claude Code places it after the Human's message, at the very tail. Review holds both to this order.
 
 ## See also
 

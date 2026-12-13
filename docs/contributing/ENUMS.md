@@ -10,7 +10,7 @@ The engine, the role prompts and the planner decide what to do from these values
 
 A vocabulary is owned in one of three places:
 
-- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and each record's fold checks them (`src/engine/record/projections.ts`).
+- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and the engine checks them when it writes an event, never when it replays one (`src/engine/record/projections.ts`).
 - **By a `CHECK` in the schema, for the code graph** (the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package's `src/database/db.ts`).
 - **By the code that writes it**, for the rest. `tasks.state`, `features.state`, `reviews.verdict`, and `runs.outcome` are such columns. Each table below names its source.
 
@@ -184,7 +184,7 @@ Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). 
 | `agile` | Reviewed with its feature branch as a whole |
 | `truest` | Reviewed on its own before its pull request |
 
-Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
+Owned by the code (`REVIEW_MODES` in `src/engine/workspace/setting-types.ts`). Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
 
 ### `tasks.push_result` — the backup push at close
 
@@ -201,10 +201,10 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | tmb | Takes tasks |
-| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
+| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally, and a new task reopens it |
 | `pr_open` | tmb | Its pull request is open; it still takes fix tasks |
 | `merged` | GitHub | Its pull request merged, or the local base branch holds its tip; final |
-| `closed` | GitHub | Its pull request closed without a merge; a task or a new pull request reopens it |
+| `closed` | GitHub | Its pull request closed without a merge; a task, `feature_start` or a new pull request reopens it |
 | `abandoned` | tmb | Ended without its work; `abandon_reason` says why |
 
 Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 `approved` was `ready` and `abandoned` was `dropped`; an older event reads with the new names.
@@ -274,7 +274,7 @@ The engine checks it.
 
 ### `gate_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/hooks/decide.ts`).
+`event` holds JSON whose `type` is one of the events below. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); `before-push` is the push gate's, raised by git.
 
 | Value | Raised when |
 |---|---|
@@ -283,6 +283,7 @@ The engine checks it.
 | `agent-start-failed` | A subagent's start failed |
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
+| `before-push` | git's pre-push hook runs; it carries no role |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting.
 

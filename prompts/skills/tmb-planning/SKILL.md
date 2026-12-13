@@ -84,7 +84,7 @@ Split the task when it would pass 8 files, 8 checks, 5 criteria or about 5,000 c
 Call MCP tool: `check_dry_run`
 Parameters: feature (the branch the task is cut from; leave it out for the base branch), commands (the spec's checks, from Step 5)
 Wait for: each command's exit code and the end of its output
-The project's checks pass on the tip, and each new check runs and fails only for the missing work. A typo, a missing tool or a wrong path fails for a reason the worker cannot fix: correct the command and dry-run again.
+The project's checks pass on the tip, and each new test check runs and fails only for the missing work; a type check or lint passes on the tip. A typo, a missing tool or a wrong path fails for a reason the worker cannot fix: correct the command and dry-run again.
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
@@ -171,8 +171,8 @@ Error: a `check_dry_run` command exits 127 (command not found)
 Cause: the tool is not installed in the main folder, or the script name is wrong.
 Solution: use the project's own script, or install the dependency in the main folder.
 
-Error: a new check passes already in `check_dry_run`
-Cause: it does not test the new work.
+Error: a new test check passes already in `check_dry_run`
+Cause: it does not test the new work. A type check or lint is meant to pass.
 Solution: point it at the test the worker will write, or add a criterion it proves.
 
 Error: `no feature branch is open, and every task is cut from one; …`
