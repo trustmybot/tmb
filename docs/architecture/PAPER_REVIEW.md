@@ -49,22 +49,23 @@ A paper is a directed acyclic graph of claims, arguments and evidence, the struc
 - **Edge case 1.** A qualifier has two parts. Its scope ("at high effort") is part of the claim. Its strength (an interval, a test result) sits on the edge from evidence to claim.
 - **Edge case 2.** Each claim gets one of three verdicts: supported, refuted or untested. A claim is accepted only when it is supported and each defeater on it is answered, as in eliminative argumentation.
 
-## 3. Structural formalization comes first
+## 3. Structural formalization builds the graph
 
-The first layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Extraction then builds the argument graph from the claim tags and the claim registry, by code; no model reads the prose. Parsing must succeed before the argument graph exists. Once it does, the four analyses run side by side over it, so one failing check never hides another.
+The structural layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Extraction then builds the argument graph from the claim tags and the claim registry, by code; no model reads the prose. Parsing must succeed before the argument graph exists. Once it does, the four analyses run side by side over it, so one failing check never hides another.
 
 It reads the paper's Markdown source; LaTeX source is Planned later. It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
 
 - **Example 1.** Each reference and citation resolves, and each label is used.
 - **Example 2.** Each claim tag names a node of the registry, and each registry claim appears in the text.
 - **Example 3.** A sentence holding a claim marker carries a tag. Markers are fixed lists: numbers, comparatives ("lower", "most"), quantifiers ("all", "little"), statistical words ("significant") and recommendation verbs ("should").
-- **Edge case.** A number written in APA style without a leading zero, such as .93, is a number like any other. A checker that skips it misses about half of a typical paper's numbers.
+- **Edge case 1.** A structural failure, such as a claim tag naming no registry node, is reported and stops nothing else: the claim it concerns is left out of the graph and reported untested, and the other analyses still run.
+- **Edge case 2.** A number written in APA style without a leading zero, such as .93, is a number like any other. A checker that skips it misses about half of a typical paper's numbers.
 
 Dead paths and wrong counts are the same checks the doc review runs, and so are retired names when the paper keeps a vocabulary of its terms; the paper review reuses the rules scan's code for them.
 
 ## 4. Norm formalization states the rules a paper must follow
 
-The second layer holds the rules over the document graph and the argument graph, each an obligation, a prohibition or a permission, and checks each one.
+The norm layer holds the rules over the document graph and the argument graph, each an obligation, a prohibition or a permission, and checks each one.
 
 | Source | Example rule |
 |---|---|
@@ -76,11 +77,12 @@ The second layer holds the rules over the document graph and the argument graph,
 
 - **Example 1.** A results paragraph reports a test with no effect size. The rule from the reporting standard fails, naming the sentence.
 - **Example 2.** A pre-registered hypothesis never appears in the results. The pre-registration's rule fails.
+- **Example 3.** A rule over verdicts, such as no recommendation resting on a refuted claim, runs after dependency propagation, on the same run's verdicts; every other rule runs side by side with the claim and evidence analyses.
 - **Edge case.** Two rules conflict, such as the venue's citation format and APA's. A written order of precedence decides: the venue first. Deontic logic is used only to state that order; the rules themselves are plain checks.
 
 ## 5. Semantic formalization tests each claim against the data
 
-The third layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
+The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
 - **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, lowest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words do not match its claim's operator fails.
