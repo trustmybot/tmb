@@ -30,6 +30,7 @@ import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
+import * as rulesScan from "./rules-scan.ts";
 import * as issueForms from "./issue-forms.ts";
 
 /**
@@ -336,6 +337,14 @@ const DEFINITIONS = {
     inputSchema: branchingStrategyScan.branchingStrategyScanSchema,
     run: branchingStrategyScan.branchingStrategyScan,
     annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  rules_scan: {
+    permission: "record.read",
+    description:
+      "Scan the docs, prompts and skills at one commit for the rules-check audit, through git. Writes to its out folder: every non-blank line with its kinds and keys; mechanical defects (retired names, missing paths, unknown tool names, Planned marks on closed issues, counts that miss their list), one per defect with every site; claims per key; the cited issues' decisions as of the commit. vocabulary: a table | key | aliases | retired |. Returns the summary.",
+    inputSchema: rulesScan.rulesScanSchema,
+    run: rulesScan.rulesScan,
+    annotations: { readOnlyHint: true, openWorldHint: false },
   },
   settings_answer: {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,

@@ -32,6 +32,7 @@ export const TOOLS = [
   "settings_questions",
   "settings_answer",
   "branching_strategy_scan",
+  "rules_scan",
   "team_role_list",
   "team_role_change",
   "team_role_create",

@@ -33,6 +33,7 @@ export * from "./review-pull-requests.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./branching-strategy-scan.ts";
+export * from "./rules-scan.ts";
 export * from "./issue-forms.ts";
 export * from "./tasks.ts";
 export * from "./task-brief.ts";
