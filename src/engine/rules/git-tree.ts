@@ -34,6 +34,15 @@ export function gitFoldersOf(dir: string): string[] {
   return [...new Set(output.toString("utf8").split("\n").filter((line) => line !== ""))];
 }
 
+/** Which of `paths` git ignores in the repo at `dir`, asked in one `git check-ignore` call; none when git cannot say. */
+export function ignoredPaths(dir: string, paths: readonly string[]): Set<string> {
+  const asked = paths.filter((file) => file !== "" && !file.includes("\n"));
+  if (asked.length === 0) return new Set();
+  // check-ignore exits 1 when it ignores none of them, which the helper reads as no answer: none ignored.
+  const output = git(dir, ["check-ignore", "--no-index", "--stdin"], `${asked.join("\n")}\n`);
+  return new Set(output === null ? [] : output.toString("utf8").split("\n").filter((line) => line !== ""));
+}
+
 /** The text of each of `paths` at `commit`; a path that is not a file there is left out. */
 export function readFilesAt(dir: string, commit: string, paths: readonly string[]): Map<string, string> {
   const texts = new Map<string, string>();

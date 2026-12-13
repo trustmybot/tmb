@@ -22,6 +22,8 @@ export type MechanicalContext = {
   isExamplePage(page: string): boolean;
   /** When the issue a reference cites was closed, if it was closed at the commit's time; null when open or unknown. */
   closedAt(ref: string): string | null;
+  /** Which of `paths` git ignores, such as generated files, asked once per scan: never missing paths. */
+  ignoredAmong(paths: readonly string[]): ReadonlySet<string>;
 };
 
 /** tmb's tools as the unknown-tool check reads them. */
@@ -151,6 +153,8 @@ function claimLeadsBelow(line: string, claim: string): boolean {
 /** Every mechanical defect in the pages; `texts` holds each page's full text for the list lengths. */
 export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, texts: ReadonlyMap<string, string>, context: MechanicalContext): Finding[] {
   const findings = new Findings();
+  // A missing path waits until git says, in one call for the scan, whether it ignores it.
+  const missing: { file: string; site: Site }[] = [];
   const exists = existsIn(context.files);
   const topLevel = new Set(context.files.map((file) => file.split("/")[0]!));
   const toolShaped = new RegExp(`^(?:${context.tools.prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[a-z_]*$`);
@@ -164,24 +168,26 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
       if (fact.fenced) continue;
       const site = { page, line: fact.row.line };
       for (const name of fact.retired) findings.add("retired_name", name, "", site);
-      for (const target of fact.links) {
+      // A planned line names what is not built yet: its paths are meant to be missing.
+      const isPlanned = fact.row.kinds.includes("planned");
+      for (const target of isPlanned ? [] : fact.links) {
         const file = linkTarget(page, target);
-        if (file !== null && !exists(file)) findings.add("missing_path", file, "", site);
+        if (file !== null && !exists(file)) missing.push({ file, site });
       }
       const lineText = lines[fact.row.line - 1]!;
       // Paths on an example page or line, or of another package, are not this repo's files.
       const pathsAreElsewhere = context.isExamplePage(page) || EXAMPLE_LINE.test(lineText) || OTHER_PACKAGE.test(lineText);
       for (const span of fact.backticked) {
         if (isPathLike(span)) {
-          if (pathsAreElsewhere) continue;
+          if (pathsAreElsewhere || isPlanned) continue;
           const bare = span.replace(/^\.\//, "").replace(/\/$/, "");
           const fromPage = path.posix.normalize(path.posix.join(path.posix.dirname(page), bare));
-          if (topLevel.has(bare.split("/")[0]!) && !exists(bare) && !exists(fromPage)) findings.add("missing_path", bare, "", site);
+          if (topLevel.has(bare.split("/")[0]!) && !exists(bare) && !exists(fromPage)) missing.push({ file: bare, site });
         } else if (!fact.explainsRename && isUnknownTool(span)) {
           findings.add("unknown_tool", span, "", site);
         }
       }
-      if (fact.row.kinds.includes("planned")) {
+      if (isPlanned) {
         for (const ref of fact.issues) {
           const closedAt = context.closedAt(ref);
           if (closedAt !== null) findings.add("planned_closed_issue", ref, `closed ${closedAt}`, site);
@@ -195,5 +201,7 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
       }
     }
   }
+  const ignored = missing.length === 0 ? new Set<string>() : context.ignoredAmong([...new Set(missing.map(({ file }) => file))]);
+  for (const { file, site } of missing) if (!ignored.has(file)) findings.add("missing_path", file, "", site);
   return findings.sorted();
 }

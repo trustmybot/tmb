@@ -4,7 +4,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HandlerError } from "../platform/index.ts";
-import { readCommitTree, readFilesAt } from "./git-tree.ts";
+import { ignoredPaths, readCommitTree, readFilesAt } from "./git-tree.ts";
 import { classifyPage, type Kind, KINDS, type LineFacts, type LineRow, orderTerms } from "./lines.ts";
 import { type Finding, FINDING_TYPES, mechanicalFindings, type Site, type ToolCatalog } from "./mechanical.ts";
 import { outFolderIn } from "./out-folder.ts";
@@ -197,7 +197,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
   const vocabularyNames = new Set(terms.filter((term) => !term.retired).map((term) => term.term.toLowerCase()));
   const examples = (input.examples ?? DEFAULT_EXAMPLES).map(globPattern);
   const isExamplePage = (page: string) => examples.some((pattern) => pattern.test(page));
-  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, recordNames: record.schemaNames, isExamplePage, closedAt });
+  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, recordNames: record.schemaNames, isExamplePage, closedAt, ignoredAmong: (paths) => ignoredPaths(input.dir, paths) });
   const { tables, total, tabled } = claimTables(lines);
   const refs = [...new Set([...facts.values()].flat().flatMap((fact) => fact.issues))].sort();
   const decisions = pinnedDecisions(refs, record, tree.committedAt);

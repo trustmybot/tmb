@@ -109,6 +109,24 @@ describe("missing_path", () => {
   });
 });
 
+describe("missing_path on planned and generated files", () => {
+  test("a line marked planned and a path git ignores raise no missing_path; a plain dead path still does", () => {
+    writeFileSync(path.join(repo, ".gitignore"), "src/generated.ts\nbuild/\n");
+    const findings = findingsOn({
+      "docs/plans.md": [
+        "Planned: `src/later.ts` and [the design](later.md) (trustmybot/tmb#9).",
+        "Read `src/generated.ts`, which the build writes, and [its map](../src/generated.ts).",
+        "Read `src/dead.ts` and [gone](gone.md).",
+      ],
+    });
+    const missing = findings.filter((finding) => finding.type === "missing_path");
+    expect(missing.map((finding) => [finding.subject, finding.sites.map((site) => site.line)])).toEqual([
+      ["docs/gone.md", [7]],
+      ["src/dead.ts", [7]],
+    ]);
+  });
+});
+
 describe("count_mismatch", () => {
   test("a count in an earlier sentence of its line, or whose things follow a colon on the line, does not count the table below; a count leading its table still does", () => {
     const findings = findingsOn({ "docs/counts.md": [real.ADAPTERS, real.ISSUE_LINKS, real.TWO_MORE_FOLDERS] });
