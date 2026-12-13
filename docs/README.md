@@ -23,6 +23,7 @@ flowchart LR
 | [prompt-engineering/](prompt-engineering/README.md) | The rules every prompt, role and skill follows | Write or change a prompt |
 | [contributing/](contributing/README.md) | How work on this repo is done: labels, enums, releases | Contribute to tmb |
 | [reference/](reference/README.md) | Install, setup, every command | Use tmb |
+| [models/vocabulary.md](models/vocabulary.md) | One key per thing the docs name, with its former names; the doc review reads it at a task's close | Rename a thing: add the old name to the retired column in the same commit |
 
 ## Who reads these docs
 
