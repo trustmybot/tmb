@@ -4,6 +4,18 @@
 
 Free. Runs on your Claude subscription, with no API key. Status: early, before v1.0.0.
 
+## The core design: three levels, kept connected
+
+tmb's goal is to keep what you mean, how your code fits together, and the code itself saying the same thing.
+
+| Level | Kept in | What it is for |
+|---|---|---|
+| **High: the design** | Docs, including any design doc such as a wiki | Where you and the planner agree on what the system should be. The design lives here, and code follows it. |
+| **Mid: the map** | The code graph | The bridge between the design and the code: what lives where and what depends on what, derived from the code. |
+| **Low: the code** | A self-explaining codebase | How each step is done, in clear names and tests. |
+
+The high level matters most, and it is the one most likely to drift, because nothing derives it. It can drift from what you mean, from the code, or from itself; how tmb catches each is in [docs/architecture](docs/architecture/README.md#three-layers-of-knowledge).
+
 ## How it works
 
 | Part | What it does |
