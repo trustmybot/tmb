@@ -214,9 +214,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["The Human asks for a paper to be checked"] --> B["Structural and norm checks on its Markdown source"]
-    B --> C["Each claim tested against the committed data"]
-    C --> D["Report: a verdict per claim, a failure per rule, judgment items counted"]
+    A["The Human asks for a paper to be checked"] --> B["Its Markdown source parsed, and its claims extracted into the argument graph"]
+    B --> C["Claim, evidence, assumption and consistency analyses run side by side"]
+    C --> P["Verdicts propagated through the graph"]
+    P --> D["Report: a verdict per claim, a failure per rule, judgment items counted"]
     D --> E["The Human settles the judgment items"]
     E --> F["Decisions written back into the claim registry"]
 ```

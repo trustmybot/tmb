@@ -3,15 +3,24 @@
 How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgment. Read it before building the paper review or changing what it decides. All of it is **Planned**.
 
 ```mermaid
-flowchart LR
-    P["Paper source"] --> S["Structural checker"]
-    G["Claim registry"] --> S
-    S --> N["Norm checker"]
-    N --> M["Semantic checker"]
-    D["Committed data"] --> M
-    G --> M
-    M --> R["Report"]
+graph TD
+    A["Paper"] --> B["Document parser"]
+    B --> C["Claim extraction:<br/>code, from claim tags and the registry"]
+    C --> D[("Persistent argument graph")]
+    D --> E["Claim analysis"]
+    D --> F["Evidence analysis"]
+    D --> G["Assumption analysis"]
+    D --> H["Consistency analysis"]
+    E --> I["Verification results"]
+    F --> I
+    G --> I
+    H --> I
+    I --> J["Dependency propagation"]
+    J --> D
+    J --> K["Review report"]
 ```
+
+The argument graph sits at the centre and is kept between runs, so a change re-checks only the claims that depend on it. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the norm layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)).
 
 The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
 
@@ -42,7 +51,7 @@ A paper is a directed acyclic graph of claims, arguments and evidence, the struc
 
 ## 3. Structural formalization comes first
 
-The first layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Each layer runs only when the one before it passes, so a failure is reported where it starts.
+The first layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Extraction then builds the argument graph from the claim tags and the claim registry, by code; no model reads the prose. Parsing must succeed before the argument graph exists. Once it does, the four analyses run side by side over it, so one failing check never hides another.
 
 It reads the paper's Markdown source; LaTeX source is Planned later. It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
 
