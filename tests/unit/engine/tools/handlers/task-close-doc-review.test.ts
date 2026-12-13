@@ -55,7 +55,8 @@ describe("the close's doc review", () => {
     expect(refused.message).toContain("stays in progress");
     expect(refused.message).toContain("retired_name: watcher at docs/guide.md:5");
     expect(refused.message).toContain("missing_path: docs/plan.md at docs/guide.md:5");
-    expect(refused.message).toContain("unknown_tool: task_gone at docs/guide.md:6");
+    // A tool-shaped name on a page that is no prompt or skill is the project's own, not tmb's.
+    expect(refused.message).not.toContain("unknown_tool");
     expect(refused.message).not.toContain("docs/guide.md:3");
     expect(refused.message).toContain("Fix each line");
     expect(refused.message).toContain("<!-- doc-review-ignore: <type> -->");
@@ -113,11 +114,11 @@ describe("the close's doc review", () => {
     expect(refused.message).not.toContain("retired_name");
   });
 
-  test("through the operation table, the close gets the tool catalog with no load order: a known tool passes, an unknown one refuses", async () => {
+  test("through the operation table, the close gets the tool catalog with no load order: on a skill page a known tool passes, an unknown one refuses", async () => {
     seedDocs();
-    const started = startWith({ "docs/guide.md": `${GUIDE}\nCall \`task_close\` and then \`task_gone\`.\n` });
+    const started = startWith({ "docs/skills/x/SKILL.md": "# X\n\nCall `task_close` and then `task_gone`.\n" });
     const refused = await asyncRefusal(() => Promise.resolve(OPERATIONS.task_close.run(store, WORKER, { id: started.id }, bareContext())));
-    expect(refused.message).toContain("unknown_tool: task_gone at docs/guide.md:5");
+    expect(refused.message).toContain("unknown_tool: task_gone at docs/skills/x/SKILL.md:3");
     expect(refused.message).not.toContain("task_close at");
   });
 
