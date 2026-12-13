@@ -1,0 +1,102 @@
+// rules_scan: a read any role may call; it scans the base branch's tip by default, reads the record's
+// issues and decisions as of the commit's time, and writes only its out folder, the same bytes each run.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { HandlerError, OPERATIONS, rulesScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
+import { writeSettings } from "../../../../lib/config.ts";
+import { git } from "../../../../lib/git.ts";
+import { makeFixtureRepo } from "../../rules/fixture.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
+const DAY = 24 * 60 * 60 * 1000;
+
+let project: string;
+let store: Store;
+let committedAt: number;
+
+beforeEach(() => {
+  project = makeFixtureRepo("tmb-rules-scan-tool-");
+  committedAt = Date.parse(git(project, "show", "-s", "--format=%cI", "HEAD"));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  writeSettings(project, { base_branch: "main" });
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+const context = () => ({ projectDir: project });
+const at = (offset: number) => new Date(committedAt + offset).toISOString();
+
+/** trustmybot/tmb#7 in the record, closed at `closedOffset` from the commit's time, with a decision a day before it and one a day after. */
+function recordIssue(closedOffset: number): string {
+  const id = store.backdated(at(-3 * DAY), () => store.createIssue(HUMAN, { title: "cache" }));
+  store.publishIssue(HUMAN, id, { remote: "github.com/trustmybot/tmb", remoteId: "I_7", remoteUrl: "https://github.com/trustmybot/tmb/issues/7" });
+  store.backdated(at(-DAY), () => store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "keep the cache" }));
+  store.backdated(at(DAY), () => store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "drop the cache" }));
+  store.backdated(at(closedOffset), () => store.updateIssue(HUMAN, id, { state: "closed" }));
+  return id;
+}
+
+function outputs(out: string): Record<string, string> {
+  const files = ["lines.jsonl", "mechanical.jsonl", "decisions.jsonl", "summary.json", ...readdirSync(path.join(out, "tables")).map((file) => `tables/${file}`)];
+  return Object.fromEntries(files.map((file) => [file, readFileSync(path.join(out, file), "utf8")]));
+}
+
+describe("rules_scan", () => {
+  test("is in the catalog as a read with a closed schema, and every role may call it", () => {
+    const operation = OPERATIONS.rules_scan;
+    expect(operation.inputSchema.additionalProperties).toBe(false);
+    expect(operation.inputSchema.required).toEqual([]);
+    expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect("permission" in operation && operation.permission).toBe("record.read");
+    for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_scan");
+  });
+
+  test("scans the base branch's tip, keeps the decision made before the commit and drops the one after, and flags a Planned mark on an issue closed by then", () => {
+    const id = recordIssue(-DAY);
+    const summary = rulesScan(store, WORKER, { vocabulary: "docs/keys.md" }, context());
+    const commit = git(project, "rev-parse", "main");
+    expect(summary.commit).toBe(commit);
+    expect(summary.linesInScope).toBe(summary.linesWritten);
+    expect(summary.decisions).toEqual({ issues: 1, kept: 1, dropped: 1, unresolved: [] });
+    expect(summary.mechanical).toEqual({ retired_name: 1, missing_path: 1, unknown_tool: 1, planned_closed_issue: 1, count_mismatch: 1 });
+    const out = path.join(project, ".tmb", "rules-check", commit.slice(0, 8));
+    const decisions = readFileSync(path.join(out, "decisions.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(decisions.map((row) => [row.issue, row.issueId, row.kind, row.body])).toEqual([["trustmybot/tmb#7", id, "decision", "keep the cache"]]);
+    expect(JSON.parse(readFileSync(path.join(out, "summary.json"), "utf8"))).toEqual(summary);
+  });
+
+  test("an issue closed after the commit's time is no Planned finding", () => {
+    recordIssue(DAY);
+    expect(rulesScan(store, WORKER, {}, context()).mechanical.planned_closed_issue).toBe(0);
+  });
+
+  test("changes nothing outside its out folder, and two runs write identical files", () => {
+    recordIssue(-DAY);
+    const status = git(project, "status", "--porcelain", "--untracked-files=all");
+    const out = path.join(project, "scan-out");
+    rulesScan(store, WORKER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
+    const first = outputs(out);
+    rulesScan(store, WORKER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
+    expect(outputs(out)).toEqual(first);
+    const after = git(project, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => !line.includes("scan-out/"));
+    expect(after.join("\n")).toBe(status);
+  });
+
+  test("refuses a field it does not take, and with no commit named, a project with no base branch", () => {
+    expect(() => rulesScan(store, WORKER, { branch: "main" }, context())).toThrow(HandlerError);
+    writeSettings(project, { base_branch: null as unknown as string });
+    expect(() => rulesScan(store, WORKER, {}, context())).toThrow(/no base branch is set/);
+  });
+});

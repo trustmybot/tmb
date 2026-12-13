@@ -24,6 +24,7 @@ const READ_ONLY = [
   "settings_get",
   "settings_questions",
   "branching_strategy_scan",
+  "rules_scan",
   "team_role_list",
   "code_graph_concept_list",
   "code_graph_area_list",
