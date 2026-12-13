@@ -42,7 +42,7 @@ A paper is a directed acyclic graph of claims, arguments and evidence, the struc
 
 The first layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Each layer runs only when the one before it passes, so a failure is reported where it starts.
 
-It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
+It reads the paper's Markdown source; LaTeX source is Planned later. It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
 
 - **Example 1.** Each reference and citation resolves, and each label is used.
 - **Example 2.** Each claim tag names a node of the registry, and each registry claim appears in the text.
@@ -97,12 +97,6 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
-
-## Open, for the Human
-
-- Whether the claim registry is a data file or code.
-- Whether a paper's source is LaTeX first, or Markdown first with LaTeX generated.
-- Whether the first build runs on the cr-effort paper before or after its SciEval fixes.
 
 ## Sources
 
