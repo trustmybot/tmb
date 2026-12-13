@@ -26,6 +26,7 @@ import { coveringRecordOf } from "./truest-coverage.ts";
 import { truestBase } from "./truest-base.ts";
 import { issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
+import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
 export { CLOSED_UNMERGED, MERGED };
 
@@ -205,7 +206,14 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
   } catch {
     // A read or a write that fails leaves the feature as it was; the next read tries again.
   }
-  return [...moved, ...refreshLocalMerges(store, actor, projectDir)];
+  moved.push(...refreshLocalMerges(store, actor, projectDir));
+  try {
+    // A branch that ended, here or by the syncer, needs no review worktree any more.
+    removeEndedReviewWorktrees(store, projectDir);
+  } catch {
+    // A worktree that stays is removed at the next refresh, or by doctor.
+  }
+  return moved;
 }
 
 /**
@@ -383,7 +391,8 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
 
 /**
  * Each truest task in review whose current pull request the record holds as closed without a
- * merge, with its URL and the three ways to take it up. One line each; empty when there is none.
+ * merge, with its URL and how to take it up: a new task_pr while a pass or a waiver covers its
+ * commit (task_pr's own rule), else a reopen to rework it or an abandon. One line each; empty when there is none.
  */
 export function closedUnmergedTasks(store: Store): string[] {
   const lines: string[] = [];
@@ -392,7 +401,7 @@ export function closedUnmergedTasks(store: Store): string[] {
     if (store.mirror.pullRequestAt(task.prUrl!)?.state !== "closed") continue;
     lines.push(
       `task ${task.id} ${quotedLine(task.title)}: its pull request ${task.prUrl} was closed without a merge, and the task waits in review. ` +
-        "Take it up one of three ways: open a new pull request with task_pr once the task is reopened and its new commit reviewed; reopen the task with task_start and `reopen` to rework it; or abandon it with task_abandon.",
+        `While a pass or a waiver still covers its commit${task.commitSha === null ? "" : ` ${task.commitSha}`}, open a new pull request with task_pr; otherwise reopen the task with task_start and \`reopen\` to rework it, or abandon it with task_abandon.`,
     );
   }
   return lines;

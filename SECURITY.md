@@ -8,7 +8,7 @@ Report them privately through GitHub: open the repository's **Security** tab and
 
 Include what you can of:
 
-- the version (`tmb --version`) and your OS;
+- the version (`tmb --version`, or `tmb-dev --version` on the dev channel) and your OS;
 - what the problem lets someone do;
 - the steps to reproduce it.
 
@@ -16,4 +16,4 @@ We will confirm we got the report, keep you told of progress, and credit you in 
 
 ## Supported versions
 
-Fixes go into the newest release of each channel. Older releases do not get fixes: run `tmb update` to get the newest one.
+Fixes go into the newest release of each channel. Older releases do not get fixes: run `tmb update` (`tmb-dev update` on the dev channel) to get the newest one.

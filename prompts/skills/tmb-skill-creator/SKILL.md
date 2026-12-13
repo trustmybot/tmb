@@ -27,7 +27,7 @@ A step that does by hand what a tool does (reads tmb's files, runs tmb's command
 Write 2-3: what the user says, the steps, the result. Name the pattern from `references/patterns.md` and every tool and command each step uses. Ask the Human anything the use cases leave open before you write the skill.
 
 #### Step 3: Write the skill
-Copy `references/templates.md` into the host's skill folder, as `<name>/SKILL.md`.
+Copy `references/templates.md` into the host's skill folder, as `<name>/SKILL.md`. It is a draft until the Human approves it with `tmb skill install <name>`: tmb routes no work to a skill its record does not hold.
 - `name` equals the folder name: 1-64 characters of a-z, 0-9 and single hyphens.
 - `description`: what it does, when to use it in phrases a user would really say, its key capabilities, then "Do NOT use for ... (use ... instead)" for each neighbour skill. No `<` or `>`. Quote it when it holds ": ".
 - `metadata.mcp-server: tmb` when it calls tmb's tools.

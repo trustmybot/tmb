@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { formatDevVersion, highestStableTag, prNumberFromSubject } from "../../../scripts/dev-version.ts";
+import { devBase, formatDevVersion, highestStableTag, prNumberFromSubject } from "../../../scripts/dev-version.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,6 +17,23 @@ describe("highestStableTag", () => {
   test("returns undefined with no stable tag", () => {
     expect(highestStableTag(["v0.1.0-rc.1", "dev", ""])).toBeUndefined();
     expect(highestStableTag([])).toBeUndefined();
+  });
+});
+
+describe("devBase", () => {
+  test("is one patch past the highest stable tag, with no manual bump", () => {
+    expect(devBase("v1.2.0", "1.0.0")).toBe("1.2.1");
+    expect(devBase("v0.9.9", "0.9.9")).toBe("0.9.10");
+  });
+
+  test("after a stable tag, the next dev build is X.Y.(Z+1)-dev.N", () => {
+    const tag = highestStableTag(["v1.1.0", "v1.2.0-rc.2", "v1.2.0"]);
+    expect(formatDevVersion(devBase(tag, "1.1.0"), 3, 600)).toBe("1.2.1-dev.3.gh600");
+  });
+
+  test("falls back to the given version with no stable tag", () => {
+    expect(devBase(undefined, "0.1.0")).toBe("0.1.0");
+    expect(devBase("v1.2.0-rc.1", "0.1.0")).toBe("0.1.0");
   });
 });
 

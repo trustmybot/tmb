@@ -7,7 +7,7 @@ Step format for every pattern (Guide p.22):
 ```markdown
 ### Step 2: Start the fix task
 Call MCP tool: `task_start`
-Parameters: feature (from Step 1), kind, intent, files, criteria
+Parameters: issue_id, feature (from Step 1), kind, intent, files, criteria
 Wait for: the task id and its worker brief
 ```
 
@@ -24,7 +24,7 @@ Holds: explicit order, what each step takes from the one before, a check at each
 ### Step 1: Bring the base in
 Call MCP tool: `feature_update`
 Parameters: feature
-Wait for: "up to date", or the conflicting files
+Wait for: the base brought in (how: merged, fast_forward or none), or a refusal naming the conflicting files
 
 ### Step 2: Review the tip
 Call MCP tool: `feature_brief`
@@ -38,7 +38,7 @@ Parameters: feature, title, body
 Wait for: the pull request's link
 ```
 
-Fails if: Step 3 runs before Step 2's pass; the order is the skill's job.
+Fails if: Step 3 runs before Step 2's pass. `feature_pr` refuses a tip with no pass or waiver; the skill's job is to run the review first, so that refusal never comes up.
 
 ## 2. Multi-MCP coordination
 
@@ -111,7 +111,7 @@ Decide the files a reviewer will need and the tests that prove it, from Step 1's
 
 ### Step 3: Start the task
 Call MCP tool: `task_start`
-Parameters: intent, files and criteria (from Step 2)
+Parameters: issue_id, kind, and intent, files and criteria (from Step 2)
 Wait for: the task id
 
 ### Step 4: Record why

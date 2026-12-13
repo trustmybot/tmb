@@ -49,7 +49,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 | Command | Does |
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why |
-| `tmb update --check` | Only say whether a newer build is out |
+| `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
@@ -84,7 +84,7 @@ tmb is set up for Claude Code. Next:
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
-| `tmb freeze --reason <text>` | Freezes all work in the project: worker and reviewer starts, `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
+| `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb unfreeze` | Lifts the freeze, so the work goes on ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
 | `tmb skill list` | Lists the project and published skills installed, each with its source and the roles it is attached to ([4_EXTENDING.md](../flows/4_EXTENDING.md#skills)). | None |
 | `tmb skill vet --from <git url> [--path <folder>] [--ref <ref>]` | Reads a published skill from git without installing it: its tier, its commit, its files and the tools it asks for, and the install command pinned to that commit ([4_EXTENDING.md](../flows/4_EXTENDING.md#a-published-skill-from-git)). | None |
@@ -99,10 +99,11 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 - **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
 - **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It sets no other setting: a setting stored before is kept, and the rest stay empty.
-- **It takes two flags:**
+- **It takes three flags:**
 
   | Flag | Does |
   |---|---|
+  | `--host <id>` | The host to wire. One host per run. |
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
 - **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
@@ -186,7 +187,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
-Running init again changes no file and records nothing.
+Run again with the same tmb and the folder unchanged, init changes no file and records nothing.
 
 Once the project is set up:
 
@@ -201,7 +202,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 - **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
 - **The branching strategy is set only where none is.** With none set, the planner applies the preset it recommends; one already set is never changed ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)).
-- **Nothing is stored in the project,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
+- **The unattended mode itself is not stored,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
 ## Help and mistyped commands
 
@@ -254,7 +255,7 @@ For more information, try 'tmb --help'.
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
 | Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
-| Worktrees and branches of closed and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
+| Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index` |
 | A code graph whose layer's note names something on this machine or in the repo that you can change, such as a language tool that is missing or cannot run, or packages not installed: the finding names the repo and quotes those parts of the note. A part that only informs, such as a language with no language tool, is no finding | Act on the note, such as `tmb tools install` or installing the project's dependencies, then `tmb index` |
 | GitHub's CLI installed and signed in | `gh auth login` |
@@ -288,7 +289,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 - **Without a terminal** the draft is only saved to a file, and nothing is sent.
 - **What a report holds.** tmb's version, channel and program name, your OS, your agent program and its version, the command that failed, the error and tmb's own stack, the kinds of the last ten events in the record, and your sentence on what you were doing.
 - **What it never holds.** Source code, file contents, prompts, an agent's messages or environment variables. Your home folder is written as `~` and the project's folder as `<project>`, and values that look like tokens or passwords are removed. That cleaning is best effort, which is why you read every report.
-- `tmb feedback` takes no flags; any flag exits with code 2.
+- `tmb feedback` takes no flags but `--help`; any other flag exits with code 2.
 
 | Variable | Does |
 |---|---|
@@ -301,6 +302,17 @@ The planner has two tools for this, `feedback_draft` and `feedback_send`. Both a
 ## Evaluate a skill
 
 The planner evaluates a skill you or it wrote with two tools, both its alone (`skill.eval`). `skill_eval` checks the skill's folder against the [Agent Skills specification](https://agentskills.io/specification) and starts a run of the cases in its `evals/` folder, each once with the skill and once without it, in a throwaway copy of your base branch with tmb set up; it returns a run id at once. `skill_eval_report` reads the run: still running, done with each case's score in both arms and the difference, or failed with the error. The report stays on your machine under `.tmb/skill-evals/`. Only Claude Code is covered so far; on another host both tools refuse. How it works: [SKILLS_EVAL.md](../prompt-engineering/SKILLS_EVAL.md).
+
+## Scan the docs' rules
+
+The doc-review audit reads the docs, prompts and skills for claims that disagree. Its mechanical part is two tools, both the planner's alone (`checks.dry-run`), neither writing outside its out folder:
+
+| Tool | Does |
+|---|---|
+| `rules_scan` | Reads the pages at one commit through git, never the working tree: by default every tracked `.md` file but `CHANGELOG*`, at the base branch's tip. Its inputs, all optional, are `repo` (the repo's workspace name, needed only in a workspace of several repos), `commit`, `paths` (globs), `vocabulary`, `examples` (globs) and `out`. On a page `examples` matches, by default `prompts/**`, `**/SKILL.md`, `**/ROLE.md` and `**/references/**`, backticked paths are examples by rule, so only its markdown links are checked. It writes to `out`, by default `.tmb/doc-review/<the commit's first 8 characters>/`: `lines.jsonl`, every non-blank line with its kinds and keys; `mechanical.jsonl`, one finding per defect with every site (a retired name still used, a link or backticked path missing at the commit, unless its line is marked Planned or git ignores the path, as a generated file, a backticked tool name tmb does not serve, a Planned mark on an issue closed by the commit's time, a count its list or table misses, where only a count that introduces one is checked and a bullet starting with a count, such as "Two hooks", counts as that many); `tables/<key>.jsonl`, the claims of each key on two pages or more, each claim in one table; `decisions.jsonl`, the decisions and notes on the issues the pages cite, made by the commit's time; and `summary.json`, which it also returns. It changes nothing else, refuses an `out` that is the repo itself, resolves outside it or lies in its git folder, and the same input writes the same bytes |
+| `rules_merge` | Joins the findings in a `rules_scan` out folder, its inputs, both optional, `repo` (the repo's workspace name, needed only in a workspace of several repos) and `out`, by default the base branch tip's. It reads `mechanical.jsonl`, each finding becoming one with the id `mech:<type>:<subject>`, and every `findings/*.jsonl` the audit's judgment agents wrote, one row `{id, check, kind, sites, keys, text}` per finding, `kind` being `fix` or `question` and each site `{page, line}`. It refuses a row missing a field, naming its file and line, an id two rows share, and an `out` that is the repo itself, resolves outside it or lies in its git folder. It writes `items.jsonl`, where findings sharing a site, the same page and line, are one item keeping every finding whole, and `merge-summary.json`, which it also returns: the findings in, the items out, how many merged, and `everyIdOnce`, true when every id is in exactly one item. The same folder writes the same bytes |
+
+The vocabulary is a committed markdown table headed `| key | aliases | retired |`, one key per row, its aliases and retired names separated by commas. Each maps to its key, case-insensitively and as whole words, so the pages that name one thing differently share one table. The vocabulary file is left out of the pages scanned.
 
 ## The record from the command line
 
@@ -326,7 +338,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb index [--rebuild]` | Bring the code graph up to date, or build it again from nothing. It prints how many files could not be parsed and how many imports of the repo's own code link to no file |
 | `tmb dashboard [--port <n>] [--project <dir>]` | Open the dashboard, a local web page over the record |
 
-Add `--json` to any of them for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, ask the planner; to change one, add a note or a decision, or close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. A task changes only through the planner ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
+Add `--json` to any of them but `tmb sync` and `tmb dashboard` for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, ask the planner; to change one, add a note or a decision, or close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. A task changes only through the planner and its agents ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
 
 ### Code graph lookups
 
@@ -404,7 +416,7 @@ tmb remove backend
 
 It removes only what `tmb init` added:
 
-- The five hooks, keeping your own hooks and settings.
+- tmb's hooks, keeping your own hooks and settings.
 - The agent files tmb wrote in `.claude/agents/`, keeping any you wrote.
 - The tool server's entry and its enabled line.
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.
@@ -433,13 +445,13 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | Prefix | Tools |
 |---|---|
 | `issue_` | `issue_create`, `issue_form_list`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
-| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_waive`, `feature_pr` |
-| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_waive`, `task_pr`, `task_history` |
-| `review_` | `feature_review`, `task_review` |
-| `trajectory_` | `run_list` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_review`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_review`, `task_waive`, `task_pr`, `task_history` |
+| `run_` | `run_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
+| `rules_` | `rules_scan`, `rules_merge` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
@@ -452,7 +464,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
 
-**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `feature_review` and `task_review`; `run_list` is `run_list`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` is `feature_review`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 
 Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 

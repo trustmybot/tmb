@@ -21,7 +21,7 @@ Ordered by when they run, cheapest first.
 | Agent chain | [tests/agent-chain](agent-chain/README.md) | A real host agent across several sessions on one record. | Work that is lost between sessions. |
 | Prompt cases | [tests/prompts](prompts/README.md) | A real host agent given each skill's case messages in a prepared project. | A skill that does not load when it should, loads when it should not, or does not produce its output. |
 
-Two more folders run beside the layers:
+One more folder runs beside the layers:
 
 | Folder | What it runs |
 |---|---|

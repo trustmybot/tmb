@@ -348,7 +348,7 @@ export class TaskService {
     if (task.reviewMode === TRUEST) return truestClose(store, actor, task, context);
 
     const dir = taskDir(store, context.projectDir, task);
-    const head = committedHead(task, store);
+    const head = committedHead(task, store, context);
     const commands = closeChecks(store, task);
     const runs = [await checkCommit(store, actor, task, head, commands, context)];
     // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.

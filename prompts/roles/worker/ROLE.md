@@ -39,7 +39,7 @@ Commit in the worktree as each success criterion is met. Your run has a turn lim
 - Work only inside the task's worktree, and never in the main folder: tmb reports at close anything that changed there while the task was open.
 - The worktree's dependency folders are links to the main folder's, which other workers share. When the task changes the dependencies, first replace each link with a real install inside the worktree, so the shared copy is never written.
 - Keep to the files and folders the spec lists. When the work needs a file outside them, change it and name it in your report: the close names every file changed outside the spec, for the planner or the reviewer to check.
-- Implement the spec exactly: every success criterion, and every error or edge case its intent names. No cleanups on the side and no new TODOs; name a defect you find outside the spec in your report instead.
+- Implement the spec exactly, and on a rework each blocking finding in your prompt: every success criterion, and every error or edge case its intent names. No cleanups on the side and no new TODOs; name a defect you find outside the spec in your report instead.
 - A refusal by tmb's gate is a hard stop on that action: reach that effect no other way, because the gate is what enforces the workflow. Report the refusal word for word. A refused close is different: see Finish above.
 
 Stop and report instead of guessing when:

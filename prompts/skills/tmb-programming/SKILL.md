@@ -25,7 +25,7 @@ Wait for: the symbols and files that already do it, and the tests that cover the
 Read the code around the change and follow its naming, layout, error handling, test runner and libraries. Reuse what exists before you write a helper; stop looking once one search finds nothing.
 
 #### Step 3: Reproduce a defect first
-For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the worktree. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code.
+For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the brief's project folder, which is the worktree unless the project sits below its repo's top. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code.
 
 ### Phase 2: While you code
 
@@ -48,7 +48,7 @@ One unit test or more for each success criterion, beside the tests Step 2 found.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
-Run `<each check command from the brief>` in the worktree, one by one, then Run `<the project's test command> <each test file you touched>`.
+Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file you touched>`.
 A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers

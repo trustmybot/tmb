@@ -1,6 +1,6 @@
 // The entry point to the record's operations: the operation table and every handler's exports. A file
 // outside tools/handlers imports this folder only through this file.
-export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, runTool, type ToolAnnotations, toolsOutOfReach } from "./operation-table.ts";
+export { inputFieldsOf, isOperationName, isToolName, type Operation, type OperationName, OPERATIONS, possiblePermissionsOf, runTool, type ToolAnnotations, toolCatalog, toolsOutOfReach } from "./operation-table.ts";
 export { type CodeGraphListing, type CodeGraphToolName, codeGraphTools, EXCLUDED_CODE_GRAPH_TOOLS, NO_GRAPH_LISTING, isServedCodeGraphTool, projectListing } from "./code-graph-passthrough.ts";
 export { adoptWorktree } from "./adopt.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, TRUEST } from "./common.ts";
@@ -33,6 +33,7 @@ export * from "./review-pull-requests.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./branching-strategy-scan.ts";
+export * from "./rules-scan.ts";
 export * from "./issue-forms.ts";
 export * from "./tasks.ts";
 export * from "./task-brief.ts";

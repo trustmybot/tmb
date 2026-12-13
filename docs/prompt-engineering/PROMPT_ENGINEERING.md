@@ -1,6 +1,6 @@
 ---
 name: tmb-prompt-engineering
-description: Writes, reviews and grades tmb's own prompts - its skills, roles, rules, tool descriptions and prompt test cases - against the Agent Skills spec and Anthropic's skills guide. Use when the user says "write a skill", "fix this prompt", "grade this skill against the guide", "the skill never loads" or "the agent ignores its prompt". Covers the code-or-prompt boundary test, frontmatter, step format, the checker script and triggering tests. Do NOT use for the prompts of a user's own project (use skill-creator instead).
+description: Writes, reviews and grades tmb's own prompts - its skills, roles, rules, tool descriptions and prompt test cases - against the Agent Skills spec and Anthropic's skills guide. Use when the user says "write a skill", "fix this prompt", "grade this skill against the guide", "the skill never loads" or "the agent ignores its prompt". Covers the code-or-prompt boundary test, frontmatter, step format, the checker script and triggering tests. Do NOT use for a skill in a project tmb runs in (use tmb-skill-creator instead).
 ---
 
 # Writing tmb's prompts
@@ -94,9 +94,9 @@ About 2-4 sentences, under 1,024 characters, with no angle brackets. Example:
 
 | Part | Holds |
 |---|---|
-| `## Steps` | Numbered, in the order they are done. A step that reads or changes tmb's state names its tool, what it takes from the step before, what success looks like and what to do when it fails. A judgment step says what to decide and on what evidence. Cases that branch are a table: what happened, what to do. |
+| `## Instructions` | Steps, or phases of steps, numbered, in the order they are done. A step that reads or changes tmb's state names its tool, what it takes from the step before, what success looks like and what to do when it fails. A judgment step says what to decide and on what evidence. Cases that branch are a table: what happened, what to do. |
 | `## Examples` | One to three: the request, the calls in order, the result. Where the output has a shape, show it whole. |
-| `## Troubleshooting` | Each refusal a step meets, as Error, Cause and Fix, taken from the tool's real message. A failure another skill covers names that skill. |
+| `## Troubleshooting` | Each refusal a step meets, as Error, Cause and Solution, taken from the tool's real message. A failure another skill covers names that skill. |
 
 Give the reason behind a step instead of shouting it: a model that knows why handles the case the step did not foresee. Do not sell the skill, describe what kind of skill it is, or repeat its description.
 
@@ -185,14 +185,14 @@ Cut on sight: a line that sells the skill once it loaded, a skill describing its
 
 Also:
 
-- **No host.** A file in `prompts/` names no host, no host tool and no model; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the Human with a short list of options", not the host's question tool.
+- **No host.** A file in `prompts/` names no host and no host tool, and names a model only in a role header's `model` field; the adapter writes it in each host's format. tmb's own tools are named freely. Say "ask the Human with a short list of options", not the host's question tool.
 - **Examples face the user.** A shipped prompt's examples come from a user's project, not from tmb's own repo.
 - **No history.** No issue numbers, pull request links or change notes: they load on every run and belong in git.
 - **Tool text is prompt text.** A tool's description, fields and refusals are checked by this step too (step 5, point 6).
 
 ### 8. Write the cases
 
-A prompt is done when its cases pass, not when it reads well. Each skill has `tests/prompts/<skill>.ts`:
+A prompt is done when its cases pass, not when it reads well. Each skill has `tests/prompts/<skill>.ts`, or an `evals/` folder of its own ([SKILLS_EVAL.md](SKILLS_EVAL.md)):
 
 | Kind | Id | Passes when |
 |---|---|---|

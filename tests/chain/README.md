@@ -13,7 +13,7 @@ One story on one record, from install to a shipped demo app ([all layers](../REA
 ## What it is
 
 - **One empty Linux container.** It holds git, bun and Claude Code, and no tmb. tmb is installed inside by its real install script, so install is the first step. GitHub is not reached: each repo's remote is a bare repo in the container, and a fake `gh` stands in for pull requests.
-- **One demo app of three repos, kept with the tests** in [demo-app/](demo-app/) and built with fixed dates: one in TypeScript on the feature-branch branching strategy, one in Python and bash on github-flow, and one with no remote. `expected.json` holds the graph counts it should index.
+- **One demo app of three repos, kept with the tests** in [demo-app/](demo-app/) and built with fixed dates: one in TypeScript on the feature-branch branching strategy, one in Python and bash, with one Ruby file tmb does not read, on github-flow, and one with no remote. `expected.json` holds the graph counts it should index.
 - **One chain of steps on one record,** from install, init, doctor, the branching strategies in `.tmb/config.toml` and index to features asked for in new sessions, a review, a refused push, pull requests, an update and the dashboard. The runner is [run.ts](run.ts) and the steps are in [steps/](steps/). The chain stops at the first failed step.
 - **A feature is done when the chain covers it.** Each new feature adds a step or a check, or its pull request says why not.
 
@@ -40,7 +40,7 @@ Three checks run after every step:
 2. `tmb doctor` reports no failure.
 3. The record is whole: every closed task has a run with an end and its tokens, a check and a review, and every push in git is one the record allowed.
 
-- A docs task has no run of its own: the planner writes it, and the record does not keep the planner's runs yet (trustmybot/tmb#254).
+- A docs task has no run of its own: the planner writes it, and its tokens count in the planner's session.
 - A repo with no checks has none to run.
 - An agile task's review is its feature branch's, due once the branch is past its review.
 

@@ -33,12 +33,12 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb starts no agent, runs no model and manages no parallel sessions. The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb starts no agent, runs no model and manages no parallel sessions, apart from `skill_eval`, which runs the host's own eval command under the Human's login. The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
 
-**The adapter works with the host's building blocks: a tool server, role and skill files, and events.** Its parts, in full:
+**The adapter works with the host's building blocks: a tool server, role and skill files, and events.** Its parts:
 
 | Part | What it does |
 |---|---|
@@ -75,7 +75,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ## The planner starts every subagent
 
-**The planner, the host's main agent, starts and manages every subagent: tmb's worker and reviewer, and any agent the project adds.** tmb does not start the host's models and never reads, stores or passes on a login.
+**The planner, the host's main agent, starts and manages every subagent: tmb's worker and reviewer, and any agent the project adds.** tmb does not start the host's models, apart from `skill_eval`'s run of the host's eval command, and never reads, stores or passes on a login.
 
 | Step | Who |
 |---|---|
@@ -137,10 +137,10 @@ flowchart TD
 - **Example 2: on a bare terminal.** `tmb doctor --fix` asks about each fix one at a time, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
-- **Edge case 2: a command typed inside a session.** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards.
+- **Edge case 2: a command typed inside a session. Planned (trustmybot/tmb#594).** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards. Today such a command changes nothing and says to run it in a terminal, as `tmb doctor --fix` does.
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the Human may take, such as waiving a review, is not taken; a branching strategy where none is set gets the one the planner recommends ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-humans-alone)).
 
-No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing.
+No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The one exception is the feedback draft, whose questions the feedback skill and `tmb feedback` each word.
 
 ## Each role runs on its own model
 

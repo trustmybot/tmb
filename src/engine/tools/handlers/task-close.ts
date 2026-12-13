@@ -5,9 +5,11 @@ import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } f
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
+import { type Finding, reviewChange } from "../../rules/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "../errors.ts";
+import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
 import {
@@ -84,7 +86,7 @@ function gitIn(worktree: string, args: readonly string[]): string {
 }
 
 /** The worktree's HEAD, once the tree is clean and HEAD is at least one commit past the base it was cut from. */
-export function committedHead(task: Task, store: Store): string {
+export function committedHead(task: Task, store: Store, context: OperationContext): string {
   const worktree = task.worktree!;
   const changes = gitIn(worktree, ["status", "--porcelain"]);
   if (changes !== "") {
@@ -109,7 +111,26 @@ export function committedHead(task: Task, store: Store): string {
     throw new HandlerError("refused", `HEAD ${head} does not build on the task's base commit ${base}; the work must be committed on top of it`);
   }
   if (task.kind === "docs") refuseNonDocsFiles(task, base, head);
+  refuseDocFindings(task, store, base, head, context);
   return head;
+}
+
+const siteLine = (finding: Finding) => finding.sites.map((site) => `${site.page}:${site.line}`).join(", ");
+
+/**
+ * Refuses the close, naming each finding, when the scan's mechanical findings at the head sit on a
+ * doc line the task added or changed; a task of any kind. Scans nothing when no doc page changed.
+ */
+function refuseDocFindings(task: Task, store: Store, base: string, head: string, context: OperationContext): void {
+  const findings = reviewChange({ dir: task.worktree!, base, head, tools: () => toolCatalogOf(context, "task_close's doc review"), record: rulesRecordOf(store) });
+  if (findings === null || findings.length === 0) return;
+  const lines = findings.map((finding) => `${finding.type}: ${finding.subject} at ${siteLine(finding)}${finding.detail === "" ? "" : ` (${finding.detail})`}`);
+  const shown = lines.slice(0, DIRTY_LINES_SHOWN).join("\n");
+  const more = lines.length > DIRTY_LINES_SHOWN ? `\n…and ${lines.length - DIRTY_LINES_SHOWN} more` : "";
+  throw new HandlerError(
+    "refused",
+    `task ${task.id}'s change adds doc lines the doc review finds defects on, so it stays in progress:\n${shown}${more}\nFix each line, or, when a line is right as written, add <!-- doc-review-ignore: <type> --> to it with the finding's type; then commit and close again.`,
+  );
 }
 
 /**

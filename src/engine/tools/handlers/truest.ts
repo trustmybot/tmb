@@ -63,7 +63,7 @@ export class TruestService {
   async close(task: Task): Promise<TaskCloseResult> {
     const { store, actor, context } = this;
     const worktree = task.worktree!;
-    const head = committedHead(task, store);
+    const head = committedHead(task, store, context);
     const commands = closeChecks(store, task);
     const runs: CheckRunOutcome[] = [await checkCommit(store, actor, task, head, commands, context)];
     const repo = repoOfRow(store, context.projectDir, task);

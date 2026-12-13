@@ -1,6 +1,6 @@
 # Prompt cases
 
-Each of tmb's skills has its cases here: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 8 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases).
+Each of tmb's skills has its cases here, except those that keep them in their own `evals/` folder: the situations that should load it, the near ones that should not, and where its output has a shape, a function case. How to write them is step 8 of the [prompt guide](../../docs/prompt-engineering/PROMPT_ENGINEERING.md#8-write-the-cases).
 
 | File | Holds |
 |---|---|
@@ -22,7 +22,7 @@ Each of tmb's skills has its cases here: the situations that should load it, the
 | Should not load | `<skill>/skip-<n>` | The session did not load it. The case names the neighbour skill the message belongs to. |
 | Function | `<skill>/function` | The skill loaded and the case's check of the result held, such as a spec with 2 to 5 criteria. |
 
-Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop): after `tmb init` only (`fresh`), or with its settings written in agile or truest mode. A triggering case may look things up but not change code or start a subagent.
+Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop): after `tmb init` only (`fresh`), or with `branching_strategy` set to `feature-branch` (setup `agile`) or `github-flow` (setup `truest`). A triggering case may look things up but not change code or start a subagent.
 
 **A skill counts as loaded when the session calls the Skill tool naming it, or reads its `SKILL.md` under `.claude/skills/`.** The runner reads both from the session's stream of tool calls.
 

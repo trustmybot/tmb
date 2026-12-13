@@ -1,6 +1,6 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answer for issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
+description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answer for issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---
@@ -17,7 +17,7 @@ Parameters: none
 Wait for: the cards for the Human (issue sync, and each role's model), tmb's `recommended` values for the settings that have no card, and how to name the shared folders.
 
 ### Step 2: Work out your values
-From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. In a workspace of several repos, each repo has its own.
+From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
 
 Read the repo's lint config too. Where its linter lacks rules for magic numbers and repeated literals, such as ESLint's `no-magic-numbers`, `sonarjs/no-duplicate-string` or Ruff's `PLR2004`, recommend turning them on in that linter: the Human decides, and a task changes the config. No lint tool of tmb's is added, and a repo with no linter gets no recommendation.
 
@@ -33,7 +33,7 @@ In a workspace, the workspace's branching strategy is the one most repos point t
 
 ### Step 4: Apply your values
 Call MCP tool: `settings_set`
-Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); `repos` for each repo in a workspace
+Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); in a workspace, only branching_strategy and `repos`, with each repo's base_branch, checks and shared_folders under `repos`
 Wait for: the stored settings. Then install the dependencies in the main folder, so every task worktree has folders to link.
 
 ### Step 5: Ask the Human's questions
@@ -44,7 +44,7 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 | Unattended | Ask nothing and store no answer. Say in your answer that issue sync and the models read as their defaults until the Human answers. |
 
 ### Step 6: Report
-Tell the Human what you applied: the base branch, the checks, and the branching strategy, naming the preset, the scan's facts that point to it, and the built preset it is stored as. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
+Tell the Human what you applied: the base branch, the checks, the shared folders, and the branching strategy, naming the preset, the scan's facts that point to it, and the built preset it is stored as. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
 
 ## Examples
 
@@ -87,4 +87,4 @@ Solution: apply it with `settings_set` (Step 4).
 
 Error: a worker reports a dependency that does not resolve
 Cause: Step 4's install was skipped or is stale.
-Solution: install in the main folder, then start the worker again.
+Solution: install in the main folder. If the worker marked the task failed, reopen it with `task_start` and `reopen`; then start the worker again.

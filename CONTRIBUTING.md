@@ -4,7 +4,7 @@ Thanks for your interest. tmb is source available under the [Functional Source L
 
 ## Before you start
 
-- **Report a bug or ask for a feature** by opening an issue. Say which version you run (`tmb --version`), your OS, the command you ran and what it printed.
+- **Report a bug or ask for a feature** by opening an issue. Say which version you run (`tmb --version`, or `tmb-dev --version` on the dev channel), your OS, the command you ran and what it printed.
 - **Open an issue before a pull request** for anything beyond a small fix, so the change is agreed before you write it.
 - **Report a security problem privately**, never in an issue. See [SECURITY.md](SECURITY.md).
 
@@ -16,4 +16,4 @@ Thanks for your interest. tmb is source available under the [Functional Source L
 - Pull requests are squash-merged.
 - Write in English.
 
-The design in [docs/architecture](docs/architecture/README.md) is the ground truth. Code follows it, so a change in behaviour starts with a change to the design. The house rules are in [docs/contributing](docs/contributing/README.md).
+The design in [docs/architecture](docs/architecture/README.md) and [docs/flows](docs/flows/README.md) is the ground truth. Code follows it, so a change in behaviour starts with a change to the design. The house rules are in [docs/contributing](docs/contributing/README.md).

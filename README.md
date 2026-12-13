@@ -1,6 +1,6 @@
 # tmb
 
-**Coding agents you can trust with real work.** tmb sits beside Claude Code and makes its agents follow one path: plan, write, check, review, then push. It records every step, and nothing reaches your main branch until it has passed the gate.
+**Coding agents you can trust with real work.** tmb sits beside Claude Code and makes its agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; a merge you make by hand is recorded as unreviewed.
 
 Free. Runs on your Claude subscription, with no API key. Status: early, before v1.0.0.
 
@@ -28,7 +28,7 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 
 ## What can you get
 
-- **Work you can trace.** Every task has a spec, its checks, a review and a result, all in one record on your machine.
+- **Work you can trace.** Every task has a spec, its checks and a result, and its work is reviewed, on its own branch or with its feature branch, all in one record on your machine.
 - **Less spent on review.** A reviewer alone is not a gate: in [our study](https://arxiv.org/abs/2611.33639), every reviewer setting still accepted at least 45% of wrong patches. So tmb puts your project's own checks first and, with the Feature branch strategy, reviews a whole feature branch once, not every commit.
 - **Reviews that cost cents.** One review by Claude Opus 5.5 at medium effort, measured in the same study:
 
@@ -65,7 +65,7 @@ $env:TMB_CHANNEL = 'stable'; irm https://github.com/trustmybot/tmb-releases/rele
 
 No stable release is out yet. Until v1.0.0, install the dev channel from [tmb-releases](https://github.com/trustmybot/tmb-releases#channels).
 
-Then, inside a project: `tmb init`. The rc and dev channels are on [tmb-releases](https://github.com/trustmybot/tmb-releases#channels); updates, setup and removal are in [docs/reference](docs/reference/README.md).
+Then, inside a project: `tmb init`, under the name of the program you installed (`tmb-dev init` on the dev channel). The rc and dev channels are on [tmb-releases](https://github.com/trustmybot/tmb-releases#channels); updates, setup and removal are in [docs/reference](docs/reference/README.md).
 
 ## Docs
 

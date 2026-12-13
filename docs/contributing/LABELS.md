@@ -39,9 +39,9 @@ Type is GitHub's issue type, set on the issue, not a label.
 | Research | Papers, experiments and open design questions |
 | Task | Work that fits none of the types above |
 
-### Priority — exactly one
+### Priority — at most one
 
-Priority is GitHub's built-in Priority field. The board has no priority label.
+Priority is tmb's own field, local to the record and never synced: GitHub has no built-in issue priority ([TRAJECTORY.md](../architecture/TRAJECTORY.md)). The board has no priority label.
 
 | Value | Means |
 |---|---|
@@ -113,7 +113,7 @@ What the planner decided for the Human.
 
 ## Filing with labels
 
-Whoever files an issue, a contributor or an agent working on tmb, applies one issue type, one area label and the Priority field from the list above ([README.md](README.md#issues) has the forms).
+A form sets the issue type and `status/needs-triage`; a maintainer sets the area label and the Priority field at triage, from the list above ([README.md](README.md#issues) has the forms).
 
-- **No label fits.** Propose a new one in a pull request to this page; never make up a label on the spot.
+- **No label fits.** Propose a new one in a pull request that changes `.github/labels.toml`, which `bun scripts/labels.ts --write` turns into this page's tables; never make up a label on the spot.
 - **Edge case.** No label marks an issue as stale: it would only repeat the issue's last-update time. Search by that time instead (`gh issue list --state open --search 'updated:<YYYY-MM-DD>'`).

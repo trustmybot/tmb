@@ -4,6 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
+import type { ToolCatalog } from "../../rules/index.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
@@ -30,6 +31,7 @@ import * as dryRun from "./dry-run.ts";
 import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
+import * as rulesScan from "./rules-scan.ts";
 import * as issueForms from "./issue-forms.ts";
 
 /**
@@ -337,6 +339,22 @@ const DEFINITIONS = {
     run: branchingStrategyScan.branchingStrategyScan,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
+  rules_scan: {
+    permission: "checks.dry-run",
+    description:
+      "Scan the docs, prompts and skills at one commit for the doc-review audit, through git. Writes to its out folder: every non-blank line with its kinds and keys; mechanical defects (retired names, missing paths, unknown tool names, Planned marks on closed issues, counts that miss their list), one per defect with every site; claims per key; the cited issues' decisions as of the commit. vocabulary: a table | key | aliases | retired |. Returns the summary.",
+    inputSchema: rulesScan.rulesScanSchema,
+    run: rulesScan.rulesScan,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  rules_merge: {
+    permission: "checks.dry-run",
+    description:
+      "Merge a rules_scan out folder's mechanical.jsonl and every findings/*.jsonl ({id, check, kind: fix|question, sites: [{page, line}], keys, text}) into items.jsonl: findings sharing a page and line are one item keeping every id, site and text. Refuses a malformed row, naming file and line. Returns the counts and whether every id is in one item.",
+    inputSchema: rulesScan.rulesMergeSchema,
+    run: rulesScan.rulesMerge,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
   settings_answer: {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,
@@ -513,7 +531,9 @@ function guarded(operation: Operation): Operation {
         const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
         for (const permission of permissions) requirePermission(actor, permission, changes, consultant);
       }
-      return operation.run(store, actor, input, context);
+      // A caller with no context gets none: only the operations that read the project need one.
+      const withCatalog = context === undefined || context.toolCatalog !== undefined ? context : { ...context, toolCatalog: toolCatalog() };
+      return operation.run(store, actor, input, withCatalog);
     },
   };
 }
@@ -559,4 +579,13 @@ export function isToolName(name: unknown): name is string {
 /** A tool's input field names, without the role, so a cut answer can point at its paging field. */
 export function inputFieldsOf(name: string): string[] {
   return isOperationName(name) ? Object.keys(OPERATIONS[name].inputSchema.properties) : codeGraphInputFields(name);
+}
+
+/** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_"];
+
+/** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
+export function toolCatalog(): ToolCatalog {
+  const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
+  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
 }

@@ -87,8 +87,8 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them. It asks nothing.
 - **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
-- **Example 4.** Every setting is stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner applies its recommendations, the branching strategy included, and names each value in its answer. It asks no card, so issue sync and the models stay unset.
+- **Example 4.** The base branch, the branching strategy, the checks and issue sync are stored. Later session starts say nothing more about settings.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
 
 ## Changing the branching strategy is the Human's
 
@@ -134,6 +134,8 @@ flowchart TD
 | One pull request per issue, each closing its issue | GitHub Flow |
 | Long-lived branches, each holding many issues' work | Feature branch |
 
+The first matching row wins. With no match, the scan points to GitHub Flow, as for a repo with no history.
+
 - **Facts from a tool, the call from the planner.** The scan is deterministic: the same repo gives the same facts and the same preset. Which preset fits best is the planner's judgement; its message cites the facts, so the Human can check them.
 - **The message.** "I set the branching strategy to Feature branch: `develop` and `main` both exist and the last 20 merged pull requests went into `develop`, which is GitFlow, whose release and hotfix branches are not built yet. Ask me to change it."
 - **Three presets are built today:** Feature branch, GitHub Flow and trunk-based development. A preset not built yet is named with the axis that is missing, and the planner stores the nearest built one: Feature branch in place of GitFlow, GitLab Flow, release branches and forking; GitHub Flow in place of stacked pull requests ([3_WORKFLOW.md](3_WORKFLOW.md#branching-strategies)).
@@ -158,7 +160,7 @@ flowchart TD
 
 - **Example 1.** The Human answers the planner's card with all. The closed issues come in at the next poll.
 - **Example 2.** The Human writes `issue_sync = "off"` in `.tmb/config.toml`.
-- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues.
+- **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues. Each session start names it in one line until the Human answers.
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
@@ -210,16 +212,16 @@ Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
 
 ## Settings live in the config file
 
-**Onboarding writes its settings to tmb's config file, `.tmb/config.toml`, in tmb's own folder. Nothing lands in the repo's working tree beyond the ignore lines.** The file is in [CONFIG.md](../architecture/CONFIG.md).
+**Onboarding writes its settings to tmb's config file, `.tmb/config.toml`, in tmb's own folder. In the working tree it touches only the ignore lines, the shared-folder list in `.claude/settings.local.json` and the dependencies the planner installs.** The file is in [CONFIG.md](../architecture/CONFIG.md).
 
 - **Example 1.** The checks are a setting, not a file in the repo, so there is no file for the Human to commit.
 - **Example 2.** The Human edits the file by hand. tmb checks it each time it reads it, as it checks a write. A value it refuses is named with the file and the line, and nothing reads past it ([CONFIG.md](../architecture/CONFIG.md#project-settings-live-in-a-config-file)).
 
 ## Re-runs keep what stands
 
-**Init and the planner's onboarding can both run again. Neither changes a setting the Human did not change.**
+**Init and the planner's onboarding can both run again. A re-run fills only empty settings and never overwrites a stored one.**
 
-- **Example 1.** The planner asks again only for what is empty, and changes a stored value only when the Human asks.
+- **Example 1.** The planner's re-run asks only for what is empty and overwrites no stored value.
 - **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each.
 - **Example 3.** The same answers change no file and record nothing.
 - **Edge case.** Init run again keeps a host's stored role unless `--role` names another.

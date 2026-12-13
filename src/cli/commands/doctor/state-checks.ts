@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -139,6 +139,27 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
   }
   if (findings.length === 0) findings.push(finding("done tasks", { status: "ok", summary: "no done or abandoned task left a worktree or a branch on disk" }));
   return findings;
+}
+
+/** The review worktree feature_brief handed over for a branch that ended since, still on disk; doctor --fix removes each after a yes. */
+export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: Store): Finding[] {
+  const findings = endedReviewWorktrees(store, projectDir).map((feature) => {
+    const worktree = reviewWorktreePath(projectDir, feature);
+    const remove = reviewWorktreeRemoval(store, projectDir, feature);
+    return finding("review worktrees", {
+      status: "warn",
+      summary: `the feature branch ${feature.name} is ${feature.state} and its review worktree ${worktree} is still on disk`,
+      fix: {
+        say: `remove it with \`${env.program.name} doctor --fix\`; the next session start removes it too`,
+        ask: `Remove the review worktree ${worktree} of ${feature.state} feature branch ${feature.name}?`,
+        apply: () => {
+          const problem = remove();
+          return problem === null ? `Removed the review worktree ${worktree}.` : `Kept: ${problem}.`;
+        },
+      },
+    });
+  });
+  return findings.length > 0 ? findings : [finding("review worktrees", { status: "ok", summary: "no ended feature branch left its review worktree on disk" })];
 }
 
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {

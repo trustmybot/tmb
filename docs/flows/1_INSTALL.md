@@ -19,13 +19,15 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
+An unattended first contact stores the base branch, the checks, the shared folders and the branching strategy, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with how to answer it ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+
 ## Install: one program, three channels
 
 **tmb is one compiled program per platform, installed by the installer script.** It is not a plugin of Claude Code, and the script is the only supported way to install it.
 
 - **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the Claude Code adapter. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
-- **Example 3.** One program serves the whole machine. Only the record and the Claude Code wiring are per project.
+- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the Claude Code wiring are per project.
 - **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
@@ -54,7 +56,7 @@ flowchart TD
 
 ## Operating systems
 
-**tmb runs on macOS, Linux and Windows.** After each release, CI runs the published installer on all three.
+**tmb runs on macOS, Linux and Windows.** After each rc or stable release, CI runs the published installer on all three.
 
 | OS | Builds | Installer | Notes |
 |---|---|---|---|
@@ -63,12 +65,12 @@ flowchart TD
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
 - **Example.** Offline, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on Claude Code and its models.
-- **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS, and the tap says so.
+- **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS.
 - **Planned (trustmybot/tmb#91).** The release workflow signs the macOS files with a Developer ID and has Apple notarize them.
 
 ## Package managers
 
-**Package managers are added beside the installer scripts, and tmb keeps its own updater on every route.**
+**Planned (trustmybot/tmb#91): package managers are added beside the installer scripts, and tmb keeps its own updater on every route.** The manifests and the publishing step are built; the tap, the bucket and the winget package do not exist yet, so the installer script is the only supported route.
 
 | Where | Route | Channels |
 |---|---|---|
@@ -136,15 +138,17 @@ flowchart TD
     E --> F["Installed at a session's end, or by the update command"]
     F --> G{"A session still running in a project?"}
     G -- no --> K["The next open of the record upgrades it"]
-    G -- yes --> T{"A task open there?"}
-    T -- yes --> H["That session and its project keep their build"]
+    G -- yes --> T{"A task in progress there?"}
+    T -- "one of its own" --> H["That session and its project keep their build"]
+    T -- "only other sessions'" --> O["It moves only to a build with the record's schema; the project follows"]
     T -- no --> P["The session keeps its build; every other tmb call there runs the new build"]
-    H --> I{"Its next tool call, with no task open?"}
+    O --> J
+    H --> I{"Its next tool call, with none of its own tasks in progress?"}
     P --> I
     I -- no --> H
     I -- yes --> J["Its tool server moves to the new build and says so"]
     J --> K
-    K --> L{"Next session start: no task open?"}
+    K --> L{"Next session start: no task in progress?"}
     L -- yes --> M["Init's wiring is redone; Claude Code reads it from the session after"]
     L -- no --> N["Waits, and says so"]
 ```
@@ -170,22 +174,22 @@ flowchart TD
     G --> H["The waiting sessions and the old builds"]
 ```
 
-- **Example 1.** `tmb update --check` only looks. `TMB_NO_UPDATE=1` turns updates off.
-- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its open task to close.
+- **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it. `TMB_NO_UPDATE=1` turns updates off.
+- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its task in progress to finish.
 - **Edge case 1.** A tmb run from source never updates itself.
 - **Edge case 2.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
 
 ### A running session keeps its build
 
-**A running session stays on its build while one of its own tasks is open, and so does its project while a task is open there.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+**A running session stays on its build while one of its own tasks is in progress. Its project stays on that build while a task is in progress there, until one session there moves.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
 
-A task is the session's when it was made in that session or one of its runs was; a task that names no session, or any task when the record does not know the session, counts as the session's. A session with only other sessions' tasks open moves only when the new build keeps the record's schema version, which tmb reads from the installed build before starting its tool server, so the move upgrades nothing. A schema version tmb cannot read counts as a reshape: the session then waits until every open task has closed.
+A task is the session's when it was made in that session or one of its runs was; a task that names no session, or any task when the record does not know the session, counts as the session's. A session with only other sessions' tasks in progress moves only when the new build keeps the record's schema version, which tmb reads from the installed build before starting its tool server, so the move upgrades nothing. A schema version tmb cannot read counts as a reshape: the session then waits until no task is in progress.
 
-- **Example 1.** The session has no task open. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
-- **Example 2.** A task is open. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
+- **Example 1.** The session has no task in progress. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
+- **Example 2.** One of its tasks is in progress. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line.
 - **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
-- **Edge case 2.** tmb cannot read the project's record to see whether a task is open. The project stays on the session's build, as with a task open. A project with no record has no task, and runs the new build.
-- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task open it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
+- **Edge case 2.** tmb cannot read the project's record to see whether a task is in progress. The project stays on the session's build, as with a task in progress. A project with no record has no task, and runs the new build.
+- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task in progress it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
 
 ### The record follows the program
 
@@ -201,7 +205,7 @@ A task is the session's when it was made in that session or one of its runs was;
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
-- **Edge case 1.** A task is open. The refresh waits; it never runs while a task is open.
+- **Edge case 1.** A task is in progress. The refresh waits; it never runs while a task is in progress.
 - **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`.
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
@@ -223,7 +227,7 @@ After `tmb remove`, three things stay:
 
 ## Bug reports
 
-**Nothing is sent by itself, on any channel: the Human says yes to each report.** This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
+**No report is sent without the Human's yes, on any channel.** While drafting, the search for a matching issue sends only the cleaned first line of the error to GitHub's issue search. This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
 
 ```mermaid
 flowchart TD
@@ -268,7 +272,7 @@ flowchart TD
 **`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
-- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and worktrees and branches of closed and abandoned tasks. `--fix` removes each on the Human's yes.
+- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches on a feature branch; a task's own branch stays. `--fix` removes each on the Human's yes.
 - **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 

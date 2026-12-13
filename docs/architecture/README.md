@@ -119,7 +119,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the Human: the host's main agent. It is addressed as bro in conversation. |
 | [ROLES](ROLES.md) | Worker | The role that carries out one task, of any kind. |
 | [ROLES](ROLES.md) | Reviewer | The role that judges a diff and records a verdict. It edits nothing. |
-| [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb keeps no record of them. |
+| [ROLES](ROLES.md#parallel-sessions) | Parallel session | One of several sessions working in a project at once, with the work it took. tmb records each one as a [`sessions`](TRAJECTORY.md#sessions) row, and schedules none. |
 | [ROLES](ROLES.md) | Consultant | A created agent that advises: it writes analyses as notes on the issue and cannot write workflow state. |
 | [PERMISSIONS](PERMISSIONS.md) | Permission | A named step a role may take, such as closing a task. Each role holds a set of them. |
 | [ADAPTERS](ADAPTERS.md) | Host | An agent program, such as Claude Code, that runs the agents. |
@@ -131,7 +131,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Code graph | The index of a project's files, its symbols and the edges between them. |
 | [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Overlay | A snapshot of the code graph laid on top of the base branch's, for an open task's commit or a feature branch's tip. |
 | [4_EXTENDING](../flows/4_EXTENDING.md) | Extension | What a project adds to its team: a project skill, a created agent or a published extension (a published skill, tool server or host plugin). |
-| [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner. "tests" is built in. |
-| [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Concept | One flow or rule of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by an agent. It may cross areas. |
+| [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Area | One component of a project, such as login or billing, mapped to its files: the design in space. A named group of files, written by the planner or a role granted `code_graph.write`. "tests" is built in. |
+| [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Concept | One flow or rule of the design, mapped to the code that carries it out: the design in time. An ordered list of anchors to functions or files, written by the planner or a role granted `code_graph.write`. It may cross areas. |
 | [ISSUES](ISSUES.md) | Issue | One goal of the Human's, with the comments and decisions that shaped it. |
 | [ISSUES](ISSUES.md) | Milestone | A group of issues the Human wants to ship together. It can hold several topics. |

@@ -45,10 +45,10 @@ Every prompt in the three folders is a folder named for it, holding its main fil
 
 ## 3. Placing a line: worked examples
 
-| The line (the first four are from tmb's files, the rest constructed) | Goes to | Why |
+| The line (the first four are from tmb's files, some shortened; the rest constructed) | Goes to | Why |
 |---|---|---|
 | "You plan the work, route it, and gate every step of it." | `prompts/roles/planner/ROLE.md` | Identity: every run |
-| "When you disagree with the Human, say so once with your reasons, then yield to the Human's call." | `prompts/roles/planner/ROLE.md` | Judgment on any turn |
+| "When you disagree with the Human, say so once with your reasons, then yield to their call." | `prompts/roles/planner/ROLE.md` | Judgment on any turn |
 | "The reviewer and the worker judge the work from the spec alone, not from this conversation, so everything they need is in it." | The planning skill | Only when a task is about to start |
 | "Resume the task with a new worker, or abandon it." | The recovery skill | Only after a stall |
 | "A task closes only when its checks pass." | Code: the close | A check can decide it |

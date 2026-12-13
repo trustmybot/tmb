@@ -70,7 +70,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 ## 3.1 Task
 
-**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every git step ([ENGINE.md](../architecture/ENGINE.md#containment)).
+**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every branch, worktree, merge and push step; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
@@ -83,11 +83,12 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 | Close | engine | deterministic | The task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
 | Fast-forward merge, review, design fit, pull request, merge | by branching strategy | | [3_WORKFLOW.md](3_WORKFLOW.md) |
 
-**A close refuses only on its checks, its commit and a clash.**
+**A close refuses only on its checks, its commit, a clash and a defect on a doc line it wrote.**
 
 - **Example 1.** A check fails. The close is refused and names the check.
 - **Example 2.** The worktree holds uncommitted work, or the task has no commit past where it was cut. The close is refused.
 - **Example 3.** The fast-forward merge conflicts ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)), or a docs task's commit holds a file that is not a docs type ([Docs task](#docs-task)). The close is refused.
+- **Example 4.** The commit adds or changes a line of a doc or prompt page, and the rules scan's mechanical checks find a defect on that line: a retired name, a missing path, an unknown tool name, a Planned mark on a closed issue, or a count its list misses. The close is refused, for a task of any kind and whatever the branching strategy, and names each finding's type, subject, page and line and detail. The worker fixes the line, or, when the line is right as written, adds `<!-- doc-review-ignore: retired_name -->` to it, naming the finding's type (several comma-separated). The review reads the commit through git, with the vocabulary committed at docs/models/vocabulary.md, or none when that file is absent or its table does not parse, so a malformed vocabulary never refuses the close. An unknown tool name is raised only on prompt and skill pages (`prompts/**`, `**/SKILL.md`, `**/ROLE.md`, `**/references/**`), since a project's own names elsewhere share tmb's generic tool prefixes; a requested `rules_scan` still checks every page. It is one in-process call of the scan's code, starting no agent and calling no model, and a change that touches no doc or prompt page is not scanned. A defect on a line the commit did not add or change does not refuse the close.
 - **Edge case.** A refused close changes nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
 
 ### Who closes a task
@@ -176,10 +177,10 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 - **Example 1.** A check fails at close. The close is refused and names the check. The worker fixes and closes again.
 - **Example 2.** A feature branch fails its review. The planner starts a fix task per blocking finding, and the new tip is reviewed again.
-- **Example 3.** The approach is wrong. The planner or the Human abandons the task with a reason, and a new task names the one it replaces.
+- **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
 - **Edge case.** A run started and never ended. No timer ends it. It is named at the next session start and by the health check, and the planner decides.
 
-**Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge.
+**Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge, lifting a freeze, and a change of intent or scope.
 
 **Rework is bounded** (trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded. With one branch per task, the worker gate counts the task's fail reviews since its newest pass. At two, no worker starts on the task until the planner records the root cause as a decision on the task's issue, newer than the latest fail. A pass resets the count. On a feature branch each fix is a new task, so the rule never fires there.
 
@@ -193,20 +194,21 @@ Every failure and its path, in the order a task meets them:
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner abandons it with `task_abandon`, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
+| A doc line the commit wrote has a mechanical defect | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
-| Base branch moved under a feature branch | The engine merges it in before the review; a conflict changes nothing and is settled in a task |
+| Base branch moved under a feature branch | The planner brings it in with `feature_update` before the review. A review or a pull request on a tip that lacks the base is refused. A conflict changes nothing and is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
-| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new pull request, a reopen or abandoning it takes it up |
-| Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose current pull request the record shows merged stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
-| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose pull request merged with no pass or waiver on its commit goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
+| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new `task_pr` while its commit is still covered by a pass or a waiver, otherwise a reopen, rework or abandoning it takes it up |
+| Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose merged pull request does not hold its current commit stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
+| Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A task on its own branch whose merged pull request holds its current commit with no pass or waiver goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
-| Wrong approach, or nobody will finish | The planner or the Human abandons the task with a reason; a new task names the one it replaces |
+| Wrong approach, or nobody will finish | The planner abandons the task with a reason, on its own call or on the Human's ask; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is abandoned with a reason and kept in git |
 | A run started and never ended | Named at the next session start and by the health check; the planner decides |
 
@@ -237,6 +239,8 @@ flowchart TD
 stateDiagram-v2
     [*] --> in_progress: the planner starts the task
     in_progress --> done: feature branch, checks pass and the task is fast-forward merged
+    in_progress --> done: a merge holds its commit, merged or merged_unreviewed
+    in_progress --> in_progress: reopened with a new spec
     in_progress --> in_review: own branch, checks pass
     in_review --> in_progress: review fails, the rebase conflicts or fails its checks, or its pull request needs a fix
     in_review --> done: its pull request merged
@@ -248,7 +252,7 @@ stateDiagram-v2
     approved --> abandoned: abandoned with a reason
     in_progress --> failed: the worker stops on a broken environment or a contradictory spec
     failed --> in_progress: the planner reopens it
-    failed --> abandoned: abandoned with a reason
+    failed --> abandoned: abandoned with a reason, or with its feature branch
     done --> [*]
     abandoned --> [*]
 ```
@@ -260,7 +264,7 @@ stateDiagram-v2
 | approved | Covered by a pass or a waiver in a repo with no remote, waiting for the Human's local merge |
 | done | Final. A feature-branch task is fast-forward merged, with its mode recorded; the review or waiver is on the feature branch. A task branch's pull request merged |
 | abandoned | Final, with a reason in `abandon_reason`. The task that replaces it names it |
-| failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it |
+| failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it, and abandoning its feature branch abandons it too |
 
 A record from before schema version 31 named these states `open`, `closed`, `ready` and `dropped`, and the reason `drop_reason`; the upgrade renames the stored values, and an old event reads with the new names.
 
@@ -290,20 +294,20 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **Closing an issue with open work:**
 
-- Closing an issue in tmb is refused while a task on it is in progress, in review, approved or failed, and the refusal names those tasks: abandon them with `task_abandon` or finish them first, as with `feature_abandon`. A close on GitHub cannot be refused, so it leaves the tasks as they are.
+- Closing an issue in tmb is refused while a task on it is in progress, in review, approved or failed, and the refusal names those tasks: abandon them with `task_abandon` or finish them first. `feature_abandon` has its own rule ([3_WORKFLOW.md](3_WORKFLOW.md#merge-gate)). A close on GitHub cannot be refused, so it leaves the tasks as they are.
   - **Example.** An issue has one task in review. Closing it in tmb is refused and names the task; once its pull request merges, the close goes through.
   - **Edge case.** The issue is closed on GitHub while its task is in progress. The task stays in progress, and every session start lists it under the closed issue, with the way out: finish it, or abandon it with `task_abandon`.
 
 **A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** worker and reviewer starts, at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
-- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task, a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
+- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 
 ### Reopening a task
 
-**The planner reopens a task in review, failed or open with `task_start` and `reopen` naming it, and a note saying why. It goes back to in_progress on the same branch, and any spec fields given replace the old ones, which stay in the record.**
+**The planner reopens a task in review, failed or in progress with `task_start` and `reopen` naming it, and a note saying why. It goes back to in_progress on the same branch, and any spec fields given replace the old ones, which stay in the record.**
 
 - **Example 1.** A check fails on a task branch's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and `task_pr` pushes it to the same pull request.
 - **Example 2.** The worker marked a task failed on a contradictory spec. The planner reopens it with the corrected criteria, and the next worker reads the new spec.
@@ -318,7 +322,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 - **Example 1.** A task is in progress and nothing works on it. `tmb doctor` lists runs with no end and code tasks in progress with no run. The planner resumes the task or abandons it.
 - **Example 2.** The session start checks each task in progress, in review, approved or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it; for a task on its own branch whose pull request is open, information only), the worktree or branch is gone (reopen it, or abandon it with `task_abandon`), or tmb's version or the branching strategy changed (information). `tmb doctor` gives the same lines. It changes no task. An approved task has no worktree by design, since `task_pr` removes it, so an approved task's missing worktree is no finding.
-- **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, or, for a docs task, a file that is not a docs type.
+- **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, a mechanical defect on a doc line the commit wrote, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
 
 The other symptoms:

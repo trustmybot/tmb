@@ -31,7 +31,7 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
 
-Those steps are: waiving a review, of a feature branch or of a task; changing a role's permissions; removing tmb from a project, or purging its record. An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
+The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
@@ -76,13 +76,14 @@ flowchart LR
 | A worker writes outside its worktree | Its host keeps a worker's edits in a folder of its own, where the host can. The close names anything that changed in the main folder since the task started, with the command that puts it back. tmb puts nothing back: the list can hold the Human's own edits. |
 | A task changes files outside its spec | The close names each file. It refuses only on its checks. |
 | A docs task changes code | The close refuses, and names the file |
+| A task's commit writes a doc line with a mechanical defect, such as a retired name or a missing path | The close refuses, and names each finding with its page and line ([3_TASKS.md](../flows/3_TASKS.md#31-task)) |
 | The reviewer edits what it judges | Its role has no editing tool ([ROLES.md](ROLES.md#reviewer)) |
 | An unreviewed commit heads for the base branch | The merge gate refuses its pull request. git's pre-push hook refuses a push straight to the base branch, whoever typed it |
 | An agent takes a step its role holds no permission for | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
 - **The engine does the git steps itself.** It, not an agent, cuts branches and worktrees, fast-forward merges, pushes and opens pull requests, so every step is recorded.
-- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies worker and reviewer starts, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze` ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)).
+- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#31-task) lists stay allowed.
 - **Edge case: deliberate evasion.** It is out of the threat model. Agents make mistakes but do not attack tmb. The fences stop the plain path, and the record shows each deny.
 
 Planned:
@@ -102,10 +103,11 @@ Planned:
 | After an agent stop | A subagent has ended | Its run is ended, with the tokens it used where the host tells | Host | Its subagent stop event, with the subagent's token use |
 | Before the planner's turn | The Human sends the main agent a message | The issues changed outside the chat since the planner was last told, or nothing | Host | Its prompt submit event, in the main agent only |
 | Before a push | A push is about to leave the machine | Refused only when it brings unreviewed commits to the base branch, or deletes it | git | git's pre-push hook |
+| Session end | The host's session ends | Nothing. The engine ends the session's row and a reviewer host's run, and records the session's tokens | Host | Its session end event |
 
 - **Example 1.** An event carries the same fields whatever raised it: the role, the task and what is about to happen. A push tmb makes for an agent carries that agent's role. A push typed by hand is the Human's.
 - **Example 2.** A push is judged by git's pre-push hook, not by reading an agent's command.
-- **Edge case 1.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision.
+- **Edge case 1.** A task's start and close are not events. The engine checks them itself when it is asked, and a refusal there goes to the caller without a recorded decision. One refusal is an event's: a worker's close from inside another task's worktree is denied at "A worker in its folder", with a recorded decision.
 - **Edge case 2.** tmb ships its own rules only. Users cannot add rules of their own on these events.
 
 **The planner is told what changed outside its chat, each change once.** A change the Human makes on the dashboard is recorded, but the planner would not see it, so at a session start and before its next turn the planner gets a short list: which issue, what changed, who and when. The record keeps the newest change the planner was told of, so nothing is told twice; when nothing is new, nothing is said. Workers and the reviewer are not told: the planner fits their work to the change.
@@ -188,7 +190,7 @@ flowchart TD
 | tmb's, edited since | Kept, and named in the conflict log. Init and the health check say so, and that deleting it and running init brings tmb's back; init then exits 1, and the session start names it |
 | tmb's, unchanged, for something this version no longer ships | Removed |
 | The same, edited | Kept, named in the conflict log, and named by init and the health check |
-| A created agent, or a skill the Human approved (Planned, trustmybot/tmb#437) | Never removed. It is in the record, and is written again from it when missing |
+| A created agent, or a skill the Human approved | Never removed. It is in the record; a skill whose file is missing is marked broken, and the health check names it. Writing a missing file again from the record is Planned (trustmybot/tmb#112) |
 | Missing | Written |
 
 **The conflict log.** After writing tmb's files, `tmb init` and the session-start refresh both rewrite `.tmb/init-conflicts.log`, one line per edited file kept. A line gives the file's path from the project folder, whether this version still ships it, and the two ways to settle it. To take tmb's version back, delete the file and run `tmb init` again. To keep it as yours, delete tmb's marker line; tmb then never touches the file again. A run with no edited file deletes the log. The record keeps nothing of it: the file on disk is the truth.
@@ -200,7 +202,7 @@ flowchart TD
 - **Edge case 1.** A settings file holds the Human's entries and tmb's. tmb changes only its own entries.
 - **Edge case 2.** A file under an earlier marker, written before init kept edits or by `tmb setup`, still counts as tmb's.
 
-The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. Planned (trustmybot/tmb#437, trustmybot/tmb#112): the created agents' files, and the skill and published extension files the Human approves one by one ([4_EXTENDING.md](../flows/4_EXTENDING.md)).
+The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. The created agents' files and the skills the Human approved are checked against the record at each session start ([4_EXTENDING.md](../flows/4_EXTENDING.md#the-record-is-checked-against-the-disk)). Planned (trustmybot/tmb#112): writing them, and published extension files, again from the record.
 
 **On the machine.** tmb is one program for every project, so two things live outside any project. Each channel's program has its own, and one never touches another's.
 

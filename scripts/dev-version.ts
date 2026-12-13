@@ -1,5 +1,6 @@
 // Prints the dev version for HEAD of the current repo: X.Y.Z-dev.<n>[.gh<PR>].
-//   X.Y.Z  package.json version
+//   X.Y.Z  the highest stable vX.Y.Z tag plus one patch, so a stable tag moves the next dev build
+//          up with no manual bump; package.json's version when there is no stable tag
 //   n      first-parent commits since the highest stable vX.Y.Z tag (all of them with no such tag)
 //   PR     number from the HEAD merge or squash commit subject, omitted when there is none
 import { spawnSync } from "node:child_process";
@@ -26,6 +27,13 @@ function compareParts(a: readonly number[], b: readonly number[]): number {
   return 0;
 }
 
+/** The X.Y.Z of a dev build: one patch past the highest stable tag, or `fallback` with none. */
+export function devBase(lastStableTag: string | undefined, fallback: string): string {
+  const match = lastStableTag === undefined ? null : STABLE_TAG.exec(lastStableTag.trim());
+  if (!match) return fallback;
+  return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
+}
+
 export function prNumberFromSubject(subject: string): number | undefined {
   const match = /^Merge pull request #(\d+) from /.exec(subject) ?? /\(#(\d+)\)\s*$/.exec(subject);
   return match ? Number(match[1]) : undefined;
@@ -45,5 +53,5 @@ if (import.meta.main) {
   const lastTag = highestStableTag(git(["tag", "--list"]).split("\n"));
   const count = Number(git(["rev-list", "--first-parent", "--count", lastTag ? `${lastTag}..HEAD` : "HEAD"]));
   const pr = prNumberFromSubject(git(["log", "-1", "--format=%s", "HEAD"]));
-  console.log(formatDevVersion(pkg.version, count, pr));
+  console.log(formatDevVersion(devBase(lastTag, pkg.version), count, pr));
 }

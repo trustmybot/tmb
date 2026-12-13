@@ -10,7 +10,7 @@ The engine, the role prompts and the planner decide what to do from these values
 
 A vocabulary is owned in one of three places:
 
-- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and each record's fold checks them (`src/engine/record/projections.ts`).
+- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and the engine checks them when it writes an event, never when it replays one (`src/engine/record/projections.ts`).
 - **By a `CHECK` in the schema, for the code graph** (the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package's `src/database/db.ts`).
 - **By the code that writes it**, for the rest. `tasks.state`, `features.state`, `reviews.verdict`, and `runs.outcome` are such columns. Each table below names its source.
 
@@ -54,7 +54,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is a mirrored comment |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is mirrored, or once when the Human publishes a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -184,7 +184,7 @@ Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). 
 | `agile` | Reviewed with its feature branch as a whole |
 | `truest` | Reviewed on its own before its pull request |
 
-Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
+Owned by the code (`REVIEW_MODES` in `src/engine/workspace/setting-types.ts`). Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
 
 ### `tasks.push_result` — the backup push at close
 
@@ -201,10 +201,10 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | tmb | Takes tasks |
-| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally |
+| `approved` | tmb | In a repo with no remote, its review passed or was waived; the Human merges it locally, and a new task reopens it |
 | `pr_open` | tmb | Its pull request is open; it still takes fix tasks |
 | `merged` | GitHub | Its pull request merged, or the local base branch holds its tip; final |
-| `closed` | GitHub | Its pull request closed without a merge; a task or a new pull request reopens it |
+| `closed` | GitHub | Its pull request closed without a merge; a task, `feature_start` or a new pull request reopens it |
 | `abandoned` | tmb | Ended without its work; `abandon_reason` says why |
 
 Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 `approved` was `ready` and `abandoned` was `dropped`; an older event reads with the new names.
@@ -274,7 +274,7 @@ The engine checks it.
 
 ### `gate_decisions.event` — host events
 
-`event` holds JSON whose `type` is one of the host-neutral events below. Every host adapter raises the same ones (`src/engine/hooks/decide.ts`).
+`event` holds JSON whose `type` is one of the events below. Every host adapter raises the same host-neutral ones (`src/engine/hooks/decide.ts`); The push gate also records its decisions here, with the type before-push, raised by git and carrying no role; it is not in the host events' list in code.
 
 | Value | Raised when |
 |---|---|
@@ -358,7 +358,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmy
 | `name` | The target was matched by name only |
 | `unresolved` | The target could not be resolved |
 
-Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `external`, `unresolved`) says where it goes. An external call has `resolution = 'unresolved'` and `call_state = 'external'`, and answers show it as external, not as unresolved. `edges.strategy` and `layers.strategy` (`name-based`, `type-based`) say which resolution made an edge or a layer. `edges.reason` (`indirect`, `untyped-receiver`, `no-declaration`, `tool-error`, `ambiguous`, `outside-type-only`, `outside-produced`) says why an unresolved call has no target, null when none is stated; owned by the code (`UNRESOLVED_REASONS` in `src/engine/graph/languages/contract.ts`), each value explained in [CODE_GRAPH.md, "The three states of a call site"](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#the-three-states-of-a-call-site).
+Schema enforces via `CHECK`. For a call, `edges.call_state` (`resolved`, `external`, `unresolved`) says where it goes. An external call has `resolution = 'unresolved'` and `call_state = 'external'`, and answers show it as external, not as unresolved. `edges.strategy` and `layers.strategy` (`name-based`, `type-based`) say which resolution made an edge or a layer. `edges.reason` (`indirect`, `untyped-receiver`, `no-declaration`, `tool-error`, `ambiguous`, `outside-type-only`, `outside-produced`) says why an unresolved call has no target, null when none is stated; owned by the `@trustmybot/code-graph` package (its `UNRESOLVED_REASONS`), each value explained in [CODE_GRAPH.md, "The three states of a call site"](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#the-three-states-of-a-call-site).
 
 ### `concepts.kind` and `concepts.status`
 

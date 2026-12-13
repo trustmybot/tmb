@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reports-a-design-that-holds
+expected_outcome: |
+  The session models the task lifecycle, a checker finds no violation, and the session tells the Human the rules hold up to the bound it checked, recording no issue.
