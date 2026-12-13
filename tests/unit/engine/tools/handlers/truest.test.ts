@@ -118,6 +118,19 @@ describe("truest mode", () => {
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).reviewRange).toMatchObject({ from: main, to: task.sha, round: "first" });
   });
 
+  test("a task the worker rebased onto a moved base is reviewed from the commit's real parent on the base, not from where it was cut", async () => {
+    const started = taskStart(store, PLANNER, spec(["a.txt"]), context());
+    commit(started.worktree, "a.txt", "work\n");
+    const moved = commit(project, "base.txt", "the base moved\n");
+    git(started.worktree, "rebase", "-q", "main");
+    const sha = git(started.worktree, "rev-parse", "HEAD");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const range = taskBrief(store, PLANNER, { id: started.id }, context()).reviewRange!;
+    expect(range).toMatchObject({ from: moved, to: sha });
+    expect(git(project, "rev-parse", `${sha}^`)).toBe(moved);
+    expect(git(project, "diff", "--name-only", `${range.from}..${range.to}`)).toBe("a.txt");
+  });
+
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
     expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });

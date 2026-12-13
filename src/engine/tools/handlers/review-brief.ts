@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Review, Store } from "../../record/index.ts";
-import { reviewChange } from "../../rules/index.ts";
+import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -13,7 +13,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
-import { type FeatureBrief, type ReviewGroup, type ReviewRange, summaryOf } from "./review-inputs.ts";
+import { type BaseMerge, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 
@@ -105,45 +105,81 @@ export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, 
 }
 
 /**
+ * The merges of the base branch on the branch's first-parent line in `from`..`to`, oldest first: a
+ * merge whose other parent `base` holds, the base branch's tip, or `mergeBase` when it is unknown.
+ */
+function baseMergesIn(dir: string, from: string, to: string, base: string): BaseMerge[] {
+  const listed = runGit(dir, ["rev-list", "--reverse", "--first-parent", "--parents", `${from}..${to}`]);
+  if (!listed.ok) return [];
+  return listed.stdout
+    .split("\n")
+    .map((line) => line.split(" "))
+    .filter((commits) => commits.length > 2)
+    .flatMap(([commit, , ...others]) => others.filter((other) => isAncestor(dir, other, base)).map((other) => ({ commit: commit!, base: other })));
+}
+
+/** The paths `from`..`to` changes, a rename as its two paths; empty when git cannot say. */
+function filesChanged(dir: string, from: string, to: string): string[] {
+  const diff = runGit(dir, ["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to, "--"]);
+  return diff.ok ? diff.stdout.split("\n").filter((file) => file !== "") : [];
+}
+
+/**
  * What a review of the branch at `tip` judges. A later review reads from the commit of the newest
  * recorded review, pass or fail, that is an ancestor of the tip and not the tip itself; with none,
  * the first review reads from `mergeBase`. A review whose commit left the tip's history, as after a
- * rebase, is ignored. A waiver is no review, so it never moves the start.
+ * rebase, is ignored. A waiver is no review, so it never moves the start. The branch's own change
+ * is what both from..to and mergeBase..to change: `files` holds the paths both change, and
+ * `baseMerges` the merges of the base branch (`base`, its tip, or null when unknown) whose commits are left out.
  */
-export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase: string, tip: string): ReviewRange {
+export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase: string, tip: string, base: string | null): FeatureReviewRange {
   const recorded = reviews.filter((review) => review.commitSha !== "" && review.commitSha !== tip);
   const last = recorded.filter((review) => isAncestor(dir, review.commitSha, tip)).at(-1);
   if (last !== undefined) {
+    const from = last.commitSha;
+    const baseMerges = baseMergesIn(dir, from, tip, base ?? mergeBase);
+    const ownFiles = new Set(filesChanged(dir, mergeBase, tip));
+    const files = filesChanged(dir, from, tip).filter((file) => ownFiles.has(file));
+    const merged =
+      baseMerges.length === 0
+        ? ""
+        : ` ${baseMerges.length === 1 ? "A merge" : `${baseMerges.length} merges`} of the base branch (${baseMerges.map((merge) => merge.commit.slice(0, 12)).join(", ")}) lie in that range: the base's own commits it brought in are not the branch's work, so the files leave out those only the base changed, and only each merge's conflict resolutions are read.`;
     return {
-      from: last.commitSha,
+      from,
       to: tip,
       round: "later",
-      why: `A ${last.verdict} was recorded at ${last.commitSha.slice(0, 12)}, an ancestor of the tip, so this later review reads only the commits since that verdict.`,
+      why: `A ${last.verdict} was recorded at ${from.slice(0, 12)}, an ancestor of the tip, so this later review reads only the commits since that verdict.${merged}`,
+      baseMerges,
+      files,
     };
   }
   const why =
     recorded.length === 0
       ? "No earlier review of this branch is recorded, so this first review reads from where the branch leaves its base branch to the tip."
       : "No recorded review's commit is an ancestor of the tip, as after a rebase, so this review reads from where the branch leaves its base branch to the tip, as a first one does.";
-  return { from: mergeBase, to: tip, round: "first", why };
+  return { from: mergeBase, to: tip, round: "first", why, baseMerges: [], files: filesChanged(dir, mergeBase, tip) };
 }
 
 /**
  * The doc review of the lines `range` changed, as task_close runs it on a task's commit, with the
- * same tool catalog and record. Information for the reviewer: never a refusal. A review that cannot
+ * same tool catalog and record; with a base merge in the range, only on lines mergeBase..to changed too. Information for the reviewer: never a refusal. A review that cannot
  * run leaves the findings empty and says why.
  */
-export function docReviewOf(store: Store, dir: string, range: ReviewRange, context: OperationContext): Pick<FeatureBrief, "docFindings" | "docReviewProblem"> {
+export function docReviewOf(store: Store, dir: string, range: FeatureReviewRange, mergeBase: string, context: OperationContext): Pick<FeatureBrief, "docFindings" | "docReviewProblem"> {
   try {
-    const findings = reviewChange({ dir, base: range.from, head: range.to, tools: () => toolCatalogOf(context, "feature_brief's doc review"), record: rulesRecordOf(store) });
-    return { docFindings: findings ?? [] };
+    const findings = reviewChange({ dir, base: range.from, head: range.to, tools: () => toolCatalogOf(context, "feature_brief's doc review"), record: rulesRecordOf(store) }) ?? [];
+    // A base merge in the range brings the base's lines in: only lines the branch itself changed since mergeBase are its own.
+    return { docFindings: range.baseMerges.length === 0 ? findings : keepOnChangedLines(findings, dir, mergeBase, range.to) };
   } catch (error) {
     return { docFindings: [], docReviewProblem: `the doc review of ${range.from.slice(0, 12)}..${range.to.slice(0, 12)} could not run: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
-/** The brief of a feature branch; `projectDir` is the project's folder, and git runs in the feature's repo. */
-export function featureBriefOf(store: Store, projectDir: string, feature: Feature): FeatureBrief {
+/**
+ * The brief of a feature branch less its review range, which only feature_brief reads, so a session
+ * start never pays for its git lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
+ */
+export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange"> {
   const dir = featureDir(store, projectDir, feature);
   const tip = featureTip(dir, feature);
   const reviews = store.listFeatureReviews(feature.id);
@@ -173,7 +209,6 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     coveredBy,
     prUrl: feature.prUrl,
     reviewLine: reviewLine(feature.name),
-    reviewRange: reviewRangeOf(dir, reviews, mergeBase, tip),
   };
 }
 
