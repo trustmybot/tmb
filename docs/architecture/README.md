@@ -87,6 +87,7 @@ New to tmb? Read in this order:
 8. [ISSUES.md](ISSUES.md) — an issue's fields and labels.
 9. [CONFIG.md](CONFIG.md) — every setting, where it lives and who may set it.
 10. [COMMAND_PLAN.md](COMMAND_PLAN.md) — how a command says what it would do and asks, before it runs.
+11. [PAPER_REVIEW.md](PAPER_REVIEW.md) — how a research paper's claims are checked by code, as an argument graph. Planned.
 
 | Question | Read |
 |---|---|
