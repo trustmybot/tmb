@@ -23,6 +23,10 @@ Call MCP tool: `code_graph_find`
 Parameters: query (what the change needs, in plain words), task_id (from Step 1)
 Wait for: the symbols and files that already do it, and the tests that cover them
 Read the code around the change and follow its naming, layout, error handling, test runner and libraries. Reuse what exists before you write a helper; stop looking once one search finds nothing.
+Before you write a helper:
+Call MCP tool: `code_graph_duplicates`
+Parameters: by `name` or `signature`, area (the part of the project you work in), task_id (from Step 1)
+Wait for: the groups of symbols that share a name or a signature. One that already does the helper's work: call it, do not add a copy.
 
 #### Step 3: Reproduce a defect first
 For a bug fix, write the unit test that shows the bug, then Run `<the project's test command> <that test file>` in the brief's project folder, which is the worktree unless the project sits below its repo's top. It must fail for the reason the brief gives; a test that passes does not show the bug, so fix the test before the code.
@@ -49,6 +53,10 @@ When an existing test fails, decide which side is wrong before you touch either:
 
 #### Step 6: Run the checks
 Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file you touched>`.
+When the change reaches code whose tests you did not touch, pick those tests from the graph, not by running them all:
+Call MCP tool: `code_graph_tests_for`
+Parameters: names (the symbols or files you changed), task_id (from Step 1)
+Wait for: the tests that cover them directly or through their callers, nearest first. Run each one.
 A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
@@ -58,6 +66,10 @@ Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
 Wait for: its callers, importers and tests as your commit leaves them
 Each caller must still work and be covered by a test. The graph links a reference only on proof, so search the code for the unresolved references it counts.
+When you changed a signature, or a behaviour callers rely on, read every caller, not only the nearest:
+Call MCP tool: `code_graph_impact`
+Parameters: name (the symbol or file), task_id (from Step 1)
+Wait for: its callers at every depth, nearest first, and the tests that cover the symbol or any caller
 
 #### Step 8: Close the task
 Call MCP tool: `task_close`
@@ -70,7 +82,7 @@ A refusal is yours: read it (see Troubleshooting), fix, commit and close again. 
 Example 1: a threshold rule
 User says: "Orders over $50 ship free" (the spec); the criterion is "an order over $50 has no shipping cost".
 Actions:
-1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file.
+1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file; `code_graph_duplicates` shows no second threshold helper.
 2. Change the threshold logic.
 3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
 4. Run the checks, commit, `code_graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.

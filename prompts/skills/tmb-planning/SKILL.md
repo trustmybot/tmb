@@ -60,6 +60,9 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The project's layout | `code_graph_map` |
 | Where a thing lives | `code_graph_find` |
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
+| What a change to a symbol or file may break: its callers at every depth and the tests that cover them | `code_graph_impact` |
+| The tests to run for the symbols a change touches, for the spec's checks | `code_graph_tests_for` |
+| How far to trust the graph for this repo, when an answer looks thin | `code_graph_stats` |
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
@@ -136,7 +139,7 @@ Wait for: the pull request's link, which you give the Human
 Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
-1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
+1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → `code_graph_impact` on the report's query shows two callers, both in scope → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
 3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
 Result: one pull request with the button and its tests, from this spec:
