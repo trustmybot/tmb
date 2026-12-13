@@ -76,13 +76,14 @@ flowchart LR
 | A worker writes outside its worktree | Its host keeps a worker's edits in a folder of its own, where the host can. The close names anything that changed in the main folder since the task started, with the command that puts it back. tmb puts nothing back: the list can hold the Human's own edits. |
 | A task changes files outside its spec | The close names each file. It refuses only on its checks. |
 | A docs task changes code | The close refuses, and names the file |
+| A task's commit writes a doc line with a mechanical defect, such as a retired name or a missing path | The close refuses, and names each finding with its page and line ([3_TASKS.md](../flows/3_TASKS.md#31-task)) |
 | The reviewer edits what it judges | Its role has no editing tool ([ROLES.md](ROLES.md#reviewer)) |
 | An unreviewed commit heads for the base branch | The merge gate refuses its pull request. git's pre-push hook refuses a push straight to the base branch, whoever typed it |
 | An agent takes a step its role holds no permission for | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
 - **The engine does the git steps itself.** It, not an agent, cuts branches and worktrees, fast-forward merges, pushes and opens pull requests, so every step is recorded.
-- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#task-lifecycle) lists stay allowed.
+- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#31-task) lists stay allowed.
 - **Edge case: deliberate evasion.** It is out of the threat model. Agents make mistakes but do not attack tmb. The fences stop the plain path, and the record shows each deny.
 
 Planned:

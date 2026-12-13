@@ -83,11 +83,12 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 | Close | engine | deterministic | The task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
 | Fast-forward merge, review, design fit, pull request, merge | by branching strategy | | [3_WORKFLOW.md](3_WORKFLOW.md) |
 
-**A close refuses only on its checks, its commit and a clash.**
+**A close refuses only on its checks, its commit, a clash and a defect on a doc line it wrote.**
 
 - **Example 1.** A check fails. The close is refused and names the check.
 - **Example 2.** The worktree holds uncommitted work, or the task has no commit past where it was cut. The close is refused.
 - **Example 3.** The fast-forward merge conflicts ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)), or a docs task's commit holds a file that is not a docs type ([Docs task](#docs-task)). The close is refused.
+- **Example 4.** The commit adds or changes a line of a doc or prompt page, and the rules scan's mechanical checks find a defect on that line: a retired name, a missing path, an unknown tool name, a Planned mark on a closed issue, or a count its list misses. The close is refused, for a task of any kind and whatever the branching strategy, and names each finding's type, subject, page and line and detail. The worker fixes the line, or, when the line is right as written, adds `<!-- doc-review-ignore: retired_name -->` to it, naming the finding's type (several comma-separated). The review reads the commit through git, with the vocabulary committed at docs/models/vocabulary.md, or none when that file is absent. It is one in-process call of the scan's code, starting no agent and calling no model, and a change that touches no doc or prompt page is not scanned. A defect on a line the commit did not add or change does not refuse the close.
 - **Edge case.** A refused close changes nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
 
 ### Who closes a task
@@ -193,6 +194,7 @@ Every failure and its path, in the order a task meets them:
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner abandons it with `task_abandon`, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
+| A doc line the commit wrote has a mechanical defect | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
@@ -320,7 +322,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 - **Example 1.** A task is in progress and nothing works on it. `tmb doctor` lists runs with no end and code tasks in progress with no run. The planner resumes the task or abandons it.
 - **Example 2.** The session start checks each task in progress, in review, approved or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it; for a task on its own branch whose pull request is open, information only), the worktree or branch is gone (reopen it, or abandon it with `task_abandon`), or tmb's version or the branching strategy changed (information). `tmb doctor` gives the same lines. It changes no task. An approved task has no worktree by design, since `task_pr` removes it, so an approved task's missing worktree is no finding.
-- **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, or, for a docs task, a file that is not a docs type.
+- **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, a mechanical defect on a doc line the commit wrote, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
 
 The other symptoms:
