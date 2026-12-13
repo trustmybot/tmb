@@ -7,7 +7,7 @@ import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { APPROVED, docOf, FEATURE_OPEN, PR_OPEN } from "./common.ts";
-import { addDetachedWorktree, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
+import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
@@ -151,12 +151,16 @@ export function takesReview(feature: Feature): boolean {
 
 /**
  * Hands the reviewer a clean worktree of the feature branch, detached at `tip`, with the repo's
- * dependency folders linked as a task's are. An earlier review worktree of the branch is removed first,
- * so a later brief replaces it. Refuses with git's reason when the worktree cannot be added.
+ * dependency folders linked as a task's are. An earlier review worktree of the branch is kept when it is
+ * clean at `tip`, so a later brief never deletes the folder under a reviewer running tests there; one
+ * at another commit or with an uncommitted change is removed and added again. Refuses with git's reason
+ * when the worktree cannot be added.
  */
 export function openReviewWorktree(store: Store, projectDir: string, feature: Feature, tip: string): DetachedWorktree {
   const repoDir = featureDir(store, projectDir, feature);
   const worktree = reviewWorktreePath(projectDir, feature);
+  const kept = cleanDetachedWorktreeAt(repoDir, worktree, tip);
+  if (kept !== null) return kept;
   const shared = sharedFoldersOf(readSettings(store), feature.repo);
   const old = removeDetachedWorktree(repoDir, worktree, shared);
   if (old !== null) throw new HandlerError("refused", `the review worktree of ${feature.name} from an earlier feature_brief could not be replaced: ${old}`);

@@ -1,8 +1,8 @@
 // The review worktree (finding 40): feature_brief hands the reviewer a clean worktree detached at the
-// feature branch's tip, its dependency folders linked as a task's are. A later brief replaces it; a verdict,
+// feature branch's tip, its dependency folders linked as a task's are. A later brief keeps it when it is clean at the tip, and replaces it otherwise; a verdict,
 // an abandoned branch or a merged one removes it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewRecord, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
@@ -75,6 +75,30 @@ describe("feature_brief hands the reviewer a worktree at the tip", () => {
     // git lists one review worktree for the branch, not two.
     const listed = git(project, "worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ") && line.includes("review-"));
     expect(listed).toHaveLength(1);
+  });
+
+  test("a second brief at an unchanged tip keeps the worktree and the files a running review left in it", async () => {
+    await featureWithWork();
+    const first = brief();
+    const running = path.join(first.worktree!, "test-output.txt");
+    writeFileSync(running, "a test run in progress\n");
+    const second = brief();
+    expect(second.worktree).toBe(first.worktree);
+    expect(second.projectFolder).toBe(first.projectFolder);
+    expect(readFileSync(running, "utf8")).toBe("a test run in progress\n");
+    expect(git(second.worktree!, "rev-parse", "HEAD")).toBe(tip());
+  });
+
+  test("a second brief at an unchanged tip re-creates a worktree with an uncommitted change, or one that is gone", async () => {
+    await featureWithWork();
+    const first = brief();
+    writeFileSync(path.join(first.worktree!, "a.txt"), "changed by hand\n");
+    const second = brief();
+    expect(git(second.worktree!, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    rmSync(second.worktree!, { recursive: true, force: true });
+    const third = brief();
+    expect(existsSync(path.join(third.worktree!, "a.txt"))).toBe(true);
+    expect(git(third.worktree!, "rev-parse", "HEAD")).toBe(tip());
   });
 
   test("an abandoned branch's brief hands no worktree", async () => {

@@ -1,7 +1,7 @@
 // A throwaway worktree at one commit, set up as a task's: detached at the commit, with the repo's
 // dependency folders linked from its main folder. A dry run of the checks and a feature branch's
 // review each work in one, and remove it the same way.
-import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { SharedFolders } from "../../workspace/index.ts";
@@ -26,9 +26,34 @@ export function addDetachedWorktree(repoDir: string, worktree: string, commit: s
     removeDetachedWorktree(repoDir, worktree, shared);
     throw error;
   }
+  return detachedWorktreeAt(repoDir, worktree);
+}
+
+/** The worktree at `worktree` of the repo at `repoDir`, with the project's folder inside it. */
+function detachedWorktreeAt(repoDir: string, worktree: string): DetachedWorktree {
   const prefix = projectPrefix(repoDir);
   const projectFolder = prefix === "" ? worktree : path.join(worktree, ...prefix.split("/").filter((part) => part !== ""));
   return { worktree, projectFolder };
+}
+
+/**
+ * The worktree already at `worktree` when it is one of the repo's, checked out at `commit`, with no
+ * uncommitted change to a tracked file; else null. Untracked files, such as a running test's output,
+ * do not count, so a worktree in use is kept.
+ */
+export function cleanDetachedWorktreeAt(repoDir: string, worktree: string, commit: string): DetachedWorktree | null {
+  if (!existsSync(worktree)) return null;
+  const listed = runGit(repoDir, ["worktree", "list", "--porcelain"]);
+  if (!listed.ok || !listed.stdout.split("\n").some((line) => line.startsWith("worktree ") && samePath(line.slice("worktree ".length), worktree))) return null;
+  const head = runGit(worktree, ["rev-parse", "HEAD"]);
+  if (!head.ok || head.stdout !== commit) return null;
+  const status = runGit(worktree, ["status", "--porcelain", "--untracked-files=no"]);
+  return status.ok && status.stdout === "" ? detachedWorktreeAt(repoDir, worktree) : null;
+}
+
+function samePath(a: string, b: string): boolean {
+  const real = (target: string) => (existsSync(target) ? realpathSync(target) : path.resolve(target));
+  return real(a) === real(b);
 }
 
 /**
