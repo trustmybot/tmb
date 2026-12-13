@@ -4,14 +4,17 @@ How tmb checks a research paper's logic with code: the paper as an argument grap
 
 ```mermaid
 flowchart LR
-    P["Paper source<br/>and its claim registry"] --> S["1. Structural:<br/>the document graph"]
-    S --> N["2. Norm:<br/>the rules it must follow"]
-    N --> M["3. Semantic:<br/>each claim against the data"]
-    M --> R["Report: a verdict per claim,<br/>a failure per rule"]
-    M --> J["Judgment items,<br/>as counts"]
-    J --> H["The Human decides"]
-    H -->|"written back"| P
+    P["Paper source"] --> S["Structural checker"]
+    G["Claim registry"] --> S
+    S --> N["Norm checker"]
+    S --> M["Semantic checker"]
+    D["Committed data"] --> M
+    G --> M
+    N --> R["Report"]
+    M --> R
 ```
+
+The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
 
 ## 1. Code decides every verdict
 

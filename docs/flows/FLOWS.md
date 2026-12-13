@@ -10,6 +10,7 @@ flowchart LR
     C --> M["Human merges"]
     G4["4. Extending the team"] -.-> G3
     G5["5. Reporting tmb bugs"]
+    G6["6. Reviewing a paper"]
 ```
 
 The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each check is in [3_TASKS.md](3_TASKS.md).
@@ -70,6 +71,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 4.1 | [Published extension lifecycle](#41-published-extension-lifecycle) | The planner finds and vets a published skill, tool server or host plugin for a capability gap, and the Human approves each install. | Built for a published skill from git; the rest Planned (trustmybot/tmb#112) | [4_EXTENDING.md](4_EXTENDING.md) |
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the Human to approve. A consultant is such an agent: it advises, and the Human decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the Human reads a cleaned draft. Nothing is sent without the Human's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
+| 6.1 | [Paper review](#61-paper-review) | The Human asks for a research paper to be checked. Code checks its structure, the rules it must follow and each claim against its data, and reports a verdict per claim; the Human settles what stays judgment. | Planned | [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md) |
 
 ## Ideal cases
 
@@ -206,4 +208,15 @@ flowchart LR
     C -- yes --> D{"GitHub CLI signed in?"}
     D -- yes --> E["Filed to tmb's repo and recorded"]
     D -- no --> S["Bug form opens filled in; the Human submits; recorded as opened"]
+```
+
+### 6.1 Paper review
+
+```mermaid
+flowchart LR
+    A["The Human asks for a paper to be checked"] --> B["Structural and norm checks on its Markdown source"]
+    B --> C["Each claim tested against the committed data"]
+    C --> D["Report: a verdict per claim, a failure per rule, judgment items counted"]
+    D --> E["The Human settles the judgment items"]
+    E --> F["Decisions written back into the claim registry"]
 ```
