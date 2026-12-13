@@ -346,6 +346,14 @@ const DEFINITIONS = {
     run: rulesScan.rulesScan,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
+  rules_merge: {
+    permission: "record.read",
+    description:
+      "Merge a rules_scan out folder's mechanical.jsonl and every findings/*.jsonl ({id, check, kind: fix|question, sites: [{page, line}], keys, text}) into items.jsonl: findings sharing a page and line are one item keeping every id, site and text. Refuses a malformed row, naming file and line. Returns the counts and whether every id is in one item.",
+    inputSchema: rulesScan.rulesMergeSchema,
+    run: rulesScan.rulesMerge,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
   settings_answer: {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,

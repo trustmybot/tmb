@@ -1,7 +1,7 @@
 // The defects a scan finds without judgment: one finding per defect, listing every site it is at.
 import path from "node:path";
 import type { LineFacts } from "./lines.ts";
-import { isPathLike } from "./lines.ts";
+import { isPathLike, leadingCount } from "./lines.ts";
 
 export const FINDING_TYPES = ["retired_name", "missing_path", "unknown_tool", "planned_closed_issue", "count_mismatch"] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
@@ -14,6 +14,10 @@ export type Finding = { type: FindingType; subject: string; detail: string; site
 export type MechanicalContext = {
   files: readonly string[];
   tools: ToolCatalog;
+  /** The vocabulary's keys and aliases, lowercased: names the pages define, never unknown tools. */
+  vocabularyNames: ReadonlySet<string>;
+  /** True for a page whose backticked paths are examples: only its markdown links are checked. */
+  isExamplePage(page: string): boolean;
   /** When the issue a reference cites was closed, if it was closed at the commit's time; null when open or unknown. */
   closedAt(ref: string): string | null;
 };
@@ -65,29 +69,53 @@ function linkTarget(page: string, target: string): string | null {
   return path.posix.normalize(bare.startsWith("/") ? bare.slice(1) : path.posix.join(path.posix.dirname(page), bare)).replace(/\/$/, "");
 }
 
-/** The length of the list that starts within the next lines after `index`, at one indentation; null when none starts there. */
-function listLengthAfter(lines: readonly string[], index: number, claimIndent: number | null): number | null {
-  let start = -1;
-  for (let next = index + 1; next < lines.length && next <= index + COUNT_WINDOW; next++) {
-    const item = LIST_ITEM.exec(lines[next]!);
-    if (item !== null && (claimIndent === null || item[1]!.length > claimIndent)) {
-      start = next;
-      break;
-    }
-    if (HEADING.test(lines[next]!)) return null;
-  }
-  if (start < 0) return null;
+const TABLE_ROW = /^\s*\|/;
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const ENDS_WITH_COLON = /:[*_]*\s*$/;
+
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/** How many items a list starting at `start` holds at its indentation; an item that starts with a count, such as "Two hooks", counts as that many. */
+function listLength(lines: readonly string[], start: number): number {
   const indent = LIST_ITEM.exec(lines[start]!)![1]!.length;
   let length = 0;
   for (let next = start; next < lines.length; next++) {
     const line = lines[next]!;
     if (line.trim() === "") continue;
     const item = LIST_ITEM.exec(line);
-    const lineIndent = line.length - line.trimStart().length;
-    if (item !== null && item[1]!.length === indent) length++;
-    else if (lineIndent <= indent || HEADING.test(line)) break;
+    if (item !== null && item[1]!.length === indent) length += leadingCount(line.slice(item[0].length - 1).replace(/^\s*/, "")) ?? 1;
+    else if (indentOf(line) <= indent || HEADING.test(line)) break;
   }
   return length;
+}
+
+/** How many body rows a table starting at `start` holds: its header and separator rows are no items. */
+function tableLength(lines: readonly string[], start: number): number {
+  let end = start;
+  while (end < lines.length && TABLE_ROW.test(lines[end]!)) end++;
+  const rows = end - start;
+  return rows >= 2 && TABLE_SEPARATOR.test(lines[start + 1]!) ? rows - 2 : rows;
+}
+
+/**
+ * The length of the list or table a count claim at `index` introduces; null when it introduces none.
+ * A claim introduces one when its list or table starts on the next non-blank line or, for a line
+ * ending with ":", within the next lines before a heading or a list item no deeper than the claim.
+ */
+function listedAfter(lines: readonly string[], index: number, claimIndent: number | null): number | null {
+  const searches = ENDS_WITH_COLON.test(lines[index]!);
+  for (let next = index + 1; next < lines.length && next <= index + COUNT_WINDOW; next++) {
+    const line = lines[next]!;
+    if (line.trim() === "") continue;
+    const item = LIST_ITEM.exec(line);
+    if (item !== null) {
+      if (claimIndent === null || item[1]!.length > claimIndent) return listLength(lines, next);
+      return null;
+    }
+    if (TABLE_ROW.test(line) && (claimIndent === null || indentOf(line) > claimIndent)) return tableLength(lines, next);
+    if (!searches || HEADING.test(line)) return null;
+  }
+  return null;
 }
 
 /** Every mechanical defect in the pages; `texts` holds each page's full text for the list lengths. */
@@ -96,6 +124,9 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
   const exists = existsIn(context.files);
   const topLevel = new Set(context.files.map((file) => file.split("/")[0]!));
   const toolShaped = new RegExp(`^(?:${context.tools.prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[a-z_]*$`);
+  // A name ending in "_" mentions a prefix, and a name the vocabulary defines is no tool.
+  const isUnknownTool = (span: string) =>
+    /^[a-z][a-z_]*[a-z]$/.test(span) && toolShaped.test(span) && !context.vocabularyNames.has(span) && !context.tools.inputFields.has(span) && !context.tools.isToolName(span);
   for (const [page, facts] of pages) {
     const lines = texts.get(page)!.split("\n").map((line) => line.replace(/\r$/, ""));
     for (const fact of facts) {
@@ -105,12 +136,14 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
         const file = linkTarget(page, target);
         if (file !== null && !exists(file)) findings.add("missing_path", file, "", site);
       }
+      const examplePage = context.isExamplePage(page);
       for (const span of fact.backticked) {
         if (isPathLike(span)) {
+          if (examplePage) continue;
           const bare = span.replace(/^\.\//, "").replace(/\/$/, "");
           const fromPage = path.posix.normalize(path.posix.join(path.posix.dirname(page), bare));
           if (topLevel.has(bare.split("/")[0]!) && !exists(bare) && !exists(fromPage)) findings.add("missing_path", bare, "", site);
-        } else if (/^[a-z][a-z_]*$/.test(span) && toolShaped.test(span) && !context.tools.inputFields.has(span) && !context.tools.isToolName(span)) {
+        } else if (isUnknownTool(span)) {
           findings.add("unknown_tool", span, "", site);
         }
       }
@@ -120,9 +153,9 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
           if (closedAt !== null) findings.add("planned_closed_issue", ref, `closed ${closedAt}`, site);
         }
       }
-      if (fact.count !== null) {
+      if (fact.count !== null && !HEADING.test(lines[fact.row.line - 1]!)) {
         const indent = LIST_ITEM.exec(lines[fact.row.line - 1]!)?.[1]!.length ?? null;
-        const listed = listLengthAfter(lines, fact.row.line - 1, indent);
+        const listed = listedAfter(lines, fact.row.line - 1, indent);
         if (listed !== null && listed !== fact.count.said) findings.add("count_mismatch", fact.count.claim, `says ${fact.count.said}, lists ${listed}`, site);
       }
     }

@@ -32,6 +32,8 @@ export type RulesScanInput = {
   paths?: readonly string[];
   /** The repo path of the vocabulary file, read at the commit. */
   vocabulary?: string;
+  /** Globs of the pages whose backticked paths are examples, so only their markdown links are checked; left out, DEFAULT_EXAMPLES. */
+  examples?: readonly string[];
   /** The folder to write to; relative to `dir`. Left out, .tmb/rules-check/<commit's first 8>/. */
   out?: string;
   tools: ToolCatalog;
@@ -85,6 +87,9 @@ function inScope(files: readonly string[], paths: readonly string[] | undefined)
   const patterns = paths.map(globPattern);
   return files.filter((file) => patterns.some((pattern) => pattern.test(file)));
 }
+
+/** The pages that write example paths by rule: prompts, skills, roles and their references. */
+export const DEFAULT_EXAMPLES = ["prompts/**", "**/SKILL.md", "**/ROLE.md", "**/references/**"] as const;
 
 const jsonl = (rows: readonly unknown[]) => rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length > 0 ? "\n" : "");
 const bySite = (a: Site, b: Site) => a.page.localeCompare(b.page) || a.line - b.line;
@@ -185,7 +190,10 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
     const id = record.issueOf(ref);
     return id === null ? null : record.closedAt(id, tree.committedAt);
   };
-  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, closedAt });
+  const vocabularyNames = new Set(terms.filter((term) => !term.retired).map((term) => term.term.toLowerCase()));
+  const examples = (input.examples ?? DEFAULT_EXAMPLES).map(globPattern);
+  const isExamplePage = (page: string) => examples.some((pattern) => pattern.test(page));
+  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, isExamplePage, closedAt });
   const { tables, total, tabled } = claimTables(lines);
   const refs = [...new Set([...facts.values()].flat().flatMap((fact) => fact.issues))].sort();
   const decisions = pinnedDecisions(refs, record, tree.committedAt);

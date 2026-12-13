@@ -1,6 +1,7 @@
 // The rules scan's library: git reads in, rows out. The rules_scan tool handler
-// in tools/handlers/rules-scan.ts is its only caller.
+// and the rules_merge one, both in tools/handlers/rules-scan.ts, are its only callers.
 export { type Edge, type Kind, KINDS, type LineRow } from "./lines.ts";
 export { type Finding, FINDING_TYPES, type FindingType, type Site, type ToolCatalog } from "./mechanical.ts";
-export { type DecisionRow, globPattern, type RecordEntry, type RulesRecord, type RulesScanInput, type RulesScanResult, type RulesScanSummary, scanRules, type TableRow, writeRulesScan } from "./scan.ts";
+export { DEFAULT_EXAMPLES, type DecisionRow, globPattern, type RecordEntry, type RulesRecord, type RulesScanInput, type RulesScanResult, type RulesScanSummary, scanRules, type TableRow, writeRulesScan } from "./scan.ts";
+export { FINDING_KINDS, type JudgedFinding, ITEMS_FILE, MERGE_SUMMARY_FILE, type MergedItem, mergeRules, type RulesMergeSummary } from "./merge.ts";
 export { parseVocabulary, type VocabularyTerm } from "./vocabulary.ts";

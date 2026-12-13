@@ -23,7 +23,7 @@ export type LineFacts = {
   links: string[];
   /** Backticked spans. */
   backticked: string[];
-  /** The last numbered count claim, such as { said: 3, claim: "three hooks" }; null when none. */
+  /** The last numbered count claim that is not a unit, such as { said: 3, claim: "three hooks" }; null when none. */
   count: { said: number; claim: string } | null;
 };
 
@@ -31,6 +31,8 @@ const NUMBER_WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "
 const ABSOLUTE = /\b(?:only|never|every|all|none|no one|always|exactly|alone|needs no)\b/i;
 const COUNT = new RegExp(`(?:\\b(${NUMBER_WORDS.join("|")})|(?<![\\w#./:-])(\\d+))\\s+(?:[A-Za-z-]+\\s+)??([A-Za-z-]*[a-z]s)\\b`, "gi");
 const NOT_PLURAL = new Set(["is", "as", "was", "has", "does", "this", "its", "us", "yes", "plus", "thus", "always", "less", "unless", "across", "process"]);
+// Units measure an amount; "10 minutes" or "five times" never introduces a list of that many.
+const UNITS = new Set(["times", "milliseconds", "ms", "seconds", "minutes", "hours", "days", "weeks", "months", "years", "characters", "bytes", "commits"]);
 const BOTH_EITHER = /\b(?:both|either)\b/i;
 const PLANNED = /\bPlanned\b|\bnot[ -](?:yet[ -])?built\b/i;
 const ISSUE = /(?<![\w/&#])((?:[A-Za-z0-9][\w.-]*\/[\w.-]+)?#\d+)(?![\w-])/g;
@@ -93,12 +95,14 @@ function edgesOf(text: string): Edge[] {
 
 function countOf(text: string): { claims: boolean; last: { said: number; claim: string } | null } {
   let last: { said: number; claim: string } | null = null;
+  let claims = false;
   for (const match of text.matchAll(COUNT)) {
     if (NOT_PLURAL.has(match[3]!.toLowerCase())) continue;
     const said = match[1] === undefined ? Number(match[2]) : NUMBER_WORDS.indexOf(match[1].toLowerCase()) + 2;
-    last = { said, claim: match[0] };
+    claims = true;
+    if (!UNITS.has(match[3]!.toLowerCase())) last = { said, claim: match[0] };
   }
-  return { claims: last !== null || BOTH_EITHER.test(text), last };
+  return { claims: claims || BOTH_EITHER.test(text), last };
 }
 
 /** Classifies every non-blank line of one page, in order; blank lines are skipped. */
@@ -144,4 +148,15 @@ export function classifyPage(page: string, text: string, terms: readonly Vocabul
     facts.push({ row, retired, issues, links, backticked, count: count.last });
   });
   return facts;
+}
+
+const LEADING_COUNT = new RegExp(`^[*_]*(?:\\b(${NUMBER_WORDS.join("|")})|(\\d+))\\s+(?:[A-Za-z-]+\\s+)??([A-Za-z-]*[a-z]s)\\b`, "i");
+
+/** How many things a list item names when it starts with a count, such as 2 for "Two SessionStart hooks"; null when it does not. */
+export function leadingCount(itemText: string): number | null {
+  const match = LEADING_COUNT.exec(itemText.trimStart());
+  if (match === null) return null;
+  const noun = match[3]!.toLowerCase();
+  if (NOT_PLURAL.has(noun) || UNITS.has(noun)) return null;
+  return match[1] === undefined ? Number(match[2]) : NUMBER_WORDS.indexOf(match[1].toLowerCase()) + 2;
 }
