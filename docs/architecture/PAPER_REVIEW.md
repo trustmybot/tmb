@@ -1,6 +1,6 @@
 # Paper review
 
-How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgement. Read it before building the paper review or changing what it decides. All of it is **Planned**.
+How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgment. Read it before building the paper review or changing what it decides. All of it is **Planned**.
 
 ```mermaid
 flowchart LR
@@ -8,7 +8,7 @@ flowchart LR
     S --> N["2. Norm:<br/>the rules it must follow"]
     N --> M["3. Semantic:<br/>each claim against the data"]
     M --> R["Report: a verdict per claim,<br/>a failure per rule"]
-    M --> J["Judgement items,<br/>as counts"]
+    M --> J["Judgment items,<br/>as counts"]
     J --> H["The Human decides"]
     H -->|"written back"| P
 ```
@@ -19,11 +19,11 @@ A program checks the paper on every change, as a test suite checks code, and fai
 
 - **Example 1.** The abstract says a model's false-alarm rate is .68 and the data gives .71. The check fails, naming the sentence and the data it was computed from.
 - **Example 2.** A results section says one model is "the lowest" and the data puts a second model below it. The check fails on the comparison, not on the number.
-- **Edge case.** A sentence whose meaning code cannot decide is never passed or failed. It is reported as a judgement item ([section 6](#6-what-stays-judgement-is-counted-not-judged)).
+- **Edge case.** A sentence whose meaning code cannot decide is never passed or failed. It is reported as a judgment item ([section 6](#6-what-stays-judgment-is-counted-not-judged)).
 
 ## 2. A paper is an argument graph
 
-A paper is a directed acyclic graph of claims, arguments and evidence, the structure of an assurance case in safety engineering: Claims, Arguments and Evidence (CAE) and Goal Structuring Notation (GSN), both mapped onto OMG's Structured Assurance Case Metamodel (SACM). Both notations descend from Toulmin's model of an argument.
+A paper is a directed acyclic graph of claims, arguments and evidence, the structure of an assurance case in safety engineering: Claims, Arguments and Evidence (CAE) and Goal Structuring Notation (GSN), both mapped onto OMG's Structured Assurance Case Metamodel (SACM). Both notations descend from Toulmin's model of an argument; which arguments stand against their defeaters is formalized by Dung's (1995) argumentation frameworks.
 
 | Node | In a paper | Example |
 |---|---|---|
@@ -49,7 +49,7 @@ It builds the sections, sentences, tables, figures, references, citations, every
 - **Example 3.** A sentence holding a claim marker carries a tag. Markers are fixed lists: numbers, comparatives ("lower", "most"), quantifiers ("all", "little"), statistical words ("significant") and recommendation verbs ("should").
 - **Edge case.** A number written in APA style without a leading zero, such as .93, is a number like any other. A checker that skips it misses about half of a typical paper's numbers.
 
-The retired names, dead paths and wrong counts are the same checks the doc review runs; the paper review reuses the rules scan's code for them.
+Dead paths and wrong counts are the same checks the doc review runs, and so are retired names when the paper keeps a vocabulary of its terms; the paper review reuses the rules scan's code for them.
 
 ## 4. Norm formalization states the rules a paper must follow
 
@@ -77,7 +77,7 @@ The third layer gives each claim a meaning, a predicate over its evidence, and e
 - **Edge case 1.** What counts as "little change" is not decided by code: a person writes the threshold once in the registry, with its reason, and code applies it every time after.
 - **Edge case 2.** Verdicts flow up the graph. A claim resting on a refuted or untested claim is untested.
 
-## 6. What stays judgement is counted, not judged
+## 6. What stays judgment is counted, not judged
 
 What code cannot decide is listed and counted in the report, never given a verdict. In the cr-effort paper it was about one statement in 25.
 
@@ -96,7 +96,7 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
 - **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
-- **Edge case.** The writing side changes too: the research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+- **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
 
 ## Open, for the Human
 
