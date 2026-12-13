@@ -342,7 +342,7 @@ const DEFINITIONS = {
   rules_scan: {
     permission: "record.read",
     description:
-      "Scan the docs, prompts and skills at one commit for the rules-check audit, through git. Writes to its out folder: every non-blank line with its kinds and keys; mechanical defects (retired names, missing paths, unknown tool names, Planned marks on closed issues, counts that miss their list), one per defect with every site; claims per key; the cited issues' decisions as of the commit. vocabulary: a table | key | aliases | retired |. Returns the summary.",
+      "Scan the docs, prompts and skills at one commit for the doc-review audit, through git. Writes to its out folder: every non-blank line with its kinds and keys; mechanical defects (retired names, missing paths, unknown tool names, Planned marks on closed issues, counts that miss their list), one per defect with every site; claims per key; the cited issues' decisions as of the commit. vocabulary: a table | key | aliases | retired |. Returns the summary.",
     inputSchema: rulesScan.rulesScanSchema,
     run: rulesScan.rulesScan,
     annotations: { readOnlyHint: true, openWorldHint: false },

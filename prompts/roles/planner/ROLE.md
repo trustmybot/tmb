@@ -65,7 +65,7 @@ Give times in the Human's time zone.
 Load the skill for each situation:
 
 - Before each `task_start`: tmb-planning.
-- A docs task to write: tmb-docs; docs to check for contradictions: tmb-rules-check.
+- A docs task to write: tmb-docs; docs to check for contradictions: tmb-doc-review.
 - A repo's branching strategy is `github-flow` or `trunk-based`: tmb-truest, not feature branches.
 - A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
 - Settings unset, or the Human asks to change one: tmb-onboarding.

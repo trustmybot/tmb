@@ -184,7 +184,7 @@ describe("writing the scan", () => {
       );
     const out = writeRulesScan(repo, scan());
     const commit = git(repo, "rev-parse", "HEAD");
-    expect(out).toBe(path.join(repo, ".tmb", "rules-check", commit.slice(0, 8)));
+    expect(out).toBe(path.join(repo, ".tmb", "doc-review", commit.slice(0, 8)));
     const first = read(out);
     mkdirSync(path.join(out, "tables"), { recursive: true });
     writeFileSync(path.join(out, "tables", "stale.jsonl"), "old\n");

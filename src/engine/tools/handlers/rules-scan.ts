@@ -1,4 +1,4 @@
-// rules_scan: the mechanical part of the rules-check audit, in code. Reads the pages in scope at one
+// rules_scan: the mechanical part of the doc-review audit, in code. Reads the pages in scope at one
 // commit through git, writes the scan's files to its out folder and returns the summary.
 import path from "node:path";
 import type { Actor, Store } from "../../record/index.ts";
@@ -37,7 +37,7 @@ export const rulesScanSchema: InputSchema = {
       description: "Globs of the pages whose backticked paths are examples: there only markdown links are checked. Default prompts/**, **/SKILL.md, **/ROLE.md, **/references/**.",
       items: { type: "string", pattern: NOT_BLANK },
     },
-    out: { type: "string", description: "Folder to write to, from the repo; default .tmb/rules-check/<commit's first 8>/.", pattern: NOT_BLANK },
+    out: { type: "string", description: "Folder to write to, from the repo; default .tmb/doc-review/<commit's first 8>/.", pattern: NOT_BLANK },
   },
   required: [],
   additionalProperties: false,
@@ -68,7 +68,7 @@ export const rulesMergeSchema: InputSchema = {
       description: "The repo to scan by its workspace name (settings_get lists them); needed only in a workspace of several repos.",
       pattern: NOT_BLANK,
     },
-    out: { type: "string", description: "The rules_scan out folder, from the repo; default .tmb/rules-check/<base branch tip's first 8>/.", pattern: NOT_BLANK },
+    out: { type: "string", description: "The rules_scan out folder, from the repo; default .tmb/doc-review/<base branch tip's first 8>/.", pattern: NOT_BLANK },
   },
   required: [],
   additionalProperties: false,
@@ -77,7 +77,7 @@ export const rulesMergeSchema: InputSchema = {
 export function rulesMerge(store: Store, _actor: Actor, input: unknown, context: OperationContext): RulesMergeSummary {
   const named = validateInput<{ repo?: string; out?: string }>("rules_merge", rulesMergeSchema, input);
   const target = resolveRepo(store, context.projectDir, named.repo);
-  const out = named.out ?? path.posix.join(".tmb", "rules-check", baseTip(target, "the rules merge").slice(0, 8));
+  const out = named.out ?? path.posix.join(".tmb", "doc-review", baseTip(target, "the rules merge").slice(0, 8));
   if (path.resolve(target.dir, out) === path.resolve(target.dir)) throw new HandlerError("invalid_input", "out must be the rules_scan out folder, not the repo itself");
   return mergeRules(target.dir, out);
 }

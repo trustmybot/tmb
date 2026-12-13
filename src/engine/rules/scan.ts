@@ -36,7 +36,7 @@ export type RulesScanInput = {
   vocabulary?: string;
   /** Globs of the pages whose backticked paths are examples, so only their markdown links are checked; left out, DEFAULT_EXAMPLES. */
   examples?: readonly string[];
-  /** The folder to write to; relative to `dir`. Left out, .tmb/rules-check/<commit's first 8>/. */
+  /** The folder to write to; relative to `dir`. Left out, .tmb/doc-review/<commit's first 8>/. */
   out?: string;
   tools: ToolCatalog;
   record: RulesRecord;
@@ -204,7 +204,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
   const summary: RulesScanSummary = {
     commit: tree.commit,
     committedAt: tree.committedAt,
-    out: input.out ?? path.posix.join(".tmb", "rules-check", tree.commit.slice(0, 8)),
+    out: input.out ?? path.posix.join(".tmb", "doc-review", tree.commit.slice(0, 8)),
     vocabulary: vocabularyPath,
     pages: facts.size,
     linesInScope,
@@ -225,7 +225,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
  */
 export function writeRulesScan(dir: string, result: RulesScanResult): string {
   const out = path.resolve(dir, result.summary.out);
-  if (out === path.resolve(dir)) throw new HandlerError("invalid_input", "out must be a folder, not the repo itself; leave it out for .tmb/rules-check/<commit>/");
+  if (out === path.resolve(dir)) throw new HandlerError("invalid_input", "out must be a folder, not the repo itself; leave it out for .tmb/doc-review/<commit>/");
   const tablesDir = path.join(out, "tables");
   mkdirSync(tablesDir, { recursive: true });
   for (const entry of readdirSync(tablesDir)) if (entry.endsWith(".jsonl")) rmSync(path.join(tablesDir, entry), { force: true });

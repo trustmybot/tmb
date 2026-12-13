@@ -1,4 +1,4 @@
-// The keys file the rules-check skill writes, so one thing gets one key across pages: a markdown
+// The keys file the doc-review skill writes, so one thing gets one key across pages: a markdown
 // table whose header names the columns key, aliases and retired; aliases and retired names are
 // comma-separated, backticks optional. Every term (a key, an alias, a retired name) maps to its key.
 import { HandlerError } from "../platform/index.ts";

@@ -79,7 +79,7 @@ describe("rules_scan", () => {
     expect(summary.linesInScope).toBe(summary.linesWritten);
     expect(summary.decisions).toEqual({ issues: 1, kept: 1, dropped: 1, unresolved: [] });
     expect(summary.mechanical).toEqual({ retired_name: 1, missing_path: 1, unknown_tool: 1, planned_closed_issue: 1, count_mismatch: 1 });
-    const out = path.join(project, ".tmb", "rules-check", commit.slice(0, 8));
+    const out = path.join(project, ".tmb", "doc-review", commit.slice(0, 8));
     const decisions = readFileSync(path.join(out, "decisions.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
     expect(decisions.map((row) => [row.issue, row.issueId, row.kind, row.body])).toEqual([["trustmybot/tmb#7", id, "decision", "keep the cache"]]);
     expect(JSON.parse(readFileSync(path.join(out, "summary.json"), "utf8"))).toEqual(summary);
@@ -122,7 +122,7 @@ describe("rules_merge", () => {
   test("merges the base branch tip's scan folder by default, and two runs write identical files", () => {
     recordIssue(-DAY);
     rulesScan(store, WORKER, { vocabulary: "docs/keys.md" }, context());
-    const out = path.join(project, ".tmb", "rules-check", git(project, "rev-parse", "main").slice(0, 8));
+    const out = path.join(project, ".tmb", "doc-review", git(project, "rev-parse", "main").slice(0, 8));
     mkdirSync(path.join(out, "findings"), { recursive: true });
     writeFileSync(path.join(out, "findings", "terms.jsonl"), `${JSON.stringify({ id: "t1", check: "terms", kind: "question", sites: [{ page: "docs/a.md", line: 5 }], keys: [], text: "old name?" })}\n`);
     const summary = rulesMerge(store, WORKER, {}, context());

@@ -9,10 +9,10 @@ import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: 
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
-import rulesCheckAudit from "../../../prompts/skills/tmb-rules-check/references/audit.md" with { type: "text" };
-import rulesCheckModels from "../../../prompts/skills/tmb-rules-check/references/models.md" with { type: "text" };
-import rulesCheckToolchain from "../../../prompts/skills/tmb-rules-check/references/toolchain.md" with { type: "text" };
-import rulesCheck from "../../../prompts/skills/tmb-rules-check/SKILL.md" with { type: "text" };
+import docReviewAudit from "../../../prompts/skills/tmb-doc-review/references/audit.md" with { type: "text" };
+import docReviewModels from "../../../prompts/skills/tmb-doc-review/references/models.md" with { type: "text" };
+import docReviewToolchain from "../../../prompts/skills/tmb-doc-review/references/toolchain.md" with { type: "text" };
+import docReview from "../../../prompts/skills/tmb-doc-review/SKILL.md" with { type: "text" };
 import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text" };
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
@@ -90,12 +90,12 @@ const SKILL_SOURCES: readonly FolderSource[] = [
     },
   },
   {
-    name: "tmb-rules-check",
-    main: rulesCheck,
+    name: "tmb-doc-review",
+    main: docReview,
     references: {
-      "references/audit.md": rulesCheckAudit,
-      "references/toolchain.md": rulesCheckToolchain,
-      "references/models.md": rulesCheckModels,
+      "references/audit.md": docReviewAudit,
+      "references/toolchain.md": docReviewToolchain,
+      "references/models.md": docReviewModels,
     },
   },
 ];
