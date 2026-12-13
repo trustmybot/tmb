@@ -31,6 +31,69 @@ export const PAGES: Record<string, string> = {
   "CHANGELOG.md": ["# Changes", "", "- the watcher was renamed", ""].join("\n"),
 };
 
+/**
+ * Pages with the trial run's false positives (fe8affe), none of which is a defect: units, a heading
+ * count, a table's header and separator, a bullet starting "Two ... hooks", a count introducing no
+ * list, a prefix mention, a name the vocabulary defines, and example paths on prompt pages.
+ */
+export const NOISE_PAGES: Record<string, string> = {
+  "docs/noise.md": [
+    "# Noise",
+    "",
+    "It waits 10 minutes, then 24 hours, for 26 characters over 5000 commits, five times:",
+    "",
+    "- one",
+    "- two",
+    "",
+    "## Install: one program, three channels",
+    "",
+    "- Example: brew",
+    "- Example: npm",
+    "",
+    "The three layers:",
+    "",
+    "| layer | does |",
+    "|---|---|",
+    "| ui | shows |",
+    "| engine | runs |",
+    "| record | keeps |",
+    "",
+    "Adds seven hooks:",
+    "",
+    "- Two SessionStart hooks",
+    "- PreToolUse",
+    "- PostToolUse",
+    "- Stop",
+    "- SubagentStop",
+    "- Notification",
+    "",
+    "There are four kinds of notes here.",
+    "",
+    "Some prose between.",
+    "",
+    "- a",
+    "- b",
+    "",
+    "Every `task_` tool reads `task_run` and `task_runs`, never `task_append`.",
+    "",
+  ].join("\n"),
+  "prompts/p.md": ["# P", "", "Write the doc to `docs/orders.md` and see [the guide](missing-guide.md).", ""].join("\n"),
+  "skills/s/SKILL.md": ["# S", "", "Read `skills/s/references/none.md` first.", ""].join("\n"),
+};
+
+/** The vocabulary with `task_run` a key and `task_runs` its alias, and `task_append` a retired name. */
+export const NOISE_VOCABULARY = `${VOCABULARY}| task_run | task_runs | task_append |\n`;
+
+/** Commits the noise pages and their vocabulary to the fixture repo on main. */
+export function commitNoisePages(dir: string): void {
+  for (const [file, text] of Object.entries({ ...NOISE_PAGES, "docs/keys.md": NOISE_VOCABULARY })) {
+    mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "noise");
+}
+
 /** Makes the fixture repo in a temp folder, committed on main, and returns its folder. */
 export function makeFixtureRepo(prefix: string): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));

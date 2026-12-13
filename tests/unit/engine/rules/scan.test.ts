@@ -6,7 +6,7 @@ import path from "node:path";
 import { HandlerError } from "../../../../src/engine/platform/index.ts";
 import { globPattern, type LineRow, parseVocabulary, type RulesScanInput, scanRules, writeRulesScan } from "../../../../src/engine/rules/index.ts";
 import { git } from "../../../lib/git.ts";
-import { makeFixtureRepo, PAGES, RECORD, TOOLS } from "./fixture.ts";
+import { commitNoisePages, makeFixtureRepo, NOISE_PAGES, PAGES, RECORD, TOOLS } from "./fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -110,6 +110,41 @@ describe("mechanical.jsonl", () => {
     writeFileSync(path.join(repo, "docs/a.md"), "# A\n\nThe two hooks:\n\n- pre-push\n  - nested\n- post-merge\n\nPlanned: see #9 and `docs/b.md`.\n");
     git(repo, "commit", "-q", "-am", "fix");
     expect(scan({ vocabulary: undefined }).mechanical).toEqual([]);
+  });
+});
+
+describe("mechanical.jsonl false positives from the trial run", () => {
+  test("units, a heading count, a table's header and separator, a bullet starting with a count and a count introducing no list give no count_mismatch", () => {
+    commitNoisePages(repo);
+    const findings = scan().mechanical;
+    expect(findings.filter((finding) => finding.type === "count_mismatch").map((finding) => [finding.subject, finding.detail])).toEqual([["three hooks", "says 3, lists 4"]]);
+  });
+
+  test("a table counts its body rows and a count-led bullet counts as that many, so a wrong count still gives one finding", () => {
+    writeFileSync(path.join(repo, "docs/a.md"), "# A\n\nThe two layers:\n\n| layer |\n|---|\n| ui |\n| engine |\n| record |\n\nAdds three hooks:\n\n- Two hooks\n- Stop\n- Notification\n");
+    git(repo, "commit", "-q", "-am", "counts");
+    expect(scan({ vocabulary: undefined }).mechanical.map((finding) => [finding.subject, finding.detail])).toEqual([
+      ["three hooks", "says 3, lists 4"],
+      ["two layers", "says 2, lists 3"],
+    ]);
+  });
+
+  test("unknown_tool skips a prefix mention and a name the vocabulary lists as a key or alias, and still reports a retired tool name", () => {
+    commitNoisePages(repo);
+    const unknown = scan().mechanical.filter((finding) => finding.type === "unknown_tool");
+    expect(unknown.map((finding) => finding.subject)).toEqual(["task_append", "task_nope"]);
+    expect(unknown[0]!.sites).toEqual([{ page: "docs/noise.md", line: NOISE_PAGES["docs/noise.md"]!.split("\n").findIndex((line) => line.includes("`task_append`")) + 1 }]);
+  });
+
+  test("on a page matching examples a backticked missing path is not reported and a markdown link to a missing file is", () => {
+    commitNoisePages(repo);
+    const missing = (extra: Partial<RulesScanInput> = {}) =>
+      scan(extra)
+        .mechanical.filter((finding) => finding.type === "missing_path")
+        .map((finding) => finding.subject);
+    expect(missing()).toEqual(["docs/missing.md", "prompts/missing-guide.md"]);
+    expect(missing({ examples: [] })).toEqual(["docs/missing.md", "docs/orders.md", "prompts/missing-guide.md", "skills/s/references/none.md"]);
+    expect(missing({ examples: ["docs/a.md"] })).toEqual(["docs/missing.md", "docs/orders.md", "prompts/missing-guide.md", "skills/s/references/none.md"]);
   });
 });
 

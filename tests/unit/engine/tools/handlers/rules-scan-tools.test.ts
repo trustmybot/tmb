@@ -1,11 +1,11 @@
 // rules_scan: a read any role may call; it scans the base branch's tip by default, reads the record's
 // issues and decisions as of the commit's time, and writes only its out folder, the same bytes each run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { HandlerError, OPERATIONS, rulesScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, OPERATIONS, rulesMerge, rulesScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { git } from "../../../../lib/git.ts";
 import { makeFixtureRepo } from "../../rules/fixture.ts";
@@ -98,5 +98,33 @@ describe("rules_scan", () => {
     expect(() => rulesScan(store, WORKER, { branch: "main" }, context())).toThrow(HandlerError);
     writeSettings(project, { base_branch: null as unknown as string });
     expect(() => rulesScan(store, WORKER, {}, context())).toThrow(/no base branch is set/);
+  });
+});
+
+describe("rules_merge", () => {
+  test("is in the catalog as a read with a closed schema taking only out, and every role may call it", () => {
+    const operation = OPERATIONS.rules_merge;
+    expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(["out"]);
+    expect(operation.inputSchema.additionalProperties).toBe(false);
+    expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
+    expect("permission" in operation && operation.permission).toBe("record.read");
+    for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_merge");
+  });
+
+  test("merges the base branch tip's scan folder by default, and two runs write identical files", () => {
+    recordIssue(-DAY);
+    rulesScan(store, WORKER, { vocabulary: "docs/keys.md" }, context());
+    const out = path.join(project, ".tmb", "rules-check", git(project, "rev-parse", "main").slice(0, 8));
+    mkdirSync(path.join(out, "findings"), { recursive: true });
+    writeFileSync(path.join(out, "findings", "terms.jsonl"), `${JSON.stringify({ id: "t1", check: "terms", kind: "question", sites: [{ page: "docs/a.md", line: 5 }], keys: [], text: "old name?" })}\n`);
+    const summary = rulesMerge(store, WORKER, {}, context());
+    expect(summary).toMatchObject({ findingsIn: 6, itemsOut: 5, merged: 1, everyIdOnce: true });
+    const first = readFileSync(path.join(out, "items.jsonl"), "utf8");
+    expect(rulesMerge(store, WORKER, {}, context())).toEqual(summary);
+    expect(readFileSync(path.join(out, "items.jsonl"), "utf8")).toBe(first);
+  });
+
+  test("refuses a field it does not take", () => {
+    expect(() => rulesMerge(store, WORKER, { commit: "main" }, context())).toThrow(HandlerError);
   });
 });

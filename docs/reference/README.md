@@ -304,11 +304,12 @@ The planner evaluates a skill you or it wrote with two tools, both its alone (`s
 
 ## Scan the docs' rules
 
-The rules-check audit reads the docs, prompts and skills for claims that disagree. Its mechanical part is one tool any role may call:
+The rules-check audit reads the docs, prompts and skills for claims that disagree. Its mechanical part is two tools any role may call, neither writing outside its out folder:
 
 | Tool | Does |
 |---|---|
-| `rules_scan` | Reads the pages at one commit through git, never the working tree: by default every tracked `.md` file but `CHANGELOG*`, at the base branch's tip. Its inputs, all optional, are `commit`, `paths` (globs), `vocabulary` and `out`. It writes to `out`, by default `.tmb/rules-check/<the commit's first 8 characters>/`: `lines.jsonl`, every non-blank line with its kinds and keys; `mechanical.jsonl`, one finding per defect with every site (a retired name still used, a link or backticked path missing at the commit, a backticked tool name tmb does not serve, a Planned mark on an issue closed by the commit's time, a count its list misses); `tables/<key>.jsonl`, the claims of each key on two pages or more, each claim in one table; `decisions.jsonl`, the decisions and notes on the issues the pages cite, made by the commit's time; and `summary.json`, which it also returns. It changes nothing else, and the same input writes the same bytes |
+| `rules_scan` | Reads the pages at one commit through git, never the working tree: by default every tracked `.md` file but `CHANGELOG*`, at the base branch's tip. Its inputs, all optional, are `commit`, `paths` (globs), `vocabulary`, `examples` (globs) and `out`. On a page `examples` matches, by default `prompts/**`, `**/SKILL.md`, `**/ROLE.md` and `**/references/**`, backticked paths are examples by rule, so only its markdown links are checked. It writes to `out`, by default `.tmb/rules-check/<the commit's first 8 characters>/`: `lines.jsonl`, every non-blank line with its kinds and keys; `mechanical.jsonl`, one finding per defect with every site (a retired name still used, a link or backticked path missing at the commit, a backticked tool name tmb does not serve, a Planned mark on an issue closed by the commit's time, a count its list or table misses, where only a count that introduces one is checked and a bullet starting with a count, such as "Two hooks", counts as that many); `tables/<key>.jsonl`, the claims of each key on two pages or more, each claim in one table; `decisions.jsonl`, the decisions and notes on the issues the pages cite, made by the commit's time; and `summary.json`, which it also returns. It changes nothing else, and the same input writes the same bytes |
+| `rules_merge` | Joins the findings in a `rules_scan` out folder, its only input `out`, by default the base branch tip's. It reads `mechanical.jsonl`, each finding becoming one with the id `mech:<type>:<subject>`, and every `findings/*.jsonl` the audit's judgment agents wrote, one row `{id, check, kind, sites, keys, text}` per finding, `kind` being `fix` or `question` and each site `{page, line}`. It refuses a row missing a field, naming its file and line, and an id two rows share. It writes `items.jsonl`, where findings sharing a site, the same page and line, are one item keeping every finding whole, and `merge-summary.json`, which it also returns: the findings in, the items out, how many merged, and `everyIdOnce`, true when every id is in exactly one item. The same folder writes the same bytes |
 
 The vocabulary is a committed markdown table headed `| key | aliases | retired |`, one key per row, its aliases and retired names separated by commas. Each maps to its key, case-insensitively and as whole words, so the pages that name one thing differently share one table. The vocabulary file is left out of the pages scanned.
 
@@ -450,7 +451,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
-| `rules_` | `rules_scan` |
+| `rules_` | `rules_scan`, `rules_merge` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
