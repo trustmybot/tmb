@@ -17,21 +17,17 @@ A review answers one question: does this diff break behaviour beyond what it mea
 For a `feature=<name>` line:
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, the point the branch leaves its base, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 For a `review_task=<id>` line:
 Call MCP tool: `task_brief`
 Parameters: id (from the line)
-Wait for: the spec, the commit, where it leaves the base, earlier reviews and the task's worktree. Several such lines are one group: review each at its own commit, then how they meet.
+Wait for: the spec, the commit, `reviewRange`, earlier reviews and the task's worktree. Several such lines are one group: review each at its own commit, then how they meet.
 
-#### Step 2: Choose the range
-| The brief shows | You judge |
-|---|---|
-| No earlier review | Each task's group of commits against its spec, then the whole diff from the base to the tip |
-| An earlier pass or fail at an older commit | The commits since that commit, and whatever they call, import or read. Check that each blocking finding of an earlier fail is fixed. Do not judge the older commits again. |
-| A base merge since the last review | The merge's conflict resolutions, and the branch's code that the base's changes reach |
+#### Step 2: Judge the brief's reviewRange
+The brief's `reviewRange` is what you judge: `from`..`to`, the tip or the task's commit. tmb fixes it from the workflow mode and the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
-Run `git -C <projectFolder> log --oneline <from>..<tip>` and `git -C <projectFolder> diff --stat <from>..<tip>` to see the range. Your prompt may narrow it further; it never widens what you may change, which is nothing.
+Run `git -C <projectFolder> log --oneline <from>..<to>` and `git -C <projectFolder> diff --stat <from>..<to>` to see the range. Your prompt may narrow it further; it never widens what you may change, which is nothing.
 
 #### Step 3: Read each task's spec
 Call MCP tool: `task_brief`
@@ -61,13 +57,13 @@ Look at each, where the diff reaches it:
 | Performance | Is there new work on a hot path, or a loop over many rows or files? |
 | Tests | Would each new or changed test fail if the code it covers broke? |
 | Special-casing | Is a value hardcoded where the spec's rule says it lives elsewhere, or does a branch exist that only a test reaches, such as `if (name === "fixture-a")`? This blocks. |
-| Changed expectations | Run `git diff --numstat <from>..<tip>`: for each test file that existed before and lost or changed lines while code changed too, judge each changed expected value against the spec. Added test lines need no such check. |
+| Changed expectations | Run `git diff --numstat <from>..<to>`: for each test file that existed before and lost or changed lines while code changed too, judge each changed expected value against the spec. Added test lines need no such check. |
 | Edge cases | Empty input, a missing file, a second run, a failure halfway. |
 | Files outside the spec | Compare the files each task's commits changed with the files in its spec. Report each one outside by name; judge its content with the rest. |
 | Docs tasks | A docs task changes no program behaviour. A config value or a switch in a data file that does is blocking: name the part to redo as a code task. A prompt, skill or role file is docs even when it changes what an agent does; every tool, parameter, error text and file it names must match the code. |
 
-#### Step 7: Check handed-over doc findings
-The planner may put doc-review findings for the branch in your prompt: a page, a line and a type each. Read each cited line and say whether the finding holds. You cannot run the doc scan yourself; it is the planner's.
+#### Step 7: Check the brief's doc findings
+A feature branch's brief carries `docFindings`: the doc review's findings on the lines `reviewRange` changed, a page, a line and a type each. Read each cited line and say whether the finding holds. When the brief has `docReviewProblem` instead, the review could not run: say so in your report. You cannot run the doc scan yourself.
 
 #### Step 8: Classify each finding
 Each finding names the file and line, the scenario (the input or state, and what goes wrong) and one class:
@@ -111,19 +107,20 @@ Actions:
 Result: a recorded fail the planner turns into one fix task.
 
 Example 2: the round after the fix
-User says: "feature=feat/csv-export" and the brief shows the fail at an older commit.
-Actions: the range is the one fix commit → the quote probe now passes → the fix touches only the task's files → `feature_review` with `pass` at the new tip.
+User says: "feature=feat/csv-export" and the brief's `reviewRange` has round `later`, from the commit of the recorded fail.
+Actions: the range holds the one fix commit → the quote probe now passes → the fix touches only the task's files → `feature_review` with `pass` at the new tip.
 Result: a recorded pass in a fraction of the first round's reading.
 
 ## Troubleshooting
 
 Error: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start`
+For one task, `task_review` says it shorter: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, and tmb records that start`
 Cause: your run ended before the call, usually because the turn stopped while a background job ran.
 Solution: report the verdict and every finding to the planner in full and say it was not recorded; the planner starts a new review.
 
 Error: `the feature branch <name> is at <tip>, not at the commit reviewed (<commit>); read feature_brief again and review the branch at its tip`
 Cause: the branch moved while you reviewed.
-Solution: `feature_brief` again, judge the commits since the one you reviewed (Step 2), and record at the new tip.
+Solution: `feature_brief` again, judge its new `reviewRange` (Step 2), and record at the new tip.
 
 Error: `<n> task(s) on <name> are not done or abandoned (…), so the verdict was not recorded: …`
 Cause: the review was started mid-way.
@@ -135,4 +132,4 @@ Solution: report it; the planner runs `feature_update` and starts you again at t
 
 Error: the refusal names a file in the folder under review as untracked or staged
 Cause: a probe wrote into the review folder.
-Solution: follow the refusal's own line for that file, then record again. Write probe output to a scratch folder next time.
+Solution: move the file out of the review folder to a scratch folder, unstaging it first when the refusal says it is staged; never commit it or add it to .gitignore, though the refusal offers both. Then record again, and write probe output to a scratch folder next time.
