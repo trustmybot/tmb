@@ -305,7 +305,7 @@ The planner evaluates a skill you or it wrote with two tools, both its alone (`s
 
 ## Scan the docs' rules
 
-The doc-review audit reads the docs, prompts and skills for claims that disagree. Its mechanical part is two tools any role may call, neither writing outside its out folder:
+The doc-review audit reads the docs, prompts and skills for claims that disagree. Its mechanical part is two tools, both the planner's alone (`checks.dry-run`), neither writing outside its out folder:
 
 | Tool | Does |
 |---|---|

@@ -1,7 +1,7 @@
-// rules_scan: a read any role may call; it scans the base branch's tip by default, reads the record's
+// rules_scan and rules_merge: the planner's alone (checks.dry-run), writing only scratch files; it scans the base branch's tip by default, reads the record's
 // issues and decisions as of the commit's time, and writes only its out folder, the same bytes each run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
@@ -15,7 +15,9 @@ import { makeFixtureRepo } from "../../rules/fixture.ts";
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "test" };
 const DAY = 24 * 60 * 60 * 1000;
 
 let project: string;
@@ -56,24 +58,34 @@ function outputs(out: string): Record<string, string> {
 }
 
 describe("rules_scan", () => {
-  test("is in the catalog as a write to its out folder with a closed schema, and every role may call it", () => {
+  test("is in the catalog as a write to its out folder with a closed schema, and only the planner may call it", () => {
     const operation = OPERATIONS.rules_scan;
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.inputSchema.required).toEqual([]);
     expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
-    expect("permission" in operation && operation.permission).toBe("record.read");
-    for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_scan");
+    expect("permission" in operation && operation.permission).toBe("checks.dry-run");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("rules_scan");
+    for (const role of ["worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).toContain("rules_scan");
+  });
+
+  test("through the operation table a worker and the reviewer are refused both tools and nothing is written", async () => {
+    for (const actor of [WORKER, REVIEWER]) {
+      for (const tool of ["rules_scan", "rules_merge"] as const) {
+        await expect(Promise.resolve().then(() => OPERATIONS[tool].run(store, actor, {}, context()))).rejects.toThrow("(checks.dry-run)");
+      }
+    }
+    expect(existsSync(path.join(project, ".tmb", "doc-review"))).toBe(false);
   });
 
   test("through the operation table it gets the tool catalog itself; called directly without one it names the wiring defect", async () => {
-    const summary = (await OPERATIONS.rules_scan.run(store, WORKER, { vocabulary: "docs/keys.md" }, { projectDir: project })) as ReturnType<typeof rulesScan>;
+    const summary = (await OPERATIONS.rules_scan.run(store, PLANNER, { vocabulary: "docs/keys.md" }, { projectDir: project })) as ReturnType<typeof rulesScan>;
     expect(summary.mechanical.unknown_tool).toBe(1);
-    expect(() => rulesScan(store, WORKER, {}, { projectDir: project })).toThrow("rules_scan needs the tool catalog in its operation context");
+    expect(() => rulesScan(store, PLANNER, {}, { projectDir: project })).toThrow("rules_scan needs the tool catalog in its operation context");
   });
 
   test("scans the base branch's tip, keeps the decision made before the commit and drops the one after, and flags a Planned mark on an issue closed by then", () => {
     const id = recordIssue(-DAY);
-    const summary = rulesScan(store, WORKER, { vocabulary: "docs/keys.md" }, context());
+    const summary = rulesScan(store, PLANNER, { vocabulary: "docs/keys.md" }, context());
     const commit = git(project, "rev-parse", "main");
     expect(summary.commit).toBe(commit);
     expect(summary.linesInScope).toBe(summary.linesWritten);
@@ -87,53 +99,54 @@ describe("rules_scan", () => {
 
   test("an issue closed after the commit's time is no Planned finding", () => {
     recordIssue(DAY);
-    expect(rulesScan(store, WORKER, {}, context()).mechanical.planned_closed_issue).toBe(0);
+    expect(rulesScan(store, PLANNER, {}, context()).mechanical.planned_closed_issue).toBe(0);
   });
 
   test("changes nothing outside its out folder, and two runs write identical files", () => {
     recordIssue(-DAY);
     const status = git(project, "status", "--porcelain", "--untracked-files=all");
     const out = path.join(project, "scan-out");
-    rulesScan(store, WORKER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
+    rulesScan(store, PLANNER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
     const first = outputs(out);
-    rulesScan(store, WORKER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
+    rulesScan(store, PLANNER, { vocabulary: "docs/keys.md", out: "scan-out" }, context());
     expect(outputs(out)).toEqual(first);
     const after = git(project, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => !line.includes("scan-out/"));
     expect(after.join("\n")).toBe(status);
   });
 
   test("refuses a field it does not take, and with no commit named, a project with no base branch", () => {
-    expect(() => rulesScan(store, WORKER, { branch: "main" }, context())).toThrow(HandlerError);
+    expect(() => rulesScan(store, PLANNER, { branch: "main" }, context())).toThrow(HandlerError);
     writeSettings(project, { base_branch: null as unknown as string });
-    expect(() => rulesScan(store, WORKER, {}, context())).toThrow(/no base branch is set/);
+    expect(() => rulesScan(store, PLANNER, {}, context())).toThrow(/no base branch is set/);
   });
 });
 
 describe("rules_merge", () => {
-  test("is in the catalog as a write to its out folder with a closed schema taking repo and out, and every role may call it", () => {
+  test("is in the catalog as a write to its out folder with a closed schema taking repo and out, and only the planner may call it", () => {
     const operation = OPERATIONS.rules_merge;
     expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(["repo", "out"]);
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
-    expect("permission" in operation && operation.permission).toBe("record.read");
-    for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_merge");
+    expect("permission" in operation && operation.permission).toBe("checks.dry-run");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("rules_merge");
+    for (const role of ["worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).toContain("rules_merge");
   });
 
   test("merges the base branch tip's scan folder by default, and two runs write identical files", () => {
     recordIssue(-DAY);
-    rulesScan(store, WORKER, { vocabulary: "docs/keys.md" }, context());
+    rulesScan(store, PLANNER, { vocabulary: "docs/keys.md" }, context());
     const out = path.join(project, ".tmb", "doc-review", git(project, "rev-parse", "main").slice(0, 8));
     mkdirSync(path.join(out, "findings"), { recursive: true });
     writeFileSync(path.join(out, "findings", "terms.jsonl"), `${JSON.stringify({ id: "t1", check: "terms", kind: "question", sites: [{ page: "docs/a.md", line: 5 }], keys: [], text: "old name?" })}\n`);
-    const summary = rulesMerge(store, WORKER, {}, context());
+    const summary = rulesMerge(store, PLANNER, {}, context());
     expect(summary).toMatchObject({ findingsIn: 6, itemsOut: 5, merged: 1, everyIdOnce: true });
     const first = readFileSync(path.join(out, "items.jsonl"), "utf8");
-    expect(rulesMerge(store, WORKER, {}, context())).toEqual(summary);
+    expect(rulesMerge(store, PLANNER, {}, context())).toEqual(summary);
     expect(readFileSync(path.join(out, "items.jsonl"), "utf8")).toBe(first);
   });
 
   test("refuses a field it does not take", () => {
-    expect(() => rulesMerge(store, WORKER, { commit: "main" }, context())).toThrow(HandlerError);
+    expect(() => rulesMerge(store, PLANNER, { commit: "main" }, context())).toThrow(HandlerError);
   });
 });
 
@@ -159,10 +172,10 @@ describe("a workspace of several repos", () => {
 
   test("rules_scan and rules_merge run on the repo `repo` names, and refuse without it", () => {
     const where = { projectDir: workspace, toolCatalog: toolCatalog() };
-    expect(() => rulesScan(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
-    expect(() => rulesMerge(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
-    const summary = rulesScan(workspaceStore, WORKER, { repo: "a", vocabulary: "docs/keys.md" }, where);
+    expect(() => rulesScan(workspaceStore, PLANNER, {}, where)).toThrow(/name the one this works in with repo/);
+    expect(() => rulesMerge(workspaceStore, PLANNER, {}, where)).toThrow(/name the one this works in with repo/);
+    const summary = rulesScan(workspaceStore, PLANNER, { repo: "a", vocabulary: "docs/keys.md" }, where);
     expect(summary.commit).toBe(git(path.join(workspace, "a"), "rev-parse", "main"));
-    expect(rulesMerge(workspaceStore, WORKER, { repo: "a" }, where).everyIdOnce).toBe(true);
+    expect(rulesMerge(workspaceStore, PLANNER, { repo: "a" }, where).everyIdOnce).toBe(true);
   });
 });
