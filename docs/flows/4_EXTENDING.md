@@ -186,7 +186,7 @@ Installing loads a published extension; attachment decides which role can use it
 | Tool server | Registering the server is the attachment: any role can call it | At the next restart; the install reports that a restart is needed |
 
 - **Every attachment is recorded,** so an uninstall reverses exactly what was wired.
-- **The user project only.** Materialization writes the project's host files, through the adapter. It never changes tmb's shipped roles.
+- **The user project only.** Materialization writes the project's host files, through the adapter. It never changes a shipped role's prompt; attaching to the worker or the reviewer only extends that role's lists.
 
 ### A published skill from git
 

@@ -36,7 +36,7 @@ One pull request is one review, so what one branch holds is also the unit of rev
 | **GitHub Flow** (`github-flow`; was `truest`) | Yes | One, the repo's base | One task | When the task's review passes | None: the base is always deployable | Merge commit | Rebase | GitHub Docs, "GitHub flow" |
 | **Trunk-based development** (`trunk-based`) | Yes | One, the trunk | One task, on a branch that lives a day or two | When the task's review passes | None | Squash | Rebase | trunkbaseddevelopment.com |
 | **GitFlow** (`gitflow`) | No: release and hotfix branches | Two, `develop` and `main` | One topic | When the topic is done | `release/*` from `develop`, `hotfix/*` from `main`, each merged into both | Merge commit (`--no-ff`) | Merge | Vincent Driessen, "A successful Git branching model" (2010) |
-| **GitLab Flow** (`gitlab-flow`) | No: promotion | `main`, with environment branches downstream | One issue | When the issue is done | Promotion: `main` merged into each environment branch in turn | Merge commit | Merge | GitLab Docs, "GitLab Flow" |
+| **GitLab Flow** (`gitlab-flow`) | No: environment branches and promotion | `main`, with environment branches downstream | One issue | When the issue is done | Promotion: `main` merged into each environment branch in turn | Merge commit | Merge | GitLab Docs, "GitLab Flow" |
 | **Release branches** (`release-branches`) | No: versioned release branches | One, `main` | One issue | When the issue is done | `release/x.y` cut from `main`; fixes land on `main` first and are cherry-picked onto it | Squash | Rebase | trunkbaseddevelopment.com, "Branch for release" |
 | **Forking** (`forking`) | No: a fork's upstream as base | The upstream repo's base | One issue | When the issue is done, from the fork into the upstream | The upstream's | The upstream's | Merge, from the upstream | GitHub Docs, "Contributing to a project" through a fork |
 | **Stacked pull requests** (`stacked`) | No: stacked pull requests | One, `main` | One task, each branch cut from the one below | As each is done, on top of the one below; merged from the bottom up | None | Rebase | Rebase, the whole stack | Stacked diffs, as in Phabricator and Graphite |
@@ -193,7 +193,8 @@ flowchart LR
     PR -- merged --> M["Merged: final"]
     RD -- "the local base branch holds the work" --> M
     PR -- "closed without a merge" --> CL["Closed"]
-    CL -- "a new task, or a new pull request" --> O
+    CL -- "a new task" --> O
+    CL -- "pull request step, the tip still covered" --> PR
     O -- "abandoned with a reason" --> D["Abandoned: final"]
     CL -- "abandoned with a reason" --> D
     RD -- "a fix task" --> O
@@ -282,6 +283,8 @@ flowchart TD
     F --> B
     E -- "pass, or the Human waives this task" --> G{"Base branch moved?"}
     G -- no --> P["Engine pushes the task branch and opens its pull request"]
+    G -- "no, and the repo has no remote" --> L["Task recorded approved; the Human gets the command to merge it locally"]
+    L --> H
     G -- yes --> R["Engine rebases the reviewed commit, runs the checks again"]
     R -- "conflict, or checks fail" --> F
     R -- "same change" --> P

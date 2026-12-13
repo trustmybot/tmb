@@ -49,7 +49,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 | Command | Does |
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why |
-| `tmb update --check` | Only say whether a newer build is out |
+| `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
@@ -99,10 +99,11 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 - **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
 - **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It sets no other setting: a setting stored before is kept, and the rest stay empty.
-- **It takes two flags:**
+- **It takes three flags:**
 
   | Flag | Does |
   |---|---|
+  | `--host <id>` | The host to wire. One host per run. |
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
 - **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
@@ -288,7 +289,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 - **Without a terminal** the draft is only saved to a file, and nothing is sent.
 - **What a report holds.** tmb's version, channel and program name, your OS, your agent program and its version, the command that failed, the error and tmb's own stack, the kinds of the last ten events in the record, and your sentence on what you were doing.
 - **What it never holds.** Source code, file contents, prompts, an agent's messages or environment variables. Your home folder is written as `~` and the project's folder as `<project>`, and values that look like tokens or passwords are removed. That cleaning is best effort, which is why you read every report.
-- `tmb feedback` takes no flags; any flag exits with code 2.
+- `tmb feedback` takes no flags but `--help`; any other flag exits with code 2.
 
 | Variable | Does |
 |---|---|
@@ -337,7 +338,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb index [--rebuild]` | Bring the code graph up to date, or build it again from nothing. It prints how many files could not be parsed and how many imports of the repo's own code link to no file |
 | `tmb dashboard [--port <n>] [--project <dir>]` | Open the dashboard, a local web page over the record |
 
-Add `--json` to any of them for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, ask the planner; to change one, add a note or a decision, or close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. A task changes only through the planner ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
+Add `--json` to any of them but `tmb sync` and `tmb dashboard` for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, ask the planner; to change one, add a note or a decision, or close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. A task changes only through the planner and its agents ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
 
 ### Code graph lookups
 
@@ -444,10 +445,9 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | Prefix | Tools |
 |---|---|
 | `issue_` | `issue_create`, `issue_form_list`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
-| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_waive`, `feature_pr` |
-| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_waive`, `task_pr`, `task_history` |
-| `review_` | `feature_review`, `task_review` |
-| `trajectory_` | `run_list` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_review`, `feature_waive`, `feature_pr` |
+| `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_review`, `task_waive`, `task_pr`, `task_history` |
+| `run_` | `run_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
@@ -464,7 +464,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues; `issue_list` lists newest first or by priority. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
 
-**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` and `task_review` are `feature_review` and `task_review`; `run_list` is `run_list`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
+**Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` is `feature_review`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 
 Open, for the Human (trustmybot/tmb#566): whether `feature_pr` and `task_pr` keep "pr".
 

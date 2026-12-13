@@ -27,7 +27,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 - **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the Claude Code adapter. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
-- **Example 3.** One program serves the whole machine. Only the record and the Claude Code wiring are per project.
+- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the Claude Code wiring are per project.
 - **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
@@ -56,7 +56,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 ## Operating systems
 
-**tmb runs on macOS, Linux and Windows.** After each release, CI runs the published installer on all three.
+**tmb runs on macOS, Linux and Windows.** After each rc or stable release, CI runs the published installer on all three.
 
 | OS | Builds | Installer | Notes |
 |---|---|---|---|
@@ -65,12 +65,12 @@ An unattended first contact stores the base branch, the checks, the shared folde
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
 - **Example.** Offline, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on Claude Code and its models.
-- **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS, and the tap says so.
+- **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS.
 - **Planned (trustmybot/tmb#91).** The release workflow signs the macOS files with a Developer ID and has Apple notarize them.
 
 ## Package managers
 
-**Package managers are added beside the installer scripts, and tmb keeps its own updater on every route.**
+**Planned (trustmybot/tmb#91): package managers are added beside the installer scripts, and tmb keeps its own updater on every route.** The manifests and the publishing step are built; the tap, the bucket and the winget package do not exist yet, so the installer script is the only supported route.
 
 | Where | Route | Channels |
 |---|---|---|
@@ -174,7 +174,7 @@ flowchart TD
     G --> H["The waiting sessions and the old builds"]
 ```
 
-- **Example 1.** `tmb update --check` only looks. `TMB_NO_UPDATE=1` turns updates off.
+- **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it. `TMB_NO_UPDATE=1` turns updates off.
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then one line more: the installed build, and that the project waits for its task in progress to finish.
 - **Edge case 1.** A tmb run from source never updates itself.
 - **Edge case 2.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
@@ -227,7 +227,7 @@ After `tmb remove`, three things stay:
 
 ## Bug reports
 
-**Nothing is sent by itself, on any channel: the Human says yes to each report.** This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
+**No report is sent without the Human's yes, on any channel.** While drafting, the search for a matching issue sends only the cleaned first line of the error to GitHub's issue search. This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).
 
 ```mermaid
 flowchart TD

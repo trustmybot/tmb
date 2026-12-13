@@ -70,7 +70,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 
 ## 3.1 Task
 
-**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every git step ([ENGINE.md](../architecture/ENGINE.md#containment)).
+**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every branch, worktree, merge and push step; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
@@ -179,7 +179,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 - **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
 - **Edge case.** A run started and never ended. No timer ends it. It is named at the next session start and by the health check, and the planner decides.
 
-**Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge.
+**Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge, lifting a freeze, and a change of intent or scope.
 
 **Rework is bounded** (trustmybot/tmb#400). The number of runs alone never blocks a run; two fails since the last pass do, until the cause is recorded. With one branch per task, the worker gate counts the task's fail reviews since its newest pass. At two, no worker starts on the task until the planner records the root cause as a decision on the task's issue, newer than the latest fail. A pass resets the count. On a feature branch each fix is a new task, so the rule never fires there.
 
@@ -197,7 +197,7 @@ Every failure and its path, in the order a task meets them:
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
-| Base branch moved under a feature branch | The engine merges it in before the review; a conflict changes nothing and is settled in a task |
+| Base branch moved under a feature branch | The planner brings it in with `feature_update` before the review. A review or a pull request on a tip that lacks the base is refused. A conflict changes nothing and is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |

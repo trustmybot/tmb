@@ -16,7 +16,7 @@ flowchart LR
 **The local branch is the source of truth at every step. tmb sends work to origin only through a push the engine makes.**
 
 - **Example 1.** A worker commits in its task's worktree. Nothing leaves the machine, so the Human can inspect, rebase or drop anything before it reaches origin.
-- **Example 2.** No worker or reviewer pushes. The engine does every git step, so each one is recorded ([ENGINE.md](../architecture/ENGINE.md#containment)).
+- **Example 2.** No worker or reviewer pushes. The engine does every branch, worktree, merge and push step, so each one is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 - **Edge case.** A project has no remote. Nothing is pushed, and the local branch is all there is ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## tmb has no git guards
@@ -35,7 +35,7 @@ The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 
 | Actor | Place |
 |---|---|
-| The Human and the planner | The project's main folder, which stays on its branch for the whole task |
+| The Human and the planner | The project's main folder, which stays on its branch for the whole task. The planner writes a docs task in that task's worktree. |
 | A worker | Only the task's worktree, on the task's branch |
 | Origin | The remote. The base branch is the branch pull requests merge into |
 
@@ -70,7 +70,7 @@ Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 
 **When the base branch moves later, an feature branch merges it in and a task on its own branch is rebased onto it.**
 
-- **Example 1.** Feature branch: on the planner's request the engine merges the base branch into the feature branch before the review. It is a merge commit and never a rebase, since the branch is already pushed.
+- **Example 1.** Feature branch: on the planner's request the engine merges the base branch into the feature branch before the review. It is a merge commit, or a fast-forward when the branch has no commit of its own, and never a rebase, since the branch is already pushed.
 - **Example 2.** One branch per task: the engine rebases the reviewed task before its first push ([below](#rebasing-a-reviewed-task)).
 - **Edge case 2.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
 
@@ -246,9 +246,9 @@ flowchart TD
     C -- no --> GI["Setup makes the folder a git repo and says so"]
     GI --> ONE
     C -- yes --> WS["A multi-repo workspace: its repos share one record in that folder"]
-    WS --> F{"Each top-level folder"}
-    F -- "a repo" --> R["Recorded with its own policy: base branch and checks"]
-    F -- "no repo, and holds none" --> NR["Recorded as not a repo; left alone"]
+    WS --> F{"Each repo found, and each top-level folder that holds none"}
+    F -- "a repo, up to two folders down" --> R["Recorded with its own policy: base branch and checks"]
+    F -- "a top-level folder with no repo" --> NR["Recorded as not a repo; left alone"]
     R --> EX{"Exempt?"}
     EX -- yes --> LA["Listed and left untouched"]
     EX -- no --> MG["Managed: push hook written, code graph indexed"]
