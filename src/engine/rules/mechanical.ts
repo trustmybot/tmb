@@ -16,6 +16,8 @@ export type MechanicalContext = {
   tools: ToolCatalog;
   /** The vocabulary's keys and aliases, lowercased: names the pages define, never unknown tools. */
   vocabularyNames: ReadonlySet<string>;
+  /** The names the record's schema defines (its record kinds, tables and columns): never unknown tools. */
+  recordNames: ReadonlySet<string>;
   /** True for a page whose backticked paths are examples: only its markdown links are checked. */
   isExamplePage(page: string): boolean;
   /** When the issue a reference cites was closed, if it was closed at the commit's time; null when open or unknown. */
@@ -29,6 +31,14 @@ const LIST_ITEM = /^(\s*)(?:\d+[.)]|[-*+])\s+\S/;
 const HEADING = /^\s*#{1,6}\s/;
 const SCHEME = /^[A-Za-z][\w+.-]*:/;
 const COUNT_WINDOW = 10;
+/** A line marked as an example: its backticked paths illustrate, so a missing one is no defect. */
+const EXAMPLE_LINE = /\bexample\b|\be\.g\.|\bsuch as\b/i;
+/** A line that names another package or repository, whose backticked paths are that one's files. */
+const OTHER_PACKAGE = /(?<![\w.])@[a-z0-9][\w.-]*\/[\w.-]+|\b(?:package|repository)'s\b/i;
+/** A sentence ending followed by more text: a count before it is not in the line's last sentence. */
+const SENTENCE_BREAK = /[.!?][*_)]*\s+\S/;
+/** A colon followed by more text: the things a count before it names follow on its own line. */
+const INLINE_LIST = /:[*_]*\s*[^\s*_]/;
 
 class Findings {
   private readonly byId = new Map<string, Finding>();
@@ -129,6 +139,15 @@ function listedAfter(lines: readonly string[], index: number, claimIndent: numbe
   return null;
 }
 
+/**
+ * True when the count claim on `line` can introduce the list or table below it: the claim is in the
+ * line's last sentence and no colon after it starts listing its things on the line itself.
+ */
+function claimLeadsBelow(line: string, claim: string): boolean {
+  const after = line.slice(line.lastIndexOf(claim) + claim.length);
+  return !SENTENCE_BREAK.test(after) && !INLINE_LIST.test(after);
+}
+
 /** Every mechanical defect in the pages; `texts` holds each page's full text for the list lengths. */
 export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, texts: ReadonlyMap<string, string>, context: MechanicalContext): Finding[] {
   const findings = new Findings();
@@ -137,7 +156,7 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
   const toolShaped = new RegExp(`^(?:${context.tools.prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[a-z_]*$`);
   // A name ending in "_" mentions a prefix, and a name the vocabulary defines is no tool.
   const isUnknownTool = (span: string) =>
-    /^[a-z][a-z_]*[a-z]$/.test(span) && toolShaped.test(span) && !context.vocabularyNames.has(span) && !context.tools.inputFields.has(span) && !context.tools.isToolName(span);
+    /^[a-z][a-z_]*[a-z]$/.test(span) && toolShaped.test(span) && !context.vocabularyNames.has(span) && !context.recordNames.has(span) && !context.tools.inputFields.has(span) && !context.tools.isToolName(span);
   for (const [page, facts] of pages) {
     const lines = texts.get(page)!.split("\n").map((line) => line.replace(/\r$/, ""));
     for (const fact of facts) {
@@ -147,14 +166,16 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
         const file = linkTarget(page, target);
         if (file !== null && !exists(file)) findings.add("missing_path", file, "", site);
       }
-      const examplePage = context.isExamplePage(page);
+      const lineText = lines[fact.row.line - 1]!;
+      // Paths on an example page or line, or of another package, are not this repo's files.
+      const pathsAreElsewhere = context.isExamplePage(page) || EXAMPLE_LINE.test(lineText) || OTHER_PACKAGE.test(lineText);
       for (const span of fact.backticked) {
         if (isPathLike(span)) {
-          if (examplePage) continue;
+          if (pathsAreElsewhere) continue;
           const bare = span.replace(/^\.\//, "").replace(/\/$/, "");
           const fromPage = path.posix.normalize(path.posix.join(path.posix.dirname(page), bare));
           if (topLevel.has(bare.split("/")[0]!) && !exists(bare) && !exists(fromPage)) findings.add("missing_path", bare, "", site);
-        } else if (isUnknownTool(span)) {
+        } else if (!fact.explainsRename && isUnknownTool(span)) {
           findings.add("unknown_tool", span, "", site);
         }
       }
@@ -165,8 +186,8 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
         }
       }
       // A heading names a section and a table row is itself an item: neither introduces a list.
-      if (fact.count !== null && !HEADING.test(lines[fact.row.line - 1]!) && !TABLE_ROW.test(lines[fact.row.line - 1]!)) {
-        const indent = LIST_ITEM.exec(lines[fact.row.line - 1]!)?.[1]!.length ?? null;
+      if (fact.count !== null && !HEADING.test(lineText) && !TABLE_ROW.test(lineText) && claimLeadsBelow(lineText, fact.count.claim)) {
+        const indent = LIST_ITEM.exec(lineText)?.[1]!.length ?? null;
         const listed = listedAfter(lines, fact.row.line - 1, indent);
         if (listed !== null && listed !== fact.count.said) findings.add("count_mismatch", fact.count.claim, `says ${fact.count.said}, lists ${listed}`, site);
       }

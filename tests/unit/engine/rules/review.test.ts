@@ -33,7 +33,7 @@ function commit(files: Record<string, string>): string {
   return git(dir, "rev-parse", "HEAD").trim();
 }
 
-const review = (head: string) => reviewChange({ dir, base, head, tools: TOOLS, record: RECORD });
+const review = (head: string) => reviewChange({ dir, base, head, tools: () => TOOLS, record: RECORD });
 const appended = (page: string, ...lines: string[]) => ({ [page]: `${PAGES[page]}${lines.join("\n")}\n` });
 
 describe("reviewChange", () => {

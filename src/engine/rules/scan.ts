@@ -22,6 +22,8 @@ export type RulesRecord = {
   closedAt(issueId: string, at: string): string | null;
   /** The issue's decisions and notes. */
   entries(issueId: string): RecordEntry[];
+  /** The names the record's schema defines: its record kinds, tables and columns. */
+  schemaNames: ReadonlySet<string>;
 };
 
 export type RulesScanInput = {
@@ -194,7 +196,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
   const vocabularyNames = new Set(terms.filter((term) => !term.retired).map((term) => term.term.toLowerCase()));
   const examples = (input.examples ?? DEFAULT_EXAMPLES).map(globPattern);
   const isExamplePage = (page: string) => examples.some((pattern) => pattern.test(page));
-  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, isExamplePage, closedAt });
+  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, recordNames: record.schemaNames, isExamplePage, closedAt });
   const { tables, total, tabled } = claimTables(lines);
   const refs = [...new Set([...facts.values()].flat().flatMap((fact) => fact.issues))].sort();
   const decisions = pinnedDecisions(refs, record, tree.committedAt);

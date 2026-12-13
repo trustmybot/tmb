@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { HandlerError, OPERATIONS, rulesMerge, rulesScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, OPERATIONS, rulesMerge, rulesScan, toolCatalog, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { git } from "../../../../lib/git.ts";
 import { makeFixtureRepo } from "../../rules/fixture.ts";
@@ -36,7 +36,8 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const context = () => ({ projectDir: project });
+/** The context the operation table gives the handler: the project with tmb's tool catalog. */
+const context = () => ({ projectDir: project, toolCatalog: toolCatalog() });
 const at = (offset: number) => new Date(committedAt + offset).toISOString();
 
 /** trustmybot/tmb#7 in the record, closed at `closedOffset` from the commit's time, with a decision a day before it and one a day after. */
@@ -62,6 +63,12 @@ describe("rules_scan", () => {
     expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
     expect("permission" in operation && operation.permission).toBe("record.read");
     for (const role of ["planner", "worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("rules_scan");
+  });
+
+  test("through the operation table it gets the tool catalog itself; called directly without one it names the wiring defect", async () => {
+    const summary = (await OPERATIONS.rules_scan.run(store, WORKER, { vocabulary: "docs/keys.md" }, { projectDir: project })) as ReturnType<typeof rulesScan>;
+    expect(summary.mechanical.unknown_tool).toBe(1);
+    expect(() => rulesScan(store, WORKER, {}, { projectDir: project })).toThrow("rules_scan needs the tool catalog in its operation context");
   });
 
   test("scans the base branch's tip, keeps the decision made before the commit and drops the one after, and flags a Planned mark on an issue closed by then", () => {
@@ -151,7 +158,7 @@ describe("a workspace of several repos", () => {
   });
 
   test("rules_scan and rules_merge run on the repo `repo` names, and refuse without it", () => {
-    const where = { projectDir: workspace };
+    const where = { projectDir: workspace, toolCatalog: toolCatalog() };
     expect(() => rulesScan(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
     expect(() => rulesMerge(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
     const summary = rulesScan(workspaceStore, WORKER, { repo: "a", vocabulary: "docs/keys.md" }, where);

@@ -15,8 +15,13 @@ export type LineRow = { page: string; line: number; kinds: Kind[]; keys: string[
 /** What a line holds beyond its row, for the mechanical checks. */
 export type LineFacts = {
   row: LineRow;
-  /** Retired names the line uses, as the vocabulary writes them. */
+  /**
+   * Retired names the line uses, as the vocabulary writes them, less those it explains as a rename:
+   * every one when the line explains renames, and one whose current key the line also names.
+   */
   retired: string[];
+  /** True when the line says it explains a rename: "Former names", "formerly", "renamed" or "before version". */
+  explainsRename: boolean;
   /** Issue references, as cited: #N or owner/repo#N. */
   issues: string[];
   /** Markdown link targets. */
@@ -45,6 +50,7 @@ const FENCE = /^\s*(```+|~~~+)\s*([\w-]*)/;
 const ARROW = /(--\s+([^>|]+?)\s+-->|-\.->|-\.-|==>|===|-->|---|--[xo](?=\s))\s*(?:\|([^|]*)\|)?/g;
 const PATH_EXTENSIONS = /\.(?:md|mdx|ts|tsx|js|mjs|cjs|jsx|json|jsonl|toml|ya?ml|sh|py|txt|sql|html|css|lock)$/;
 const IDENTIFIER = /^[A-Za-z_@.~][\w.:/@~-]*$/;
+const RENAME_NOTE = /\bformer names?\b|\bformerly\b|\brenamed\b|\bbefore version\b/i;
 
 /** True for a backticked span that reads as a file path: no spaces, and a folder or a known extension. */
 export function isPathLike(span: string): boolean {
@@ -59,12 +65,16 @@ export function orderTerms(terms: readonly VocabularyTerm[]): VocabularyTerm[] {
   return [...terms].sort((a, b) => b.term.length - a.term.length || a.term.localeCompare(b.term));
 }
 
-/** The vocabulary keys a line holds, each at its first position, and the retired names it uses. */
+/**
+ * The vocabulary keys a line holds, each at its first position, and the retired names it uses but
+ * does not explain: a retired name is explained where the line also names its key, as the key itself.
+ */
 function vocabularyHits(text: string, terms: readonly VocabularyTerm[]): { hits: { at: number; key: string }[]; retired: string[]; masked: boolean[] } {
   const lower = text.toLowerCase();
   const masked: boolean[] = new Array(text.length).fill(false);
   const hits: { at: number; key: string }[] = [];
-  const retired: string[] = [];
+  const retiredHits: VocabularyTerm[] = [];
+  const keysNamed = new Set<string>();
   for (const term of terms) {
     const wanted = term.term.toLowerCase();
     for (let at = lower.indexOf(wanted); at >= 0; at = lower.indexOf(wanted, at + 1)) {
@@ -73,9 +83,11 @@ function vocabularyHits(text: string, terms: readonly VocabularyTerm[]): { hits:
       if (masked.slice(at, end).some(Boolean)) continue;
       masked.fill(true, at, end);
       hits.push({ at, key: term.key });
-      if (term.retired && !retired.includes(term.term)) retired.push(term.term);
+      if (term.retired) retiredHits.push(term);
+      else if (term.term.toLowerCase() === term.key.toLowerCase()) keysNamed.add(term.key);
     }
   }
+  const retired = [...new Set(retiredHits.filter((term) => !keysNamed.has(term.key)).map((term) => term.term))];
   return { hits, retired, masked };
 }
 
@@ -118,7 +130,9 @@ export function classifyPage(page: string, text: string, terms: readonly Vocabul
       if (fence === null) fence = { marker: opened[1]!, mermaid: opened[2]!.toLowerCase() === "mermaid" };
       else if (opened[1]!.startsWith(fence.marker[0]!) && opened[1]!.length >= fence.marker.length) fence = null;
     }
-    const { hits, retired, masked } = vocabularyHits(line, terms);
+    const { hits, retired: unexplained, masked } = vocabularyHits(line, terms);
+    const explainsRename = RENAME_NOTE.test(line);
+    const retired = explainsRename ? [] : unexplained;
     const backticked: string[] = [];
     for (const match of line.matchAll(BACKTICKED)) {
       const span = match[1]!.trim();
@@ -145,7 +159,7 @@ export function classifyPage(page: string, text: string, terms: readonly Vocabul
     if (kinds.length === 0) kinds.push("prose");
     const row: LineRow = { page, line: index + 1, kinds, keys, text: line };
     if (edges.length > 0) row.edges = edges;
-    facts.push({ row, retired, issues, links, backticked, count: count.last });
+    facts.push({ row, retired, explainsRename, issues, links, backticked, count: count.last });
   });
   return facts;
 }

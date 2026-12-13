@@ -290,6 +290,11 @@ export function currentEventData(recordKind: string, data: Record<string, unknow
 /** The record kind `audit` had before version 13: its old events stay, and the fold skips them (trustmybot/tmb#408). */
 export const RETIRED_RECORD_KINDS: readonly string[] = ["audit"];
 
+/** The names the record's schema defines: every record kind, its table and the columns its events fill or change. */
+export function recordSchemaNames(): Set<string> {
+  return new Set(RECORD_KINDS.flatMap((kind) => [kind, RECORDS[kind].table, ...RECORDS[kind].columns, ...RECORDS[kind].updatable]));
+}
+
 export function tableOf(kind: RecordKind): ProjectionTable {
   return RECORDS[kind].table;
 }

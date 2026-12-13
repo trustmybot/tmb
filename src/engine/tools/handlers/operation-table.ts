@@ -4,6 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
+import type { ToolCatalog } from "../../rules/index.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
@@ -530,7 +531,7 @@ function guarded(operation: Operation): Operation {
         const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
         for (const permission of permissions) requirePermission(actor, permission, changes, consultant);
       }
-      return operation.run(store, actor, input, context);
+      return operation.run(store, actor, input, context.toolCatalog === undefined ? { ...context, toolCatalog: toolCatalog() } : context);
     },
   };
 }
@@ -576,4 +577,13 @@ export function isToolName(name: unknown): name is string {
 /** A tool's input field names, without the role, so a cut answer can point at its paging field. */
 export function inputFieldsOf(name: string): string[] {
   return isOperationName(name) ? Object.keys(OPERATIONS[name].inputSchema.properties) : codeGraphInputFields(name);
+}
+
+/** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_"];
+
+/** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
+export function toolCatalog(): ToolCatalog {
+  const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
+  return { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
 }

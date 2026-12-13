@@ -5,10 +5,11 @@ import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } f
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
-import { type Finding, reviewChange, type RulesRecord, type ToolCatalog } from "../../rules/index.ts";
+import { type Finding, reviewChange } from "../../rules/index.ts";
 import type { OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "../errors.ts";
+import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { type PushOutcome, undoRebase } from "./fold.ts";
 import { dropMainFolderSnapshot, type MainFolderReport, mainFolderNotes, mainFolderReport } from "./main-folder.ts";
 import {
@@ -85,7 +86,7 @@ function gitIn(worktree: string, args: readonly string[]): string {
 }
 
 /** The worktree's HEAD, once the tree is clean and HEAD is at least one commit past the base it was cut from. */
-export function committedHead(task: Task, store: Store): string {
+export function committedHead(task: Task, store: Store, context: OperationContext): string {
   const worktree = task.worktree!;
   const changes = gitIn(worktree, ["status", "--porcelain"]);
   if (changes !== "") {
@@ -110,21 +111,8 @@ export function committedHead(task: Task, store: Store): string {
     throw new HandlerError("refused", `HEAD ${head} does not build on the task's base commit ${base}; the work must be committed on top of it`);
   }
   if (task.kind === "docs") refuseNonDocsFiles(task, base, head);
-  refuseDocFindings(task, store, base, head);
+  refuseDocFindings(task, store, base, head, context);
   return head;
-}
-
-/** What the doc review reads beyond the repo: tmb's tools, for unknown tool names, and the record, for closed issues. */
-export type DocReviewSources = (store: Store) => { tools: ToolCatalog; record: RulesRecord };
-
-let docReviewSources: DocReviewSources | null = null;
-
-/**
- * Hands the close the doc review's sources. The rules_scan handler calls it as it loads: it reads the
- * operation table for tmb's tools, and the operation table imports this file, so this file cannot import it.
- */
-export function provideDocReviewSources(sources: DocReviewSources): void {
-  docReviewSources = sources;
 }
 
 const siteLine = (finding: Finding) => finding.sites.map((site) => `${site.page}:${site.line}`).join(", ");
@@ -133,9 +121,8 @@ const siteLine = (finding: Finding) => finding.sites.map((site) => `${site.page}
  * Refuses the close, naming each finding, when the scan's mechanical findings at the head sit on a
  * doc line the task added or changed; a task of any kind. Scans nothing when no doc page changed.
  */
-function refuseDocFindings(task: Task, store: Store, base: string, head: string): void {
-  if (docReviewSources === null) throw new Error("the close's doc review has no tool catalog: load tools/handlers/rules-scan.ts, which provides it");
-  const findings = reviewChange({ dir: task.worktree!, base, head, ...docReviewSources(store) });
+function refuseDocFindings(task: Task, store: Store, base: string, head: string, context: OperationContext): void {
+  const findings = reviewChange({ dir: task.worktree!, base, head, tools: () => toolCatalogOf(context, "task_close's doc review"), record: rulesRecordOf(store) });
   if (findings === null || findings.length === 0) return;
   const lines = findings.map((finding) => `${finding.type}: ${finding.subject} at ${siteLine(finding)}${finding.detail === "" ? "" : ` (${finding.detail})`}`);
   const shown = lines.slice(0, DIRTY_LINES_SHOWN).join("\n");

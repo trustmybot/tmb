@@ -3,6 +3,7 @@
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { hasNoCommit } from "../../graph/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
+import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -15,6 +16,7 @@ import { HandlerError } from "../errors.ts";
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 export type OperationContext = {
   projectDir: string;
@@ -27,6 +29,7 @@ export type OperationContext = {
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];
+  toolCatalog?: ToolCatalog;
 };
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */

@@ -125,7 +125,7 @@ export function makeFixtureRepo(prefix: string): string {
 
 export const TOOLS: ToolCatalog = { isToolName: (name) => name === "task_close", prefixes: ["task_"], inputFields: new Set(["task_id"]) };
 
-/** A record holding trustmybot/tmb#7, closed in 2020, with a decision from 2000 and one from 2999. */
+/** A record holding trustmybot/tmb#7, closed in 2020, with a decision from 2000 and one from 2999; its schema defines the kind task_link, its table task_links and the column task_owner_id. */
 export const RECORD: RulesRecord = {
   issueOf: (ref) => (ref === "trustmybot/tmb#7" ? "ISSUE7" : null),
   refOf: (id) => (id === "ISSUE7" ? "trustmybot/tmb#7" : null),
@@ -137,4 +137,5 @@ export const RECORD: RulesRecord = {
           { id: "D2", kind: "decision", body: "drop the cache", createdAt: "2999-01-01T00:00:00.000Z" },
         ]
       : [],
+  schemaNames: new Set(["task_link", "task_links", "task_owner_id"]),
 };
