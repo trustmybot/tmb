@@ -20,7 +20,7 @@ graph TD
     J --> K["Review report"]
 ```
 
-The argument graph sits at the centre and is kept between runs, so a change re-checks only the claims that depend on it. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the norm layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)).
+The argument graph sits at the centre and is kept between runs, so a change re-checks only the claims that depend on it. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the norm layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)); the norm layer's rules over verdicts then run on the propagated verdicts, before the review report.
 
 The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
 
@@ -58,7 +58,7 @@ It reads the paper's Markdown source; LaTeX source is Planned later. It builds t
 - **Example 1.** Each reference and citation resolves, and each label is used.
 - **Example 2.** Each claim tag names a node of the registry, and each registry claim appears in the text.
 - **Example 3.** A sentence holding a claim marker carries a tag. Markers are fixed lists: numbers, comparatives ("lower", "most"), quantifiers ("all", "little"), statistical words ("significant") and recommendation verbs ("should").
-- **Edge case 1.** A structural failure, such as a claim tag naming no registry node, is reported and stops nothing else: the claim it concerns is left out of the graph and reported untested, and the other analyses still run.
+- **Edge case 1.** A failed structural check once parsing has succeeded, such as a claim tag naming no registry node, is reported and stops nothing else: the claim it concerns is left out of the graph and reported untested, and the other analyses still run.
 - **Edge case 2.** A number written in APA style without a leading zero, such as .93, is a number like any other. A checker that skips it misses about half of a typical paper's numbers.
 
 Dead paths and wrong counts are the same checks the doc review runs, and so are retired names when the paper keeps a vocabulary of its terms; the paper review reuses the rules scan's code for them.
