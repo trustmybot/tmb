@@ -7,11 +7,10 @@ flowchart LR
     P["Paper source"] --> S["Structural checker"]
     G["Claim registry"] --> S
     S --> N["Norm checker"]
-    S --> M["Semantic checker"]
+    N --> M["Semantic checker"]
     D["Committed data"] --> M
     G --> M
-    N --> R["Report"]
-    M --> R
+    M --> R["Report"]
 ```
 
 The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
