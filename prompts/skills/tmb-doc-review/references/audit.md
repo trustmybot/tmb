@@ -14,7 +14,7 @@ Read this in Steps 8-12. Two tools do the work that needs no judgment: `rules_sc
 
 ## 1. The key vocabulary
 
-A key names one thing the docs and the code both talk about. Build the list from the code at the commit you check, before anything else, as a markdown table in your scratch folder, `rules-vocabulary.md`:
+A key names one thing the docs and the code both talk about. Start from the page the project commits, `docs/models/vocabulary.md`, when it has one. With none, or to add keys, build the list from the code at the commit you check, before anything else, as a markdown table in your scratch folder, `rules-vocabulary.md`:
 
 ```
 | key | aliases | retired |
@@ -40,7 +40,7 @@ Aliases are every way a page names the thing: the code name, the prose name, the
 
 ## 2. The scratch commit
 
-`rules_scan` reads the vocabulary at the commit it checks, and the project must not change for a check. Make a commit no branch points to, holding the checked commit plus the vocabulary, dated as the checked commit so decisions stay pinned to it:
+`rules_scan` reads the vocabulary at the commit it checks, and the project must not change for a check. When the committed vocabulary serves as it is, skip this section and scan the checked commit. Else make a commit no branch points to, holding the checked commit plus the vocabulary, dated as the checked commit so decisions stay pinned to it:
 
 ```
 C=<the commit you check>
@@ -67,7 +67,7 @@ The mechanical findings need no agent: they go to the merge as they are.
 
 ## 4. Loads
 
-Split the work into about 6 loads of about 1,000 claims each (fewer for a small project, never more than 8). Each table and each page goes to exactly one load:
+Split the work into at most 4 loads (fewer for a small project), along the code graph's areas where the project has them, so the pages and tables of parts that talk about each other sit with one agent. Tell the Human the number before you start an agent. Each table and each page goes to exactly one load; merge the rows below until at most 4 remain:
 
 | Load | Holds |
 |---|---|

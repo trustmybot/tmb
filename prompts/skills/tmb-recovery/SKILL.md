@@ -38,6 +38,7 @@ Find the row, and call its tool.
 | 9 | A worker marked its task failed: a broken environment or a contradictory spec | Fix the cause the task names. Then Call MCP tool: `task_start`, Parameters: reopen (the task), note (what you fixed), and the corrected spec fields when the spec was wrong. Or abandon it (Step 4). |
 | 10 | A task branch's pull request merged while the task was being reworked (named at session start) | Carry its unmerged work into a new task with `task_start`, or abandon it (Step 4). |
 | 11 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: abandon the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
+| 12 | `task_close` refused because the doc review finds defects on doc lines the task changed | The refusal names each line and its finding. The task stays in progress: its owner fixes the lines as the tmb-doc-review skill says, commits and closes again. |
 
 Never end a run that is still working: a silent run is a judgment, not a timeout.
 
