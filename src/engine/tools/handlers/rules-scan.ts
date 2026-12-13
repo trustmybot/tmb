@@ -16,6 +16,11 @@ import { inputFieldsOf, isToolName, OPERATIONS } from "./operation-table.ts";
 export const rulesScanSchema: InputSchema = {
   type: "object",
   properties: {
+    repo: {
+      type: "string",
+      description: "The repo to scan by its workspace name (settings_get lists them); needed only in a workspace of several repos.",
+      pattern: NOT_BLANK,
+    },
     commit: { type: "string", description: "The commit, branch or tag to read; default the base branch's tip.", pattern: NOT_BLANK },
     paths: {
       type: "array",
@@ -87,8 +92,8 @@ function baseTip(target: ReturnType<typeof resolveRepo>, cutting: string): strin
 }
 
 export function rulesScan(store: Store, _actor: Actor, input: unknown, context: OperationContext): RulesScanSummary {
-  const named = validateInput<{ commit?: string; paths?: string[]; vocabulary?: string; examples?: string[]; out?: string }>("rules_scan", rulesScanSchema, input);
-  const target = resolveRepo(store, context.projectDir, undefined);
+  const named = validateInput<{ repo?: string; commit?: string; paths?: string[]; vocabulary?: string; examples?: string[]; out?: string }>("rules_scan", rulesScanSchema, input);
+  const target = resolveRepo(store, context.projectDir, named.repo);
   const commit = named.commit ?? baseTip(target, "the rules scan");
   const names = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
   const tools = { isToolName, prefixes: TOOL_PREFIXES, inputFields: new Set(names.flatMap(inputFieldsOf)) };
@@ -102,6 +107,11 @@ export function rulesScan(store: Store, _actor: Actor, input: unknown, context: 
 export const rulesMergeSchema: InputSchema = {
   type: "object",
   properties: {
+    repo: {
+      type: "string",
+      description: "The repo to scan by its workspace name (settings_get lists them); needed only in a workspace of several repos.",
+      pattern: NOT_BLANK,
+    },
     out: { type: "string", description: "The rules_scan out folder, from the repo; default .tmb/rules-check/<base branch tip's first 8>/.", pattern: NOT_BLANK },
   },
   required: [],
@@ -109,8 +119,8 @@ export const rulesMergeSchema: InputSchema = {
 };
 
 export function rulesMerge(store: Store, _actor: Actor, input: unknown, context: OperationContext): RulesMergeSummary {
-  const named = validateInput<{ out?: string }>("rules_merge", rulesMergeSchema, input);
-  const target = resolveRepo(store, context.projectDir, undefined);
+  const named = validateInput<{ repo?: string; out?: string }>("rules_merge", rulesMergeSchema, input);
+  const target = resolveRepo(store, context.projectDir, named.repo);
   const out = named.out ?? path.posix.join(".tmb", "rules-check", baseTip(target, "the rules merge").slice(0, 8));
   if (path.resolve(target.dir, out) === path.resolve(target.dir)) throw new HandlerError("invalid_input", "out must be the rules_scan out folder, not the repo itself");
   return mergeRules(target.dir, out);

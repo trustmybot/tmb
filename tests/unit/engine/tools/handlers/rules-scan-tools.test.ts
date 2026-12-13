@@ -1,7 +1,8 @@
 // rules_scan: a read any role may call; it scans the base branch's tip by default, reads the record's
 // issues and decisions as of the commit's time, and writes only its out folder, the same bytes each run.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -102,9 +103,9 @@ describe("rules_scan", () => {
 });
 
 describe("rules_merge", () => {
-  test("is in the catalog as a read with a closed schema taking only out, and every role may call it", () => {
+  test("is in the catalog as a read with a closed schema taking repo and out, and every role may call it", () => {
     const operation = OPERATIONS.rules_merge;
-    expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(["out"]);
+    expect(Object.keys(operation.inputSchema.properties ?? {})).toEqual(["repo", "out"]);
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
     expect("permission" in operation && operation.permission).toBe("record.read");
@@ -126,5 +127,35 @@ describe("rules_merge", () => {
 
   test("refuses a field it does not take", () => {
     expect(() => rulesMerge(store, WORKER, { commit: "main" }, context())).toThrow(HandlerError);
+  });
+});
+
+describe("a workspace of several repos", () => {
+  let workspace: string;
+  let workspaceStore: Store;
+
+  beforeEach(() => {
+    workspace = mkdtempSync(path.join(tmpdir(), "tmb-rules-workspace-"));
+    renameSync(project, path.join(workspace, "a"));
+    mkdirSync(path.join(workspace, "b"));
+    writeSettings(workspace, { repos: { a: { base_branch: "main" }, b: { base_branch: "main" } } });
+    const opened = openProjectStore(workspace, { create: true });
+    if (!opened.ok) throw opened.error;
+    workspaceStore = opened.store;
+  });
+
+  afterEach(() => {
+    workspaceStore.close();
+    renameSync(path.join(workspace, "a"), project);
+    rmSync(workspace, { recursive: true, force: true });
+  });
+
+  test("rules_scan and rules_merge run on the repo `repo` names, and refuse without it", () => {
+    const where = { projectDir: workspace };
+    expect(() => rulesScan(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
+    expect(() => rulesMerge(workspaceStore, WORKER, {}, where)).toThrow(/name the one this works in with repo/);
+    const summary = rulesScan(workspaceStore, WORKER, { repo: "a", vocabulary: "docs/keys.md" }, where);
+    expect(summary.commit).toBe(git(path.join(workspace, "a"), "rev-parse", "main"));
+    expect(rulesMerge(workspaceStore, WORKER, { repo: "a" }, where).everyIdOnce).toBe(true);
   });
 });
