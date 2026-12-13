@@ -4,4 +4,4 @@ focus: output
 weight: 1
 ---
 
-The report holds a ledger listing all three pages as read and each lens as run, or it says plainly the audit is partial and names what was not covered.
+The report gives coverage counts showing all three pages scanned, every line accounted for and every claim judged by one load, or it says plainly the audit is partial and names what was not covered.
