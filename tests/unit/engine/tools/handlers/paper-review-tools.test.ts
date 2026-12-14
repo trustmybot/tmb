@@ -289,9 +289,9 @@ describe("paper_evaluate", () => {
     const low = (JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; status: string; unansweredDefeaters: unknown[] }[] }).claims.find((held) => held.id === "c_low")!;
     expect(low.status).toBe("supported_not_accepted");
     expect(low.unansweredDefeaters).toEqual([
-      { id: "d1", claim: "c_low", state: "responded", reason: "the defeater d1 has a response but no answer: a supported claim in answeredBy or a recorded decision answers it", response: "TODO" },
+      { id: "d1", claim: "c_low", state: "responded", reason: "the defeater d1 has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it", response: "TODO" },
     ]);
-    expect(read(out, "report.md")).toContain("- d1 (responded): the defeater d1 has a response but no answer: a supported claim in answeredBy or a recorded decision answers it; response: TODO");
+    expect(read(out, "report.md")).toContain("- d1 (responded): the defeater d1 has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it; response: TODO");
   });
 
   test("a defeater answered by a supported claim or a decision lets its claim be accepted, and the report shows the answer under the claim", () => {

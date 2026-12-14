@@ -2,7 +2,8 @@
 // every claim has its own verdict, verdicts flow up the argument graph. A claim resting on a refuted or
 // untested sub-claim is untested; a supported claim is accepted only when each defeater on it and on every
 // claim beneath it is answered (section 2, Edge case 4) and each sentence tagged with it or with a claim
-// beneath it is verified (section 8).
+// beneath it is verified (section 8). A defeater naming a claim in answeredBy is answered only when that
+// claim is accepted, so acceptance is the least fixed point over those edges: a cycle of them answers nothing.
 import { compareText } from "./findings.ts";
 import type { DefeaterDecision } from "./registry.ts";
 import type { SentenceStatus } from "./sentences.ts";
@@ -13,7 +14,7 @@ export type Verdict = (typeof VERDICTS)[number];
 /** A claim's verdict from its own predicate and evidence, with why. */
 export type ClaimVerdict = { id: string; verdict: Verdict; reasons: string[] };
 /**
- * A defeater's state: answered by a supported claim or a recorded decision; responded, with answer text
+ * A defeater's state: answered by an accepted claim or a recorded decision; responded, with answer text
  * alone, which stays open; or open. Only answered lets acceptance through.
  */
 export const DEFEATER_STATES = ["answered", "responded", "open"] as const;
@@ -22,11 +23,18 @@ export type DefeaterState = (typeof DEFEATER_STATES)[number];
 export type DefeaterStatus =
   | { id: string; state: "answered"; answeredBy: string | null; decision: DefeaterDecision | null }
   | { id: string; state: "responded" | "open"; reason: string; response: string | null };
+/**
+ * A defeater naming in answeredBy a claim the structure allows: answered when that claim is accepted, or by
+ * its decision whatever that claim's state. Otherwise it is responded or open, by whether it has a response.
+ */
+export type AnsweringDefeater = { id: string; state: "answering"; answeredBy: string; decision: DefeaterDecision | null; response: string | null };
+/** A defeater as propagation reads it: its state settled, or waiting on the acceptance of the claim answering it. */
+export type DefeaterInput = DefeaterStatus | AnsweringDefeater;
 /** One claim on the chain from a claim down to the claims its verdict comes from. */
 export type ChainLink = { claim: string; verdict: Verdict; reasons: string[] };
 /** An unanswered defeater, with the claim it sits on: the claim itself or one beneath it. */
 export type UnansweredDefeater = { id: string; claim: string; state: "responded" | "open"; reason: string; response: string | null };
-/** A defeater answered on the claim itself, by a supported claim or a recorded decision. */
+/** A defeater answered on the claim itself, by an accepted claim or a recorded decision. */
 export type AnsweredDefeater = { id: string; answeredBy: string | null; decision: DefeaterDecision | null };
 /** A sentence tagged with a claim, the claim itself or one beneath it, that no person has confirmed. */
 export type SentenceNotVerified = { claim: string; line: number; text: string; status: Exclude<SentenceStatus, "verified">; reason: string };
@@ -83,6 +91,8 @@ export function finalVerdicts(verdicts: readonly ClaimVerdict[], subClaims: Read
   return new Map([...own.keys()].sort(compareText).map((id) => [id, finalOf(id)]));
 }
 
+type Answering = { claim: string; defeater: AnsweringDefeater };
+
 /**
  * Each claim's final verdict, in id order. `subClaims` maps a claim to the claims whose parents name it;
  * `defeaters` maps a claim to the defeaters on it; `sentences` maps a claim to its tagged sentences' statuses.
@@ -90,32 +100,94 @@ export function finalVerdicts(verdicts: readonly ClaimVerdict[], subClaims: Read
 export function propagateVerdicts(
   verdicts: readonly ClaimVerdict[],
   subClaims: ReadonlyMap<string, readonly string[]>,
-  defeaters: ReadonlyMap<string, readonly DefeaterStatus[]>,
+  defeaters: ReadonlyMap<string, readonly DefeaterInput[]>,
   sentences: ReadonlyMap<string, readonly SentenceStatusOf[]>,
 ): PropagatedVerdict[] {
   const final = finalVerdicts(verdicts, subClaims);
+  const beneathOf = new Map([...final.keys()].map((id) => [id, claimAndBeneath(id, subClaims)]));
+  const keyOf = (claim: string, id: string) => `${claim}\n${id}`;
 
-  const claimAndBeneath = (id: string): string[] => {
-    const reached = new Set([id]);
-    const pending = [id];
-    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      for (const sub of subClaims.get(next) ?? []) {
-        if (reached.has(sub)) continue;
-        reached.add(sub);
-        pending.push(sub);
+  const answering: Answering[] = [...defeaters]
+    .flatMap(([claim, list]) => list.flatMap((defeater) => (defeater.state === "answering" ? [{ claim, defeater }] : [])))
+    .sort((a, b) => compareText(a.claim, b.claim) || compareText(a.defeater.id, b.defeater.id));
+  const answeredByClaim = new Set<string>();
+  const answeredNow = (claim: string, defeater: DefeaterInput) =>
+    defeater.state === "answered" || (defeater.state === "answering" && (defeater.decision !== null || answeredByClaim.has(keyOf(claim, defeater.id))));
+  const acceptedNow = (id: string) => {
+    const beneath = beneathOf.get(id);
+    return (
+      beneath !== undefined &&
+      final.get(id)!.verdict === "supported" &&
+      beneath.every((claim) => (defeaters.get(claim) ?? []).every((defeater) => answeredNow(claim, defeater))) &&
+      beneath.every((claim) => (sentences.get(claim) ?? []).every((sentence) => sentence.status === "verified"))
+    );
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { claim, defeater } of answering) {
+      if (answeredByClaim.has(keyOf(claim, defeater.id)) || !acceptedNow(defeater.answeredBy)) continue;
+      answeredByClaim.add(keyOf(claim, defeater.id));
+      changed = true;
+    }
+  }
+
+  const unansweredState = (defeater: AnsweringDefeater) => (defeater.response === null ? "open" : "responded");
+  const failing = answering.filter(({ claim, defeater }) => !answeredNow(claim, defeater));
+  const failingOn = (claims: readonly string[]) => failing.filter((held) => claims.includes(held.claim));
+
+  const cycleThrough = (start: Answering): Answering[] | null => {
+    const cameFrom = new Map<Answering, Answering>();
+    const queue = [start];
+    for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+      for (const next of failingOn(beneathOf.get(at.defeater.answeredBy) ?? [])) {
+        if (next.claim === start.claim && next.defeater.id === start.defeater.id) {
+          const path = [at];
+          for (let back = cameFrom.get(at); back !== undefined; back = cameFrom.get(back)) path.unshift(back);
+          return path;
+        }
+        if (cameFrom.has(next)) continue;
+        cameFrom.set(next, at);
+        queue.push(next);
       }
     }
-    return [...reached];
+    return null;
   };
 
+  const notAcceptedCause = (id: string): string => {
+    const beneath = beneathOf.get(id);
+    if (beneath === undefined) return "it has no verdict";
+    const verdict = final.get(id)!.verdict;
+    if (verdict !== "supported") return `it is ${verdict}`;
+    const sorted = [...beneath].sort(compareText);
+    for (const claim of sorted) {
+      const blocking = [...(defeaters.get(claim) ?? [])].sort((a, b) => compareText(a.id, b.id)).find((defeater) => !answeredNow(claim, defeater));
+      if (blocking !== undefined) return `the defeater ${blocking.id} on the claim ${claim} is ${blocking.state === "answering" ? unansweredState(blocking) : blocking.state}`;
+    }
+    for (const claim of sorted) {
+      const unverified = [...(sentences.get(claim) ?? [])].sort((a, b) => a.line - b.line || compareText(a.text, b.text)).find((sentence) => sentence.status !== "verified");
+      if (unverified !== undefined) return `the sentence on line ${unverified.line}, tagged with the claim ${claim}, is not verified (${unverified.status})`;
+    }
+    return "it is accepted";
+  };
+
+  const settled = (claim: string, defeater: DefeaterInput): DefeaterStatus => {
+    if (defeater.state !== "answering") return defeater;
+    const answeredBy = answeredByClaim.has(keyOf(claim, defeater.id)) ? defeater.answeredBy : null;
+    if (answeredBy !== null || defeater.decision !== null) return { id: defeater.id, state: "answered", answeredBy, decision: defeater.decision };
+    const cycle = cycleThrough({ claim, defeater });
+    const cause = cycle === null ? notAcceptedCause(defeater.answeredBy) : `the answering claims form a cycle: ${cycle.map((held) => `${held.defeater.id} on ${held.claim} answered by ${held.defeater.answeredBy}`).join(", ")}`;
+    return { id: defeater.id, state: unansweredState(defeater), reason: `the defeater ${defeater.id} is answered by the claim ${defeater.answeredBy}, which is not accepted: ${cause}`, response: defeater.response };
+  };
+  const settledDefeaters = new Map([...defeaters].map(([claim, list]) => [claim, list.map((defeater) => settled(claim, defeater))]));
+
   return [...final].map(([id, { verdict, chain }]) => {
-    const beneath = claimAndBeneath(id);
+    const beneath = beneathOf.get(id)!;
     const unansweredDefeaters = beneath
       .flatMap((claim) =>
-        (defeaters.get(claim) ?? []).flatMap((defeater) => (defeater.state === "answered" ? [] : [{ id: defeater.id, claim, state: defeater.state, reason: defeater.reason, response: defeater.response }])),
+        (settledDefeaters.get(claim) ?? []).flatMap((defeater) => (defeater.state === "answered" ? [] : [{ id: defeater.id, claim, state: defeater.state, reason: defeater.reason, response: defeater.response }])),
       )
       .sort((a, b) => compareText(a.claim, b.claim) || compareText(a.id, b.id));
-    const answeredDefeaters = (defeaters.get(id) ?? [])
+    const answeredDefeaters = (settledDefeaters.get(id) ?? [])
       .flatMap((defeater) => (defeater.state === "answered" ? [{ id: defeater.id, answeredBy: defeater.answeredBy, decision: defeater.decision }] : []))
       .sort((a, b) => compareText(a.id, b.id));
     const sentencesNotVerified = beneath
@@ -124,4 +196,18 @@ export function propagateVerdicts(
     const accepted = verdict === "supported" && unansweredDefeaters.length === 0 && sentencesNotVerified.length === 0;
     return { id, verdict, accepted, chain, unansweredDefeaters, answeredDefeaters, sentencesNotVerified };
   });
+}
+
+/** A claim and every claim beneath it through its sub-claims, without looping on a cycle. */
+function claimAndBeneath(id: string, subClaims: ReadonlyMap<string, readonly string[]>): string[] {
+  const reached = new Set([id]);
+  const pending = [id];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    for (const sub of subClaims.get(next) ?? []) {
+      if (reached.has(sub)) continue;
+      reached.add(sub);
+      pending.push(sub);
+    }
+  }
+  return [...reached];
 }

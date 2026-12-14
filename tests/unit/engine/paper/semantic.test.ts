@@ -43,6 +43,12 @@ function evaluate(claims: Claim[], extra: Record<string, unknown> = {}, data: Re
   return evaluateClaims(built(markdown, registry), data);
 }
 
+/** The same paper evaluated with the registry's claims and defeaters listed in reverse. */
+function evaluateReversed(claims: Claim[], extra: { defeaters: Entry[] }): ClaimEvaluation {
+  const { markdown, registry } = paper(claims, extra);
+  return evaluateClaims(built(markdown, { ...registry, claims: [...registry.claims].reverse(), defeaters: [...extra.defeaters].reverse() }), DATA);
+}
+
 const predicate = (op: string, operands: string[], bounds: Record<string, unknown> = {}) => ({ predicate: { op, operands, ...bounds } });
 const verdictOf = (evaluation: ClaimEvaluation, id: string) => evaluation.verdicts.find((verdict) => verdict.id === id);
 const findingsOf = (evaluation: ClaimEvaluation) => evaluation.findings.map(({ type, subject, sites }) => ({ type, subject, sites }));
@@ -300,7 +306,7 @@ describe("dependency propagation", () => {
       ],
       { defeaters: [{ id: "blinding", answer: "TODO" }, { id: "labels", answer: "two raters agreed on every label" }, { id: "recheck", answer: "haiku" }, { id: "warm", answer: "  " }] },
     );
-    const responded = (id: string, claim: string, response: string) => ({ id, claim, state: "responded" as const, reason: `the defeater ${id} has a response but no answer: a supported claim in answeredBy or a recorded decision answers it`, response });
+    const responded = (id: string, claim: string, response: string) => ({ id, claim, state: "responded" as const, reason: `the defeater ${id} has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it`, response });
     expect(outcomes(evaluation)).toEqual([
       { id: "bare", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "warm", claim: "bare", state: "open", reason: "the defeater warm has no answer", response: null }], answeredDefeaters: [] },
       { id: "by_data", verdict: "supported", accepted: false, unansweredDefeaters: [responded("recheck", "by_data", "haiku")], answeredDefeaters: [] },
@@ -354,8 +360,8 @@ describe("dependency propagation", () => {
       { id: "above", state: "open", reason: "the defeater above is answered by the claim top, which rests on the claim main it sits on", response: null },
       { id: "ghost", state: "open", reason: "the defeater ghost is answered by nobody, which is no registered claim", response: null },
       { id: "self", state: "open", reason: "the defeater self is answered by the claim main it sits on", response: null },
-      { id: "unknown", state: "open", reason: "the defeater unknown is answered by the claim unknown_claim, which is untested", response: null },
-      { id: "wrong", state: "responded", reason: "the defeater wrong is answered by the claim wrong_claim, which is refuted", response: "TODO" },
+      { id: "unknown", state: "open", reason: "the defeater unknown is answered by the claim unknown_claim, which is not accepted: it is untested", response: null },
+      { id: "wrong", state: "responded", reason: "the defeater wrong is answered by the claim wrong_claim, which is not accepted: it is refuted", response: "TODO" },
     ]);
     expect(outcomeOf(evaluation, "top").accepted).toBe(false);
   });
@@ -369,12 +375,135 @@ describe("dependency propagation", () => {
       ],
       { defeaters: [{ id: "labels", answeredBy: "check" }] },
     );
-    expect(outcomeOf(evaluation, "main").unansweredDefeaters).toEqual([{ id: "labels", claim: "main", state: "open", reason: "the defeater labels is answered by the claim check, which is untested", response: null }]);
+    expect(outcomeOf(evaluation, "main").unansweredDefeaters).toEqual([{ id: "labels", claim: "main", state: "open", reason: "the defeater labels is answered by the claim check, which is not accepted: it is untested", response: null }]);
   });
 
   test("a decision with an answeredBy that fails still answers the defeater", () => {
     const evaluation = evaluate([{ id: "main", fields: { defeaters: ["labels"], ...supported } }], { defeaters: [{ id: "labels", answeredBy: "nobody", decision: DECISION }] });
     expect(outcomeOf(evaluation, "main")).toMatchObject({ accepted: true, answeredDefeaters: [{ id: "labels", answeredBy: null, decision: DECISION }] });
+  });
+
+  test("an answeredBy naming a supported claim with an open defeater does not answer, and the reason names that claim and its defeater", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels"], ...supported } },
+        { id: "check", fields: { defeaters: ["doubt"], ...supported } },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check", answer: "see the recheck" }, { id: "doubt" }] },
+    );
+    expect(outcomeOf(evaluation, "main")).toEqual({
+      id: "main",
+      verdict: "supported",
+      accepted: false,
+      unansweredDefeaters: [{ id: "labels", claim: "main", state: "responded", reason: "the defeater labels is answered by the claim check, which is not accepted: the defeater doubt on the claim check is open", response: "see the recheck" }],
+      answeredDefeaters: [],
+    });
+  });
+
+  test("an answeredBy naming a supported claim with an open defeater beneath it does not answer, naming the claim the defeater sits on", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels"], ...supported } },
+        { id: "check", fields: supported },
+        { id: "check_leaf", fields: { parents: ["check"], defeaters: ["doubt"], ...supported } },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check" }, { id: "doubt", answer: "TODO" }] },
+    );
+    expect(outcomeOf(evaluation, "main").unansweredDefeaters).toEqual([
+      { id: "labels", claim: "main", state: "open", reason: "the defeater labels is answered by the claim check, which is not accepted: the defeater doubt on the claim check_leaf is responded", response: null },
+    ]);
+  });
+
+  test("an answeredBy naming a supported claim with a sentence not verified does not answer, and the reason names the sentence", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels"], ...supported } },
+        { id: "check", fields: { confirmed: [], ...supported } },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check" }] },
+    );
+    expect(outcomeOf(evaluation, "main")).toMatchObject({
+      accepted: false,
+      unansweredDefeaters: [{ id: "labels", claim: "main", state: "open", reason: "the defeater labels is answered by the claim check, which is not accepted: the sentence on line 4, tagged with the claim check, is not verified (mismatch)", response: null }],
+    });
+  });
+
+  test("an answeredBy naming a claim accepted through its own answered defeaters answers, whatever order the registry lists them in", () => {
+    const claims: Claim[] = [
+      { id: "main", fields: { defeaters: ["labels"], ...supported } },
+      { id: "check", fields: { defeaters: ["doubt"], ...supported } },
+      { id: "recheck", fields: { defeaters: ["blinding"], ...supported } },
+    ];
+    const defeaters = [{ id: "labels", answeredBy: "check" }, { id: "doubt", answeredBy: "recheck" }, { id: "blinding", decision: DECISION }];
+    const evaluation = evaluate(claims, { defeaters });
+    expect(outcomes(evaluation).map(({ id, accepted }) => ({ id, accepted }))).toEqual([
+      { id: "check", accepted: true },
+      { id: "main", accepted: true },
+      { id: "recheck", accepted: true },
+    ]);
+    expect(outcomeOf(evaluation, "main").answeredDefeaters).toEqual([{ id: "labels", answeredBy: "check", decision: null }]);
+    expect(JSON.stringify(evaluateReversed(claims, { defeaters }))).toBe(JSON.stringify(evaluation));
+  });
+
+  test("a decision answers a defeater whose answeredBy claim is not accepted", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels"], ...supported } },
+        { id: "check", fields: { defeaters: ["doubt"], ...supported } },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check", decision: DECISION }, { id: "doubt" }] },
+    );
+    expect(outcomeOf(evaluation, "main")).toMatchObject({ accepted: true, answeredDefeaters: [{ id: "labels", answeredBy: null, decision: DECISION }] });
+    expect(outcomeOf(evaluation, "check").accepted).toBe(false);
+  });
+
+  test("answering claims in a cycle leave each defeater in it unanswered, naming the cycle, the same for any registry order", () => {
+    const claims: Claim[] = [
+      { id: "a", fields: { defeaters: ["a_doubt"], ...supported } },
+      { id: "b", fields: { defeaters: ["b_doubt"], ...supported } },
+      { id: "c", fields: supported },
+      { id: "c_leaf", fields: { parents: ["c"], defeaters: ["c_doubt"], ...supported } },
+      { id: "outside", fields: { defeaters: ["o_doubt"], ...supported } },
+    ];
+    const defeaters = [
+      { id: "a_doubt", answeredBy: "b" },
+      { id: "b_doubt", answeredBy: "c" },
+      { id: "c_doubt", answeredBy: "a", answer: "see a" },
+      { id: "o_doubt", answeredBy: "a" },
+    ];
+    const evaluation = evaluate(claims, { defeaters });
+    const reasonsOf = (id: string) => outcomeOf(evaluation, id).unansweredDefeaters.filter((defeater) => defeater.claim === id || (id === "c" && defeater.claim === "c_leaf")).map(({ id, state, reason }) => ({ id, state, reason }));
+    expect(outcomes(evaluation).map(({ id, accepted }) => ({ id, accepted }))).toEqual([
+      { id: "a", accepted: false },
+      { id: "b", accepted: false },
+      { id: "c", accepted: false },
+      { id: "c_leaf", accepted: false },
+      { id: "outside", accepted: false },
+    ]);
+    expect(reasonsOf("a")).toEqual([
+      { id: "a_doubt", state: "open", reason: "the defeater a_doubt is answered by the claim b, which is not accepted: the answering claims form a cycle: a_doubt on a answered by b, b_doubt on b answered by c, c_doubt on c_leaf answered by a" },
+    ]);
+    expect(reasonsOf("b")).toEqual([
+      { id: "b_doubt", state: "open", reason: "the defeater b_doubt is answered by the claim c, which is not accepted: the answering claims form a cycle: b_doubt on b answered by c, c_doubt on c_leaf answered by a, a_doubt on a answered by b" },
+    ]);
+    expect(reasonsOf("c")).toEqual([
+      { id: "c_doubt", state: "responded", reason: "the defeater c_doubt is answered by the claim a, which is not accepted: the answering claims form a cycle: c_doubt on c_leaf answered by a, a_doubt on a answered by b, b_doubt on b answered by c" },
+    ]);
+    expect(reasonsOf("outside")).toEqual([{ id: "o_doubt", state: "open", reason: "the defeater o_doubt is answered by the claim a, which is not accepted: the defeater a_doubt on the claim a is open" }]);
+    expect(JSON.stringify(evaluateReversed(claims, { defeaters }))).toBe(JSON.stringify(evaluation));
+  });
+
+  test("two claims answering each other's defeaters are a cycle", () => {
+    const evaluation = evaluate(
+      [
+        { id: "a", fields: { defeaters: ["a_doubt"], ...supported } },
+        { id: "b", fields: { defeaters: ["b_doubt"], ...supported } },
+      ],
+      { defeaters: [{ id: "a_doubt", answeredBy: "b" }, { id: "b_doubt", answeredBy: "a" }] },
+    );
+    expect(outcomeOf(evaluation, "a").unansweredDefeaters.map(({ reason }) => reason)).toEqual([
+      "the defeater a_doubt is answered by the claim b, which is not accepted: the answering claims form a cycle: a_doubt on a answered by b, b_doubt on b answered by a",
+    ]);
   });
 
   test("a decision missing a field, or with on not an ISO date, is a registry defect that leaves the claims naming it untested", () => {

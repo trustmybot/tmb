@@ -15,7 +15,7 @@ Its top-level `version` names the registry format, the integer `1`. A registry w
 | `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, sum, mean, min or max); and a `label`, the words the paper writes beside the value |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
-| `defeaters` | A reason a claim could be false. It is answered by `answeredBy`, the id of a registered claim that is supported in the run, or by a `decision`: `by` (who accepted it), `on` (an ISO date such as 2026-12-13) and `text` (why), each non-blank. An `answer` with text alone is a response: the report shows it, and the defeater stays open |
+| `defeaters` | A reason a claim could be false. It is answered by `answeredBy`, the id of a registered claim that is accepted in the run (supported, with every defeater on it and beneath it answered and every sentence verified), or by a `decision`: `by` (who accepted it), `on` (an ISO date such as 2026-12-13) and `text` (why), each non-blank. An `answer` with text alone is a response: the report shows it, and the defeater stays open |
 
 A predicate is an operator over evidence ids:
 

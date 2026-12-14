@@ -6,7 +6,7 @@ import { type DataFiles, type EvidenceValue, type ResolvedEvidence, resolveEvide
 import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
 import { evaluatePredicate, type Predicate, readPredicate } from "./predicate.ts";
-import { type ClaimVerdict, type DefeaterStatus, finalVerdicts, propagateVerdicts, type PropagatedVerdict, type Verdict } from "./propagation.ts";
+import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
 import { asWritten, checkNumbers, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
 import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
 import { reviewSentences, type SentenceReview } from "./sentences.ts";
@@ -121,11 +121,10 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
   for (const claim of registry.claims) for (const parent of claim.parents) subClaims.set(parent, [...(subClaims.get(parent) ?? []), claim.id]);
   const defeaterEntries = new Map(registry.defeaters.map((entry) => [entry.id, entry]));
   const registered = new Set(registry.claims.map((claim) => claim.id));
-  const final = finalVerdicts(verdicts, subClaims);
   const parentsOf = new Map(registry.claims.map((claim) => [claim.id, claim.parents]));
-  const defeaters = new Map<string, DefeaterStatus[]>();
+  const defeaters = new Map<string, DefeaterInput[]>();
   for (const claim of registry.claims) {
-    const answering: AnsweringClaims = { registered, verdictOf: (id) => final.get(id)?.verdict ?? "untested", restingOn: claimAndAbove(claim.id, parentsOf) };
+    const answering: AnsweringClaims = { registered, restingOn: claimAndAbove(claim.id, parentsOf) };
     defeaters.set(
       claim.id,
       referencedIds(claim, "defeaters").map((id) => defeaterStatus(id, defeaterEntries.get(id), claim.id, answering)),
@@ -156,26 +155,28 @@ function claimAndAbove(id: string, parentsOf: ReadonlyMap<string, readonly strin
   return reached;
 }
 
-type AnsweringClaims = { registered: ReadonlySet<string>; verdictOf: (id: string) => Verdict; restingOn: ReadonlySet<string> };
+type AnsweringClaims = { registered: ReadonlySet<string>; restingOn: ReadonlySet<string> };
 
-/** Why the claim a defeater names in answeredBy does not answer it, or null when it does. */
+/** Why the claim a defeater names in answeredBy can never answer it, or null when its acceptance decides. */
 function answeredByError(id: string, answeredBy: string, claim: string, answering: AnsweringClaims): string | null {
   if (!answering.registered.has(answeredBy)) return `the defeater ${id} is answered by ${answeredBy}, which is no registered claim`;
   if (answeredBy === claim) return `the defeater ${id} is answered by the claim ${claim} it sits on`;
   if (answering.restingOn.has(answeredBy)) return `the defeater ${id} is answered by the claim ${answeredBy}, which rests on the claim ${claim} it sits on`;
-  const verdict = answering.verdictOf(answeredBy);
-  return verdict === "supported" ? null : `the defeater ${id} is answered by the claim ${answeredBy}, which is ${verdict}`;
+  return null;
 }
 
-/** A defeater's state on one claim: answered by a supported claim or a recorded decision, else responded or open. */
-function defeaterStatus(id: string, entry: RegistryEntry | undefined, claim: string, answering: AnsweringClaims): DefeaterStatus {
+/**
+ * A defeater's state on one claim: waiting on the claim it names in answeredBy, which answers it once accepted;
+ * answered by a recorded decision; else responded or open.
+ */
+function defeaterStatus(id: string, entry: RegistryEntry | undefined, claim: string, answering: AnsweringClaims): DefeaterInput {
   const answeredBy = typeof entry?.answeredBy === "string" ? entry.answeredBy : null;
   const decision = entry === undefined ? null : defeaterDecision(entry);
   const claimError = answeredBy === null ? null : answeredByError(id, answeredBy, claim, answering);
-  const answeringClaim = answeredBy !== null && claimError === null ? answeredBy : null;
-  if (answeringClaim !== null || decision !== null) return { id, state: "answered", answeredBy: answeringClaim, decision };
   const answer = entry?.answer;
   const response = typeof answer === "string" && answer.trim() !== "" ? answer : null;
+  if (answeredBy !== null && claimError === null) return { id, state: "answering", answeredBy, decision, response };
+  if (decision !== null) return { id, state: "answered", answeredBy: null, decision };
   if (response === null) return { id, state: "open", reason: claimError ?? `the defeater ${id} has no answer`, response };
-  return { id, state: "responded", reason: claimError ?? `the defeater ${id} has a response but no answer: a supported claim in answeredBy or a recorded decision answers it`, response };
+  return { id, state: "responded", reason: claimError ?? `the defeater ${id} has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it`, response };
 }
