@@ -16,6 +16,8 @@ const rate = (id: string, model: string, effort: string, label?: string) => ({ i
 type Entry = Record<string, unknown>;
 
 const EVIDENCE: Entry[] = [rate("opus_low", "opus", "low"), rate("opus", "opus", "high", "Opus"), rate("haiku", "haiku", "high", "Haiku"), rate("sonnet", "sonnet", "high", "Sonnet"), rate("gpt", "gpt", "high", "GPT"), rate("drop", "drop", "high", "Drop")];
+/** The evidence with opus_low labelled too, for tests whose sentences name no number and that are about something else than labels. */
+const LABELLED_EVIDENCE: Entry[] = EVIDENCE.map((entry) => (entry.id === "opus_low" ? { ...entry, label: "Opus at low effort" } : entry));
 
 type Claim = { id: string; text?: string; fields?: Record<string, unknown> };
 
@@ -69,7 +71,7 @@ describe("the claim language", () => {
   ];
   for (const [name, supported, refuted] of cases) {
     test(`${name} decides supported and refuted on the data`, () => {
-      const evaluation = evaluate([supported, refuted]);
+      const evaluation = evaluate([supported, refuted], { evidence: LABELLED_EVIDENCE });
       expect(evaluation.findings).toEqual([]);
       expect(evaluation.verdicts.map(({ id, verdict }) => ({ id, verdict }))).toEqual([
         { id: "no", verdict: "refuted" },
@@ -136,7 +138,7 @@ describe("the word-to-operator table", () => {
       { id: "good", text: "Opus had the lowest rate of the three.", fields: predicate("lowest_of", ["opus", "haiku", "sonnet"]) },
       { id: "bad", text: "Opus had a lower rate than the others.", fields: predicate("lowest_of", ["opus", "haiku", "sonnet"]) },
       { id: "flat", text: "The rate barely changed with effort.", fields: predicate("less_than", ["opus_low", "opus"]) },
-    ]);
+    ], { evidence: LABELLED_EVIDENCE });
     expect(evaluation.findings).toEqual([
       { type: "word_operator_mismatch", subject: "Opus had a lower rate than the others.", detail: 'the sentence says "lower", which the word table maps to less_than, but its claim bad is lowest_of', sites: [4] },
       { type: "word_operator_mismatch", subject: "The rate barely changed with effort.", detail: 'the sentence says "barely changed", which the word table maps to changes_by_at_most, but its claim flat is less_than', sites: [5] },
@@ -156,16 +158,178 @@ describe("the word-to-operator table", () => {
   });
 });
 
+describe("the word table by phrase and by clause", () => {
+  const wordFindings = (claims: Claim[]) => findingsOf(evaluate(claims)).filter((finding) => finding.type === "word_operator_mismatch");
+  const flat = predicate("changes_by_at_most", ["opus_low", "opus"], { threshold: 0.02, reason: "two points is within run-to-run noise" });
+  const band = predicate("within", ["opus"], { lower: 0.6, upper: 0.8 });
+  const same = predicate("equals", ["opus", "haiku"], { tolerance: 0.03 });
+
+  test("a bound phrase is matched whole, so at most, at least, no more than, no fewer than, no less than and up to raise no mismatch on equals, changes_by_at_most or within", () => {
+    expect(
+      wordFindings([
+        { id: "a", text: "Opus and Haiku differ by at most 1 point.", fields: same },
+        { id: "b", text: "The rate moved by no more than 2 points with effort.", fields: flat },
+        { id: "c", text: "Opus stayed at least .6 and up to .8.", fields: band },
+        { id: "d", text: "Opus kept no fewer than 60 and no less than .6 of its rate.", fields: band },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a percentage before less, more, lower, higher or fewer is a relative change, and the comparative inside it is not read again alone", () => {
+    expect(
+      wordFindings([
+        { id: "a", text: "Opus cost 20% less at high effort.", fields: band },
+        { id: "b", text: "Opus took 20% more effort for a rate that barely changed.", fields: flat },
+        { id: "c", text: "Opus was 3.5% lower than Haiku.", fields: predicate("less_than", ["opus", "haiku"]) },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a relative change still disagrees with an operator it does not state, and lowest on a greater_than claim still raises", () => {
+    const evaluation = evaluate([
+      { id: "pct", text: "Opus cost 20% less than the rest.", fields: predicate("lowest_of", ["opus", "haiku", "sonnet"]) },
+      { id: "up", text: "Sonnet had the lowest cost of all.", fields: predicate("greater_than", ["sonnet", "opus"]) },
+    ]);
+    expect(evaluation.findings.filter((finding) => finding.type === "word_operator_mismatch")).toEqual([
+      { type: "word_operator_mismatch", subject: "Opus cost 20% less than the rest.", detail: 'the sentence says "20% less", which the word table maps to within, changes_by_at_most, less_than or greater_than, but its claim pct is lowest_of', sites: [3] },
+      { type: "word_operator_mismatch", subject: "Sonnet had the lowest cost of all.", detail: 'the sentence says "lowest", which the word table maps to lowest_of, but its claim up is greater_than', sites: [4] },
+    ]);
+  });
+
+  test("a comparative outside a phrase stays as it is, even on a noun the claim is not about", () => {
+    expect(wordFindings([{ id: "a", text: "Opus took more effort.", fields: band }]).map(({ subject }) => subject)).toEqual(["Opus took more effort."]);
+  });
+
+  const pair = (markdown: string) => {
+    const registry = {
+      claims: [
+        { id: "low", kind: "finding", scope: "all", parents: [], evidence: [], ...predicate("lowest_of", ["opus", "haiku", "sonnet"]) },
+        { id: "up", kind: "finding", scope: "all", parents: [], evidence: [], ...predicate("greater_than", ["sonnet", "haiku"]) },
+      ],
+      evidence: EVIDENCE,
+    };
+    return evaluateClaims(built(markdown, registry), DATA).findings.filter((finding) => finding.type === "word_operator_mismatch");
+  };
+
+  test("a word in one clause is not compared with a claim tagged on another clause of the same sentence", () => {
+    expect(pair("Opus had the lowest rate <!-- claim: low -->; Sonnet was higher than Haiku. <!-- claim: up -->")).toEqual([]);
+    expect(pair("Opus had the lowest rate <!-- claim: up -->, and Sonnet was higher than Haiku. <!-- claim: low -->")).toEqual([
+      {
+        type: "word_operator_mismatch",
+        subject: "Opus had the lowest rate , and Sonnet was higher than Haiku.",
+        detail: 'the sentence says "higher", which the word table maps to greater_than, but its claim low is lowest_of',
+        sites: [1],
+      },
+      {
+        type: "word_operator_mismatch",
+        subject: "Opus had the lowest rate , and Sonnet was higher than Haiku.",
+        detail: 'the sentence says "lowest", which the word table maps to lowest_of, but its claim up is greater_than',
+        sites: [1],
+      },
+    ]);
+  });
+
+  test("tags at the end of a sentence bind to every clause before them, as for a sentence of one clause", () => {
+    expect(pair("Opus had the lowest rate: Sonnet was higher than Haiku. <!-- claim: low, up -->")).toEqual([]);
+  });
+
+  test("a negation in another claim's clause does not flag the sentence for this claim", () => {
+    const markdown = "Opus had the lowest rate <!-- claim: low -->; Sonnet was not lower than Haiku. <!-- claim: up -->";
+    const registry = {
+      claims: [
+        { id: "low", kind: "finding", scope: "all", parents: [], evidence: [], ...predicate("lowest_of", ["opus", "haiku", "sonnet"]) },
+        { id: "up", kind: "finding", scope: "all", parents: [], evidence: [], ...predicate("greater_than", ["sonnet", "haiku"]) },
+      ],
+      evidence: EVIDENCE,
+    };
+    const statuses = evaluateClaims(built(markdown, registry), DATA).sentences.sentences.map(({ claim, status }) => `${claim}:${status}`);
+    expect(statuses).toEqual(["low:unverified", "up:mismatch"]);
+  });
+
+  test("the no of a bound phrase is no negation", () => {
+    const evaluation = evaluate([{ id: "a", text: "Opus kept no more than .8 of its rate.", fields: { ...band, confirmed: [] } }]);
+    expect(evaluation.sentences.sentences.map(({ status }) => status)).toEqual(["unverified"]);
+  });
+});
+
+describe("every number of a tagged sentence is bound", () => {
+  const lowest = predicate("lowest_of", ["opus", "haiku", "sonnet"]);
+  const unbound = (evaluation: ClaimEvaluation) => evaluation.findings.filter((finding) => finding.type === "unbound_number");
+
+  test("a number that is no labelled operand of the sentence's claims is unbound_number, naming the sentence, its line and the number", () => {
+    const text = "Opus had the lowest rate, .71, over 2 + 9 runs.";
+    expect(unbound(evaluate([{ id: "low", text, fields: lowest }]))).toEqual([
+      { type: "unbound_number", subject: text, detail: "the sentence writes 2, which states no labelled operand of low at the precision written and is in none of their unchecked lists", sites: [3] },
+      { type: "unbound_number", subject: text, detail: "the sentence writes 9, which states no labelled operand of low at the precision written and is in none of their unchecked lists", sites: [3] },
+    ]);
+  });
+
+  test("a number listed in the claim's unchecked is no finding, and one not listed still is", () => {
+    const fields = { ...lowest, unchecked: [{ text: "2", reason: "the number of seeds, a design choice" }] };
+    expect(unbound(evaluate([{ id: "low", text: "Opus had the lowest rate, .71, over 2 + 9 runs.", fields }])).map(({ detail }) => detail.split(",")[0])).toEqual(["the sentence writes 9"]);
+  });
+
+  test("a number equal to an operand with no label is unbound", () => {
+    const evaluation = evaluate([{ id: "rise", text: "The rate rose from .70 at low effort to .71 for Opus.", fields: predicate("less_than", ["opus_low", "opus"]) }]);
+    expect(unbound(evaluation).map(({ detail }) => detail.split(",")[0])).toEqual(["the sentence writes .70"]);
+  });
+
+  test("a number is bound only by the claims of its own clause", () => {
+    const markdown = "Opus had the lowest rate, .71 <!-- claim: low -->; Sonnet had .80, above Haiku. <!-- claim: up -->";
+    const registry = {
+      claims: [
+        { id: "low", kind: "finding", scope: "all", parents: [], evidence: [], ...lowest },
+        { id: "up", kind: "finding", scope: "all", parents: [], evidence: [], ...predicate("greater_than", ["haiku", "opus"]) },
+      ],
+      evidence: EVIDENCE,
+    };
+    expect(unbound(evaluateClaims(built(markdown, registry), DATA)).map(({ detail }) => detail)).toEqual([
+      "the sentence writes .80, which states no labelled operand of up at the precision written and is in none of their unchecked lists",
+    ]);
+  });
+
+  test("numbers of a citation, a table, figure or section reference and a claim tag are not numbers of the sentence", () => {
+    expect(unbound(evaluate([{ id: "claim-7", text: "As in [3] and Table 2, Figure 4 and Section 5, Opus was lowest at .71.", fields: lowest }]))).toEqual([]);
+  });
+
+  test("a misstated labelled number is number_mismatch alone, not unbound too", () => {
+    expect(findingsOf(evaluate([{ id: "low", text: "Opus had the lowest rate, .68.", fields: lowest }])).map(({ type }) => type)).toEqual(["number_mismatch"]);
+  });
+
+  test("a malformed unchecked list is a registry defect that leaves its claim untested", () => {
+    for (const unchecked of [{ text: "2" }, [{ text: "2", reason: " " }], [{ text: "", reason: "a year" }], ["2"]]) {
+      const evaluation = evaluate([{ id: "low", text: "Opus had the lowest rate.", fields: { ...lowest, unchecked } }]);
+      expect(verdictOf(evaluation, "low")?.verdict).toBe("untested");
+    }
+  });
+});
+
+describe("an unlabelled operand of a tagged claim", () => {
+  test("is unlabelled_operand once per evidence entry, naming the entry and its claims", () => {
+    const evaluation = evaluate([
+      { id: "rise", text: "Opus rose with effort.", fields: predicate("less_than", ["opus_low", "opus"]) },
+      { id: "fall", text: "Opus rose with effort again.", fields: predicate("greater_than", ["opus", "opus_low"]) },
+    ]);
+    expect(evaluation.findings.filter((finding) => finding.type === "unlabelled_operand")).toEqual([
+      { type: "unlabelled_operand", subject: "opus_low", detail: "the evidence opus_low has no label, but it is an operand of fall, rise, tagged on a sentence: give it a label, the words the paper names it by", sites: [] },
+    ]);
+  });
+
+  test("an unlabelled entry that no tagged claim names is no finding", () => {
+    expect(evaluate([{ id: "low", text: "Opus was lowest.", fields: predicate("lowest_of", ["opus", "haiku"]) }]).findings).toEqual([]);
+  });
+});
+
 describe("numbers against the data", () => {
   const lowest = predicate("lowest_of", ["opus", "haiku", "sonnet"]);
 
   test("a labelled number that differs from its operand at the written precision gives number_mismatch: .68 against .71", () => {
-    const evaluation = evaluate([{ id: "low", text: "Opus had the lowest rate, .68, of the 3 models.", fields: lowest }]);
+    const evaluation = evaluate([{ id: "low", text: "Opus had the lowest rate, .68, of the 3 models.", fields: { ...lowest, unchecked: [{ text: "3", reason: "the number of models compared" }] } }]);
     expect(evaluation.findings).toEqual([{ type: "number_mismatch", subject: ".68 for opus", detail: 'the sentence writes .68 next to "Opus", but opus is 0.7134, written .71 at that precision', sites: [3] }]);
   });
 
   test("numbers agree at the precision written, percentages against the value times 100, and the matches are recorded", () => {
-    const evaluation = evaluate([{ id: "low", text: "Opus had the lowest rate (.71; 71.3% of 120 runs), and Haiku had 74%.", fields: lowest }]);
+    const evaluation = evaluate([{ id: "low", text: "Opus had the lowest rate (.71; 71.3% of 120 runs), and Haiku had 74%.", fields: { ...lowest, unchecked: [{ text: "120", reason: "the number of runs, fixed by the design" }] } }]);
     expect(evaluation.findings).toEqual([]);
     expect(evaluation.numbers).toEqual([
       { line: 3, text: ".71", format: "apa_decimal", operands: ["opus"] },
@@ -185,8 +349,8 @@ describe("numbers against the data", () => {
     expect(evaluation.numbers.map(({ text, operands }) => `${text}:${operands.join()}`)).toEqual([".72:gpt", ".71:opus", "-.72:drop"]);
   });
 
-  test("an unlabelled number that matches no operand is no finding, and a percentage written beside the wrong label is", () => {
-    const evaluation = evaluate([{ id: "low", text: "Across 300 runs, Opus had the lowest rate at 72%.", fields: lowest }]);
+  test("an unlabelled number listed in unchecked is no finding, and a percentage written beside the wrong label is", () => {
+    const evaluation = evaluate([{ id: "low", text: "Across 300 runs, Opus had the lowest rate at 72%.", fields: { ...lowest, unchecked: [{ text: "300", reason: "the number of runs, fixed by the design" }] } }]);
     expect(findingsOf(evaluation)).toEqual([{ type: "number_mismatch", subject: "72% for opus", sites: [3] }]);
     expect(evaluation.findings[0]!.detail).toContain("written 71% at that precision");
   });
@@ -194,7 +358,10 @@ describe("numbers against the data", () => {
 
 describe("which operand a written number states", () => {
   const lowest = predicate("lowest_of", ["opus", "haiku", "sonnet"]);
-  const mismatchesIn = (text: string) => findingsOf(evaluate([{ id: "low", text, fields: lowest }])).map(({ subject }) => subject);
+  const mismatchesIn = (text: string) =>
+    findingsOf(evaluate([{ id: "low", text, fields: lowest }]))
+      .filter(({ type }) => type === "number_mismatch")
+      .map(({ subject }) => subject);
 
   test("a label joined after the number by a preposition is its label: .71 for Opus and .74 for Haiku", () => {
     expect(mismatchesIn("We saw .71 for Opus and .74 for Haiku.")).toEqual([]);

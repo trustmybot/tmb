@@ -11,7 +11,7 @@ export { dateInstant, scanWrittenDates, type WrittenDate } from "./dates.ts";
 export { type Aggregate, AGGREGATES, type CsvQuery, type DataFiles, type Derivation, DERIVATIONS, type EvidenceQuery, type EvidenceScalar, type EvidenceValue, type JsonQuery, resolveEvidence, type ResolvedEvidence, type UnresolvedEvidence } from "./evidence.ts";
 export { type Defect, type Finding, FINDING_TYPES, type FindingType } from "./findings.ts";
 export { type ArgumentGraph, buildArgumentGraph, canonical, EDGE_KINDS, type EdgeKind, type GraphEdge, type GraphNode, NODE_KINDS, type NodeKind, serializeArgumentGraph, type UntestedClaim } from "./graph.ts";
-export { type CrossReferenceKind, type NumberFormat } from "./inline.ts";
+export { CLAUSE_CONJUNCTIONS, type CrossReferenceKind, type InlineClause, type NumberFormat, splitClauses } from "./inline.ts";
 export { claimMarkers, COMPARATIVES, NEGATIONS, negationWords, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
 export { evaluatePredicate, OPERATOR_NAMES, operandTypeError, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
 export {
@@ -30,8 +30,8 @@ export {
   VERDICTS,
 } from "./propagation.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
-export { type NumberMatch, WORD_OPERATORS } from "./prose.ts";
-export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, CONFIRMATION_FIELDS, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, validateRegistry } from "./registry.ts";
+export { type NumberMatch, PHRASE_OPERATORS, WORD_OPERATORS } from "./prose.ts";
+export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, CONFIRMATION_FIELDS, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, UNCHECKED_FIELDS, type UncheckedNumber, validateRegistry } from "./registry.ts";
 export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";

@@ -120,4 +120,12 @@ describe("validateRegistry", () => {
       expect(validation.registry.claims.map((entry) => entry.id)).toEqual(["a"]);
     }
   });
+
+  test("accepts a claim's unchecked list of numbers with their reasons, and reports a malformed one, concerning the claim", () => {
+    const unchecked = [{ text: "2026", reason: "the year of the study" }];
+    expect(validateRegistry({ claims: [claim("a", { unchecked })] }).defects).toEqual([]);
+    for (const malformed of [{ text: "2" }, ["2"], [{ text: "2" }], [{ text: " ", reason: "a year" }]]) {
+      expect(validateRegistry({ claims: [claim("a", { unchecked: malformed })] }).defects.map(({ type, subject, claims }) => ({ type, subject, claims }))).toEqual([{ type: "invalid_registry", subject: "a", claims: ["a"] }]);
+    }
+  });
 });

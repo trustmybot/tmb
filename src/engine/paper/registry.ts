@@ -3,7 +3,8 @@
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters. A
 // defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`. A claim
 // may list the people's confirmations of its tagged sentences in `confirmed`, and in `scopeWords` the
-// words each of its sentences must hold.
+// words each of its sentences must hold, and in `unchecked` the numbers its sentences write that state
+// no operand, each with the reason it needs no check.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings, and its `version` the registry format it is written in.
 import { Defects, type Defect } from "./findings.ts";
@@ -28,7 +29,11 @@ export type RegistryClaim = RegistryEntry & {
   defeaters?: string[];
   confirmed?: SentenceConfirmation[];
   scopeWords?: string[];
+  unchecked?: UncheckedNumber[];
 };
+/** A number a claim's sentences write that needs no check against the data: the number as written, and why. */
+export type UncheckedNumber = { text: string; reason: string };
+export const UNCHECKED_FIELDS = ["text", "reason"] as const;
 /** A person's confirmation that a sentence, as written, states the claim: the sentence, who and on which ISO date. */
 export type SentenceConfirmation = { sentence: string; by: string; on: string };
 export const CONFIRMATION_FIELDS = ["sentence", "by", "on"] as const;
@@ -77,7 +82,26 @@ function claimShapeError(entry: Record<string, unknown>): string | null {
     if (list ? !isIdList(value) : typeof value !== "string" || value === "") return `${field} must be ${list ? "a list of ids" : "an id"}, got ${JSON.stringify(value)}`;
   }
   if (entry.scopeWords !== undefined && !(Array.isArray(entry.scopeWords) && entry.scopeWords.every(isText))) return `scopeWords must be a list of non-blank words, got ${JSON.stringify(entry.scopeWords)}`;
+  if (entry.unchecked !== undefined) {
+    const error = uncheckedShapeError(entry.unchecked);
+    if (error !== null) return error;
+  }
   return entry.confirmed === undefined ? null : confirmedShapeError(entry.confirmed);
+}
+
+function uncheckedShapeError(unchecked: unknown): string | null {
+  const shape = `a list of objects with ${UNCHECKED_FIELDS.join(", ")}, each non-blank text`;
+  if (!Array.isArray(unchecked)) return `unchecked must be ${shape}, got ${JSON.stringify(unchecked)}`;
+  for (const [position, number] of unchecked.entries()) {
+    if (!isObject(number) || !UNCHECKED_FIELDS.every((field) => isText(number[field]))) return `unchecked[${position}] must be an object with ${UNCHECKED_FIELDS.join(", ")}, each non-blank text, got ${JSON.stringify(number)}`;
+  }
+  return null;
+}
+
+/** The numbers as written a claim lists in `unchecked`; none when the claim or its list is missing. */
+export function uncheckedNumbers(claim: RegistryEntry | undefined): string[] {
+  const unchecked = claim?.unchecked;
+  return Array.isArray(unchecked) ? unchecked.flatMap((number) => (isObject(number) && isText(number.text) ? [number.text.trim()] : [])) : [];
 }
 
 function confirmedShapeError(confirmed: unknown): string | null {

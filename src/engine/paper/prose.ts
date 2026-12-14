@@ -1,9 +1,10 @@
-// A tagged sentence checked against its claims: its claim words against the claims' operators
-// (PAPER_REVIEW.md section 5, Example 2) and its numbers against the operands' values (section 1,
-// Example 1). A number that states no operand is no defect, since sentences also carry sample sizes;
-// a number written next to an operand's label must state that operand.
+// A tagged sentence checked against its claims: its claim words against the operators of the claims
+// tagged on their clause (PAPER_REVIEW.md section 5, Example 2) and its numbers against the operands'
+// values (section 1, Example 1). A number written next to an operand's label must state that operand,
+// and every number must state a labelled operand of its clause's claims or be listed in one of their
+// `unchecked` lists (section 10.9).
 import { scanWrittenDates } from "./dates.ts";
-import { type InlineNumber, type NumberFormat, scanInline } from "./inline.ts";
+import { type InlineNumber, type NumberFormat, scanInline, splitClauses } from "./inline.ts";
 import { agreesAtWrittenPrecision, inWrittenUnits, roundedAt, writtenDecimals } from "./precision.ts";
 import type { Operator, Predicate } from "./predicate.ts";
 
@@ -27,7 +28,50 @@ export const WORD_OPERATORS: readonly { words: string; op: Operator }[] = [
   { words: "later", op: "after" },
 ];
 
-const WORD_PATTERNS = WORD_OPERATORS.map(({ words, op }) => ({ words, op, pattern: new RegExp(`(?<![\\p{L}\\p{N}-])${words.replace(/ /g, "\\s+")}(?![\\p{L}\\p{N}-])`, "iu") }));
+/** A relative change, such as "20% less", agrees with any operator that compares two values or bounds one. */
+const RELATIVE_CHANGE: readonly Operator[] = ["within", "changes_by_at_most", "less_than", "greater_than"];
+
+/**
+ * The phrases the word table matches before its single words; the words inside a matched phrase are not
+ * matched again alone. A bound such as "at most" agrees with every operator, since its number is checked
+ * against the data instead; `ops` "any" says so.
+ */
+export const PHRASE_OPERATORS: readonly { phrase: string; source: string; ops: readonly Operator[] | "any" }[] = [
+  ...["at most", "at least", "no more than", "no fewer than", "no less than", "up to"].map((phrase) => ({ phrase, source: phrase.replace(/ /g, "\\s+"), ops: "any" as const })),
+  { phrase: "% less, more, lower, higher or fewer", source: "(?<!\\.)\\d+(?:\\.\\d+)?\\s*%\\s+(?:less|more|lower|higher|fewer)", ops: RELATIVE_CHANGE },
+];
+
+const wholeWords = (source: string) => new RegExp(`(?<![\\p{L}\\p{N}-])${source}(?![\\p{L}\\p{N}-])`, "giu");
+const PHRASE_PATTERNS = PHRASE_OPERATORS.map(({ source, ops }) => ({ ops, pattern: wholeWords(source) }));
+const WORD_PATTERNS = WORD_OPERATORS.map(({ words, op }) => ({ words, op, pattern: wholeWords(words.replace(/ /g, "\\s+")) }));
+
+/** A claim word or phrase of a text as written, where it starts and ends, and the operators it agrees with. */
+export type ClaimWord = { word: string; start: number; end: number; ops: readonly Operator[] | "any" };
+
+function phrasesIn(text: string): ClaimWord[] {
+  const found: ClaimWord[] = [];
+  for (const { ops, pattern } of PHRASE_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const end = match.index + match[0].length;
+      if (!found.some((held) => held.start < end && match.index < held.end)) found.push({ word: match[0].replace(/\s+/g, " ").toLowerCase(), start: match.index, end, ops });
+    }
+  }
+  return found;
+}
+
+/** The text with its word-table phrases blanked, offsets kept, so no word inside one is read alone. */
+export function withoutPhrases(text: string): string {
+  let rest = text;
+  for (const { start, end } of phrasesIn(text)) rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
+  return rest;
+}
+
+/** The text's claim words: its phrases first, then the single words outside them, in written order. */
+export function claimWords(text: string): ClaimWord[] {
+  const rest = withoutPhrases(text);
+  const singles = WORD_PATTERNS.flatMap(({ words, op, pattern }) => [...rest.matchAll(pattern)].map((match): ClaimWord => ({ word: words, start: match.index, end: match.index + match[0].length, ops: [op] })));
+  return [...phrasesIn(text), ...singles].sort((a, b) => a.start - b.start);
+}
 
 /** A claim of the sentence with its readable predicate. */
 export type SentenceClaim = { id: string; predicate: Predicate };
@@ -37,24 +81,49 @@ export type Operand = { value: number | string | null; label: string | null };
 /** A number of a tagged sentence and the operands it states at its written precision. */
 export type NumberMatch = { line: number; text: string; format: NumberFormat; operands: string[] };
 
-export type WordMismatch = { word: string; op: Operator; claims: SentenceClaim[] };
+export type WordMismatch = { word: string; ops: readonly Operator[]; claims: SentenceClaim[] };
 export type NumberMismatch = { text: string; format: NumberFormat; operand: string; label: string; value: number; claims: string[] };
+/** A number of a tagged sentence that states no labelled operand of its clause's claims and none of their unchecked lists holds. */
+export type UnboundNumber = { text: string; claims: string[] };
 
-/** The claim words of the sentence whose operator is none of its claims' operators. */
+/** The claim words of a clause whose operators are none of its claims' operators, each word once. */
 export function wordMismatches(text: string, claims: readonly SentenceClaim[]): WordMismatch[] {
   const operators = new Set(claims.map((claim) => claim.predicate.op));
-  return WORD_PATTERNS.filter(({ op, pattern }) => !operators.has(op) && pattern.test(text)).map(({ words, op }) => ({ word: words, op, claims: [...claims] }));
+  const mismatches = new Map<string, WordMismatch>();
+  for (const { word, ops } of claimWords(text)) {
+    if (ops === "any" || ops.some((op) => operators.has(op)) || mismatches.has(word)) continue;
+    mismatches.set(word, { word, ops, claims: [...claims] });
+  }
+  return [...mismatches.values()];
 }
 
-/** The first word of the sentence the word table maps to `op`, with where it starts; null when it has none. */
+/** The first claim word of the text that maps to `op` and to fewer than every operator, with where it starts; null when it has none. */
 export function claimWordFor(text: string, op: Operator): { word: string; at: number } | null {
-  let first: { word: string; at: number } | null = null;
-  for (const { words, op: mapped, pattern } of WORD_PATTERNS) {
-    if (mapped !== op) continue;
-    const match = pattern.exec(text);
-    if (match && (first === null || match.index < first.at)) first = { word: words, at: match.index };
+  const found = claimWords(text).find(({ ops }) => ops !== "any" && ops.includes(op));
+  return found ? { word: found.word, at: found.start } : null;
+}
+
+/** Where a claim tag sits in its sentence's text. */
+export type TagAt = { id: string; at: number };
+/** A clause of a sentence and the ids of the claims bound to it. */
+export type ClauseClaims = { start: number; end: number; text: string; claims: string[] };
+
+/**
+ * The sentence's clauses, each with the claims bound to it. A tag binds to the clause it sits in or
+ * directly follows: the last clause with text before the tag. A clause no tag binds to takes the claims
+ * of the next clause one binds to, or of the last such clause when none follows, so a tag at the end of
+ * a sentence binds to every clause after the previous tag's.
+ */
+export function claimsByClause(text: string, tags: readonly TagAt[]): ClauseClaims[] {
+  const clauses = splitClauses(text).map((clause) => ({ ...clause, claims: [] as string[] }));
+  for (const tag of tags) {
+    const bound = clauses.findLast((clause) => clause.start < tag.at && text.slice(clause.start, Math.min(tag.at, clause.end)).trim() !== "") ?? clauses[0]!;
+    if (!bound.claims.includes(tag.id)) bound.claims.push(tag.id);
   }
-  return first;
+  const tagged = clauses.filter((clause) => clause.claims.length > 0);
+  const last = tagged[tagged.length - 1];
+  if (last === undefined) return clauses;
+  return clauses.map((clause) => (clause.claims.length > 0 ? clause : { ...clause, claims: [...(tagged.find((held) => held.start > clause.start) ?? last).claims] }));
 }
 
 /** Where an operand's label is written as whole words, case ignored; a label inside a longer label does not count. */
@@ -128,8 +197,24 @@ function clauseLabel(number: InlineNumber, text: string, numbers: readonly Inlin
   return after[0] ?? null;
 }
 
-/** Each number of the sentence with the operands it states, and each labelled number that misstates its operand. */
-export function checkNumbers(text: string, line: number, claims: readonly SentenceClaim[], operands: ReadonlyMap<string, Operand>): { matches: NumberMatch[]; mismatches: NumberMismatch[] } {
+/**
+ * A clause's claims for the number check, with the numbers as written their unchecked lists hold; null
+ * when one of its claims cannot be read, so its numbers are not checked for a binding.
+ */
+export type BindingClause = { start: number; end: number; claims: readonly SentenceClaim[] | null; unchecked: ReadonlySet<string> };
+
+/**
+ * Each number of the sentence with the operands it states, each labelled number that misstates its
+ * operand, and each number bound to none of its clause's claims: neither a labelled operand of theirs at
+ * the precision written nor in their unchecked lists. A misstated number is not reported unbound too.
+ */
+export function checkNumbers(
+  text: string,
+  line: number,
+  claims: readonly SentenceClaim[],
+  operands: ReadonlyMap<string, Operand>,
+  clauses: readonly BindingClause[] = [],
+): { matches: NumberMatch[]; mismatches: NumberMismatch[]; unbound: UnboundNumber[] } {
   const own = new Map<string, Operand>();
   for (const claim of claims) for (const id of claim.predicate.operands) own.set(id, operands.get(id) ?? { value: null, label: null });
   const spans = labelSpans(text, own);
@@ -138,19 +223,27 @@ export function checkNumbers(text: string, line: number, claims: readonly Senten
   const numbers = scanInline(text, true).numbers.filter((number) => !inDate(number) && !spans.some((span) => span.start <= number.offset && number.offset < span.end));
   const matches: NumberMatch[] = [];
   const mismatches: NumberMismatch[] = [];
+  const unbound: UnboundNumber[] = [];
   const labels = numberLabels(text, numbers, spans);
   for (const number of numbers) {
     const stated = [...own.entries()].filter(([, operand]) => typeof operand.value === "number" && agreesAtWrittenPrecision(number, operand.value)).map(([id]) => id);
     matches.push({ line, text: number.text, format: number.format, operands: stated.sort() });
     const labelled = labels.get(number);
-    if (!labelled) continue;
-    const value = own.get(labelled.operand)!.value;
-    if (typeof value !== "number" || stated.includes(labelled.operand)) continue;
-    const concerned = claims.filter((claim) => claim.predicate.operands.includes(labelled.operand)).map((claim) => claim.id);
-    mismatches.push({ text: number.text, format: number.format, operand: labelled.operand, label: labelled.label, value, claims: concerned });
+    const value = labelled ? own.get(labelled.operand)!.value : null;
+    if (labelled && typeof value === "number" && !stated.includes(labelled.operand)) {
+      const concerned = claims.filter((claim) => claim.predicate.operands.includes(labelled.operand)).map((claim) => claim.id);
+      mismatches.push({ text: number.text, format: number.format, operand: labelled.operand, label: labelled.label, value, claims: concerned });
+      continue;
+    }
+    const clause = clauses.find((held) => held.start <= number.offset && number.offset < held.end);
+    if (!clause?.claims || clause.unchecked.has(number.text)) continue;
+    const bound = clause.claims.some((claim) => claim.predicate.operands.some((id) => stated.includes(id) && isLabelled(own.get(id)!)));
+    if (!bound) unbound.push({ text: number.text, claims: clause.claims.map((claim) => claim.id) });
   }
-  return { matches, mismatches };
+  return { matches, mismatches, unbound };
 }
+
+const isLabelled = (operand: Operand): boolean => operand.label !== null && operand.label.trim() !== "";
 
 /** The decimal places, in the data's own units, a number is written to: 71.3% is written to three. */
 export function valueDecimals(number: { text: string; format: NumberFormat }): number {

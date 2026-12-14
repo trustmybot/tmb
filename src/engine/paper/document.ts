@@ -18,8 +18,8 @@ export type Citation = { line: number; text: string; numbers: number[]; sentence
 export type CrossReference = { kind: CrossReferenceKind; target: string; line: number; text: string; sentence: number | null };
 /** A number as written, with its value and format; `sentence` is the index of the sentence holding it, null when no sentence holds it. */
 export type PaperNumber = { text: string; value: number; format: NumberFormat; inInterval: boolean; line: number; sentence: number | null };
-/** A claim tag naming `id`, on the sentence at index `sentence`. */
-export type ClaimTag = { id: string; line: number; sentence: number };
+/** A claim tag naming `id`, on the sentence at index `sentence`; `at` is where it sits in the sentence's text, its length when it follows the sentence. */
+export type ClaimTag = { id: string; line: number; sentence: number; at: number };
 
 export type DocumentGraph = {
   sections: Section[];
@@ -148,7 +148,7 @@ export function parseDocument(source: string): ParseResult {
       const sentence = document.sentences.length - 1;
       if (sentence < 0) return { line: tag.line, reason: `the claim tag at line ${tag.line} follows no sentence: put it at the end of the sentence it tags` };
       for (const id of tag.ids) {
-        document.claimTags.push({ id, line: tag.line, sentence });
+        document.claimTags.push({ id, line: tag.line, sentence, at: document.sentences[sentence]!.text.length });
         document.sentences[sentence]!.claims.push(id);
       }
     }
@@ -195,8 +195,10 @@ export function parseDocument(source: string): ParseResult {
         if (failure) return failure;
         continue;
       }
+      const held = sentences[sentence]!;
+      const at = Math.min(joined.slice(held.start, offset).replace(/\s+/g, " ").length, held.text.length);
       for (const id of tag.ids) {
-        document.claimTags.push({ id, line: tag.line, sentence: firstSentence + sentence });
+        document.claimTags.push({ id, line: tag.line, sentence: firstSentence + sentence, at });
         document.sentences[firstSentence + sentence]!.claims.push(id);
       }
     }

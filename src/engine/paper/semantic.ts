@@ -8,8 +8,8 @@ import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
 import { evaluatePredicate, operandTypeError, type Predicate, readPredicate } from "./predicate.ts";
 import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
-import { asWritten, checkNumbers, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
-import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
+import { asWritten, type BindingClause, checkNumbers, claimsByClause, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
+import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds, uncheckedNumbers } from "./registry.ts";
 import { reviewSentences, type SentenceReview } from "./sentences.ts";
 
 export type ClaimEvaluation = {
@@ -59,20 +59,32 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
 
   const numbers: NumberMatch[] = [];
   const equalsPrecision = new Map<string, number>();
-  for (const sentence of document.sentences) {
+  const claimEntries = new Map(registry.claims.map((claim) => [claim.id, claim]));
+  const readableClaims = (ids: readonly string[]): SentenceClaim[] | null => {
+    const read = [...new Set(ids)].flatMap((id) => {
+      const predicate = predicateOf(id);
+      return predicate ? [{ id, predicate }] : [];
+    });
+    return read.length === new Set(ids).size ? read : null;
+  };
+  for (const [index, sentence] of document.sentences.entries()) {
     if (sentence.claims.length === 0) continue;
     const claims: SentenceClaim[] = [...new Set(sentence.claims)].flatMap((id) => {
       const predicate = predicateOf(id);
       return predicate ? [{ id, predicate }] : [];
     });
     if (claims.length === 0) continue;
-    if (claims.length === new Set(sentence.claims).size) {
-      for (const mismatch of wordMismatches(sentence.text, claims)) {
+    const clauses = claimsByClause(sentence.text, document.claimTags.filter((tag) => tag.sentence === index));
+    const binding: BindingClause[] = [];
+    for (const clause of clauses) {
+      const clauseClaims = readableClaims(clause.claims);
+      binding.push({ start: clause.start, end: clause.end, claims: clauseClaims, unchecked: new Set(clause.claims.flatMap((id) => uncheckedNumbers(claimEntries.get(id)))) });
+      for (const mismatch of clauseClaims ? wordMismatches(clause.text, clauseClaims) : []) {
         const stated = mismatch.claims.map((claim) => `${claim.id} is ${claim.predicate.op}`).join(", ");
-        defects.add("word_operator_mismatch", sentence.text, `the sentence says "${mismatch.word}", which the word table maps to ${mismatch.op}, but its claim ${stated}`, [sentence.line], mismatch.claims.map((claim) => claim.id));
+        defects.add("word_operator_mismatch", sentence.text, `the sentence says "${mismatch.word}", which the word table maps to ${alternatives(mismatch.ops)}, but its claim ${stated}`, [sentence.line], mismatch.claims.map((claim) => claim.id));
       }
     }
-    const checked = checkNumbers(sentence.text, sentence.line, claims, operands);
+    const checked = checkNumbers(sentence.text, sentence.line, claims, operands, binding);
     numbers.push(...checked.matches);
     for (const match of checked.matches) {
       for (const claim of claims) {
@@ -89,7 +101,12 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${mismatch.asWritten} at that precision`;
       defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [sentence.line], mismatch.claims);
     }
+    for (const number of checked.unbound) {
+      const detail = `the sentence writes ${number.text}, which states no labelled operand of ${number.claims.join(", ")} at the precision written and is in none of their unchecked lists`;
+      defects.add("unbound_number", sentence.text, detail, [sentence.line], number.claims);
+    }
   }
+  unlabelledOperands(document, registry.evidence, predicateOf, defects);
 
   const sentences = reviewSentences(registry, document);
   for (const sentence of sentences.sentences) {
@@ -149,6 +166,21 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     sentences,
     findings: defects.all().map(findingOf),
   };
+}
+
+const alternatives = (ops: readonly string[]): string => (ops.length === 1 ? ops[0]! : `${ops.slice(0, -1).join(", ")} or ${ops[ops.length - 1]}`);
+
+/** One unlabelled_operand finding per evidence entry with no label that is an operand of a claim tagged on a sentence. */
+function unlabelledOperands(document: DocumentGraph, evidence: readonly RegistryEntry[], predicateOf: (id: string) => Predicate | null, defects: Defects): void {
+  const unlabelled = new Set(evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id));
+  const claimsOf = new Map<string, string[]>();
+  for (const id of new Set(document.sentences.flatMap((sentence) => sentence.claims))) {
+    for (const operand of predicateOf(id)?.operands ?? []) if (unlabelled.has(operand)) claimsOf.set(operand, [...(claimsOf.get(operand) ?? []), id]);
+  }
+  for (const [entry, claims] of claimsOf) {
+    const named = [...claims].sort(compareText);
+    defects.add("unlabelled_operand", entry, `the evidence ${entry} has no label, but it is an operand of ${named.join(", ")}, tagged on a sentence: give it a label, the words the paper names it by`, [], named);
+  }
 }
 
 /** The claim a defeater sits on and every claim that rests on it through its parents. */

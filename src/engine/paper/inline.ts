@@ -80,6 +80,35 @@ export function scanInline(text: string, withCitations: boolean): { citations: I
   return { citations, crossReferences, numbers };
 }
 
+export type InlineClause = { start: number; end: number; text: string };
+
+/** The conjunctions after a comma that open a new clause, as in "Alpha was lower, and Beta was higher". */
+export const CLAUSE_CONJUNCTIONS = ["and", "but", "or", "nor", "yet", "so", "while", "whereas"] as const;
+const CLAUSE_BREAK = new RegExp(`[;:]|,(?=\\s+(?:${CLAUSE_CONJUNCTIONS.join("|")})(?![\\p{L}\\p{N}]))`, "giu");
+
+/**
+ * A sentence's clauses, split at semicolons, colons and commas followed by a conjunction, outside
+ * parentheses and brackets, so a parenthetical stays in its clause. Each keeps its start and end
+ * offset, the delimiter left out; a sentence with none of them is one clause.
+ */
+export function splitClauses(text: string): InlineClause[] {
+  let depth = 0;
+  const outside: boolean[] = [];
+  for (const char of text) {
+    if (char === "(" || char === "[") depth++;
+    for (let unit = 0; unit < char.length; unit++) outside.push(depth === 0);
+    if ((char === ")" || char === "]") && depth > 0) depth--;
+  }
+  const breaks = [...text.matchAll(CLAUSE_BREAK)].map((match) => match.index).filter((at) => outside[at] && !/\d/.test(text[at + 1] ?? ""));
+  const clauses: InlineClause[] = [];
+  let start = 0;
+  for (const end of [...breaks, text.length]) {
+    clauses.push({ start, end, text: text.slice(start, end) });
+    start = end + 1;
+  }
+  return clauses;
+}
+
 /**
  * Sentences split on . ! or ? followed by a capital or a line end; a decimal, "e.g.", "i.e.", "et al."
  * and "vs." end no sentence. Each keeps its start and end offset and its text with whitespace collapsed.

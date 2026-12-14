@@ -7,7 +7,7 @@ import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
 import { negationWords } from "./markers.ts";
 import type { Operator } from "./predicate.ts";
-import { claimWordFor, labelSpans, type Operand } from "./prose.ts";
+import { claimsByClause, claimWordFor, labelSpans, type Operand, withoutPhrases } from "./prose.ts";
 import type { ClaimRegistry, RegistryClaim, SentenceConfirmation } from "./registry.ts";
 
 export const SENTENCE_STATUSES = ["verified", "mismatch", "unverified"] as const;
@@ -55,12 +55,17 @@ function subjectMismatches(text: string, claim: RegistryClaim, labels: ReadonlyM
   return [{ heuristic: "subject", word: other.label, reason: `names "${other.label}" before the claim word "${claimWord.word}" and the claim's subject "${subjectLabel}" only after it` }];
 }
 
-function mismatchesOf(text: string, claim: RegistryClaim, labels: ReadonlyMap<string, string>): SentenceMismatch[] {
-  const negations = negationWords(text).map((word): SentenceMismatch => ({ heuristic: "negation", word, reason: `holds the negation word "${word}"` }));
+/**
+ * The negation and subject heuristics read the clauses bound to the claim, with the word table's phrases
+ * blanked, so "not" in another claim's clause or "no" in "no more than" does not fire; the scope words
+ * are looked for in the whole sentence.
+ */
+function mismatchesOf(text: string, clauseText: string, claim: RegistryClaim, labels: ReadonlyMap<string, string>): SentenceMismatch[] {
+  const negations = negationWords(withoutPhrases(clauseText)).map((word): SentenceMismatch => ({ heuristic: "negation", word, reason: `holds the negation word "${word}"` }));
   const scope = (Array.isArray(claim.scopeWords) ? claim.scopeWords : [])
     .filter((word) => !wholePhrase(word).test(text))
     .map((word): SentenceMismatch => ({ heuristic: "scope", word, reason: `lacks the scope word "${word}"` }));
-  return [...negations, ...subjectMismatches(text, claim, labels), ...scope];
+  return [...negations, ...subjectMismatches(clauseText, claim, labels), ...scope];
 }
 
 /** Every registry claim's tagged sentences with their statuses, and the confirmations that match none of them. */
@@ -69,20 +74,22 @@ export function reviewSentences(registry: ClaimRegistry, document: DocumentGraph
   const sentences: TaggedSentence[] = [];
   const stale: StaleConfirmation[] = [];
   for (const claim of registry.claims) {
-    const tagged = document.sentences.filter((sentence) => sentence.claims.includes(claim.id));
+    const tagged = [...document.sentences.entries()].filter(([, sentence]) => sentence.claims.includes(claim.id));
     const confirmations = confirmationsOf(claim);
-    for (const sentence of tagged) {
+    for (const [index, sentence] of tagged) {
       const confirmation = confirmations.find((held) => normalized(held.sentence) === normalized(sentence.text));
       const base = { claim: claim.id, line: sentence.line, text: sentence.text };
       if (confirmation) {
         sentences.push({ ...base, status: "verified", reason: `confirmed by ${confirmation.by} on ${confirmation.on}`, mismatches: [] });
         continue;
       }
-      const mismatches = mismatchesOf(sentence.text, claim, labels);
+      const clauses = claimsByClause(sentence.text, document.claimTags.filter((tag) => tag.sentence === index));
+      const clauseText = clauses.filter((clause) => clause.claims.includes(claim.id)).map((clause) => clause.text).join(";");
+      const mismatches = mismatchesOf(sentence.text, clauseText, claim, labels);
       if (mismatches.length > 0) sentences.push({ ...base, status: "mismatch", reason: mismatches.map((mismatch) => mismatch.reason).join("; "), mismatches });
       else sentences.push({ ...base, status: "unverified", reason: "no person has confirmed it and no heuristic fires: a person confirms it in the claim's confirmed list", mismatches: [] });
     }
-    const written = new Set(tagged.map((sentence) => normalized(sentence.text)));
+    const written = new Set(tagged.map(([, sentence]) => normalized(sentence.text)));
     for (const confirmation of confirmations) if (!written.has(normalized(confirmation.sentence))) stale.push({ claim: claim.id, sentence: confirmation.sentence, by: confirmation.by, on: confirmation.on });
   }
   return {

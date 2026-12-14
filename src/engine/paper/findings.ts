@@ -17,6 +17,8 @@ export const FINDING_TYPES = [
   "threshold_without_reason",
   "word_operator_mismatch",
   "number_mismatch",
+  "unbound_number",
+  "unlabelled_operand",
   "sentence_mismatch",
   "stale_snapshot",
 ] as const;
