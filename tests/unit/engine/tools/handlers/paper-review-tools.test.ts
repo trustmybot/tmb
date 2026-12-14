@@ -261,6 +261,20 @@ describe("paper_scan", () => {
     expect(dead[2]!.detail).toContain('"family", "recall"');
   });
 
+  test("a code path that is dead_data_key is not also the rules scan's missing_path on its line, and another missing path on that line stays", () => {
+    const paper = PAPER_TEXT.replace("Most runs were short.", "Most runs were short, per `papers/study/data/gone.csv` and `papers/study/data/rates.csv:latency`, see [the log](runs.md).");
+    commitFiles({ [PAPER]: paper });
+    for (const out of [scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit), outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit)]) {
+      const found = rows(out).filter((row) => row.type === "dead_data_key" || row.type === "missing_path");
+      expect(found.map(({ type, subject, lines }) => ({ type, subject, lines }))).toEqual([
+        { type: "dead_data_key", subject: "papers/study/data/gone.csv", lines: [10] },
+        { type: "dead_data_key", subject: "papers/study/data/rates.csv:latency", lines: [10] },
+        { type: "missing_path", subject: "papers/study/notes.md", lines: [11] },
+        { type: "missing_path", subject: "papers/study/runs.md", lines: [10] },
+      ]);
+    }
+  });
+
   test("a code path into a binary file is only checked to exist, and a key into it is reported as unread", () => {
     commitFiles({ "papers/study/data/plot.json": "\u0000\u0001binary", [PAPER]: PAPER_TEXT.replace("Most runs were short.", "Most runs were short, per `data/plot.json` and `data/plot.json:a.b`.") });
     const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
@@ -323,7 +337,7 @@ describe("paper_evaluate", () => {
     const low = (JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; status: string; unansweredDefeaters: unknown[] }[] }).claims.find((held) => held.id === "c_low")!;
     expect(low.status).toBe("supported_not_accepted");
     expect(low.unansweredDefeaters).toEqual([
-      { id: "d1", claim: "c_low", state: "responded", reason: "the defeater d1 has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it", response: "TODO" },
+      { id: "d1", claim: "c_low", state: "responded", reason: "the defeater d1 has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it", response: "TODO", raisedBy: "author" },
     ]);
     expect(read(out, "report.md")).toContain("- d1 (responded): the defeater d1 has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it; response: TODO");
   });
@@ -334,6 +348,45 @@ describe("paper_evaluate", () => {
     const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
     expect(verdictsOf(out).find((held) => held.id === "c_low")!.status).toBe("supported_accepted");
     expect(read(out, "report.md")).toContain("Answered defeaters:\n\n- d1: answered by the claim c_acc\n- d2: answered by a decision of the Human on 2026-12-13: Two raters agreed on every label.\n");
+  });
+
+  test("a defeater the agent raised blocks like any other and is listed in its own group in the report, the verdicts and the summary, with each count", () => {
+    const decision = { by: "the Human", on: "2026-12-13", text: "The referent is the first model named." };
+    const claims = CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, defeaters: ["d1", "d2"] } : entry.id === "c_acc" ? { ...entry, defeaters: ["d3"] } : entry));
+    const defeaters = [
+      { id: "d1", text: "The labels may be noisy." },
+      { id: "d2", text: "Which model 'it' names is unclear.", raisedBy: "agent" },
+      { id: "d3", text: "The band may be too wide.", raisedBy: "agent", decision },
+    ];
+    commitFiles({ [REGISTRY]: registryText(claims, defeaters) }, "agent defeaters");
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const out = outOf(summary.commit);
+    expect(summary.defeaters).toEqual({ raisedByAuthor: 1, raisedByAgent: 2 });
+    expect(summary.coverage.defeatersRaisedByAuthor).toEqual(counted("d1"));
+    expect(summary.coverage.defeatersRaisedByAgent).toEqual(counted("d2", "d3"));
+    expect(paperScan(store, PLANNER, { paper: PAPER }, context()).defeaters).toEqual({ raisedByAuthor: 1, raisedByAgent: 2 });
+    expect(verdictsOf(out).find((held) => held.id === "c_acc")!.status).toBe("supported_accepted");
+    const low = (JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; status: string; unansweredDefeaters: { id: string; raisedBy: string | null }[] }[] }).claims.find((held) => held.id === "c_low")!;
+    expect(low.status).toBe("supported_not_accepted");
+    expect(low.unansweredDefeaters.map(({ id, raisedBy }) => [id, raisedBy])).toEqual([
+      ["d1", "author"],
+      ["d2", "agent"],
+    ]);
+    const report = read(out, "report.md");
+    expect(report).toContain("- Defeaters: 1 raised by the author, 2 raised by the agent");
+    expect(report).toContain("Unanswered defeaters:\n\n- d1 (open): the defeater d1 has no answer\n\nUnanswered defeaters raised by the agent:\n\n- d2 (open): the defeater d2 has no answer\n");
+    expect(report).toContain("Answered defeaters raised by the agent:\n\n- d3: answered by a decision of the Human on 2026-12-13: The referent is the first model named.\n");
+    expect(report).toContain(
+      "## Defeaters raised by the agent (2)\n\nA model's judgment, not a finding of code: each is a doubt the reviewing agent raised, and it repeats only while the registry holds it.\n\n- d2 on c_low (open): the defeater d2 has no answer\n- d3 on c_acc (answered): by a decision of the Human on 2026-12-13: The referent is the first model named.\n",
+    );
+    expect(report.indexOf("## Defeaters raised by the agent")).toBeLessThan(report.indexOf("## Findings"));
+    expect(report.indexOf("## Defeaters raised by the agent")).toBeGreaterThan(report.indexOf("## Claims"));
+  });
+
+  test("a report with no agent-raised defeater says so in its own group", () => {
+    const report = read(outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit), "report.md");
+    expect(report).toContain("## Defeaters raised by the agent (0)\n\nA model's judgment, not a finding of code: each is a doubt the reviewing agent raised, and it repeats only while the registry holds it.\n\nNone.\n");
+    expect(report).toContain("- Defeaters: 1 raised by the author, 0 raised by the agent");
   });
 
   test("writes a fingerprint per claim in the argument graph and the verdicts", () => {
@@ -374,6 +427,8 @@ const FIXTURE_COVERAGE = {
   withSubClaims: counted("c_rec"),
   withoutDefeaters: counted("c_acc", "c_rec", "c_ref"),
   defeaters: counted("d1"),
+  defeatersRaisedByAuthor: counted("d1"),
+  defeatersRaisedByAgent: counted(),
   defeatersNamingAnsweredBy: counted(),
   defeatersAnsweredByDecision: counted(),
   defeatersResponded: counted(),
@@ -421,6 +476,8 @@ describe("the registry's coverage and version", () => {
         "- Claims with sub-claims: 1 (`c_rec`)",
         "- Claims naming no defeater: 3 (`c_acc`, `c_rec`, `c_ref`)",
         "- Defeaters: 1 (`d1`)",
+        "- Defeaters raised by the author: 1 (`d1`)",
+        "- Defeaters raised by the agent, a model's judgment: 0 (none)",
         "- Defeaters naming a claim in answeredBy, not judged here: 0 (none)",
         "- Defeaters answered by a decision: 0 (none)",
         "- Defeaters responded to, still open: 0 (none)",
@@ -649,6 +706,12 @@ describe("since", () => {
     const registry = JSON.parse(registryText()) as { defeaters: Entry[] };
     registry.defeaters = [{ id: "d1", text: "The labels may be noisy.", answer: "Two raters agreed on every label." }];
     commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` });
+    expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_low"], added: [], removed: [] });
+  });
+
+  test("a defeater's raisedBy changes the fingerprint of the claim it sits on", () => {
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    commitFiles({ [REGISTRY]: registryText(CLAIMS, [{ id: "d1", text: "The labels may be noisy.", raisedBy: "agent" }]) });
     expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_low"], added: [], removed: [] });
   });
 
@@ -1049,6 +1112,30 @@ describe("a LaTeX paper", () => {
     expect(report).toContain("- Line papers/study/more.tex:1: Few runs failed, 12 of them.");
     expect(report).toContain("- Line 4: Most runs were short.");
     expect(report).toContain("| missing_path | papers/study/gone.md |  | papers/study/more.tex:2 |");
+  });
+
+  test("paper_compare on a paper split over an \\input file compares as on a Markdown paper, a changed sentence in the included file showing as its claim's change and naming the file", () => {
+    const results = "papers/study/sections/results.tex";
+    const resultsText = ["Opus has the lowest false-alarm rate, .71 for Opus. % claim: c_low", "Opus stays within its band. % claim: c_acc", "Haiku is lower than Opus, .75 for Haiku. % claim: c_ref"].join("\n");
+    const base = commitFiles({ [TEX]: ["\\section{Results}", "\\input{sections/results}", "Teams should pick Opus. % claim: c_rec"].join("\n"), [results]: resultsText }, "a split paper");
+    const head = commitFiles({ [results]: `${resultsText.replace("Opus stays within its band.", "Opus stays inside its band.")}\nSee \`papers/study/gone.md\` for the runs.` }, "edit the included file");
+    const markdownHead = commitFiles({ [PAPER]: PAPER_TEXT.replace("Opus stays within its band.", "Opus stays inside its band.") }, "edit the Markdown paper");
+
+    const latex = paperCompare(store, PLANNER, { paper: TEX, base, commit: head }, context());
+    const markdown = paperCompare(store, PLANNER, { paper: PAPER, base: head, commit: markdownHead }, context());
+    expect(latex.claims).toEqual(markdown.claims);
+    expect(latex.claims).toEqual({ added: 0, removed: 0, changed: 1, unchanged: 3 });
+    const out = path.join(project, ".tmb", "paper-review", head, "papers/study/paper", "compare", base);
+    const comparison = JSON.parse(read(out, "comparison.json")) as { claims: { changed: { id: string; sentences: unknown }[] } };
+    expect(comparison.claims.changed.map((change) => change.id)).toEqual(["c_acc"]);
+    expect(comparison.claims.changed[0]!.sentences).toEqual({
+      added: [{ line: 2, file: results, text: "Opus stays inside its band.", status: "unverified", reason: expect.any(String) }],
+      removed: [{ line: 2, file: results, text: "Opus stays within its band.", status: "verified", reason: expect.any(String) }],
+    });
+    const rendered = read(out, "comparison.md");
+    expect(rendered).toContain(`- Sentence removed, line ${results}:2 (verified): Opus stays within its band.\n`);
+    expect(rendered).toContain(`- Sentence added, line ${results}:2 (unverified): Opus stays inside its band.\n`);
+    expect(rendered).toContain(`| structural | missing_path | papers/study/gone.md |  | ${results}:4 |`);
   });
 
   test("a missing or cyclic include is a structural finding at the line of its \\input", () => {

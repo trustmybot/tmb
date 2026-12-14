@@ -3,7 +3,8 @@
 // untested sub-claim is untested; a supported claim is accepted only when each defeater on it and on every
 // claim beneath it is answered (section 2, Edge case 4) and each sentence tagged with it or with a claim
 // beneath it is verified (section 8). A defeater naming a claim in answeredBy is answered only when that
-// claim is accepted, so acceptance is the least fixed point over those edges: a cycle of them answers nothing.
+// claim is accepted, so acceptance is the least fixed point over those edges: a cycle of them answers nothing,
+// and a reason names the cycle only when no claim in it fails for a cause of its own.
 import { compareText } from "./findings.ts";
 import type { DefeaterDecision } from "./registry.ts";
 import type { SentenceStatus } from "./sentences.ts";
@@ -153,21 +154,58 @@ export function propagateVerdicts(
     return null;
   };
 
-  const notAcceptedCause = (id: string): string => {
+  const keyOfAnswering = (held: Answering) => keyOf(held.claim, held.defeater.id);
+  /** Each failing answering defeater `start` reaches through the claims they wait on, with the path to it, nearest first. */
+  const reachedFrom = (start: Answering): Map<string, Answering[]> => {
+    const paths = new Map([[keyOfAnswering(start), [start]]]);
+    const queue = [start];
+    for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+      for (const next of failingOn(beneathOf.get(at.defeater.answeredBy) ?? [])) {
+        if (paths.has(keyOfAnswering(next))) continue;
+        paths.set(keyOfAnswering(next), [...paths.get(keyOfAnswering(at))!, next]);
+        queue.push(next);
+      }
+    }
+    return paths;
+  };
+
+  /** Why a claim is not accepted, in one step, leaving out the answering defeaters in `excluded`; null when nothing else keeps it. */
+  const causeOf = (id: string, excluded: ReadonlySet<string>): string | null => {
     const beneath = beneathOf.get(id);
     if (beneath === undefined) return "it has no verdict";
     const verdict = final.get(id)!.verdict;
     if (verdict !== "supported") return `it is ${verdict}`;
     const sorted = [...beneath].sort(compareText);
     for (const claim of sorted) {
-      const blocking = [...(defeaters.get(claim) ?? [])].sort((a, b) => compareText(a.id, b.id)).find((defeater) => !answeredNow(claim, defeater));
+      const blocking = [...(defeaters.get(claim) ?? [])]
+        .sort((a, b) => compareText(a.id, b.id))
+        .find((defeater) => !answeredNow(claim, defeater) && !excluded.has(keyOf(claim, defeater.id)));
       if (blocking !== undefined) return `the defeater ${blocking.id} on the claim ${claim} is ${blocking.state === "answering" ? unansweredState(blocking) : blocking.state}`;
     }
     for (const claim of sorted) {
       const unverified = [...(sentences.get(claim) ?? [])].sort((a, b) => a.line - b.line || compareText(a.text, b.text)).find((sentence) => sentence.status !== "verified");
       if (unverified !== undefined) return `the sentence on line ${unverified.line}, tagged with the claim ${claim}, is not verified (${unverified.status})`;
     }
-    return "it is accepted";
+    return null;
+  };
+
+  /**
+   * Why the claim a defeater in a cycle waits on is not accepted: the first claim of the cycle, nearest first, that
+   * fails for a cause of its own, refuted, untested, a defeater outside the cycle or a sentence not verified; the
+   * cycle only when nothing else keeps its claims unaccepted.
+   */
+  const cycleCause = (start: Answering, cycle: readonly Answering[]): string => {
+    const members = [...reachedFrom(start).values()].filter((path) => reachedFrom(path[path.length - 1]!).has(keyOfAnswering(start)));
+    const inCycle = new Set(members.map((path) => keyOfAnswering(path[path.length - 1]!)));
+    for (const path of members) {
+      const waitedOn = path[path.length - 1]!.defeater.answeredBy;
+      const cause = causeOf(waitedOn, inCycle);
+      if (cause === null) continue;
+      if (path.length === 1) return cause;
+      const through = path.slice(1).map((held) => `${held.defeater.id} on ${held.claim} answered by ${held.defeater.answeredBy}`);
+      return `it waits on the claim ${waitedOn} through ${through.join(", ")}, and ${waitedOn} is not accepted: ${cause}`;
+    }
+    return `the answering claims form a cycle: ${cycle.map((held) => `${held.defeater.id} on ${held.claim} answered by ${held.defeater.answeredBy}`).join(", ")}`;
   };
 
   const settled = (claim: string, defeater: DefeaterInput): DefeaterStatus => {
@@ -175,7 +213,7 @@ export function propagateVerdicts(
     const answeredBy = answeredByClaim.has(keyOf(claim, defeater.id)) ? defeater.answeredBy : null;
     if (answeredBy !== null || defeater.decision !== null) return { id: defeater.id, state: "answered", answeredBy, decision: defeater.decision };
     const cycle = cycleThrough({ claim, defeater });
-    const cause = cycle === null ? notAcceptedCause(defeater.answeredBy) : `the answering claims form a cycle: ${cycle.map((held) => `${held.defeater.id} on ${held.claim} answered by ${held.defeater.answeredBy}`).join(", ")}`;
+    const cause = cycle === null ? (causeOf(defeater.answeredBy, new Set()) ?? "it is accepted") : cycleCause({ claim, defeater }, cycle);
     return { id: defeater.id, state: unansweredState(defeater), reason: `the defeater ${defeater.id} is answered by the claim ${defeater.answeredBy}, which is not accepted: ${cause}`, response: defeater.response };
   };
   const settledDefeaters = new Map([...defeaters].map(([claim, list]) => [claim, list.map((defeater) => settled(claim, defeater))]));

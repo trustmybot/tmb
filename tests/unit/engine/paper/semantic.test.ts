@@ -690,6 +690,61 @@ describe("dependency propagation", () => {
     ]);
   });
 
+  test("in a cycle of answering claims where one is refuted, each reason names the refuted claim, not the cycle", () => {
+    const claims: Claim[] = [
+      { id: "a", fields: { defeaters: ["a_doubt"], ...refuted } },
+      { id: "b", fields: { defeaters: ["b_doubt"], ...supported } },
+      { id: "c", fields: { defeaters: ["c_doubt"], ...supported } },
+    ];
+    const defeaters = [
+      { id: "a_doubt", answeredBy: "b" },
+      { id: "b_doubt", answeredBy: "c" },
+      { id: "c_doubt", answeredBy: "a" },
+    ];
+    const evaluation = evaluate(claims, { defeaters });
+    const reasons = (id: string) => outcomeOf(evaluation, id).unansweredDefeaters.map(({ reason }) => reason);
+    expect(reasons("c")).toEqual(["the defeater c_doubt is answered by the claim a, which is not accepted: it is refuted"]);
+    expect(reasons("b")).toEqual(["the defeater b_doubt is answered by the claim c, which is not accepted: it waits on the claim a through c_doubt on c answered by a, and a is not accepted: it is refuted"]);
+    expect(reasons("a")).toEqual(["the defeater a_doubt is answered by the claim b, which is not accepted: it waits on the claim a through b_doubt on b answered by c, c_doubt on c answered by a, and a is not accepted: it is refuted"]);
+    for (const reason of [...reasons("a"), ...reasons("b"), ...reasons("c")]) expect(reason).not.toContain("cycle");
+    expect(JSON.stringify(evaluateReversed(claims, { defeaters }))).toBe(JSON.stringify(evaluation));
+  });
+
+  test("in a cycle of answering claims where one has an open defeater outside the cycle, each reason names that defeater", () => {
+    const evaluation = evaluate(
+      [
+        { id: "a", fields: { defeaters: ["a_doubt", "a_other"], ...supported } },
+        { id: "b", fields: { defeaters: ["b_doubt"], ...supported } },
+      ],
+      { defeaters: [{ id: "a_doubt", answeredBy: "b" }, { id: "a_other" }, { id: "b_doubt", answeredBy: "a" }] },
+    );
+    expect(outcomeOf(evaluation, "b").unansweredDefeaters.map(({ reason }) => reason)).toEqual(["the defeater b_doubt is answered by the claim a, which is not accepted: the defeater a_other on the claim a is open"]);
+    expect(outcomeOf(evaluation, "a").unansweredDefeaters.find((defeater) => defeater.id === "a_doubt")!.reason).toBe(
+      "the defeater a_doubt is answered by the claim b, which is not accepted: it waits on the claim a through b_doubt on b answered by a, and a is not accepted: the defeater a_other on the claim a is open",
+    );
+  });
+
+  test("a defeater the agent raised propagates like any other: open it blocks acceptance, answered it lets it through", () => {
+    const open = evaluate(
+      [
+        { id: "main", fields: { parents: ["top"], defeaters: ["referent"], ...supported } },
+        { id: "top", fields: supported },
+      ],
+      { defeaters: [{ id: "referent", text: "It is unclear which model 'it' names.", raisedBy: "agent" }] },
+    );
+    expect(outcomeOf(open, "main")).toMatchObject({ accepted: false, unansweredDefeaters: [{ id: "referent", claim: "main", state: "open", reason: "the defeater referent has no answer" }] });
+    expect(outcomeOf(open, "top")).toMatchObject({ accepted: false, unansweredDefeaters: [{ id: "referent", claim: "main" }] });
+    const answered = evaluate([{ id: "main", fields: { defeaters: ["referent"], ...supported } }], { defeaters: [{ id: "referent", raisedBy: "agent", decision: DECISION }] });
+    expect(outcomeOf(answered, "main")).toMatchObject({ accepted: true, answeredDefeaters: [{ id: "referent", answeredBy: null, decision: DECISION }] });
+  });
+
+  test("raisedBy other than agent or author is a registry defect that leaves the claims naming the defeater untested", () => {
+    const { markdown, registry } = paper([{ id: "main", fields: { defeaters: ["labels"], ...supported } }], { defeaters: [{ id: "labels", raisedBy: "reviewer" }, { id: "spare", raisedBy: "author" }] });
+    const review = built(markdown, registry);
+    expect(review.findings.map(({ type, subject, detail }) => ({ type, subject, detail }))).toEqual([{ type: "invalid_registry", subject: "labels", detail: 'the defeater labels: raisedBy must be "agent" or "author", got "reviewer"' }]);
+    expect(evaluateClaims(review, DATA).propagation.find((verdict) => verdict.id === "main")).toMatchObject({ verdict: "untested", accepted: false });
+  });
+
   test("a decision missing a field, or with on not an ISO date, is a registry defect that leaves the claims naming it untested", () => {
     const { markdown, registry } = paper([{ id: "main", fields: { defeaters: ["labels"], ...supported } }], { defeaters: [{ id: "labels", decision: { by: "the Human", on: "yesterday", text: "fine" } }] });
     const review = built(markdown, registry);

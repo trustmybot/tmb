@@ -122,14 +122,20 @@ describe("absence_not_equivalence", () => {
   };
 
   test("a tagged sentence with no-difference wording and no equivalent_within or changes_by_at_most claim names the sentence, the line and the phrase", () => {
-    const text = tagged("The two doses worked equally well.", "lt");
+    const text = tagged("The two doses worked as good as each other.", "lt");
     const raised = findings([{ id: "lt", text, predicate: { op: "less_than", operands: ["alpha", "beta"] } }]);
-    expect(raised).toEqual([{ norm: "reporting_standard.absence_not_equivalence", source: "reporting_standard", kind: "prohibition", subject: expect.stringContaining("The two doses worked equally well."), detail: expect.stringContaining('"equally"'), sites: [3], nodes: ["lt"] }]);
+    expect(raised).toEqual([{ norm: "reporting_standard.absence_not_equivalence", source: "reporting_standard", kind: "prohibition", subject: expect.stringContaining("The two doses worked as good as each other."), detail: expect.stringContaining('"as good as"'), sites: [3], nodes: ["lt"] }]);
   });
 
   test("each no-difference phrase is matched as a phrase, case ignored", () => {
-    for (const words of ["There was no difference between doses.", "The doses did not differ.", "The dose had no effect.", "The doses were Equivalent.", "Beta cost the same as Alpha.", "Costs were comparable.", "The gain stopped."]) {
+    for (const words of ["There was no difference between doses.", "The doses did not differ.", "The dose had no effect.", "The new dose brought no gain.", "The doses were Equivalent.", "Beta was as good as Alpha."]) {
       expect(findings([{ id: "lt", text: tagged(words, "lt"), predicate: { op: "less_than", operands: ["alpha", "beta"] } }])).toHaveLength(1);
+    }
+  });
+
+  test("words that do not by themselves assert no difference raise nothing", () => {
+    for (const words of ["The run stopped after the first dose.", "Both doses were weighted equally.", "Beta used the same sites as Alpha.", "Alpha and Beta are comparable designs."]) {
+      expect(findings([{ id: "lt", text: tagged(words, "lt"), predicate: { op: "less_than", operands: ["alpha", "beta"] } }])).toEqual([]);
     }
   });
 

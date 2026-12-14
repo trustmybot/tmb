@@ -1,7 +1,8 @@
 // The claim registry: a JSON data file beside the paper listing its claims, evidence, arguments,
 // context and defeaters, each an object with an id unique across the registry. A claim names its
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters. A
-// defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`. A claim
+// defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`, and says in
+// `raisedBy` whether the paper's author or the reviewing agent raised it (the author when absent). A claim
 // may list the people's confirmations of its tagged sentences in `confirmed`, and in `scopeWords` the
 // words each of its sentences must hold, and in `unchecked` the numbers its sentences write that state
 // no operand, each with the reason it needs no check. A comparison claim names in `varies` the factors it is
@@ -50,6 +51,9 @@ export const CONFIRMATION_FIELDS = ["sentence", "by", "on"] as const;
 /** Who accepted a defeater, on which ISO date, and why. */
 export type DefeaterDecision = { by: string; on: string; text: string };
 export const DECISION_FIELDS = ["by", "on", "text"] as const;
+/** Who raised a defeater: the paper's author, or the reviewing agent as its own judgment (section 10.12). */
+export const DEFEATER_RAISERS = ["author", "agent"] as const;
+export type DefeaterRaiser = (typeof DEFEATER_RAISERS)[number];
 export type ClaimRegistry = {
   claims: RegistryClaim[];
   evidence: RegistryEntry[];
@@ -177,6 +181,17 @@ export function defeaterDecision(entry: RegistryEntry): DefeaterDecision | null 
   return { by: decision.by as string, on: decision.on as string, text: decision.text as string };
 }
 
+/** Who raised a defeater: its raisedBy, the author when it has none. */
+export function defeaterRaiser(entry: RegistryEntry): DefeaterRaiser {
+  return entry.raisedBy === "agent" ? "agent" : "author";
+}
+
+/** What is wrong with a defeater's raisedBy, answeredBy or decision, or null when it is well-formed. */
+function defeaterShapeError(entry: Record<string, unknown>): string | null {
+  if (entry.raisedBy !== undefined && !DEFEATER_RAISERS.includes(entry.raisedBy as DefeaterRaiser)) return `raisedBy must be "agent" or "author", got ${JSON.stringify(entry.raisedBy)}`;
+  return answerShapeError(entry);
+}
+
 /** What is wrong with a defeater's or a comparison control's answeredBy or decision, or null when it is well-formed. */
 function answerShapeError(entry: Record<string, unknown>): string | null {
   if (entry.answeredBy !== undefined && (typeof entry.answeredBy !== "string" || entry.answeredBy === "")) return `answeredBy must be a claim id, got ${JSON.stringify(entry.answeredBy)}`;
@@ -282,7 +297,7 @@ export function validateRegistry(json: unknown): RegistryValidation {
         defects.add("invalid_registry", id, `the claim ${id}: ${shapeError}`, [], [id]);
         continue;
       }
-      const defeaterError = kind === "defeaters" ? answerShapeError(entry) : null;
+      const defeaterError = kind === "defeaters" ? defeaterShapeError(entry) : null;
       if (defeaterError) {
         malformedDefeaters.push({ id, error: defeaterError });
         continue;

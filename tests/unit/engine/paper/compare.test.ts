@@ -73,7 +73,7 @@ describe("comparePaperReviews", () => {
 
   test("a changed claim carries each differing part before and after, and only those", () => {
     const before = side("aaa", [entry("c1", { scope: "all", defeaters: ["d1"] }), entry("s1", { parents: [] })], [
-      review("c1", { unansweredDefeaters: [{ id: "d1", claim: "c1", state: "open", reason: "no answer", response: null }], accepted: false, status: "supported_not_accepted" }),
+      review("c1", { unansweredDefeaters: [{ id: "d1", claim: "c1", state: "open", reason: "no answer", response: null, raisedBy: "author" }], accepted: false, status: "supported_not_accepted" }),
       review("s1"),
     ]);
     const after = side(
@@ -85,7 +85,7 @@ describe("comparePaperReviews", () => {
           verdict: "refuted",
           status: "refuted",
           accepted: false,
-          answeredDefeaters: [{ id: "d1", answeredBy: null, decision: { by: "the Human", on: "2026-12-13", text: "fine" } }],
+          answeredDefeaters: [{ id: "d1", answeredBy: null, decision: { by: "the Human", on: "2026-12-13", text: "fine" }, raisedBy: "author" }],
           sentences: [{ line: 9, text: "c1 holds.", status: "verified", reason: "confirmed" }, { line: 4, text: "c1 holds less.", status: "unverified", reason: "no person" }],
         }),
         review("s1"),

@@ -1,8 +1,11 @@
 // The review report (PAPER_REVIEW.md section 2's chart, and section 6): Markdown, so it renders on
 // GitHub. A header with the commit, the paper and the counts; the registry's coverage; each claim's final verdict, its reason
-// chain, its tagged sentences with their statuses and the written numbers that matched its operands; the findings by layer; the skipped norms and
+// chain, its tagged sentences with their statuses and the written numbers that matched its operands; the defeaters the reviewing agent raised, apart; the findings by layer; the skipped norms and
 // the overridden findings; and the judgment items, listed and counted, never judged. Same input, same bytes.
+import { compareText } from "./findings.ts";
 import type { SkippedNorm } from "./norms.ts";
+import type { AnsweredDefeater, UnansweredDefeater } from "./propagation.ts";
+import type { DefeaterRaiser } from "./registry.ts";
 import { type ClaimReview, type ClaimStatus, type CoverageCount, type JudgmentItem, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
 
 export type ReportInput = {
@@ -24,9 +27,9 @@ export const STATUS_WORDS: Record<ClaimStatus, string> = {
 /** Text for one cell of a Markdown table: one line, its pipes escaped. */
 const cell = (text: string) => text.replace(/\s*\n\s*/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 /** A line of the paper, or `file:line` when a LaTeX paper's included file holds it. */
-const at = (site: { line: number; file?: string }) => (site.file === undefined ? String(site.line) : `${site.file}:${site.line}`);
+export const at = (site: { line: number; file?: string }) => (site.file === undefined ? String(site.line) : `${site.file}:${site.line}`);
 /** Lines of the paper; `files`, when given, names the file of each, and those other than `paper` are written `file:line`. */
-const lines = (sites: { lines: readonly number[]; files?: readonly string[] }, paper: string) =>
+export const lines = (sites: { lines: readonly number[]; files?: readonly string[] }, paper: string) =>
   sites.lines.length === 0 ? "-" : sites.lines.map((line, index) => at({ line, file: sites.files?.[index] === paper ? undefined : sites.files?.[index] })).join(", ");
 const listed = (items: readonly string[]) => (items.length === 0 ? "none" : items.map((item) => `\`${item}\``).join(", "));
 
@@ -44,6 +47,7 @@ function header(summary: PaperEvaluateSummary): string[] {
     `- Findings: ${findings}`,
     `- Norms skipped: ${summary.norms.skipped.length}; findings overridden: ${summary.norms.overridden}`,
     `- Judgment items: ${summary.judgmentItems}`,
+    `- Defeaters: ${summary.defeaters.raisedByAuthor} raised by the author, ${summary.defeaters.raisedByAgent} raised by the agent`,
   ];
 }
 
@@ -62,6 +66,8 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Claims with sub-claims", coverage.withSubClaims),
     line("Claims naming no defeater", coverage.withoutDefeaters),
     line("Defeaters", coverage.defeaters),
+    line("Defeaters raised by the author", coverage.defeatersRaisedByAuthor),
+    line("Defeaters raised by the agent, a model's judgment", coverage.defeatersRaisedByAgent),
     line("Defeaters naming a claim in answeredBy, not judged here", coverage.defeatersNamingAnsweredBy),
     line("Defeaters answered by a decision", coverage.defeatersAnsweredByDecision),
     line("Defeaters responded to, still open", coverage.defeatersResponded),
@@ -87,25 +93,31 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
   return out;
 }
 
+const unansweredText = (defeater: UnansweredDefeater) => `${defeater.reason}${defeater.response === null ? "" : `; response: ${defeater.response.replace(/\s*\n\s*/g, " ")}`}`;
+const answersOf = (defeater: AnsweredDefeater) => [
+  ...(defeater.answeredBy === null ? [] : [`by the claim ${defeater.answeredBy}`]),
+  ...(defeater.decision === null ? [] : [`by a decision of ${defeater.decision.by} on ${defeater.decision.on}: ${defeater.decision.text.replace(/\s*\n\s*/g, " ")}`]),
+];
+
 function claimSection(claim: ClaimReview): string[] {
   const out = ["", `### ${claim.id}: ${STATUS_WORDS[claim.status]}`, "", "Reason chain:", ""];
   for (const link of claim.chain) out.push(`- ${link.claim} (${link.verdict}): ${link.reasons.join("; ")}`);
-  if (claim.unansweredDefeaters.length > 0) {
-    out.push("", "Unanswered defeaters:", "");
-    for (const defeater of claim.unansweredDefeaters) {
-      const response = defeater.response === null ? "" : `; response: ${defeater.response.replace(/\s*\n\s*/g, " ")}`;
-      out.push(`- ${defeater.id}${defeater.claim === claim.id ? "" : ` on ${defeater.claim}`} (${defeater.state}): ${defeater.reason}${response}`);
-    }
+  const byAgent = (defeater: { raisedBy: DefeaterRaiser | null }) => defeater.raisedBy === "agent";
+  for (const [title, held] of [
+    ["Unanswered defeaters", claim.unansweredDefeaters.filter((defeater) => !byAgent(defeater))],
+    ["Unanswered defeaters raised by the agent", claim.unansweredDefeaters.filter(byAgent)],
+  ] as const) {
+    if (held.length === 0) continue;
+    out.push("", `${title}:`, "");
+    for (const defeater of held) out.push(`- ${defeater.id}${defeater.claim === claim.id ? "" : ` on ${defeater.claim}`} (${defeater.state}): ${unansweredText(defeater)}`);
   }
-  if (claim.answeredDefeaters.length > 0) {
-    out.push("", "Answered defeaters:", "");
-    for (const defeater of claim.answeredDefeaters) {
-      const answers = [
-        ...(defeater.answeredBy === null ? [] : [`by the claim ${defeater.answeredBy}`]),
-        ...(defeater.decision === null ? [] : [`by a decision of ${defeater.decision.by} on ${defeater.decision.on}: ${defeater.decision.text.replace(/\s*\n\s*/g, " ")}`]),
-      ];
-      out.push(`- ${defeater.id}: answered ${answers.join("; and ")}`);
-    }
+  for (const [title, held] of [
+    ["Answered defeaters", claim.answeredDefeaters.filter((defeater) => !byAgent(defeater))],
+    ["Answered defeaters raised by the agent", claim.answeredDefeaters.filter(byAgent)],
+  ] as const) {
+    if (held.length === 0) continue;
+    out.push("", `${title}:`, "");
+    for (const defeater of held) out.push(`- ${defeater.id}: answered ${answersOf(defeater).join("; and ")}`);
   }
   out.push("", "Sentences:", "");
   if (claim.sentences.length === 0) out.push("- none tagged");
@@ -125,6 +137,18 @@ function claimSection(claim: ClaimReview): string[] {
     out.push("Written numbers:", "");
     for (const match of claim.numbers) out.push(`- Line ${at(match)}: ${match.text} matched ${match.operands.join(", ")}`);
   }
+  return out;
+}
+
+/** The defeaters the reviewing agent raised, each once on the claim it sits on: a model's judgment, apart from code's findings (section 10.12). */
+function agentDefeaterSection(claims: readonly ClaimReview[], summary: PaperEvaluateSummary): string[] {
+  const out = ["", `## Defeaters raised by the agent (${summary.defeaters.raisedByAgent})`, "", "A model's judgment, not a finding of code: each is a doubt the reviewing agent raised, and it repeats only while the registry holds it.", ""];
+  const held = claims.flatMap((claim) => [
+    ...claim.unansweredDefeaters.filter((defeater) => defeater.raisedBy === "agent" && defeater.claim === claim.id).map((defeater) => ({ id: defeater.id, text: `- ${defeater.id} on ${claim.id} (${defeater.state}): ${unansweredText(defeater)}` })),
+    ...claim.answeredDefeaters.filter((defeater) => defeater.raisedBy === "agent").map((defeater) => ({ id: defeater.id, text: `- ${defeater.id} on ${claim.id} (answered): ${answersOf(defeater).join("; and ")}` })),
+  ]);
+  if (held.length === 0) out.push("None.");
+  for (const { text } of held.sort((a, b) => compareText(a.id, b.id) || compareText(a.text, b.text))) out.push(text);
   return out;
 }
 
@@ -165,5 +189,5 @@ export function renderReport(input: ReportInput): string {
   const claims = ["", "## Claims"];
   if (input.claims.length === 0) claims.push("", "None.");
   for (const claim of input.claims) claims.push(...claimSection(claim));
-  return `${[...header(input.summary), ...sinceSection(input.summary), ...coverageSection(input.summary), ...claims, ...findingSection(input.findings, input.summary.paper), ...normSection(input.skipped, input.overridden, input.summary.paper), ...judgmentSection(input.judgment)].join("\n")}\n`;
+  return `${[...header(input.summary), ...sinceSection(input.summary), ...coverageSection(input.summary), ...claims, ...agentDefeaterSection(input.claims, input.summary), ...findingSection(input.findings, input.summary.paper), ...normSection(input.skipped, input.overridden, input.summary.paper), ...judgmentSection(input.judgment)].join("\n")}\n`;
 }

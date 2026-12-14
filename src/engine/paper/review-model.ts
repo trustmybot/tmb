@@ -6,7 +6,7 @@ import type { ArgumentGraph, GraphEdge, NodeKind } from "./graph.ts";
 import type { NormSource } from "./norms.ts";
 import type { AnsweredDefeater, ChainLink, ClaimVerdict, DefeaterState, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
-import type { ClaimKind, ClaimRegistry, RegistryVersion, SentenceConfirmation } from "./registry.ts";
+import type { ClaimKind, ClaimRegistry, DefeaterRaiser, RegistryVersion, SentenceConfirmation } from "./registry.ts";
 
 export const LAYERS = ["structural", "semantic", "norm"] as const;
 export type Layer = (typeof LAYERS)[number];
@@ -30,6 +30,12 @@ export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 export type JudgmentItem = { kind: JudgmentKind; line: number; file?: string; text: string; detail: string };
 export type OverriddenFinding = { norm: string; source: NormSource; subject: string; detail: string; lines: number[]; files?: string[]; overriddenBy: string };
 
+/**
+ * Who raised a defeater on a claim: the author or the reviewing agent, from its registry entry; null for a factor
+ * a comparison's conditions differ in, which code found (section 10.1).
+ */
+export type RaisedBy = { raisedBy: DefeaterRaiser | null };
+
 export type ClaimReview = {
   id: string;
   status: ClaimStatus;
@@ -38,8 +44,8 @@ export type ClaimReview = {
   /** Null for a claim the registry does not hold, such as a tag naming no registry claim. */
   fingerprint: string | null;
   chain: ChainLink[];
-  unansweredDefeaters: UnansweredDefeater[];
-  answeredDefeaters: AnsweredDefeater[];
+  unansweredDefeaters: (UnansweredDefeater & RaisedBy)[];
+  answeredDefeaters: (AnsweredDefeater & RaisedBy)[];
   /** The claim's own tagged sentences, each with its status and why. */
   sentences: SentenceStatusOf[];
   /** The sentences, on the claim or beneath it, that keep it from being accepted. */
@@ -64,6 +70,10 @@ export type RegistryCoverage = {
   withSubClaims: CoverageCount;
   withoutDefeaters: CoverageCount;
   defeaters: CoverageCount;
+  /** The defeaters the paper's author raised, those with no raisedBy included. */
+  defeatersRaisedByAuthor: CoverageCount;
+  /** The defeaters the reviewing agent raised: a model's judgment, not a finding of code (section 10.12). */
+  defeatersRaisedByAgent: CoverageCount;
   /** Named answeredBy, not judged: whether that claim answers the defeater needs the verdicts. */
   defeatersNamingAnsweredBy: CoverageCount;
   defeatersAnsweredByDecision: CoverageCount;
@@ -108,6 +118,8 @@ export type PaperScanSummary = {
   types: Record<string, number>;
   norms: { findings: number; skipped: string[]; overridden: number };
   judgmentItems: number;
+  /** How many of the registry's defeaters the author and the reviewing agent raised. */
+  defeaters: { raisedByAuthor: number; raisedByAgent: number };
   coverage: RegistryCoverage;
 };
 

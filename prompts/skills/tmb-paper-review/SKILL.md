@@ -78,6 +78,8 @@ Read `report.md`: each claim with its verdict, its reason chain, its sentences a
 | Refuted | The predicate fails on the data | Report it with its reason chain. The paper's sentence or its conclusion changes, or the data was wrong; never edit a predicate only to turn the verdict |
 | Untested | Its evidence did not resolve, its predicate is missing or unreadable, it was left out of the graph, or it rests on a sub-claim that is refuted or untested | Follow the reason chain to the first cause and fix that: the query, the predicate, the tag or the sub-claim. The chain's first link also holds the claim's own failure, when it has one: report both |
 
+A defeater the agent raises carries `raisedBy` "agent": the report lists it apart from code's findings, and you report it as your own reading, not a finding.
+
 #### Step 7: Sort each finding
 Each finding names its layer, type, subject and lines. Fix it, or report it as a false alarm with the reason; never change a predicate, a query or a setting only to silence one.
 

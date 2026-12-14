@@ -1,5 +1,5 @@
 // The structural checks over the document graph and the registry: every citation resolves, every
-// reference is cited, every caption is referred to and every reference names a caption, every claim
+// reference is cited (unless norms.bibliography declares its uncited check, which reports it), every caption is referred to and every reference names a caption, every claim
 // tag names a registry claim and every registry claim is tagged, and every prose sentence holding a
 // claim marker carries a tag; for a LaTeX paper, every include is read and every construct has a rule.
 // Each defect names the claims it concerns.
@@ -34,7 +34,9 @@ export function structuralDefects(document: DocumentGraph, validation: RegistryV
       if (!entries.has(number)) defects.add("unresolved_citation", `[${number}]`, `the citation [${number}] names no entry of the reference list`, [citation.line], claimsOf(citation.sentence));
     }
   }
-  for (const reference of document.references) {
+  // One fault, one finding: a declared uncited check reports the entry as a norm (section 10.6).
+  const uncitedByNorm = validation.registry.norms.bibliography?.checks.includes("uncited_entry") ?? false;
+  for (const reference of uncitedByNorm ? [] : document.references) {
     if (!cited.has(reference.number)) defects.add("uncited_reference", `[${reference.number}]`, `the reference [${reference.number}] is never cited`, [reference.line]);
   }
 

@@ -57,7 +57,7 @@ export {
 export { type DataFileRead, deadDataKeys, pointedPaths } from "./pointers.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFacts, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { ANALYSIS_LABELS, type AnalysisLabel, AVAILABILITY_PHRASES, type NumberMatch, PHRASE_OPERATORS, WORD_OPERATORS } from "./prose.ts";
-export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type ComparisonControl, CONFIRMATION_FIELDS, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, UNCHECKED_FIELDS, type UncheckedNumber, validateRegistry } from "./registry.ts";
+export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type ComparisonControl, CONFIRMATION_FIELDS, type DefeaterDecision, type DefeaterRaiser, DEFEATER_RAISERS, defeaterRaiser, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, UNCHECKED_FIELDS, type UncheckedNumber, validateRegistry } from "./registry.ts";
 export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Analyses, ARTIFACT_ACCESS, type Artifact, type ArtifactAccess, type Deviation, type Factors, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";

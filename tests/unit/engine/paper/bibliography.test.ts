@@ -68,6 +68,20 @@ describe("the bibliography's norms", () => {
     expect(findingsOf(checked({ bibliography: OWN }), "reporting_standard.bibliography_uncited_entry")).toEqual([{ subject: "[5]", sites: [14] }]);
   });
 
+  test("an uncited entry is reported once: by the norm when it declares the uncited check, else by the structural uncited_reference", () => {
+    const structuralUncited = (norms: Record<string, unknown> | undefined) => {
+      const review = reviewStructure(PAPER, { claims: [], ...(norms === undefined ? {} : { norms }) });
+      if (!review.ok) throw new Error(review.error.reason);
+      return review.findings.filter((finding) => finding.type === "uncited_reference").map(({ subject, sites }) => ({ subject, sites }));
+    };
+    expect(structuralUncited({ bibliography: OWN })).toEqual([]);
+    expect(findingsOf(checked({ bibliography: OWN }), "reporting_standard.bibliography_uncited_entry")).toEqual([{ subject: "[5]", sites: [14] }]);
+    expect(structuralUncited({ bibliography: { ...OWN, checks: ["uncited_entry"] } })).toEqual([]);
+    expect(structuralUncited({ bibliography: { ...OWN, checks: ["self_entry"] } })).toEqual([{ subject: "[5]", sites: [14] }]);
+    expect(structuralUncited(undefined)).toEqual([{ subject: "[5]", sites: [14] }]);
+    expect(structuralUncited({ bibliography: { title: "" } })).toEqual([{ subject: "[5]", sites: [14] }]);
+  });
+
   test("an entry missing a field the declaration requires is reported, naming the field", () => {
     const check = checked({ bibliography: { ...OWN, required_fields: ["year", "doi"] } });
     const missing = check.findings.filter((finding) => finding.norm === "reporting_standard.bibliography_missing_field").map(({ subject, detail }) => `${subject} ${detail.includes("year") ? "year" : ""} ${detail.includes("doi") ? "doi" : ""}`.trim());

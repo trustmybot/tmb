@@ -8,7 +8,7 @@ import { comparedOperands } from "./comparisons.ts";
 import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { NumberMatch } from "./prose.ts";
-import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
+import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, defeaterDecision, defeaterRaiser, type RegistryEntry, referencedIds } from "./registry.ts";
 import type { CoverageCount, RegistryCoverage, ThresholdToConfirm } from "./review-model.ts";
 import { reviewSentences, type SentenceStatus } from "./sentences.ts";
 
@@ -107,6 +107,8 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     withSubClaims: counted(claims.filter((claim) => parents.has(claim.id)).map((claim) => claim.id)),
     withoutDefeaters: counted(claims.filter((claim) => referencedIds(claim, "defeaters").length === 0).map((claim) => claim.id)),
     defeaters: counted(registry.defeaters.map((defeater) => defeater.id)),
+    defeatersRaisedByAuthor: counted(registry.defeaters.filter((defeater) => defeaterRaiser(defeater) === "author").map((defeater) => defeater.id)),
+    defeatersRaisedByAgent: counted(registry.defeaters.filter((defeater) => defeaterRaiser(defeater) === "agent").map((defeater) => defeater.id)),
     ...defeatersByAnswer(registry.defeaters),
     unlabelledEvidence: counted(registry.evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id)),
     taggedOnNoSentence: counted(claims.filter((claim) => !sentenceCounts.has(claim.id)).map((claim) => claim.id)),

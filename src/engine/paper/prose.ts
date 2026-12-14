@@ -43,7 +43,7 @@ const NO_DIFFERENCE_PHRASES: readonly { phrase: string; source: string }[] = [
   { phrase: "did not differ", source: "(?:did|do|does)(?:\\s+not|n['’]t)\\s+differ" },
   { phrase: "no effect", source: "no\\s+(?:significant\\s+)?effects?" },
   { phrase: "no gain", source: "no\\s+gains?" },
-  ...["equivalent", "equally", "the same", "comparable", "as good as", "stopped"].map((phrase) => ({ phrase, source: phrase.replace(/ /g, "\\s+") })),
+  ...["equivalent", "as good as"].map((phrase) => ({ phrase, source: phrase.replace(/ /g, "\\s+") })),
 ];
 
 /**

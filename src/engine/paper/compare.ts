@@ -7,6 +7,7 @@ import { compareText } from "./findings.ts";
 import { canonical, EDGE_KINDS, type GraphEdge, NODE_KINDS } from "./graph.ts";
 import type { SentenceStatusOf } from "./propagation.ts";
 import type { RegistryEntry } from "./registry.ts";
+import { at, lines } from "./report.ts";
 import {
   type Change,
   type ClaimChange,
@@ -181,8 +182,8 @@ function changedSection(change: ClaimChange): string[] {
   if (change.accepted !== null) out.push(`- Acceptance: ${arrow(change.accepted, yesNo)}`);
   if (change.verdict !== null) out.push(`- Own verdict: ${arrow(change.verdict, String)}`);
   for (const field of change.entry) out.push(`- Registry field \`${field.field}\`: ${valueText(field.before)} → ${valueText(field.after)}`);
-  for (const sentence of change.sentences.removed) out.push(`- Sentence removed, line ${sentence.line} (${sentence.status}): ${oneLine(sentence.text)}`);
-  for (const sentence of change.sentences.added) out.push(`- Sentence added, line ${sentence.line} (${sentence.status}): ${oneLine(sentence.text)}`);
+  for (const sentence of change.sentences.removed) out.push(`- Sentence removed, line ${at(sentence)} (${sentence.status}): ${oneLine(sentence.text)}`);
+  for (const sentence of change.sentences.added) out.push(`- Sentence added, line ${at(sentence)} (${sentence.status}): ${oneLine(sentence.text)}`);
   for (const operand of change.operands) out.push(`- Operand ${code(operand.id)}: ${arrow(operand, operandText)}`);
   for (const defeater of change.defeaters) out.push(`- Defeater ${code(defeater.id)}: ${arrow(defeater, (state) => state ?? "not on the claim")}`);
   if (change.subClaims.added.length > 0) out.push(`- Sub-claims added: ${listed(change.subClaims.added)}`);
@@ -191,11 +192,11 @@ function changedSection(change: ClaimChange): string[] {
   return out;
 }
 
-function findingTable(title: string, findings: readonly LayeredFinding[]): string[] {
+function findingTable(title: string, findings: readonly LayeredFinding[], paper: string): string[] {
   const out = ["", `### ${title} (${findings.length})`, ""];
   if (findings.length === 0) return [...out, "None."];
   out.push("| Layer | Type | Subject | Detail | Lines |", "|---|---|---|---|---|");
-  for (const finding of findings) out.push(`| ${finding.layer} | ${cell(finding.type)} | ${cell(finding.subject)} | ${cell(finding.detail)} | ${finding.lines.length === 0 ? "-" : finding.lines.join(", ")} |`);
+  for (const finding of findings) out.push(`| ${finding.layer} | ${cell(finding.type)} | ${cell(finding.subject)} | ${cell(finding.detail)} | ${lines(finding, paper)} |`);
   return out;
 }
 
@@ -233,6 +234,6 @@ export function renderComparison(comparison: PaperComparison): string {
     ...graph.edges.removed.map((edge) => `- Edge removed: ${edgeLine(edge)}`),
   ];
   out.push(...(graphLines.length === 0 ? ["None."] : graphLines));
-  out.push("", "## Findings", ...findingTable("Appeared", findings.appeared), ...findingTable("Gone", findings.gone));
+  out.push("", "## Findings", ...findingTable("Appeared", findings.appeared, after.paper), ...findingTable("Gone", findings.gone, before.paper));
   return `${out.join("\n")}\n`;
 }

@@ -27,6 +27,8 @@ import {
   comparisonCounts,
   type DataFileRead,
   deadDataKeys,
+  type DefeaterRaiser,
+  defeaterRaiser,
   type DocumentGraph,
   type EvidenceValue,
   evaluateClaims,
@@ -164,6 +166,23 @@ function mechanicalOf(input: PaperReviewInput, read: Read): MechanicalFinding[] 
   return scan.mechanical.filter((finding) => (MECHANICAL_TYPES as readonly string[]).includes(finding.type));
 }
 
+/** A path as written, without a key after a colon or a hash and without a leading ./, so a pointer and a missing path compare. */
+const pathPart = (written: string) => written.split(/[:#]/)[0]!.replace(/^\.\//, "");
+
+/**
+ * The rules scan's findings with each missing_path site left out where a dead_data_key names the same path on the
+ * same file and line: one fault, one finding. A missing_path left with no site is dropped.
+ */
+function withoutDeadDataKeys(mechanical: readonly MechanicalFinding[], structural: readonly LayeredFinding[], paper: string): MechanicalFinding[] {
+  const siteKey = (file: string, line: number, written: string) => JSON.stringify([file, line, pathPart(written)]);
+  const dead = new Set(structural.filter((finding) => finding.type === "dead_data_key").flatMap((finding) => finding.lines.map((line, index) => siteKey(finding.files?.[index] ?? paper, line, finding.subject))));
+  return mechanical.flatMap((finding) => {
+    if (finding.type !== "missing_path") return [finding];
+    const sites = finding.sites.filter((site) => !dead.has(siteKey(site.page, site.line, finding.subject)));
+    return sites.length === 0 ? [] : [{ ...finding, sites }];
+  });
+}
+
 /** The findings by layer, each line of the paper's document graph written as its file's line; the rules scan's sites already name their file. */
 function layered(read: Read, structure: Structure, structural: readonly StructuralFinding[], mechanical: readonly MechanicalFinding[], semantic: readonly StructuralFinding[], norms: NormCheck): LayeredFinding[] {
   const of = (layer: Layer) => (finding: StructuralFinding) => ({ layer, type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites });
@@ -172,9 +191,10 @@ function layered(read: Read, structure: Structure, structural: readonly Structur
     const files = finding.sites.map((site) => site.page);
     return { layer: "structural", type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites.map((site) => site.line), ...(files.some((file) => file !== read.paper) ? { files } : {}) };
   };
+  const structuralFindings = located(structural.map(of("structural")));
   return [
-    ...located(structural.map(of("structural"))),
-    ...mechanical.map(mechanicalOne),
+    ...structuralFindings,
+    ...withoutDeadDataKeys(mechanical, structuralFindings, read.paper).map(mechanicalOne),
     ...located(semantic.map(of("semantic"))),
     ...located(norms.findings.map((finding) => ({ layer: "norm" as const, type: finding.norm, subject: finding.subject, detail: finding.detail, lines: finding.sites }))),
   ];
@@ -211,6 +231,7 @@ function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, s
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => compareText(a, b))),
     norms: { findings: norms.findings.length, skipped: norms.skipped.map((norm) => norm.norm), overridden: norms.overridden.length },
     judgmentItems: items,
+    defeaters: { raisedByAuthor: coverage.defeatersRaisedByAuthor.count, raisedByAgent: coverage.defeatersRaisedByAgent.count },
     coverage,
   };
 }
@@ -378,6 +399,8 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
 
   const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence, evaluation.terms, facts.facts.plan);
   const entries = new Map(structure.registry.claims.map((claim) => [claim.id, claim]));
+  const raisers = new Map(structure.registry.defeaters.map((defeater) => [defeater.id, defeaterRaiser(defeater)]));
+  const raised = <Defeater extends { id: string }>(defeater: Defeater): Defeater & { raisedBy: DefeaterRaiser | null } => ({ ...defeater, raisedBy: raisers.get(defeater.id) ?? null });
   const claims: ClaimReview[] = evaluation.propagation.map((verdict) => {
     const entry = entries.get(verdict.id);
     const operands = new Set(entry === undefined ? [] : predicateOperands(entry));
@@ -389,8 +412,8 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
       accepted: verdict.accepted,
       fingerprint: fingerprints[verdict.id] ?? null,
       chain: verdict.chain,
-      unansweredDefeaters: verdict.unansweredDefeaters,
-      answeredDefeaters: verdict.answeredDefeaters,
+      unansweredDefeaters: verdict.unansweredDefeaters.map(raised),
+      answeredDefeaters: verdict.answeredDefeaters.map(raised),
       sentences: evaluation.sentences.sentences.filter((sentence) => sentence.claim === verdict.id).map(({ line, text, status, reason }) => ({ line, text, status, reason })),
       sentencesNotVerified: verdict.sentencesNotVerified,
       staleConfirmations: evaluation.sentences.stale.filter((confirmation) => confirmation.claim === verdict.id).map(({ sentence, by, on }) => ({ sentence, by, on })),
