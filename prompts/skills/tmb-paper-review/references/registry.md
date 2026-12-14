@@ -5,13 +5,13 @@ How to write `claims.json` so that the review tests the paper, not the registry.
 ### The format
 
 
-`claims.json` is one JSON object with five lists and a `norms` object. Every entry has an `id` unique across the whole registry.
+`claims.json` is one JSON object with five lists, a `norms` object and an optional `terms` list. Every entry has an `id` unique across the whole registry.
 
 Its top-level `version` names the registry format, the integer `1` or `2`. A registry without it reads as version 1; any other value is a structural finding that names the versions the tools read. Every field below reads at either version. `summary.json` and `verdicts.json` name the version read.
 
 | List | Entry |
 |---|---|
-| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold), `unchecked` (the numbers its tagged sentences write that need no check against the data: `text`, the number as written, and `reason`, why, each non-blank) and `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank) |
+| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold), `unchecked` (the numbers its tagged sentences write that need no check against the data: `text`, the number as written, and `reason`, why, each non-blank), `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank), and on a comparison `varies` (the factor columns it is about) and `controlledBy` (entries of `factor` and `answeredBy` or `decision`, answering a factor that also differs) |
 | `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, count_distinct, sum, mean, min or max); or a `query` over a JSON file: `file` and `path`, dotted keys to one number or ISO date, a list position written as a whole number (`runs.0.recall`); or a `derive` in place of a query: `op` (ratio, difference, share or sum) and `of` (evidence ids, in order; ratio and difference take two, share is the first over the sum of all). And a `label`, the words the paper writes beside the value, which an operand of a claim tagged on a sentence needs. A value is a number or an ISO date (YYYY-MM-DD, or a date-time compared by instant, UTC when it names no zone); min and max take dates, count_distinct counts the column's distinct non-blank values |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
@@ -30,7 +30,29 @@ A predicate is an operator over evidence ids:
 
 Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
 
-The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts` and `release_tag_pattern`. A setting left out skips its rule, and the report lists it as skipped.
+The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern` and `factors`. A setting left out skips its rule, and the report lists it as skipped.
+
+`norms.factors` declares the study's design: `file` (a CSV file), `key` (the column naming a condition) and `columns` (its factor columns). A comparison claim (`less_than`, `greater_than`, `lowest_of`, `highest_of`, `equals`, `changes_by_at_most`, `before`, `after`) takes each operand's condition from its query's `where` value for the key, a derived operand's from its parts when they agree. Every factor column whose values differ between the operands and that `varies` does not name is the finding `uncontrolled_comparison`; it blocks acceptance like an open defeater until `controlledBy` answers that factor with an accepted claim or a decision, by the defeater's rules. A `varies` naming no factor column, a malformed `controlledBy`, or a condition missing from the query or the factors file leaves the claim untested.
+
+`terms` lists defined terms: `id`, `words` (phrases, matched as whole words with case ignored, the longest first), `file` (a CSV file) and `where` (the filter that defines the term). Evidence querying that file whose `label`, or the clause of a tagged sentence its number is written in, holds a term word must hold every pair of the term's `where` in its own; otherwise it is the finding `term_filter_mismatch`. A wider sense used on purpose is a second term with longer words.
+
+```json
+{
+  "norms": { "factors": { "file": "data/design.csv", "key": "arm", "columns": ["dose", "clinic"] } },
+  "claims": [
+    { "id": "high-dose-better", "kind": "finding", "scope": "in the trial", "parents": [],
+      "evidence": ["score-high", "score-low"], "varies": ["dose"],
+      "controlledBy": [{ "factor": "clinic", "decision": { "by": "the Human", "on": "2026-12-01", "text": "both clinics ran one protocol" } }],
+      "predicate": { "op": "greater_than", "operands": ["score-high", "score-low"] } }
+  ],
+  "terms": [
+    { "id": "dropout", "words": ["dropout", "dropouts"], "file": "data/visits.csv", "where": { "left_before_week": "4" } },
+    { "id": "any-dropout", "words": ["any dropout"], "file": "data/visits.csv", "where": { "exited": "yes" } }
+  ]
+}
+```
+
+Here the two arms differ in dose and clinic; dose is what the claim varies and the Human's decision answers clinic, so the claim can be accepted. Evidence labelled "dropouts" must filter `data/visits.csv` by `left_before_week` = 4; one labelled "any dropout" is held to the second term, whose longer phrase wins, not to dropout.
 
 ### An entry, with made-up names
 

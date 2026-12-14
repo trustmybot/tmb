@@ -4,11 +4,14 @@
 // defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`. A claim
 // may list the people's confirmations of its tagged sentences in `confirmed`, and in `scopeWords` the
 // words each of its sentences must hold, and in `unchecked` the numbers its sentences write that state
-// no operand, each with the reason it needs no check.
+// no operand, each with the reason it needs no check. A comparison claim names in `varies` the factors it is
+// about and in `controlledBy` what answers each other factor its conditions differ in. The top-level `terms`
+// list gives each defined term its words and the data filter that defines it.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings, and its `version` the registry format it is written in.
 import { Defects, type Defect } from "./findings.ts";
 import { emptyNormSettings, type NormSettings, readNormSettings } from "./settings.ts";
+import { readTerms, type Term } from "./terms.ts";
 
 export const REGISTRY_KINDS = ["claims", "evidence", "arguments", "context", "defeaters"] as const;
 export type RegistryKind = (typeof REGISTRY_KINDS)[number];
@@ -30,10 +33,14 @@ export type RegistryClaim = RegistryEntry & {
   confirmed?: SentenceConfirmation[];
   scopeWords?: string[];
   unchecked?: UncheckedNumber[];
+  varies?: string[];
+  controlledBy?: ComparisonControl[];
 };
 /** A number a claim's sentences write that needs no check against the data: the number as written, and why. */
 export type UncheckedNumber = { text: string; reason: string };
 export const UNCHECKED_FIELDS = ["text", "reason"] as const;
+/** What answers a factor a comparison's conditions differ in: an accepted claim or a recorded decision. */
+export type ComparisonControl = { factor: string; answeredBy?: string; decision?: DefeaterDecision };
 /** A person's confirmation that a sentence, as written, states the claim: the sentence, who and on which ISO date. */
 export type SentenceConfirmation = { sentence: string; by: string; on: string };
 export const CONFIRMATION_FIELDS = ["sentence", "by", "on"] as const;
@@ -47,6 +54,8 @@ export type ClaimRegistry = {
   context: RegistryEntry[];
   defeaters: RegistryEntry[];
   norms: NormSettings;
+  /** Null when the registry declares no terms. */
+  terms: Term[] | null;
   /** Null when the registry names a version this tool does not read. */
   version: RegistryVersion | null;
 };
@@ -72,7 +81,7 @@ function isIdList(value: unknown): value is string[] {
 }
 
 /** What is wrong with a claim's own fields, or null when it is well-formed. */
-function claimShapeError(entry: Record<string, unknown>): string | null {
+function claimShapeError(entry: Record<string, unknown>, factorColumns: readonly string[] | null): string | null {
   if (!CLAIM_KINDS.includes(entry.kind as ClaimKind)) return `kind must be ${CLAIM_KINDS.join(" or ")}, got ${JSON.stringify(entry.kind)}`;
   if (typeof entry.scope !== "string" || entry.scope.trim() === "") return `scope must be non-empty text, got ${JSON.stringify(entry.scope)}`;
   for (const { field, list } of REFERENCE_FIELDS) {
@@ -86,7 +95,36 @@ function claimShapeError(entry: Record<string, unknown>): string | null {
     const error = uncheckedShapeError(entry.unchecked);
     if (error !== null) return error;
   }
+  const comparisonError = comparisonShapeError(entry, factorColumns);
+  if (comparisonError !== null) return comparisonError;
   return entry.confirmed === undefined ? null : confirmedShapeError(entry.confirmed);
+}
+
+/** What is wrong with a claim's varies or controlledBy; a factor is checked against the declared factor columns when there are some. */
+function comparisonShapeError(entry: Record<string, unknown>, factorColumns: readonly string[] | null): string | null {
+  const notFactor = (factor: string) => factorColumns !== null && !factorColumns.includes(factor);
+  const columns = factorColumns?.join(", ") ?? "";
+  if (entry.varies !== undefined) {
+    if (!Array.isArray(entry.varies) || !entry.varies.every(isText)) return `varies must be a list of factor column names, got ${JSON.stringify(entry.varies)}`;
+    const unknown = entry.varies.filter(notFactor);
+    if (unknown.length > 0) return `varies names ${unknown.join(", ")}, which ${unknown.length === 1 ? "is" : "are"} no factor column of norms.factors (${columns})`;
+  }
+  const controlledBy = entry.controlledBy;
+  if (controlledBy === undefined) return null;
+  const shape = "a list of objects with factor and either answeredBy (a claim id) or decision (by, on, text)";
+  if (!Array.isArray(controlledBy)) return `controlledBy must be ${shape}, got ${JSON.stringify(controlledBy)}`;
+  const seen = new Set<string>();
+  for (const [position, control] of controlledBy.entries()) {
+    const at = `controlledBy[${position}]`;
+    if (!isObject(control) || !isText(control.factor)) return `${at} must be an object with a non-blank factor, got ${JSON.stringify(control)}`;
+    if (notFactor(control.factor)) return `${at} names the factor ${control.factor}, which is no factor column of norms.factors (${columns})`;
+    if (seen.has(control.factor)) return `controlledBy names the factor ${control.factor} more than once`;
+    seen.add(control.factor);
+    if (control.answeredBy === undefined && control.decision === undefined) return `${at} needs answeredBy or decision to answer the factor ${control.factor}`;
+    const answerError = answerShapeError(control);
+    if (answerError !== null) return `${at}: ${answerError}`;
+  }
+  return null;
 }
 
 function uncheckedShapeError(unchecked: unknown): string | null {
@@ -134,8 +172,8 @@ export function defeaterDecision(entry: RegistryEntry): DefeaterDecision | null 
   return { by: decision.by as string, on: decision.on as string, text: decision.text as string };
 }
 
-/** What is wrong with a defeater's answeredBy or decision, or null when it is well-formed. */
-function defeaterShapeError(entry: Record<string, unknown>): string | null {
+/** What is wrong with a defeater's or a comparison control's answeredBy or decision, or null when it is well-formed. */
+function answerShapeError(entry: Record<string, unknown>): string | null {
   if (entry.answeredBy !== undefined && (typeof entry.answeredBy !== "string" || entry.answeredBy === "")) return `answeredBy must be a claim id, got ${JSON.stringify(entry.answeredBy)}`;
   const decision = entry.decision;
   if (decision === undefined) return null;
@@ -203,13 +241,14 @@ function readVersion(value: unknown, defects: Defects): RegistryVersion | null {
  */
 export function validateRegistry(json: unknown): RegistryValidation {
   const defects = new Defects();
-  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings(), version: REGISTRY_VERSIONS[0] };
+  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings(), terms: null, version: REGISTRY_VERSIONS[0] };
   if (!isObject(json)) {
     defects.add("invalid_registry", "registry", `the registry must be a JSON object with the lists ${REGISTRY_KINDS.join(", ")}, got ${Array.isArray(json) ? "a list" : JSON.stringify(json)}`);
     return { registry, defects: defects.all(), claimIds: [] };
   }
   registry.version = readVersion(json.version, defects);
   registry.norms = readNormSettings(json.norms, defects);
+  registry.terms = readTerms(json.terms, defects);
   const kindOfId = new Map<string, RegistryKind>();
   const duplicated = new Set<string>();
   const claimIds = new Set<string>();
@@ -233,12 +272,12 @@ export function validateRegistry(json: unknown): RegistryValidation {
         continue;
       }
       kindOfId.set(id, kind);
-      const shapeError = kind === "claims" ? claimShapeError(entry) : null;
+      const shapeError = kind === "claims" ? claimShapeError(entry, registry.norms.factors?.columns ?? null) : null;
       if (shapeError) {
         defects.add("invalid_registry", id, `the claim ${id}: ${shapeError}`, [], [id]);
         continue;
       }
-      const defeaterError = kind === "defeaters" ? defeaterShapeError(entry) : null;
+      const defeaterError = kind === "defeaters" ? answerShapeError(entry) : null;
       if (defeaterError) {
         malformedDefeaters.push({ id, error: defeaterError });
         continue;

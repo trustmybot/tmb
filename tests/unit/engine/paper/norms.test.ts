@@ -206,6 +206,7 @@ describe("a missing or malformed setting", () => {
       "preregistration/obligation/preregistration.deviations_stated",
       "project/prohibition/project.internal_codes",
       "project/obligation/project.release_links",
+      "argument_graph/obligation/argument_graph.uncontrolled_comparison",
     ]);
     expect(check.skipped[5]!.reason).toBe("the registry sets no norm setting artifact_hosts, release_tag_pattern");
     expect(check.findings.filter((finding) => check.skipped.some((skipped) => skipped.norm === finding.norm))).toEqual([]);

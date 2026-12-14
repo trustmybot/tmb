@@ -71,6 +71,11 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Stale confirmations", coverage.staleConfirmations),
   );
   if (coverage.noNumberCompared !== undefined) out.push(line("Claims with no written number compared", coverage.noNumberCompared));
+  out.push(
+    line("Comparison claims naming no varies", coverage.comparisonsWithoutVaries),
+    line(`Comparison claims unchecked, ${coverage.comparisonsWithoutFactors.declared ? "norms.factors declared" : "no norms.factors declared"}`, coverage.comparisonsWithoutFactors),
+    line(`Defined terms${coverage.terms.declared ? "" : ", none declared"}`, coverage.terms),
+  );
   out.push(`- Thresholds to confirm: ${coverage.thresholdsToConfirm.count}`);
   for (const bound of coverage.thresholdsToConfirm.bounds) out.push(`  - \`${bound.claim}\`: ${bound.op} ${bound.field} ${bound.value}`);
   return out;

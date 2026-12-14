@@ -20,6 +20,7 @@ export const FINDING_TYPES = [
   "unbound_number",
   "unlabelled_operand",
   "sentence_mismatch",
+  "term_filter_mismatch",
   "stale_snapshot",
 ] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];

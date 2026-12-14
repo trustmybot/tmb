@@ -52,6 +52,7 @@ import {
   serializeArgumentGraph,
   serializeSnapshot,
   snapshotPathOf,
+  type TermMatch,
   type Verdict,
 } from "../../paper/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -212,9 +213,11 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
   return { summary, files };
 }
 
-/** The repo path of each data file the registry's evidence queries name, read relative to the paper, by the name the registry gives. */
+/** The repo path of each data file the registry's evidence queries and norms.factors name, read relative to the paper, by the name the registry gives. */
 function dataPaths(paper: string, registry: ClaimRegistry): Map<string, string> {
   const named = new Map<string, string>();
+  const factors = registry.norms.factors;
+  if (factors !== null) named.set(factors.file, path.posix.normalize(path.posix.join(path.posix.dirname(paper), factors.file)));
   for (const entry of registry.evidence) {
     const query = entry.query;
     if (typeof query !== "object" || query === null) continue;
@@ -276,7 +279,7 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
   const norms = checkNorms(structure, evaluation);
   const items = judgmentItems(structure.structural, evaluation.sentences);
 
-  const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence);
+  const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence, evaluation.terms);
   const entries = new Map(structure.registry.claims.map((claim) => [claim.id, claim]));
   const claims: ClaimReview[] = evaluation.propagation.map((verdict) => {
     const entry = entries.get(verdict.id);
@@ -447,10 +450,12 @@ const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(ca
 /**
  * Each registry claim's fingerprint, by id in id order: its entry, its tagged sentences, the registry
  * entries of its defeaters and of its operands' evidence with the parts they derive from, its operands'
- * values, its sub-claims' fingerprints and those of the registered claims its defeaters name in answeredBy. A claim reached
- * again on its own path stands as a cycle mark.
+ * values, the defined terms that evidence is held to, its sub-claims' fingerprints and those of the registered claims its
+ * defeaters and its controlledBy name in answeredBy. Its entry holds its varies and controlledBy. A claim reached again
+ * on its own path stands as a cycle mark.
  */
-function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[]): Record<string, string> {
+function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[], terms: readonly TermMatch[]): Record<string, string> {
+  const termEntries = new Map((registry.terms ?? []).map((term) => [term.id, term]));
   const claims = new Map<string, RegistryClaim>(registry.claims.map((claim) => [claim.id, claim]));
   const defeaters = new Map(registry.defeaters.map((entry) => [entry.id, entry]));
   const evidenceEntries = new Map(registry.evidence.map((entry) => [entry.id, entry]));
@@ -477,13 +482,15 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
     const claim = claims.get(id)!;
     const within = new Set(path).add(id);
     const subs = [...(subClaims.get(id) ?? [])].sort(compareText).map((sub) => ({ id: sub, ...fingerprint(sub, within) }));
-    const answeringIds = [claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater)?.answeredBy);
+    const answeringIds = [...[claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater)?.answeredBy), ...(claim.controlledBy ?? []).map((control) => control.answeredBy)];
+    const reached = withParts(predicateOperands(claim));
     const answering = [...new Set(answeringIds.filter((answer): answer is string => typeof answer === "string" && claims.has(answer)))].sort(compareText).map((answer) => ({ id: answer, ...fingerprint(answer, within) }));
     const hash = sha256({
       entry: claim,
       sentences: document.sentences.filter((sentence) => sentence.claims.includes(id)).map((sentence) => sentence.text),
       defeaters: [claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater) ?? { id: defeater, missing: true }),
-      evidence: withParts(predicateOperands(claim)).map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
+      evidence: reached.map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
+      terms: terms.filter((match) => reached.includes(match.evidence)).map((match) => ({ ...match, entry: termEntries.get(match.term) ?? null })),
       operands: predicateOperands(claim).map((operand) => ({ id: operand, ...(values.get(operand) ?? { unresolved: "no such evidence" }) })),
       subClaims: subs.map((sub) => ({ id: sub.id, fingerprint: sub.hash })),
       answeringClaims: answering.map((answer) => ({ id: answer.id, fingerprint: answer.hash })),

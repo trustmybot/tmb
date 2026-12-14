@@ -3,11 +3,13 @@
 // it are skipped; a malformed one, such as a bad regular expression, is a registry defect.
 import type { Defects } from "./findings.ts";
 
-export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern"] as const;
+export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern", "factors"] as const;
 export type NormSetting = (typeof NORM_SETTINGS)[number];
 
 export type Hypothesis = { id: string; label: string };
 export type Deviation = { id: string; text: string; reason: string };
+/** The study's design (PAPER_REVIEW.md section 10.1): a CSV file, its column naming a condition and its factor columns. */
+export type Factors = { file: string; key: string; columns: string[] };
 
 /** Each setting's value, null when the registry leaves it out or gives it malformed; `invalid` names the malformed ones. */
 export type NormSettings = {
@@ -19,11 +21,12 @@ export type NormSettings = {
   internalCodes: string[] | null;
   artifactHosts: string[] | null;
   releaseTagPattern: string | null;
+  factors: Factors | null;
   invalid: NormSetting[];
 };
 
 export function emptyNormSettings(): NormSettings {
-  return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, invalid: [] };
+  return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, factors: null, invalid: [] };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -107,5 +110,21 @@ export function readNormSettings(json: unknown, defects: Defects): NormSettings 
     if (error === null) settings.releaseTagPattern = tag as string;
     else invalid("release_tag_pattern", `must be a regular expression, but ${JSON.stringify(tag)} is not: ${error}`);
   }
+  if (json.factors !== undefined) {
+    const error = factorsError(json.factors);
+    if (error === null) {
+      const { file, key, columns } = json.factors as Factors;
+      settings.factors = { file, key, columns: [...columns] };
+    } else invalid("factors", error);
+  }
   return settings;
+}
+
+function factorsError(factors: unknown): string | null {
+  const shape = "must be an object with file (a CSV file), key (the column naming a condition) and columns (its factor columns)";
+  if (!isObject(factors) || !isText(factors.file) || !isText(factors.key) || !isTextList(factors.columns) || factors.columns.length === 0) return `${shape}, got ${JSON.stringify(factors)}`;
+  if (factors.file.toLowerCase().endsWith(".json")) return `names the JSON file ${factors.file}; the factors table is read from a CSV file`;
+  if (factors.columns.includes(factors.key)) return `lists its key column ${factors.key} among its factor columns`;
+  if (new Set(factors.columns).size !== factors.columns.length) return `lists a factor column more than once: ${factors.columns.join(", ")}`;
+  return null;
 }

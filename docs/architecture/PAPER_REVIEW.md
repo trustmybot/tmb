@@ -2,7 +2,7 @@
 
 How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, the part left to judgment, and what the method cannot find. Read it before building the paper review or changing what it decides.
 
-**Built:** the structural, norm and semantic layers, evidence from CSV and JSON files, derived evidence and dates ([section 10.8](#108-dates-and-their-order-are-evidence) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase)), registry format version 2, the word table by phrase and clause, the binding of every number in a tagged sentence ([section 10.9](#109-every-number-in-a-tagged-sentence-is-bound)), dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
+**Built:** the structural, norm and semantic layers, evidence from CSV and JSON files, derived evidence and dates ([section 10.8](#108-dates-and-their-order-are-evidence) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase)), registry format version 2, the word table by phrase and clause, the binding of every number in a tagged sentence ([section 10.9](#109-every-number-in-a-tagged-sentence-is-bound)), comparisons held to the factors they name and defined terms held to their data filter ([section 10.1](#101-a-comparison-differs-only-in-the-factor-it-names) and [10.4](#104-a-defined-term-fixes-the-data-filter-of-its-numbers)), dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
 **Planned:** everything marked Planned below. In short: LaTeX source, recomputed statistics, numbers generated from the evidence, a registry checked for bounds copied from the prose, the other checks on the paper's reasoning of section 10, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
@@ -93,7 +93,7 @@ The norm layer holds the rules over the document graph and the argument graph, e
 | Reporting standards: APA 7, JARS-Quant, LLM-study guidelines | A sentence reporting a test has its p value, an effect size and an interval in it or the next sentence; a p value has no leading zero; one below .001 is written *p* < .001 | Degrees of freedom; the p value recomputed from the statistic |
 | The pre-registration | Each hypothesis appears in Results with an outcome word; each deviation is stated with its reason | The reported outcome compared with the test's result in the data |
 | The project's own rules | No internal codes outside links; every artifact link points at a release tag | |
-| The argument graph | Every claim has evidence, directly or through its sub-claims; no recommendation rests on a refuted or untested claim | A comparison across groups names what else differs between them |
+| The argument graph | Every claim has evidence, directly or through its sub-claims; no recommendation rests on a refuted or untested claim; a comparison's conditions differ only in the factors it names ([section 10.1](#101-a-comparison-differs-only-in-the-factor-it-names)) | |
 
 A rule whose setting the registry leaves out is skipped, and the report lists it as skipped.
 
@@ -144,14 +144,14 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 
 ## 8. What the review cannot find
 
-The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach. Checks for several of these rows are Planned ([section 10](#10-planned-checks-on-the-papers-reasoning)).
+The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach. Checks for two of these rows are Built and for several more Planned ([section 10](#10-planned-checks-on-the-papers-reasoning)).
 
 | What goes wrong | Why the review misses it |
 |---|---|
 | A tagged sentence names another subject or another scope than its claim, or negates it, such as "Beta has the lowest" or "Alpha does not have the lowest" on the claim that Alpha has | Not missed silently: the sentence's status keeps its claim from being accepted until a person confirms it (Edge case 3). Three heuristics flag the plain cases as a mismatch; a sentence they pass is unverified, so what it says is a person's call, not the code's |
 | A sentence claims more than its evidence shows, such as "the gain stopped" from a difference that was not significant | The predicate holds; the strength of the wording is judgment |
-| A comparison is confounded, such as two settings that also differ in tool and date | The evidence query holds no record of what else differs |
-| A term changes meaning between sections | No check binds a term to one definition |
+| A comparison is confounded, such as two settings that also differ in tool and date | Found when the registry declares `norms.factors` ([section 10.1](#101-a-comparison-differs-only-in-the-factor-it-names)); without it, the evidence query holds no record of what else differs, and the coverage counts the comparison as undeclared |
+| A term changes meaning between sections | Found for the terms the registry lists in `terms`, as a filter their evidence lacks ([section 10.4](#104-a-defined-term-fixes-the-data-filter-of-its-numbers)); a term it does not list is bound to no definition |
 | A claim about the order of events, such as rules fixed before scoring | The data holds no log of events |
 | A number in an untagged sentence that no labelled evidence entry stands for | It is compared with nothing; in a tagged sentence it is the finding `unbound_number` ([section 10.9](#109-every-number-in-a-tagged-sentence-is-bound)) |
 | A figure cited from another paper | Its source is not in the committed data |
@@ -178,17 +178,18 @@ Other work checks parts of what the review checks. Each is a source for a part o
 
 ## 10. Planned: checks on the paper's reasoning
 
-Everything in this section is Planned except [10.8](#108-dates-and-their-order-are-evidence), [10.9](#109-every-number-in-a-tagged-sentence-is-bound) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase), which are Built. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2, which the tools read today; a version 1 registry, or one with no version, still reads, the fields added so far read at either version, and its missing declarations are counted, not failed.
+Everything in this section is Planned except [10.1](#101-a-comparison-differs-only-in-the-factor-it-names), [10.4](#104-a-defined-term-fixes-the-data-filter-of-its-numbers), [10.8](#108-dates-and-their-order-are-evidence), [10.9](#109-every-number-in-a-tagged-sentence-is-bound) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase), which are Built. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2, which the tools read today; a version 1 registry, or one with no version, still reads, the fields added so far read at either version, and its missing declarations are counted, not failed.
 
 A check that needs a declaration cannot run without it, so the coverage record ([section 7](#7-a-new-skill-drives-the-tools), Edge case 4) counts each missing one, with the claims it leaves unchecked. A thin registry is then visible in the report instead of passing quietly.
 
 ### 10.1 A comparison differs only in the factor it names
 
-From the standard account of confounding in internal validity (Shadish et al., 2002). The registry declares the study's design once in `norms.factors`: a data file, the column that names a condition and the columns that are its factors, such as model, tool and date. A claim that compares conditions names in `varies` the factors it is about. Code reads the factor values of the claim's operands from the data and reports, as the norm finding `uncontrolled_comparison`, every factor that differs between them and is not in `varies`.
+Built. From the standard account of confounding in internal validity (Shadish et al., 2002). The registry declares the study's design once in `norms.factors`: `file`, a CSV file, `key`, the column that names a condition, and `columns`, the columns that are its factors, such as model, tool and date. A claim that compares conditions (`less_than`, `greater_than`, `lowest_of`, `highest_of`, `equals` between two queries, `changes_by_at_most`, `before` and `after`) names in `varies` the factors it is about. Each operand's condition is its query's `where` value for the key; a derived operand's is its parts' condition when they agree. Code reads each condition's factor values from the factors file and reports, as one norm finding `uncontrolled_comparison` per claim, every factor that differs between the operands and is not in `varies`, with the differing values.
 
 - **Example.** A claim that one dose beat another names `varies: ["dose"]`. Its two conditions also ran in different clinics, so the finding names clinic.
-- **Edge case 1.** The finding is not a verdict: the comparison may still be sound. It is answered like a defeater, by a claim that bounds the other factor's effect or by a recorded decision, and it blocks acceptance until then.
-- **Edge case 2.** A comparison claim with no `varies`, or a registry with no `norms.factors`, is counted in the coverage as a comparison whose design is undeclared.
+- **Edge case 1.** The finding is not a verdict: the comparison may still be sound. It is answered like a defeater, in the claim's `controlledBy`: entries of `factor` and either `answeredBy`, a claim that bounds the factor's effect and answers once accepted, by the same rule and fixed point as a defeater's, or a recorded `decision` (`by`, `on`, `text`). Until then the factor blocks acceptance like an open defeater, of the claim and of every claim resting on it, and stands in the claim's reason chain.
+- **Edge case 2.** A comparison claim with no `varies`, or a registry with no `norms.factors`, is counted in the coverage as a comparison whose design is undeclared. With no `norms.factors` the rule is listed as skipped.
+- **Edge case 3.** A `varies` naming no factor column, a malformed `controlledBy`, and an operand whose condition is missing from its query or from the factors file are registry defects that leave the claim untested with the reason. A JSON file holds no factors table.
 
 ### 10.2 No-difference wording needs an interval inside a margin
 
@@ -207,10 +208,10 @@ From the scope rule of [section 2](#2-a-paper-is-an-argument-graph): a claim's s
 
 ### 10.4 A defined term fixes the data filter of its numbers
 
-From construct validity: one operational definition per construct (Shadish et al., 2002). The registry's `terms` list gives each defined term its words and the filter that defines it on a data file. Evidence whose label holds the term, or whose labelled number sits in a clause holding it, must filter that file by at least the term's filter; otherwise the semantic finding `term_filter_mismatch` names the term, the sentence and both filters.
+Built. From construct validity: one operational definition per construct (Shadish et al., 2002). The registry's top-level `terms` list gives each defined term an `id`, its `words` (phrases, matched as whole words with case ignored, the longest first where two overlap), and the filter that defines it on a CSV data file, `file` and `where`. Evidence querying that file whose `label` holds the term, or whose labelled number sits in a clause of a tagged sentence holding it, must filter the file by at least the term's filter: its query's `where` holds every pair of the term's. Otherwise the semantic finding `term_filter_mismatch` names the term, the evidence, the sentence and its line when there is one, and both filters. Clauses are split as the word table splits them ([section 10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase)). A claim's fingerprint covers the terms its evidence is held to.
 
 - **Example.** "Dropout" is defined as leaving before week 4. A count labelled as dropouts whose query also counts people excluded by the investigators gets the finding.
-- **Edge case.** A paper that means a wider sense on purpose registers a second term with its own words. A registry with no `terms` is counted in the coverage.
+- **Edge case.** A paper that means a wider sense on purpose registers a second term with its own longer words, such as "soft dropout"; the longer phrase wins, so its evidence is not held to the shorter term. The coverage counts the terms and says when the registry declares none.
 
 ### 10.5 A label of pre-registered or exploratory matches the plan
 

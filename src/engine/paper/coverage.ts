@@ -3,6 +3,7 @@
 // bounds a person typed in. Read from the registry and the structural result alone, so the scan has it
 // too; only the claims with no written number compared need the data. It never changes a verdict. It
 // also counts the tagged sentences by status and the stale confirmations (section 8).
+import { comparedOperands } from "./comparisons.ts";
 import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { NumberMatch } from "./prose.ts";
@@ -84,6 +85,8 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
   }
   const bounds = claims.flatMap(thresholdsOf).sort((a, b) => compareText(a.claim, b.claim));
   const sentences = reviewSentences(registry, document);
+  const comparisons = claims.filter((claim) => comparedOperands(claim) !== null);
+  const factorsDeclared = registry.norms.factors !== null;
   const withStatus = (status: SentenceStatus) => {
     const held = sentences.sentences.filter((sentence) => sentence.status === status);
     return { ...counted(held.map((sentence) => sentence.claim)), count: held.length };
@@ -101,6 +104,9 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     sentencesMismatched: withStatus("mismatch"),
     sentencesUnverified: withStatus("unverified"),
     staleConfirmations: { ...counted(sentences.stale.map((confirmation) => confirmation.claim)), count: sentences.stale.length },
+    comparisonsWithoutVaries: counted(comparisons.filter((claim) => claim.varies === undefined).map((claim) => claim.id)),
+    comparisonsWithoutFactors: { ...counted(factorsDeclared ? [] : comparisons.map((claim) => claim.id)), declared: factorsDeclared },
+    terms: { ...counted((registry.terms ?? []).map((term) => term.id)), declared: (registry.terms ?? []).length > 0 },
     thresholdsToConfirm: { ...counted(bounds.map((bound) => bound.claim)), count: bounds.length, bounds },
   };
   if (numbers === undefined) return coverage;

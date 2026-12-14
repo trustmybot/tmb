@@ -351,6 +351,9 @@ const FIXTURE_COVERAGE = {
   sentencesMismatched: counted(),
   sentencesUnverified: counted(),
   staleConfirmations: counted(),
+  comparisonsWithoutVaries: counted("c_low", "c_rec", "c_ref"),
+  comparisonsWithoutFactors: { ...counted("c_low", "c_rec", "c_ref"), declared: false },
+  terms: { ...counted(), declared: false },
 };
 const FIXTURE_THRESHOLDS = {
   count: 2,
@@ -394,6 +397,9 @@ describe("the registry's coverage and version", () => {
         "- Sentences unverified: 0 (none)",
         "- Stale confirmations: 0 (none)",
         "- Claims with no written number compared: 3 (`c_acc`, `c_rec`, `c_ref`)",
+        "- Comparison claims naming no varies: 3 (`c_low`, `c_rec`, `c_ref`)",
+        "- Comparison claims unchecked, no norms.factors declared: 3 (`c_low`, `c_rec`, `c_ref`)",
+        "- Defined terms, none declared: 0 (none)",
         "- Thresholds to confirm: 2",
         "  - `c_acc`: within lower 0.7",
         "  - `c_acc`: within upper 0.72",
@@ -887,5 +893,33 @@ describe("the review snapshot", () => {
     const again = paperEvaluate(store, PLANNER, { paper: PAPER, commit }, context());
     expect(again.dataFiles).toEqual([DATA]);
     expect(snapshotOf(again.commit)).toBe(snapshotOf(evaluated.commit));
+  });
+});
+
+describe("the comparison and term checks read their data at the commit", () => {
+  const DESIGN = "papers/study/data/design.csv";
+  const withNorms = (claims: Entry[], extra: Entry = {}) => {
+    const registry = JSON.parse(registryText(claims)) as { norms: Entry };
+    registry.norms = { ...registry.norms, factors: { file: "data/design.csv", key: "model", columns: ["size", "vendor"] } };
+    return `${JSON.stringify({ ...registry, ...extra }, null, 2)}\n`;
+  };
+
+  test("paper_evaluate reads the norms.factors file and reports an uncontrolled comparison as a norm finding", () => {
+    commitFiles({ [DESIGN]: "model,size,vendor\nopus,large,anthropic\nhaiku,small,anthropic\n", [REGISTRY]: withNorms(CLAIMS.map((entry) => (entry.id === "c_ref" ? { ...entry, varies: ["vendor"] } : entry))) });
+    const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    expect(rows(out).filter((row) => row.type === "argument_graph.uncontrolled_comparison").map((row) => row.subject)).toEqual(["c_low", "c_ref", "c_rec"]);
+  });
+
+  test("a change in the claim answering a controlledBy, or in a term the claim's evidence is held to, changes the claim's fingerprint", () => {
+    const design = "model,size,vendor\nopus,large,anthropic\nhaiku,small,anthropic\n";
+    const controlled = CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, controlledBy: [{ factor: "size", answeredBy: "c_acc" }] } : entry));
+    const terms = (where: Entry) => ({ terms: [{ id: "rate", words: ["Opus"], file: "data/rates.csv", where }] });
+    commitFiles({ [DESIGN]: design, [REGISTRY]: withNorms(controlled, terms({ model: "opus" })) });
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    commitFiles({ [PAPER]: PAPER_TEXT.replace("Opus stays within its band.", "Opus stays inside its band.") });
+    const second = paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context());
+    expect(second.since).toMatchObject({ changed: ["c_acc", "c_low"] });
+    commitFiles({ [REGISTRY]: withNorms(controlled, terms({ model: "haiku" })) });
+    expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(second.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_acc", "c_low", "c_rec", "c_ref"] });
   });
 });

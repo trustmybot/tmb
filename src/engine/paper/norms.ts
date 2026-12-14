@@ -3,6 +3,7 @@
 // or a permission. Every norm but those over verdicts runs on the structural result alone; those over
 // verdicts run on the same run's propagated verdicts. When two norms conflict on one text, the written
 // precedence decides and the losing finding is kept as overridden.
+import { type ComparisonCheck, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
 import type { DocumentGraph, Sentence } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
@@ -30,7 +31,8 @@ export type NormCheck = { findings: NormFinding[]; skipped: SkippedNorm[]; overr
 
 /** What checkNorms reads of the structural layer's result and of the semantic layer's. */
 export type NormStructure = { document: DocumentGraph; registry: ClaimRegistry; graph: ArgumentGraph };
-export type NormEvaluation = { propagation: PropagatedVerdict[] };
+/** `comparisons` holds the comparison claims checked against norms.factors; left out, none were. */
+export type NormEvaluation = { propagation: PropagatedVerdict[]; comparisons?: readonly ComparisonCheck[] };
 
 /** A stretch of a sentence's text: the sentence's index and the offsets in its text. */
 type Span = { sentence: number; start: number; end: number };
@@ -38,7 +40,7 @@ type Violation = { subject: string; detail: string; sites: number[]; nodes: stri
 /** A norm's outcome: its violations, and the text it relied on to pass, which a conflicting prohibition may not strike. */
 type Outcome = { violations: Violation[]; required: Span[] } | { skipped: string };
 type StructureContext = NormStructure & { settings: NormSettings };
-type VerdictContext = StructureContext & { verdicts: ReadonlyMap<string, PropagatedVerdict> };
+type VerdictContext = StructureContext & { verdicts: ReadonlyMap<string, PropagatedVerdict>; comparisons: readonly ComparisonCheck[] };
 
 type NormBase = { id: string; source: NormSource; kind: NormKind; settings: readonly NormSetting[] };
 export type Norm = NormBase & ({ over: "structure"; check: (context: StructureContext) => Outcome } | { over: "verdicts"; check: (context: VerdictContext) => Outcome });
@@ -282,6 +284,19 @@ function recommendationsSupported({ graph, registry, verdicts }: VerdictContext)
   return ok(violations);
 }
 
+/** Each comparison claim whose conditions differ in a factor outside its varies that its controlledBy does not answer, from the same run's acceptance. */
+function comparisonsControlled({ graph, verdicts, comparisons }: VerdictContext): Outcome {
+  const violations: Violation[] = [];
+  for (const check of comparisons) {
+    const unanswered = new Set((verdicts.get(check.claim)?.unansweredDefeaters ?? []).filter((defeater) => defeater.claim === check.claim).map((defeater) => defeater.id));
+    const open = check.uncontrolled.filter((difference) => unanswered.has(uncontrolledFactorId(difference.factor)));
+    if (open.length === 0) continue;
+    const detail = `the claim ${check.claim} compares conditions that also differ in ${describeDifferences(open)}, which its varies does not name and its controlledBy does not answer`;
+    violations.push({ subject: check.claim, detail, sites: linesOf(graph, check.claim), nodes: [check.claim] });
+  }
+  return ok(violations);
+}
+
 /** Every norm, in source order. */
 export const NORMS: readonly Norm[] = [
   { id: "venue.abstract_word_limit", source: "venue", kind: "obligation", settings: ["venue.abstract_word_limit"], over: "structure", check: abstractWordLimit },
@@ -295,6 +310,7 @@ export const NORMS: readonly Norm[] = [
   { id: "project.release_links", source: "project", kind: "obligation", settings: ["artifact_hosts", "release_tag_pattern"], over: "structure", check: releaseLinks },
   { id: "argument_graph.claim_evidence", source: "argument_graph", kind: "obligation", settings: [], over: "structure", check: claimsHaveEvidence },
   { id: "argument_graph.recommendation_support", source: "argument_graph", kind: "prohibition", settings: [], over: "verdicts", check: recommendationsSupported },
+  { id: "argument_graph.uncontrolled_comparison", source: "argument_graph", kind: "obligation", settings: ["factors"], over: "verdicts", check: comparisonsControlled },
 ];
 
 const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = {
@@ -306,6 +322,7 @@ const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = 
   internal_codes: (settings) => settings.internalCodes,
   artifact_hosts: (settings) => settings.artifactHosts,
   release_tag_pattern: (settings) => settings.releaseTagPattern,
+  factors: (settings) => settings.factors,
 };
 
 function unsetReason(norm: Norm, settings: NormSettings): string | null {
@@ -377,6 +394,7 @@ export function checkNorms(structure: NormStructure, evaluation: NormEvaluation)
   const settings = structure.registry.norms;
   const context: StructureContext = { ...structure, settings };
   const verdicts = new Map(evaluation.propagation.map((verdict) => [verdict.id, verdict]));
+  const comparisons = evaluation.comparisons ?? [];
   const ran: Ran[] = [];
   for (const phase of ["structure", "verdicts"] as const) {
     for (const norm of NORMS) {
@@ -384,7 +402,7 @@ export function checkNorms(structure: NormStructure, evaluation: NormEvaluation)
       const unset = unsetReason(norm, settings);
       if (unset !== null) ran.push({ norm, outcome: { skipped: unset } });
       else if (norm.over === "structure") ran.push({ norm, outcome: norm.check(context) });
-      else ran.push({ norm, outcome: norm.check({ ...context, verdicts }) });
+      else ran.push({ norm, outcome: norm.check({ ...context, verdicts, comparisons }) });
     }
   }
   const { findings, overridden } = settle(ran, structure.document);

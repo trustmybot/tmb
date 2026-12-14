@@ -78,6 +78,12 @@ export type RegistryCoverage = {
   /** `count` counts the confirmations matching no tagged sentence; `ids` the claims holding them. */
   staleConfirmations: CoverageCount;
   noNumberCompared?: CoverageCount;
+  /** Comparison claims that name no factor in varies, so their design is undeclared (section 10.1). */
+  comparisonsWithoutVaries: CoverageCount;
+  /** Comparison claims left unchecked because the registry declares no norms.factors; none when it declares them. */
+  comparisonsWithoutFactors: CoverageCount & { declared: boolean };
+  /** The registry's defined terms (section 10.4); `declared` is false when it lists none. */
+  terms: CoverageCount & { declared: boolean };
   /** `count` counts the bounds; `ids` the claims holding them. */
   thresholdsToConfirm: CoverageCount & { bounds: ThresholdToConfirm[] };
 };

@@ -1,6 +1,7 @@
 // The semantic layer in one call (PAPER_REVIEW.md sections 1 and 5): the structural layer's result and
 // the paper's data files in; each claim's verdict, the verdicts propagated up the argument graph and
 // every semantic finding out, with each tagged sentence's status (section 8). Code computes every verdict from the committed data; no model is called.
+import { type ComparisonCheck, checkComparisons, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
 import { checkDates } from "./date-prose.ts";
 import type { DocumentGraph } from "./document.ts";
 import { type DataFiles, type EvidenceValue, type ResolvedEvidence, resolveEvidence, type UnresolvedEvidence } from "./evidence.ts";
@@ -9,8 +10,9 @@ import type { ArgumentGraph } from "./graph.ts";
 import { evaluatePredicate, operandTypeError, type Predicate, readPredicate } from "./predicate.ts";
 import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
 import { asWritten, type BindingClause, checkNumbers, claimsByClause, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
-import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds, uncheckedNumbers } from "./registry.ts";
+import { type ClaimRegistry, defeaterDecision, type RegistryClaim, type RegistryEntry, referencedIds, uncheckedNumbers } from "./registry.ts";
 import { reviewSentences, type SentenceReview } from "./sentences.ts";
+import { describeFilter, termFilterMismatches, type TermMatch, termMatches } from "./term-filters.ts";
 
 export type ClaimEvaluation = {
   evidence: EvidenceValue[];
@@ -18,6 +20,10 @@ export type ClaimEvaluation = {
   propagation: PropagatedVerdict[];
   numbers: NumberMatch[];
   sentences: SentenceReview;
+  /** Each comparison claim checked against norms.factors, with the factors its conditions differ in outside its varies. */
+  comparisons: ComparisonCheck[];
+  /** Each evidence entry held to a defined term. */
+  terms: TermMatch[];
   findings: Finding[];
 };
 
@@ -108,6 +114,16 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
   }
   unlabelledOperands(document, registry.evidence, predicateOf, defects);
 
+  const terms = termMatches(registry, document, numbers);
+  for (const mismatch of termFilterMismatches(registry, terms)) {
+    const where = mismatch.line === null ? `is labelled "${mismatch.label}", which holds` : `has a number written in the sentence on line ${mismatch.line}, "${mismatch.sentence}", which holds`;
+    const detail = `the evidence ${mismatch.evidence} ${where} the term ${mismatch.term}, defined by ${describeFilter(mismatch.termWhere)}, but its query filters by ${describeFilter(mismatch.queryWhere)}, without ${describeFilter(mismatch.missing)}`;
+    defects.add("term_filter_mismatch", `${mismatch.term} for ${mismatch.evidence}`, detail, mismatch.line === null ? [] : [mismatch.line]);
+  }
+  const comparisons = checkComparisons(registry, dataFiles);
+  const uncheckable = new Map(comparisons.defects.map((defect) => [defect.claim, defect.detail]));
+  for (const defect of comparisons.defects) defects.add("invalid_registry", defect.claim, defect.detail, [], [defect.claim]);
+
   const sentences = reviewSentences(registry, document);
   for (const sentence of sentences.sentences) {
     for (const mismatch of sentence.mismatches) {
@@ -122,6 +138,11 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     const held = predicates.get(node.id)!;
     if ("unreadable" in held) {
       verdicts.push({ id: node.id, verdict: "untested", reasons: [held.unreadable] });
+      continue;
+    }
+    const comparisonDefect = uncheckable.get(node.id);
+    if (comparisonDefect !== undefined) {
+      verdicts.push({ id: node.id, verdict: "untested", reasons: [comparisonDefect] });
       continue;
     }
     const resolved = held.operands.map((id) => evidenceById.get(id)!);
@@ -157,13 +178,26 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       referencedIds(claim, "defeaters").map((id) => defeaterStatus(id, defeaterEntries.get(id), claim.id, answering)),
     );
   }
+  for (const check of comparisons.checks) {
+    const claim = claimEntries.get(check.claim)!;
+    const answering: AnsweringClaims = { registered, restingOn: claimAndAbove(claim.id, parentsOf) };
+    defeaters.set(claim.id, [...(defeaters.get(claim.id) ?? []), ...check.uncontrolled.map((difference) => uncontrolledFactorStatus(claim, difference, answering))]);
+  }
+  const propagation = propagateVerdicts(verdicts, subClaims, defeaters, sentencesByClaim);
+  for (const verdict of propagation) {
+    const blocking = verdict.unansweredDefeaters.filter((defeater) => defeater.claim === verdict.id && comparisons.checks.some((check) => check.claim === verdict.id && check.uncontrolled.some((difference) => uncontrolledFactorId(difference.factor) === defeater.id)));
+    if (blocking.length === 0) continue;
+    verdict.chain = verdict.chain.map((link) => (link.claim === verdict.id ? { ...link, reasons: [...link.reasons, ...blocking.map((defeater) => defeater.reason)] } : link));
+  }
 
   return {
     evidence,
     verdicts,
-    propagation: propagateVerdicts(verdicts, subClaims, defeaters, sentencesByClaim),
+    propagation,
     numbers: numbers.sort((a, b) => a.line - b.line || compareText(a.text, b.text) || compareText(a.operands.join(), b.operands.join())),
     sentences,
+    comparisons: comparisons.checks,
+    terms,
     findings: defects.all().map(findingOf),
   };
 }
@@ -221,4 +255,21 @@ function defeaterStatus(id: string, entry: RegistryEntry | undefined, claim: str
   if (decision !== null) return { id, state: "answered", answeredBy: null, decision };
   if (response === null) return { id, state: "open", reason: claimError ?? `the defeater ${id} has no answer`, response };
   return { id, state: "responded", reason: claimError ?? `the defeater ${id} has a response but no answer: an accepted claim in answeredBy or a recorded decision answers it`, response };
+}
+
+/**
+ * A factor a comparison's conditions differ in outside its varies, as a defeater on its claim: answered by the
+ * claim its controlledBy names for that factor once accepted, by the same rule as a defeater's answeredBy, or by
+ * a recorded decision; open otherwise.
+ */
+function uncontrolledFactorStatus(claim: RegistryClaim, difference: ComparisonCheck["uncontrolled"][number], answering: AnsweringClaims): DefeaterInput {
+  const id = uncontrolledFactorId(difference.factor);
+  const control = (claim.controlledBy ?? []).find((held) => held.factor === difference.factor);
+  const decision = control === undefined ? null : defeaterDecision({ id, decision: control.decision });
+  const answeredBy = control?.answeredBy ?? null;
+  const claimError = answeredBy === null ? null : answeredByError(id, answeredBy, claim.id, answering);
+  if (answeredBy !== null && claimError === null) return { id, state: "answering", answeredBy, decision, response: null };
+  if (decision !== null) return { id, state: "answered", answeredBy: null, decision };
+  const uncontrolled = `the comparison's conditions differ in ${describeDifferences([difference])}, which its varies does not name and its controlledBy does not answer`;
+  return { id, state: "open", reason: claimError === null ? uncontrolled : `${uncontrolled}: ${claimError}`, response: null };
 }
