@@ -34,7 +34,7 @@ flowchart LR
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
-| `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, or the doc review's `rules_scan` and `rules_merge`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | |
+| `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, the doc review's `rules_scan` and `rules_merge`, or the paper review's `paper_scan` and `paper_evaluate`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | |
 | `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail | ✓ | ✓ | ✓ | ✓ |
 
 - **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the permission.

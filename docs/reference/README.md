@@ -314,6 +314,15 @@ The doc-review audit reads the docs, prompts and skills for claims that disagree
 
 The vocabulary is a committed markdown table headed `| key | aliases | retired |`, one key per row, its aliases and retired names separated by commas. Each maps to its key, case-insensitively and as whole words, so the pages that name one thing differently share one table. The vocabulary file is left out of the pages scanned.
 
+## Review a paper's claims
+
+A research paper's claims are checked against its committed data by two tools, both the planner's alone (`checks.dry-run`), neither writing outside its out folder and neither calling a model. How the review decides: [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md).
+
+| Tool | Does |
+|---|---|
+| `paper_scan` | Reads the paper at one commit through git, never the working tree. Its input `paper`, the Markdown file's repo path, is required; the rest are optional: `repo` (the repo's workspace name, needed only in a workspace of several repos), `commit` (by default the base branch's tip), `registry` (the claim registry, by default `claims.json` in the paper's folder), `vocabulary` (as `rules_scan`'s) and `out`. It runs the structural layer, the norms over the document and the argument graph, and the rules scan's missing paths, wrong counts and, with a vocabulary, retired names on the paper's lines. It writes to `out`, by default `.tmb/paper-review/<the commit's first 8 characters>/`: `argument-graph.json`, `findings.jsonl`, one finding per row with its layer, type, subject, detail and lines, and `summary.json`, which it also returns. A paper or registry missing at the commit is refused by its path; a registry that does not parse is a finding. It refuses an `out` that is the repo itself, resolves outside it or lies in its git folder, and the same input writes the same bytes |
+| `paper_evaluate` | Takes `paper_scan`'s inputs and `since`, the out folder of an earlier `paper_evaluate`. It does `paper_scan`'s work, then tests each claim on the data files its registry's evidence queries name, read at the commit relative to the paper, propagates the verdicts up the argument graph and runs the norms over verdicts. Beside `paper_scan`'s files it writes `verdicts.json`, each claim's final verdict, reason chain, matched numbers and fingerprint, a SHA-256 of its registry entry, tagged sentences, operand values and sub-claims' fingerprints, and `report.md`: the counts, each claim's verdict (supported and accepted, supported but not accepted, refuted or untested) with its reason chain and the written numbers that matched its operands, the findings by layer, the skipped norms, the overridden findings, and the judgment items, each untagged sentence with a claim marker, listed and counted. With `since`, the summary and the report list the claims whose fingerprint changed, were added or were removed; every claim is still evaluated. A data file missing at the commit is refused by its path |
+
 ## The record from the command line
 
 The planner records work through tmb's tools: issues and notes, feature branches, tasks and pull requests. You read the same record yourself, and take the few steps that are yours, from the project folder or any folder below it, such as one repo of a workspace. The flows behind these commands are in [3_TASKS.md](../flows/3_TASKS.md), [3_WORKFLOW.md](../flows/3_WORKFLOW.md) and [3_GIT.md](../flows/3_GIT.md).
@@ -452,6 +461,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
 | `rules_` | `rules_scan`, `rules_merge` |
+| `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |

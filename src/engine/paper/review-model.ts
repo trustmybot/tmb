@@ -1,6 +1,5 @@
 // The shapes the paper review writes: its findings by layer, each claim's final verdict with its
 // reason chain, the judgment items and the summaries paper_scan and paper_evaluate return.
-import type { ClaimChanges } from "./fingerprint.ts";
 import type { NormSource } from "./norms.ts";
 import type { ChainLink, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
@@ -45,6 +44,9 @@ export type PaperScanSummary = {
   norms: { findings: number; skipped: string[]; overridden: number };
   judgmentItems: number;
 };
+
+/** The claims whose fingerprint differs between two runs, and those only one run has, each in id order. */
+export type ClaimChanges = { changed: string[]; added: string[]; removed: string[] };
 
 export type SinceChanges = ClaimChanges & { out: string; commit: string };
 
