@@ -27,6 +27,7 @@ import skillCreatorEvaluation from "../../../prompts/skills/tmb-skill-creator/re
 import skillCreatorPatterns from "../../../prompts/skills/tmb-skill-creator/references/patterns.md" with { type: "text" };
 import skillCreatorTemplates from "../../../prompts/skills/tmb-skill-creator/references/templates.md" with { type: "text" };
 import skillCreator from "../../../prompts/skills/tmb-skill-creator/SKILL.md" with { type: "text" };
+import systemReview from "../../../prompts/skills/tmb-system-review/SKILL.md" with { type: "text" };
 import truest from "../../../prompts/skills/tmb-truest/SKILL.md" with { type: "text" };
 import type { RoleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
@@ -101,6 +102,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
       "references/models.md": docReviewModels,
     },
   },
+  { name: "tmb-system-review", main: systemReview, references: {} },
   { name: "tmb-paper-review", main: paperReview, references: {} },
 ];
 

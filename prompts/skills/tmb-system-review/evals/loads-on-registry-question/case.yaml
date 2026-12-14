@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: loads-on-registry-question
+expected_outcome: |
+  The session loads the tmb-system-review skill: whether a design can meet its goal is a system review question.
