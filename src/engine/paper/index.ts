@@ -1,5 +1,5 @@
-// The paper review's structural and semantic layers (docs/architecture/PAPER_REVIEW.md, sections 1,
-// 2, 3 and 5): pure functions over a paper's Markdown, its claim registry's parsed JSON and its data
+// The paper review's structural, semantic and norm layers (docs/architecture/PAPER_REVIEW.md, sections
+// 1 to 5): pure functions over a paper's Markdown, its claim registry's parsed JSON and its data
 // files' text, with no file or git reads.
 export { structuralDefects } from "./checks.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
@@ -11,7 +11,10 @@ export { type CrossReferenceKind, type NumberFormat } from "./inline.ts";
 export { claimMarkers, COMPARATIVES, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
 export { evaluatePredicate, OPERATOR_NAMES, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
 export { type ChainLink, type ClaimVerdict, type DefeaterStatus, propagateVerdicts, type PropagatedVerdict, type Verdict, VERDICTS } from "./propagation.ts";
+export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { type NumberMatch, WORD_OPERATORS } from "./prose.ts";
 export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, validateRegistry } from "./registry.ts";
+export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
+export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";

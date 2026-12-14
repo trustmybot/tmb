@@ -1,8 +1,10 @@
 // The claim registry: a JSON data file beside the paper listing its claims, evidence, arguments,
 // context and defeaters, each an object with an id unique across the registry. A claim names its
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters.
-// Fields the schema does not name are kept untouched: later layers add their own.
+// Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
+// holds the norm layer's settings.
 import { Defects, type Defect } from "./findings.ts";
+import { emptyNormSettings, type NormSettings, readNormSettings } from "./settings.ts";
 
 export const REGISTRY_KINDS = ["claims", "evidence", "arguments", "context", "defeaters"] as const;
 export type RegistryKind = (typeof REGISTRY_KINDS)[number];
@@ -25,6 +27,7 @@ export type ClaimRegistry = {
   arguments: RegistryEntry[];
   context: RegistryEntry[];
   defeaters: RegistryEntry[];
+  norms: NormSettings;
 };
 
 /** The registry's well-formed entries, its defects, and every claim id it declares, well-formed or not. */
@@ -110,11 +113,12 @@ function claimCycles(claims: readonly RegistryClaim[]): string[][] {
  */
 export function validateRegistry(json: unknown): RegistryValidation {
   const defects = new Defects();
-  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [] };
+  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings() };
   if (!isObject(json)) {
     defects.add("invalid_registry", "registry", `the registry must be a JSON object with the lists ${REGISTRY_KINDS.join(", ")}, got ${Array.isArray(json) ? "a list" : JSON.stringify(json)}`);
     return { registry, defects: defects.all(), claimIds: [] };
   }
+  registry.norms = readNormSettings(json.norms, defects);
   const kindOfId = new Map<string, RegistryKind>();
   const duplicated = new Set<string>();
   const claimIds = new Set<string>();
