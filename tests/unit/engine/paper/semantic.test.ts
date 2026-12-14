@@ -183,6 +183,59 @@ describe("numbers against the data", () => {
   });
 });
 
+describe("which operand a written number states", () => {
+  const lowest = predicate("lowest_of", ["opus", "haiku", "sonnet"]);
+  const mismatchesIn = (text: string) => findingsOf(evaluate([{ id: "low", text, fields: lowest }])).map(({ subject }) => subject);
+
+  test("a label joined after the number by a preposition is its label: .71 for Opus and .74 for Haiku", () => {
+    expect(mismatchesIn("We saw .71 for Opus and .74 for Haiku.")).toEqual([]);
+    expect(mismatchesIn("We saw .71 for Opus and .78 for Haiku.")).toEqual([".78 for haiku"]);
+    expect(mismatchesIn("We saw .68 for Opus and .74 for Haiku.")).toEqual([".68 for opus"]);
+  });
+
+  test("a preposition-joined label wins over a label before the number: an accuracy of .71 for Opus", () => {
+    expect(mismatchesIn("Haiku beat an accuracy of .71 for Opus.")).toEqual([]);
+    expect(mismatchesIn("Haiku beat an accuracy of .68 for Opus.")).toEqual([".68 for opus"]);
+  });
+
+  test("else the nearest label before the number: Opus reached .71", () => {
+    expect(mismatchesIn("Opus reached .71.")).toEqual([]);
+    expect(mismatchesIn("Opus reached .68.")).toEqual([".68 for opus"]);
+  });
+
+  test("else the nearest label after the number with no number between", () => {
+    expect(mismatchesIn(".71 was the rate Opus had.")).toEqual([]);
+    expect(mismatchesIn(".68 was the rate Opus had.")).toEqual([".68 for opus"]);
+  });
+
+  test("a label in another clause is not used", () => {
+    expect(mismatchesIn("Opus led; .68 was the floor.")).toEqual([]);
+    expect(mismatchesIn("The floor was .68: Opus led.")).toEqual([]);
+  });
+
+  test("an appositive number reads as part of the clause before it, never the clause after", () => {
+    expect(mismatchesIn("Haiku trailed, and Opus had the lowest rate, .71, of the 3 models.")).toEqual([]);
+    expect(mismatchesIn("Haiku trailed, and Opus had the lowest rate, .68, of the 3 models.")).toEqual([".68 for opus"]);
+    expect(mismatchesIn("The lowest rate, .68, was Opus's.")).toEqual([]);
+  });
+
+  test("a respectively sentence pairs the nth number with the nth label", () => {
+    expect(mismatchesIn("Opus and Haiku had .71 and .74, respectively.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku had .71 and .78, Respectively.")).toEqual([".78 for haiku"]);
+  });
+
+  test("a respectively sentence with unequal counts of labels and numbers labels no number", () => {
+    expect(mismatchesIn("Opus, Haiku and Sonnet had .68 and .78, respectively.")).toEqual([]);
+    expect(mismatchesIn("Opus and Haiku had .68, .78 and .99, respectively.")).toEqual([]);
+  });
+
+  test("a number inside a label stays unchecked", () => {
+    const evaluation = evaluate([{ id: "low", text: "Opus 4.5 reached .71.", fields: lowest }], { evidence: [...EVIDENCE.filter((entry) => entry.id !== "opus"), rate("opus", "opus", "high", "Opus 4.5")] });
+    expect(evaluation.findings).toEqual([]);
+    expect(evaluation.numbers.map(({ text }) => text)).toEqual([".71"]);
+  });
+});
+
 describe("dependency propagation", () => {
   const chain = (leaf: Record<string, unknown>) =>
     evaluate([

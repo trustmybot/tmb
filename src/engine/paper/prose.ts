@@ -59,13 +59,56 @@ function labelSpans(text: string, operands: ReadonlyMap<string, Operand>): Label
   return spans.filter((span) => !spans.some((other) => other !== span && other.start <= span.start && span.end <= other.end && other.end - other.start > span.end - span.start));
 }
 
-/** The operand whose label the number is written next to: the last label before it, with no other number between them. */
-function labelledOperand(number: InlineNumber, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): LabelSpan | null {
-  const before = spans.filter((span) => span.end <= number.offset).sort((a, b) => b.end - a.end || b.start - a.start);
-  const nearest = before[0];
-  if (!nearest) return null;
-  const between = numbers.some((other) => other !== number && other.offset >= nearest.end && other.offset < number.offset);
-  return between ? null : nearest;
+/** The punctuation that ends a clause: a number takes a label only from its own clause. */
+const CLAUSE_DELIMITERS = /[,;:()]|[.!?](?=\s|$)/gu;
+/** The prepositions that join a number to the label written right after it, as in ".75 for Haiku". */
+const LABEL_PREPOSITIONS = ["for", "of", "in", "on", "at", "by", "with"];
+const PREPOSITION_THEN_LABEL = new RegExp(`^\\s+(?:${LABEL_PREPOSITIONS.join("|")})\\s+`, "iu");
+const RESPECTIVELY = /(?<![\p{L}\p{N}])respectively(?![\p{L}\p{N}])/iu;
+
+const numberEnd = (number: InlineNumber): number => number.offset + number.text.length;
+
+function clauseDelimiters(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): number[] {
+  const masked = (at: number) => numbers.some((number) => number.offset <= at && at < numberEnd(number)) || spans.some((span) => span.start <= at && at < span.end);
+  return [...text.matchAll(CLAUSE_DELIMITERS)].map((match) => match.index).filter((at) => !masked(at));
+}
+
+/** The number's clause, where a clause holding nothing but the number reads as part of the clause before it. */
+function clauseOf(number: InlineNumber, text: string, delimiters: readonly number[]): { start: number; end: number } {
+  const previous = delimiters.filter((at) => at < number.offset);
+  const end = delimiters.find((at) => at >= numberEnd(number)) ?? text.length;
+  const start = previous.length > 0 ? previous[previous.length - 1]! + 1 : 0;
+  const appositive = previous.length > 0 && text.slice(start, end).trim() === number.text;
+  if (!appositive) return { start, end };
+  return { start: previous.length > 1 ? previous[previous.length - 2]! + 1 : 0, end };
+}
+
+/** The operand label each number states: by written order in a "respectively" sentence, else from the number's own clause. */
+function numberLabels(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): Map<InlineNumber, LabelSpan> {
+  const labels = new Map<InlineNumber, LabelSpan>();
+  if (RESPECTIVELY.test(text)) {
+    const ordered = [...spans].sort((a, b) => a.start - b.start);
+    if (ordered.length === numbers.length) numbers.forEach((number, nth) => labels.set(number, ordered[nth]!));
+    return labels;
+  }
+  const delimiters = clauseDelimiters(text, numbers, spans);
+  for (const number of numbers) {
+    const labelled = clauseLabel(number, text, numbers, spans, clauseOf(number, text, delimiters));
+    if (labelled) labels.set(number, labelled);
+  }
+  return labels;
+}
+
+function clauseLabel(number: InlineNumber, text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[], clause: { start: number; end: number }): LabelSpan | null {
+  const inClause = spans.filter((span) => clause.start <= span.start && span.end <= clause.end);
+  const noNumberBetween = (from: number, to: number) => !numbers.some((other) => other !== number && from <= other.offset && other.offset < to);
+  const joined = PREPOSITION_THEN_LABEL.exec(text.slice(numberEnd(number), clause.end));
+  const following = joined && inClause.find((span) => span.start === numberEnd(number) + joined[0].length);
+  if (following) return following;
+  const before = inClause.filter((span) => span.end <= number.offset && noNumberBetween(span.end, number.offset)).sort((a, b) => b.end - a.end || b.start - a.start);
+  if (before[0]) return before[0];
+  const after = inClause.filter((span) => span.start >= numberEnd(number) && noNumberBetween(numberEnd(number), span.start)).sort((a, b) => a.start - b.start || b.end - a.end);
+  return after[0] ?? null;
 }
 
 /** Each number of the sentence with the operands it states, and each labelled number that misstates its operand. */
@@ -76,10 +119,11 @@ export function checkNumbers(text: string, line: number, claims: readonly Senten
   const numbers = scanInline(text, true).numbers.filter((number) => !spans.some((span) => span.start <= number.offset && number.offset < span.end));
   const matches: NumberMatch[] = [];
   const mismatches: NumberMismatch[] = [];
+  const labels = numberLabels(text, numbers, spans);
   for (const number of numbers) {
     const stated = [...own.entries()].filter(([, operand]) => operand.value !== null && agreesAtWrittenPrecision(number, operand.value)).map(([id]) => id);
     matches.push({ line, text: number.text, format: number.format, operands: stated.sort() });
-    const labelled = labelledOperand(number, numbers, spans);
+    const labelled = labels.get(number);
     if (!labelled) continue;
     const value = own.get(labelled.operand)!.value;
     if (value === null || stated.includes(labelled.operand)) continue;
