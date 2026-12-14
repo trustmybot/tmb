@@ -4,7 +4,7 @@ How tmb checks a research paper's logic with code: the paper as an argument grap
 
 **Built:** the structural, norm and semantic layers, evidence from CSV and JSON files, derived evidence and dates ([section 10.8](#108-dates-and-their-order-are-evidence) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase)), registry format version 2, the word table by phrase and clause, the binding of every number in a tagged sentence ([section 10.9](#109-every-number-in-a-tagged-sentence-is-bound)), comparisons held to the factors they name and defined terms held to their data filter ([section 10.1](#101-a-comparison-differs-only-in-the-factor-it-names) and [10.4](#104-a-defined-term-fixes-the-data-filter-of-its-numbers)), the bibliography checked against the paper and data pointers resolved at the commit ([section 10.6](#106-the-bibliography-is-consistent-with-the-paper) and [10.7](#107-a-data-pointers-file-and-key-exist)), labels of planned or exploratory analyses held to the committed plan ([section 10.5](#105-a-label-of-pre-registered-or-exploratory-matches-the-plan)), availability words held to the declared access and the paper held to its release tag ([section 10.10](#1010-an-availability-word-matches-the-artifacts-access)), dependency propagation, defeaters the reviewing agent raises listed apart from the findings of code ([section 10.12](#1012-how-the-checks-stay-general)), the two tools that run them at one commit (one scans, one evaluates), the review report, the LaTeX reader ([section 3](#3-structural-formalization-builds-the-graph)), the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
-**Planned:** everything marked Planned below. In short: recomputed statistics, numbers generated from the evidence, a registry checked for bounds copied from the prose, the other checks on the paper's reasoning of section 10, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+**Planned:** everything marked Planned below. In short: recomputed statistics, numbers generated from the evidence, a registry checked for bounds copied from the prose, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
@@ -158,7 +158,7 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 
 ## 8. What the review cannot find
 
-The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach. Rows that name a section of 10 have a Built check there, and further checks are Planned ([section 10](#10-planned-checks-on-the-papers-reasoning)).
+The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach. Rows that name a section of 10 have a Built check there ([section 10](#10-checks-on-the-papers-reasoning)).
 
 | What goes wrong | Why the review misses it |
 |---|---|
@@ -194,9 +194,9 @@ Other work checks parts of what the review checks. Each is a source for a part o
 - **Example.** Language models reading a paper for errors are a weak substitute for these checks: on the SPOT benchmark of 83 papers with 91 errors, no model passed 21.1% recall or 6.1% precision (Son et al., 2025). That is the reason verdicts here come from code.
 - **Edge case.** None of these tools fails when prose contradicts the numbers, such as "lowest" beside a table that says otherwise. The predicate and the word table are the review's own part.
 
-## 10. Planned: checks on the paper's reasoning
+## 10. Checks on the paper's reasoning
 
-Everything in this section is Planned except [10.1](#101-a-comparison-differs-only-in-the-factor-it-names), [10.2](#102-no-difference-wording-needs-an-interval-inside-a-margin), [10.3](#103-a-superlative-or-a-universal-claim-covers-every-group-the-data-holds), [10.4](#104-a-defined-term-fixes-the-data-filter-of-its-numbers), [10.5](#105-a-label-of-pre-registered-or-exploratory-matches-the-plan), [10.6](#106-the-bibliography-is-consistent-with-the-paper), [10.7](#107-a-data-pointers-file-and-key-exist), [10.8](#108-dates-and-their-order-are-evidence), [10.9](#109-every-number-in-a-tagged-sentence-is-bound), [10.10](#1010-an-availability-word-matches-the-artifacts-access), [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase) and [10.12](#1012-how-the-checks-stay-general), which are Built. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2, which the tools read today; a version 1 registry, or one with no version, still reads, the fields added so far read at either version, and its missing declarations are counted, not failed.
+Every check in this section is Built. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2, which the tools read today; a version 1 registry, or one with no version, still reads, the fields added so far read at either version, and its missing declarations are counted, not failed.
 
 A check that needs a declaration cannot run without it, so the coverage record ([section 7](#7-a-new-skill-drives-the-tools), Edge case 4) counts each missing one, with the claims it leaves unchecked. A thin registry is then visible in the report instead of passing quietly.
 
