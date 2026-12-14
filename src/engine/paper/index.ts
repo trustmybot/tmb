@@ -1,8 +1,9 @@
 // The paper review's structural, semantic and norm layers and its report (docs/architecture/PAPER_REVIEW.md):
 // pure functions over a paper's Markdown, its claim registry's parsed JSON and its data files' text,
-// with no file or git reads. The paper_scan and paper_evaluate tools in tools/handlers/paper-review.ts
+// with no file or git reads. The paper_scan, paper_evaluate and paper_compare tools in tools/handlers/paper-review.ts
 // read those at one commit and write what these return.
 export { structuralDefects } from "./checks.ts";
+export { comparePaperReviews, comparisonCounts, renderComparison } from "./compare.ts";
 export { predicateOperands, registryCoverage } from "./coverage.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
 export { type Caption, type ClaimTag, type Citation, type CrossReference, type DocumentGraph, type Figure, type PaperNumber, type ParseFailure, type ParseResult, parseDocument, type Reference, type Section, type Sentence, type SentenceKind, type Table } from "./document.ts";
@@ -36,4 +37,35 @@ export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type 
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";
 export { MISMATCH_HEURISTICS, type MismatchHeuristic, reviewSentences, SENTENCE_STATUSES, type SentenceMismatch, type SentenceReview, type SentenceStatus, type StaleConfirmation, type TaggedSentence } from "./sentences.ts";
 export { renderReport, type ReportInput, STATUS_WORDS } from "./report.ts";
-export { CLAIM_STATUSES, type ClaimChanges, type ClaimReview, type ClaimStatus, type CoverageCount, JUDGMENT_KINDS, type JudgmentItem, type JudgmentKind, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type RegistryCoverage, type SinceChanges, type ThresholdToConfirm } from "./review-model.ts";
+export {
+  type Change,
+  CLAIM_STATUSES,
+  type ClaimChange,
+  type ClaimChanges,
+  type ClaimFlip,
+  type ClaimReview,
+  type ClaimStatus,
+  type ComparedSide,
+  type ComparisonCounts,
+  type CoverageCount,
+  type DefeaterChange,
+  type FieldChange,
+  type GraphNodeId,
+  type OperandChange,
+  type OperandValue,
+  type PaperCompareSummary,
+  type PaperComparison,
+  type PaperEvaluateSummary,
+  type PaperScanSummary,
+  JUDGMENT_KINDS,
+  type JudgmentItem,
+  type JudgmentKind,
+  type Layer,
+  type LayeredFinding,
+  LAYERS,
+  MECHANICAL_TYPES,
+  type OverriddenFinding,
+  type RegistryCoverage,
+  type SinceChanges,
+  type ThresholdToConfirm,
+} from "./review-model.ts";

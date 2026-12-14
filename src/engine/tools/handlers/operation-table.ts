@@ -372,6 +372,14 @@ const DEFINITIONS = {
     run: paperReview.paperEvaluate,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
+  paper_compare: {
+    permission: "checks.dry-run",
+    description:
+      "Compare one paper's review at two commits, both evaluated from git as paper_evaluate does: base, the commit to compare from (base_paper: its path there if renamed), and commit. Writes comparison.json and comparison.md: the claims added, removed, changed and unchanged, each changed claim's differing parts before and after, the final verdicts and acceptance that flipped, the argument graph's nodes and edges added and removed, and the findings that appeared or went away. Returns the counts and the out folder.",
+    inputSchema: paperReview.paperCompareSchema,
+    run: paperReview.paperCompare,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
   settings_answer: {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,

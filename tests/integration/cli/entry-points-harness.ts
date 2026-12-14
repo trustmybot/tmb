@@ -36,6 +36,7 @@ export const TOOLS = [
   "rules_merge",
   "paper_scan",
   "paper_evaluate",
+  "paper_compare",
   "team_role_list",
   "team_role_change",
   "team_role_create",

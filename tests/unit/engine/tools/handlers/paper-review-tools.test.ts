@@ -1,13 +1,14 @@
-// paper_scan and paper_evaluate: the planner's alone (checks.dry-run); they read the paper, its registry
-// and its data at one commit through git, write only their out folder, the same bytes each run, and
-// with since list the claims whose fingerprint changed.
+// paper_scan, paper_evaluate and paper_compare: the planner's alone (checks.dry-run); they read the paper,
+// its registry and its data at one commit through git, write only their out folder, the same bytes each
+// run; with since paper_evaluate lists the claims whose fingerprint changed, and paper_compare writes the
+// difference of the review at two commits.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { HandlerError, OPERATIONS, paperEvaluate, paperScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, OPERATIONS, paperCompare, paperEvaluate, paperScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { git } from "../../../../lib/git.ts";
 
@@ -125,10 +126,21 @@ describe("the operation table", () => {
     });
   }
 
+  test("paper_compare is a write to its out folder with a closed schema needing paper and base, and only the planner may call it", () => {
+    const operation = OPERATIONS.paper_compare;
+    expect(operation.inputSchema.additionalProperties).toBe(false);
+    expect(operation.inputSchema.required).toEqual(["paper", "base"]);
+    expect(Object.keys(operation.inputSchema.properties ?? {})).not.toContain("since");
+    expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
+    expect("permission" in operation && operation.permission).toBe("checks.dry-run");
+    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("paper_compare");
+    for (const role of ["worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).toContain("paper_compare");
+  });
+
   test("refuses a worker and the reviewer, writing nothing", async () => {
     for (const actor of [WORKER, REVIEWER]) {
-      for (const tool of ["paper_scan", "paper_evaluate"] as const) {
-        await expect(Promise.resolve().then(() => OPERATIONS[tool].run(store, actor, { paper: PAPER }, context()))).rejects.toThrow("(checks.dry-run)");
+      for (const tool of ["paper_scan", "paper_evaluate", "paper_compare"] as const) {
+        await expect(Promise.resolve().then(() => OPERATIONS[tool].run(store, actor, { paper: PAPER, ...(tool === "paper_compare" ? { base: "main" } : {}) }, context()))).rejects.toThrow("(checks.dry-run)");
       }
     }
     expect(existsSync(path.join(project, ".tmb", "paper-review"))).toBe(false);
@@ -577,5 +589,137 @@ describe("the same input", () => {
 
   test("refuses an out folder that is the repo, outside it or in its git folder", () => {
     for (const out of [".", "../elsewhere", ".git/review"]) expect(() => paperScan(store, PLANNER, { paper: PAPER, out }, context())).toThrow(HandlerError);
+  });
+});
+
+describe("paper_compare", () => {
+  type Comparison = {
+    before: { commit: string; paper: string };
+    after: { commit: string; paper: string };
+    claims: { added: string[]; removed: string[]; changed: { id: string; [part: string]: unknown }[]; unchanged: string[] };
+    flips: { id: string; finalVerdict: { before: string; after: string }; accepted: { before: boolean; after: boolean } }[];
+    graph: { nodes: { added: unknown[]; removed: unknown[] }; edges: { added: unknown[]; removed: unknown[] } };
+    findings: { appeared: { layer: string; type: string; subject: string }[]; gone: { layer: string; type: string; subject: string }[] };
+  };
+  const compareOut = (commit: string, base: string, paper = PAPER) => path.join(project, outIn(commit, "compare" as "scan", paper), base);
+  const comparisonIn = (folder: string) => JSON.parse(read(folder, "comparison.json")) as Comparison;
+
+  function commitEdit(): { base: string; head: string } {
+    const base = git(project, "rev-parse", "HEAD");
+    const kept = CLAIMS.filter((held) => held.id !== "c_acc").map((held) => (held.id === "c_low" ? { ...held, scope: "at every effort" } : held));
+    const added = claim("c_new", "finding", { op: "less_than", operands: ["opus", "haiku"] }, confirmedAs("Opus beats Haiku."));
+    const head = commitFiles(
+      {
+        [REGISTRY]: registryText([...kept, added]),
+        [PAPER]: PAPER_TEXT.replace("Opus stays within its band. <!-- claim: c_acc -->", "Opus beats Haiku. <!-- claim: c_new -->").replace("The ratio held, see [the notes](notes.md).", "The ratio held."),
+        [DATA]: "model,rate\nopus,0.7134\nhaiku,0.70\n",
+      },
+      "edit the paper",
+    );
+    return { base, head };
+  }
+
+  test("writes comparison.json and comparison.md with the claims added, removed and changed, each changed part before and after, with no earlier run on disk", () => {
+    const { base, head } = commitEdit();
+    const summary = paperCompare(store, PLANNER, { paper: PAPER, base }, context());
+    const out = compareOut(head, base);
+    expect(summary.out).toBe(`.tmb/paper-review/${head}/papers/study/paper/compare/${base}`);
+    expect(readdirSync(out).sort()).toEqual(["comparison.json", "comparison.md"]);
+    expect(readdirSync(path.join(project, ".tmb", "paper-review"))).toEqual([head]);
+    const comparison = comparisonIn(out);
+    expect(comparison.before).toEqual({ commit: base, paper: PAPER });
+    expect(comparison.after).toEqual({ commit: head, paper: PAPER });
+    expect(comparison.claims.added).toEqual(["c_new"]);
+    expect(comparison.claims.removed).toEqual(["c_acc"]);
+    expect(comparison.claims.changed.map((change) => change.id)).toEqual(["c_low", "c_rec", "c_ref"]);
+    const low = comparison.claims.changed.find((change) => change.id === "c_low")!;
+    expect(low.entry).toEqual([{ field: "scope", before: "at high effort", after: "at every effort" }]);
+    expect(low.operands).toEqual([{ id: "haiku", before: { value: 0.74 }, after: { value: 0.7 } }]);
+    const ref = comparison.claims.changed.find((change) => change.id === "c_ref")!;
+    expect(ref.verdict).toEqual({ before: "refuted", after: "supported" });
+    expect(ref.finalVerdict).toEqual({ before: "refuted", after: "supported" });
+    expect(ref.accepted).toEqual({ before: false, after: true });
+    expect(comparison.graph.nodes).toEqual({ added: [{ id: "c_new", kind: "claim" }], removed: [{ id: "c_acc", kind: "claim" }] });
+    expect(summary).toMatchObject({ before: comparison.before, after: comparison.after, claims: { added: 1, removed: 1, changed: 3, unchanged: 0 }, nodes: { added: 1, removed: 1 } });
+    const markdown = read(out, "comparison.md");
+    expect(markdown).toContain("- Added: `c_new`\n- Removed: `c_acc`\n- Changed: `c_low`, `c_rec`, `c_ref`\n");
+    expect(markdown).toContain("### c_low\n");
+    expect(markdown).toContain("- Operand `haiku`: 0.74 → 0.7\n");
+  });
+
+  test("lists the claims whose final verdict or acceptance flipped with both values, first in comparison.md, and the findings that appeared or went away", () => {
+    const { base, head } = commitEdit();
+    const summary = paperCompare(store, PLANNER, { paper: PAPER, base }, context());
+    const comparison = comparisonIn(compareOut(head, base));
+    expect(comparison.flips).toEqual([
+      { id: "c_low", finalVerdict: { before: "supported", after: "refuted" }, accepted: { before: false, after: false } },
+      { id: "c_rec", finalVerdict: { before: "untested", after: "refuted" }, accepted: { before: false, after: false } },
+      { id: "c_ref", finalVerdict: { before: "refuted", after: "supported" }, accepted: { before: false, after: true } },
+    ]);
+    expect(summary.flips).toBe(3);
+    expect(comparison.findings.gone.map(({ layer, type, subject }) => [layer, type, subject])).toContainEqual(["structural", "missing_path", "papers/study/notes.md"]);
+    expect(comparison.findings.gone.map(({ layer, type }) => [layer, type])).toEqual([
+      ["structural", "missing_path"],
+      ["norm", "argument_graph.recommendation_support"],
+    ]);
+    expect(comparison.findings.appeared.map(({ type }) => type)).not.toContain("missing_path");
+    expect(summary.findings).toEqual({ appeared: comparison.findings.appeared.length, gone: comparison.findings.gone.length });
+    const markdown = read(compareOut(head, base), "comparison.md");
+    expect(markdown).toContain("## Flips (3)\n\n- `c_low`: supported → refuted, not accepted → not accepted\n- `c_rec`: untested → refuted, not accepted → not accepted\n- `c_ref`: refuted → supported, not accepted → accepted\n");
+    expect(markdown.indexOf("## Flips")).toBeLessThan(markdown.indexOf("## Claims"));
+  });
+
+  test("a commit compared with itself reports no change, and the same input writes the same bytes", () => {
+    const head = git(project, "rev-parse", "HEAD");
+    const summary = paperCompare(store, PLANNER, { paper: PAPER, base: head, commit: "main" }, context());
+    expect(summary).toMatchObject({ claims: { added: 0, removed: 0, changed: 0, unchanged: 4 }, flips: 0, nodes: { added: 0, removed: 0 }, edges: { added: 0, removed: 0 }, findings: { appeared: 0, gone: 0 } });
+    const out = compareOut(head, head);
+    const first = filesIn(out);
+    paperCompare(store, PLANNER, { paper: PAPER, base: head, commit: "main" }, context());
+    expect(filesIn(out)).toEqual(first);
+    expect(comparisonIn(out).claims.unchanged).toEqual(["c_acc", "c_low", "c_rec", "c_ref"]);
+  });
+
+  test("two bases get different default out folders, and neither touches the other's files", () => {
+    const first = git(project, "rev-parse", "HEAD");
+    const { base: second, head } = commitEdit();
+    commitFiles({ "README.md": "# Elsewhere\n" });
+    const tip = git(project, "rev-parse", "HEAD");
+    const fromFirst = paperCompare(store, PLANNER, { paper: PAPER, base: first }, context());
+    const kept = filesIn(compareOut(tip, first));
+    const fromHead = paperCompare(store, PLANNER, { paper: PAPER, base: head }, context());
+    expect(fromFirst.out).not.toBe(fromHead.out);
+    expect(filesIn(compareOut(tip, first))).toEqual(kept);
+    expect(fromHead.claims).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 4 });
+    expect(second).toBe(first);
+  });
+
+  test("compares a renamed paper through base_paper", () => {
+    const base = git(project, "rev-parse", "HEAD");
+    const renamed = "papers/study/article.md";
+    git(project, "mv", PAPER, renamed);
+    git(project, "commit", "-q", "-m", "rename");
+    const summary = paperCompare(store, PLANNER, { paper: renamed, base, base_paper: PAPER }, context());
+    expect(summary.before).toEqual({ commit: base, paper: PAPER });
+    expect(summary.after.paper).toBe(renamed);
+    expect(summary.claims).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 4 });
+    expect(() => paperCompare(store, PLANNER, { paper: renamed, base }, context())).toThrow(`the base side, ${base}, cannot be read: no paper ${renamed}`);
+  });
+
+  test("refuses a base or commit that cannot be read, naming the side, and writes nothing", () => {
+    const head = git(project, "rev-parse", "HEAD");
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: "no-such-ref" }, context())).toThrow('the base side, no-such-ref, cannot be read: no commit "no-such-ref"');
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: head, commit: "nope" }, context())).toThrow('the commit side, nope, cannot be read: no commit "nope"');
+    git(project, "rm", "-q", REGISTRY);
+    git(project, "commit", "-q", "-m", "drop the registry");
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: head }, context())).toThrow(`the commit side, ${git(project, "rev-parse", "main")}, cannot be read: no registry ${REGISTRY}`);
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: "main", commit: head, out: "review-out" }, context())).toThrow(`the base side, main, cannot be read: no registry ${REGISTRY}`);
+    expect(existsSync(path.join(project, ".tmb", "paper-review"))).toBe(false);
+    expect(existsSync(path.join(project, "review-out"))).toBe(false);
+  });
+
+  test("refuses since, which only paper_evaluate takes", () => {
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: "main", since: "x" }, context())).toThrow(HandlerError);
+    expect(() => paperCompare(store, PLANNER, { paper: PAPER }, context())).toThrow(HandlerError);
   });
 });

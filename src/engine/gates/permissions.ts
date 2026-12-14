@@ -38,7 +38,7 @@ export const PERMISSIONS = {
   "task.pr": "open a task's pull request",
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
-  "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan and paper_evaluate",
+  "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan, paper_evaluate and paper_compare",
   "code_graph.write": "record concepts, areas and named databases in the code graph",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",

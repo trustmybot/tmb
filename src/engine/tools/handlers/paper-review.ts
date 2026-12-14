@@ -1,8 +1,9 @@
-// paper_scan and paper_evaluate: the paper review's tools (docs/architecture/PAPER_REVIEW.md sections
-// 1, 2 and 7). Each reads the paper, its claim registry and its data at one commit through git, never
-// the working tree, runs the layers of src/engine/paper in the order section 2 sets, writes its files to
-// its out folder and returns the summary. No model is called, and the same commit and inputs write the
-// same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since.
+// paper_scan, paper_evaluate and paper_compare: the paper review's tools (docs/architecture/PAPER_REVIEW.md
+// sections 1, 2 and 7). Each reads the paper, its claim registry and its data at one commit through git,
+// never the working tree, runs the layers of src/engine/paper in the order section 2 sets, writes its files
+// to its out folder and returns the summary. No model is called, and the same commit and inputs write the
+// same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since, and
+// paper_compare evaluates two commits the same way and writes what changed between them.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -11,10 +12,14 @@ import {
   canonical,
   CLAIM_STATUSES,
   type ClaimChanges,
+  type ClaimEvaluation,
   type ClaimRegistry,
   type ClaimReview,
   type ClaimStatus,
   checkNorms,
+  comparePaperReviews,
+  type ComparedSide,
+  comparisonCounts,
   type DocumentGraph,
   type EvidenceValue,
   evaluateClaims,
@@ -27,12 +32,14 @@ import {
   type NormCheck,
   NORMS,
   type OverriddenFinding,
+  type PaperCompareSummary,
   type PaperEvaluateSummary,
   type PaperScanSummary,
   predicateOperands,
   type RegistryClaim,
   type RegistryCoverage,
   registryCoverage,
+  renderComparison,
   renderReport,
   reviewSentences,
   reviewStructure,
@@ -58,7 +65,7 @@ const VERDICTS_FILE = "verdicts.json";
 const REPORT_FILE = "report.md";
 const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/<scan or evaluate>/";
 
-type PaperReviewTool = "scan" | "evaluate";
+type PaperReviewTool = "scan" | "evaluate" | "compare";
 
 /** DEFAULT_OUT for one run: unique to its full commit, its paper and its tool. */
 function defaultOutOf(commit: string, paper: string, tool: PaperReviewTool): string {
@@ -229,8 +236,20 @@ function sinceOf(dir: string, since: string, paper: string): { out: string; comm
 
 const statusOf = (verdict: Verdict, accepted: boolean): ClaimStatus => (verdict === "supported" ? (accepted ? "supported_accepted" : "supported_not_accepted") : verdict);
 
-/** paper_scan's work, then the semantic layer, propagation and the norms over verdicts, and the report; writes nothing. */
-function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvaluateSummary> {
+type Evaluation = {
+  read: Read;
+  structure: Structure;
+  paths: Map<string, string>;
+  evaluation: ClaimEvaluation;
+  norms: NormCheck;
+  findings: LayeredFinding[];
+  items: JudgmentItem[];
+  fingerprints: Record<string, string>;
+  claims: ClaimReview[];
+};
+
+/** paper_scan's work, then the semantic layer, propagation and the norms over verdicts; reads git only. */
+function evaluateAt(input: PaperReviewInput): Evaluation {
   const read = readAtCommit(input);
   const structure = structureOf(read);
   const mechanical = mechanicalOf(input, read);
@@ -240,7 +259,6 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
     if (!texts.has(repoFile)) throw new HandlerError("not_found", `no data file ${repoFile} at ${read.tree.commit.slice(0, 8)}: the registry's evidence names it relative to ${read.paper}; commit it or fix the query`);
   }
   const dataFiles = new Map([...paths].map(([named, repoFile]) => [named, texts.get(repoFile)!]));
-  const since = input.since === undefined ? null : sinceOf(input.dir, input.since, read.paper);
 
   const evaluation = evaluateClaims(structure, dataFiles);
   const norms = checkNorms(structure, evaluation);
@@ -268,6 +286,13 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
   });
+  return { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims };
+}
+
+/** evaluateAt's result as paper_evaluate writes it: its files, the report and the summary; writes nothing. */
+function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvaluateSummary> {
+  const { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims } = evaluateAt(input);
+  const since = input.since === undefined ? null : sinceOf(input.dir, input.since, read.paper);
   const changes = since === null ? null : { out: since.out, commit: since.commit, ...claimChanges(since.fingerprints, fingerprints) };
 
   const summary: PaperEvaluateSummary = {
@@ -373,6 +398,43 @@ function claimChanges(before: Readonly<Record<string, string>>, after: Readonly<
   };
 }
 
+// --- the comparison ----------------------------------------------------------------------------
+
+const COMPARISON_FILE = "comparison.json";
+const COMPARISON_REPORT_FILE = "comparison.md";
+const COMPARE_DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/compare/<base commit>/";
+
+type PaperCompareInput = PaperReviewInput & { base: string; basePaper: string };
+
+/** One side's evaluation, a refusal naming the side and the commit asked for. */
+function comparedSide(input: PaperReviewInput, side: "base" | "commit"): ComparedSide {
+  let evaluated: Evaluation;
+  try {
+    evaluated = evaluateAt(input);
+  } catch (error) {
+    if (error instanceof HandlerError) throw new HandlerError(error.code, `the ${side} side, ${input.commit}, cannot be read: ${error.message}`);
+    throw error;
+  }
+  const { read, structure, evaluation, findings, claims } = evaluated;
+  return { commit: read.tree.commit, paper: read.paper, registry: structure.registry, claims, verdicts: evaluation.verdicts, evidence: evaluation.evidence, graph: structure.graph, findings };
+}
+
+/** Both sides evaluated from git as paper_evaluate does, compared; writes nothing. */
+function comparePaper(input: PaperCompareInput): PaperReviewResult<PaperCompareSummary> {
+  const before = comparedSide({ ...input, commit: input.base, paper: input.basePaper }, "base");
+  const after = comparedSide(input, "commit");
+  const comparison = comparePaperReviews(before, after);
+  const out = input.out ?? path.posix.join(defaultOutOf(after.commit, after.paper, "compare"), before.commit);
+  const summary: PaperCompareSummary = { before: comparison.before, after: comparison.after, out, ...comparisonCounts(comparison) };
+  return {
+    summary,
+    files: new Map([
+      [COMPARISON_FILE, json(comparison)],
+      [COMPARISON_REPORT_FILE, renderComparison(comparison)],
+    ]),
+  };
+}
+
 // --- the tools ---------------------------------------------------------------------------------
 
 const COMMON_PROPERTIES = {
@@ -409,7 +471,20 @@ export const paperEvaluateSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type Named = { repo?: string; commit?: string; paper: string; registry?: string; vocabulary?: string; out?: string; since?: string };
+export const paperCompareSchema: InputSchema = {
+  type: "object",
+  properties: {
+    ...COMMON_PROPERTIES,
+    commit: { type: "string", description: "The commit, branch or tag compared to; default the base branch's tip.", pattern: NOT_BLANK },
+    base: { type: "string", description: "The commit, branch or tag to compare from, any commit-ish git resolves.", pattern: NOT_BLANK },
+    base_paper: { type: "string", description: "Repo path of the paper at base, when it was renamed since; default paper.", pattern: NOT_BLANK },
+    out: { type: "string", description: `Folder to write to, from the repo; default ${COMPARE_DEFAULT_OUT}`, pattern: NOT_BLANK },
+  },
+  required: ["paper", "base"],
+  additionalProperties: false,
+};
+
+type Named = { repo?: string; commit?: string; paper: string; registry?: string; vocabulary?: string; out?: string; since?: string; base?: string; base_paper?: string };
 
 function targetOf(store: Store, context: OperationContext, named: Named, cutting: string): { dir: string; commit: string } {
   const target = resolveRepo(store, context.projectDir, named.repo);
@@ -431,5 +506,15 @@ export function paperEvaluate(store: Store, _actor: Actor, input: unknown, conte
   const { dir, commit } = targetOf(store, context, named, "the paper evaluation");
   const result = evaluatePaper({ dir, commit, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out, since: named.since });
   writePaperReview(dir, result);
+  return result.summary;
+}
+
+export function paperCompare(store: Store, _actor: Actor, input: unknown, context: OperationContext): PaperCompareSummary {
+  const named = validateInput<Named & { base: string }>("paper_compare", paperCompareSchema, input);
+  const { dir, commit } = targetOf(store, context, named, "the paper comparison");
+  const result = comparePaper({ dir, commit, paper: named.paper, registry: named.registry, vocabulary: named.vocabulary, out: named.out, base: named.base, basePaper: named.base_paper ?? named.paper });
+  const out = outFolderIn(dir, result.summary.out, COMPARE_DEFAULT_OUT);
+  mkdirSync(out, { recursive: true });
+  for (const [file, text] of result.files) writeFileSync(path.join(out, file), text);
   return result.summary;
 }

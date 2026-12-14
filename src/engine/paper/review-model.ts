@@ -1,9 +1,12 @@
 // The shapes the paper review writes: its findings by layer, each claim's final verdict with its
-// reason chain, the judgment items and the summaries paper_scan and paper_evaluate return.
+// reason chain, the judgment items, the summaries paper_scan and paper_evaluate return, and the
+// comparison of two commits' results paper_compare writes.
+import type { EvidenceValue } from "./evidence.ts";
+import type { ArgumentGraph, GraphEdge, NodeKind } from "./graph.ts";
 import type { NormSource } from "./norms.ts";
-import type { AnsweredDefeater, ChainLink, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict } from "./propagation.ts";
+import type { AnsweredDefeater, ChainLink, ClaimVerdict, DefeaterState, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
-import type { ClaimKind, RegistryVersion, SentenceConfirmation } from "./registry.ts";
+import type { ClaimKind, ClaimRegistry, RegistryVersion, SentenceConfirmation } from "./registry.ts";
 
 export const LAYERS = ["structural", "semantic", "norm"] as const;
 export type Layer = (typeof LAYERS)[number];
@@ -106,3 +109,63 @@ export type PaperEvaluateSummary = PaperScanSummary & {
   verdicts: Record<ClaimStatus, number>;
   since: SinceChanges | null;
 };
+
+/** One commit's paper_evaluate result, as paper_compare reads it. */
+export type ComparedSide = {
+  commit: string;
+  paper: string;
+  registry: ClaimRegistry;
+  claims: readonly ClaimReview[];
+  /** Each claim's verdict from its own predicate and evidence, before propagation. */
+  verdicts: readonly ClaimVerdict[];
+  evidence: readonly EvidenceValue[];
+  graph: ArgumentGraph;
+  findings: readonly LayeredFinding[];
+};
+
+export type Change<T> = { before: T; after: T };
+/** A registry entry field by name; null where the entry does not hold it. */
+export type FieldChange = { field: string } & Change<unknown>;
+export type OperandValue = { value: number } | { unresolved: string };
+/** Null on the side where the claim's predicate does not name the operand. */
+export type OperandChange = { id: string } & Change<OperandValue | null>;
+/** Null on the side where the defeater is not on the claim. */
+export type DefeaterChange = { id: string } & Change<DefeaterState | null>;
+
+/** A claim on both sides that differs: each part holds its difference, empty or null where it does not differ. */
+export type ClaimChange = {
+  id: string;
+  fingerprint: Change<string | null>;
+  entry: FieldChange[];
+  sentences: { added: SentenceStatusOf[]; removed: SentenceStatusOf[] };
+  operands: OperandChange[];
+  defeaters: DefeaterChange[];
+  subClaims: { added: string[]; removed: string[] };
+  verdict: Change<Verdict> | null;
+  finalVerdict: Change<Verdict> | null;
+  accepted: Change<boolean> | null;
+};
+
+/** A claim on both sides whose final verdict or acceptance differs, with both values of each. */
+export type ClaimFlip = { id: string; finalVerdict: Change<Verdict>; accepted: Change<boolean> };
+
+export type GraphNodeId = { id: string; kind: NodeKind };
+
+export type PaperComparison = {
+  before: { commit: string; paper: string };
+  after: { commit: string; paper: string };
+  claims: { added: string[]; removed: string[]; changed: ClaimChange[]; unchanged: string[] };
+  flips: ClaimFlip[];
+  graph: { nodes: { added: GraphNodeId[]; removed: GraphNodeId[] }; edges: { added: GraphEdge[]; removed: GraphEdge[] } };
+  findings: { appeared: LayeredFinding[]; gone: LayeredFinding[] };
+};
+
+export type ComparisonCounts = {
+  claims: { added: number; removed: number; changed: number; unchanged: number };
+  flips: number;
+  nodes: { added: number; removed: number };
+  edges: { added: number; removed: number };
+  findings: { appeared: number; gone: number };
+};
+
+export type PaperCompareSummary = ComparisonCounts & { before: { commit: string; paper: string }; after: { commit: string; paper: string }; out: string };
