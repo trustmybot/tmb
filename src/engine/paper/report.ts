@@ -58,7 +58,10 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Claims with sub-claims", coverage.withSubClaims),
     line("Claims naming no defeater", coverage.withoutDefeaters),
     line("Defeaters", coverage.defeaters),
-    line("Defeaters with no answer", coverage.unansweredDefeaters),
+    line("Defeaters naming a claim in answeredBy, not judged here", coverage.defeatersNamingAnsweredBy),
+    line("Defeaters answered by a decision", coverage.defeatersAnsweredByDecision),
+    line("Defeaters responded to, still open", coverage.defeatersResponded),
+    line("Defeaters open", coverage.defeatersOpen),
     line("Evidence with no label", coverage.unlabelledEvidence),
     line("Claims tagged on no sentence", coverage.taggedOnNoSentence),
     line("Claims tagged on several sentences", coverage.taggedOnSeveralSentences),
@@ -74,7 +77,20 @@ function claimSection(claim: ClaimReview): string[] {
   for (const link of claim.chain) out.push(`- ${link.claim} (${link.verdict}): ${link.reasons.join("; ")}`);
   if (claim.unansweredDefeaters.length > 0) {
     out.push("", "Unanswered defeaters:", "");
-    for (const defeater of claim.unansweredDefeaters) out.push(`- ${defeater.id}${defeater.claim === claim.id ? "" : ` on ${defeater.claim}`}: ${defeater.reason}`);
+    for (const defeater of claim.unansweredDefeaters) {
+      const response = defeater.response === null ? "" : `; response: ${defeater.response.replace(/\s*\n\s*/g, " ")}`;
+      out.push(`- ${defeater.id}${defeater.claim === claim.id ? "" : ` on ${defeater.claim}`} (${defeater.state}): ${defeater.reason}${response}`);
+    }
+  }
+  if (claim.answeredDefeaters.length > 0) {
+    out.push("", "Answered defeaters:", "");
+    for (const defeater of claim.answeredDefeaters) {
+      const answers = [
+        ...(defeater.answeredBy === null ? [] : [`by the claim ${defeater.answeredBy}`]),
+        ...(defeater.decision === null ? [] : [`by a decision of ${defeater.decision.by} on ${defeater.decision.on}: ${defeater.decision.text.replace(/\s*\n\s*/g, " ")}`]),
+      ];
+      out.push(`- ${defeater.id}: answered ${answers.join("; and ")}`);
+    }
   }
   out.push("");
   if (claim.numbers.length === 0) out.push("Written numbers: none matched an operand.");

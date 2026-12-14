@@ -5,7 +5,7 @@
 import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { NumberMatch } from "./prose.ts";
-import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryEntry, referencedIds } from "./registry.ts";
+import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
 import type { CoverageCount, RegistryCoverage, ThresholdToConfirm } from "./review-model.ts";
 
 const counted = (ids: Iterable<string>): CoverageCount => {
@@ -44,6 +44,27 @@ function thresholdsOf(claim: RegistryEntry): ThresholdToConfirm[] {
   return bounds;
 }
 
+type DefeaterCoverage = Pick<RegistryCoverage, "defeatersNamingAnsweredBy" | "defeatersAnsweredByDecision" | "defeatersResponded" | "defeatersOpen">;
+
+/**
+ * Each defeater in one of four counts: a recorded decision answers it; else it names a claim in answeredBy,
+ * counted unjudged since whether that claim answers it needs the verdicts; else it has answer text alone;
+ * else it is open.
+ */
+function defeatersByAnswer(defeaters: readonly RegistryEntry[]): DefeaterCoverage {
+  const decided = defeaters.filter((defeater) => defeaterDecision(defeater) !== null);
+  const naming = defeaters.filter((defeater) => !decided.includes(defeater) && typeof defeater.answeredBy === "string");
+  const rest = defeaters.filter((defeater) => !decided.includes(defeater) && !naming.includes(defeater));
+  const responded = rest.filter((defeater) => typeof defeater.answer === "string" && defeater.answer.trim() !== "");
+  const ids = (entries: readonly RegistryEntry[]) => counted(entries.map((entry) => entry.id));
+  return {
+    defeatersNamingAnsweredBy: ids(naming),
+    defeatersAnsweredByDecision: ids(decided),
+    defeatersResponded: ids(responded),
+    defeatersOpen: ids(rest.filter((defeater) => !responded.includes(defeater))),
+  };
+}
+
 /**
  * The registry's coverage of the paper. Given the written numbers paper_evaluate compared, it also
  * lists the claims none of whose tagged sentences holds a number that states one of its operands.
@@ -59,14 +80,13 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
       taggedLines.set(id, [...(taggedLines.get(id) ?? []), sentence.line]);
     }
   }
-  const unanswered = registry.defeaters.filter((defeater) => typeof defeater.answer !== "string" || defeater.answer.trim() === "");
   const bounds = claims.flatMap(thresholdsOf).sort((a, b) => compareText(a.claim, b.claim));
   const coverage: RegistryCoverage = {
     claimsByKind: Object.fromEntries(CLAIM_KINDS.map((kind) => [kind, counted(claims.filter((claim) => claim.kind === kind).map((claim) => claim.id))])) as Record<ClaimKind, CoverageCount>,
     withSubClaims: counted(claims.filter((claim) => parents.has(claim.id)).map((claim) => claim.id)),
     withoutDefeaters: counted(claims.filter((claim) => referencedIds(claim, "defeaters").length === 0).map((claim) => claim.id)),
     defeaters: counted(registry.defeaters.map((defeater) => defeater.id)),
-    unansweredDefeaters: counted(unanswered.map((defeater) => defeater.id)),
+    ...defeatersByAnswer(registry.defeaters),
     unlabelledEvidence: counted(registry.evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id)),
     taggedOnNoSentence: counted(claims.filter((claim) => !sentenceCounts.has(claim.id)).map((claim) => claim.id)),
     taggedOnSeveralSentences: counted(claims.filter((claim) => (sentenceCounts.get(claim.id) ?? 0) > 1).map((claim) => claim.id)),

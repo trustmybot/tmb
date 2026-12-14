@@ -259,6 +259,7 @@ describe("dependency propagation", () => {
         { claim: "leaf", verdict: "refuted", reasons: ["sonnet = 0.8 is not less than opus = 0.7134"] },
       ],
       unansweredDefeaters: [],
+      answeredDefeaters: [],
     });
     expect(evaluation.propagation.map(({ id, verdict, accepted }) => `${id}:${verdict}:${accepted}`)).toEqual(["leaf:refuted:false", "mid:untested:false", "side:supported:true", "top:untested:false"]);
   });
@@ -279,30 +280,107 @@ describe("dependency propagation", () => {
     ]);
   });
 
-  test("a supported claim is accepted only when each defeater on it is answered", () => {
-    const supported = predicate("less_than", ["opus", "sonnet"]);
+  const supported = predicate("less_than", ["opus", "sonnet"]);
+  const refuted = predicate("less_than", ["sonnet", "opus"]);
+  const DECISION = { by: "the Human", on: "2026-12-13", text: "the labels were checked twice" };
+  const outcomes = (evaluation: ClaimEvaluation) => evaluation.propagation.map(({ id, verdict, accepted, unansweredDefeaters, answeredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters, answeredDefeaters }));
+  const outcomeOf = (evaluation: ClaimEvaluation, id: string) => outcomes(evaluation).find((outcome) => outcome.id === id)!;
+
+  test("a defeater with answer text alone, such as TODO, is responded: it stays open and blocks acceptance, its text reported", () => {
     const evaluation = evaluate(
       [
-        { id: "open", fields: { defeaters: ["blinding"], ...supported } },
-        { id: "closed", fields: { defeaters: ["labels"], ...supported } },
+        { id: "placeholder", fields: { defeaters: ["blinding"], ...supported } },
+        { id: "prose", fields: { defeaters: ["labels"], ...supported } },
         { id: "by_data", fields: { defeaters: ["recheck"], ...supported } },
-        { id: "by_missing", fields: { defeaters: ["rerun"], ...supported } },
+        { id: "bare", fields: { defeaters: ["warm"], ...supported } },
       ],
-      {
-        defeaters: [{ id: "blinding" }, { id: "labels", answer: "two raters agreed on every label" }, { id: "recheck", answer: "haiku" }, { id: "rerun", answer: "absent" }],
-        evidence: [...EVIDENCE, { id: "absent", query: { file: "data/gone.csv", column: "rate", aggregate: "mean" } }],
-      },
+      { defeaters: [{ id: "blinding", answer: "TODO" }, { id: "labels", answer: "two raters agreed on every label" }, { id: "recheck", answer: "haiku" }, { id: "warm", answer: "  " }] },
     );
-    expect(evaluation.propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
-      { id: "by_data", verdict: "supported", accepted: true, unansweredDefeaters: [] },
-      { id: "by_missing", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "rerun", claim: "by_missing", reason: "the defeater rerun is answered by the evidence absent, which is unresolved: the data file data/gone.csv is missing" }] },
-      { id: "closed", verdict: "supported", accepted: true, unansweredDefeaters: [] },
-      { id: "open", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "open", reason: "the defeater blinding has no answer" }] },
+    const responded = (id: string, claim: string, response: string) => ({ id, claim, state: "responded" as const, reason: `the defeater ${id} has a response but no answer: a supported claim in answeredBy or a recorded decision answers it`, response });
+    expect(outcomes(evaluation)).toEqual([
+      { id: "bare", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "warm", claim: "bare", state: "open", reason: "the defeater warm has no answer", response: null }], answeredDefeaters: [] },
+      { id: "by_data", verdict: "supported", accepted: false, unansweredDefeaters: [responded("recheck", "by_data", "haiku")], answeredDefeaters: [] },
+      { id: "placeholder", verdict: "supported", accepted: false, unansweredDefeaters: [responded("blinding", "placeholder", "TODO")], answeredDefeaters: [] },
+      { id: "prose", verdict: "supported", accepted: false, unansweredDefeaters: [responded("labels", "prose", "two raters agreed on every label")], answeredDefeaters: [] },
     ]);
   });
 
+  test("a defeater answered by a supported claim or by a decision with by, on and text lets its claim be accepted", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels", "blinding"], ...supported } },
+        { id: "check", fields: supported },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check", answer: "see the recheck" }, { id: "blinding", decision: DECISION }] },
+    );
+    expect(outcomeOf(evaluation, "main")).toEqual({
+      id: "main",
+      verdict: "supported",
+      accepted: true,
+      unansweredDefeaters: [],
+      answeredDefeaters: [
+        { id: "blinding", answeredBy: null, decision: DECISION },
+        { id: "labels", answeredBy: "check", decision: null },
+      ],
+    });
+  });
+
+  test("an answeredBy naming a missing, refuted or untested claim, the defeated claim or one resting on it leaves the defeater unanswered, saying which", () => {
+    const evaluation = evaluate(
+      [
+        { id: "top", fields: supported },
+        { id: "main", fields: { parents: ["top"], defeaters: ["ghost", "wrong", "unknown", "self", "above"], ...supported } },
+        { id: "wrong_claim", fields: refuted },
+        { id: "unknown_claim", fields: {} },
+      ],
+      {
+        defeaters: [
+          { id: "ghost", answeredBy: "nobody" },
+          { id: "wrong", answeredBy: "wrong_claim", answer: "TODO" },
+          { id: "unknown", answeredBy: "unknown_claim" },
+          { id: "self", answeredBy: "main" },
+          { id: "above", answeredBy: "top" },
+        ],
+      },
+    );
+    const main = outcomeOf(evaluation, "main");
+    expect(main.accepted).toBe(false);
+    expect(main.answeredDefeaters).toEqual([]);
+    expect(main.unansweredDefeaters.map(({ id, state, reason, response }) => ({ id, state, reason, response }))).toEqual([
+      { id: "above", state: "open", reason: "the defeater above is answered by the claim top, which rests on the claim main it sits on", response: null },
+      { id: "ghost", state: "open", reason: "the defeater ghost is answered by nobody, which is no registered claim", response: null },
+      { id: "self", state: "open", reason: "the defeater self is answered by the claim main it sits on", response: null },
+      { id: "unknown", state: "open", reason: "the defeater unknown is answered by the claim unknown_claim, which is untested", response: null },
+      { id: "wrong", state: "responded", reason: "the defeater wrong is answered by the claim wrong_claim, which is refuted", response: "TODO" },
+    ]);
+    expect(outcomeOf(evaluation, "top").accepted).toBe(false);
+  });
+
+  test("an answeredBy naming a claim whose own verdict holds but whose final verdict is untested does not answer", () => {
+    const evaluation = evaluate(
+      [
+        { id: "main", fields: { defeaters: ["labels"], ...supported } },
+        { id: "check", fields: supported },
+        { id: "under", fields: { parents: ["check"], ...refuted } },
+      ],
+      { defeaters: [{ id: "labels", answeredBy: "check" }] },
+    );
+    expect(outcomeOf(evaluation, "main").unansweredDefeaters).toEqual([{ id: "labels", claim: "main", state: "open", reason: "the defeater labels is answered by the claim check, which is untested", response: null }]);
+  });
+
+  test("a decision with an answeredBy that fails still answers the defeater", () => {
+    const evaluation = evaluate([{ id: "main", fields: { defeaters: ["labels"], ...supported } }], { defeaters: [{ id: "labels", answeredBy: "nobody", decision: DECISION }] });
+    expect(outcomeOf(evaluation, "main")).toMatchObject({ accepted: true, answeredDefeaters: [{ id: "labels", answeredBy: null, decision: DECISION }] });
+  });
+
+  test("a decision missing a field, or with on not an ISO date, is a registry defect that leaves the claims naming it untested", () => {
+    const { markdown, registry } = paper([{ id: "main", fields: { defeaters: ["labels"], ...supported } }], { defeaters: [{ id: "labels", decision: { by: "the Human", on: "yesterday", text: "fine" } }] });
+    const review = built(markdown, registry);
+    expect(review.findings.map(({ type, subject, detail }) => ({ type, subject, detail }))).toEqual([{ type: "invalid_registry", subject: "labels", detail: 'the defeater labels: decision.on must be an ISO date such as 2026-12-13, got "yesterday"' }]);
+    expect(evaluateClaims(review, DATA).propagation.find((verdict) => verdict.id === "main")).toMatchObject({ verdict: "untested", accepted: false });
+  });
+
   test("an unanswered defeater beneath a claim at any depth blocks its acceptance and names the claim it sits on", () => {
-    const supported = predicate("less_than", ["opus", "sonnet"]);
     const evaluation = evaluate(
       [
         { id: "top", fields: { defeaters: ["labels"], ...supported } },
@@ -311,9 +389,9 @@ describe("dependency propagation", () => {
         { id: "calm", fields: supported },
         { id: "calm_leaf", fields: { parents: ["calm"], defeaters: ["labels"], ...supported } },
       ],
-      { defeaters: [{ id: "blinding" }, { id: "labels", answer: "two raters agreed on every label" }] },
+      { defeaters: [{ id: "blinding" }, { id: "labels", decision: DECISION }] },
     );
-    const blinding = { id: "blinding", claim: "leaf", reason: "the defeater blinding has no answer" };
+    const blinding = { id: "blinding", claim: "leaf", state: "open" as const, reason: "the defeater blinding has no answer", response: null };
     expect(evaluation.propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
       { id: "calm", verdict: "supported", accepted: true, unansweredDefeaters: [] },
       { id: "calm_leaf", verdict: "supported", accepted: true, unansweredDefeaters: [] },
@@ -346,11 +424,11 @@ describe("dependency propagation", () => {
         ["a", ["b"]],
         ["b", ["a"]],
       ]),
-      new Map([["b", [{ id: "blinding", answered: false, reason: null }]]]),
+      new Map([["b", [{ id: "blinding", state: "open" as const, reason: "the defeater blinding has no answer", response: null }]]]),
     );
     expect(propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
-      { id: "a", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", reason: "the defeater blinding is unanswered" }] },
-      { id: "b", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", reason: "the defeater blinding is unanswered" }] },
+      { id: "a", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", state: "open", reason: "the defeater blinding has no answer", response: null }] },
+      { id: "b", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", state: "open", reason: "the defeater blinding has no answer", response: null }] },
     ]);
   });
 });

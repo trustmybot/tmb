@@ -15,7 +15,7 @@ Its top-level `version` names the registry format, the integer `1`. A registry w
 | `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, sum, mean, min or max); and a `label`, the words the paper writes beside the value |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
-| `defeaters` | A reason a claim could be false, with an `answer`: text, or an evidence id |
+| `defeaters` | A reason a claim could be false. It is answered by `answeredBy`, the id of a registered claim that is supported in the run, or by a `decision`: `by` (who accepted it), `on` (an ISO date such as 2026-12-13) and `text` (why), each non-blank. An `answer` with text alone is a response: the report shows it, and the defeater stays open |
 
 A predicate is an operator over evidence ids:
 
@@ -40,6 +40,7 @@ The `norms` object holds the settings the norm rules check against: `venue` (`ab
       "predicate": { "op": "lowest_of", "operands": ["latency-alpha", "latency-beta"] } },
     { "id": "use-alpha", "kind": "recommendation", "scope": "for small workloads",
       "parents": [], "evidence": ["cost-alpha", "cost-beta"],
+      "defeaters": ["slow-alpha", "price-list"],
       "predicate": { "op": "less_than", "operands": ["cost-alpha", "cost-beta"] } }
   ],
   "evidence": [
@@ -54,13 +55,17 @@ The `norms` object holds the settings the norm rules check against: `venue` (`ab
   ],
   "arguments": [], "context": [],
   "defeaters": [
-    { "id": "warm-cache", "text": "Alpha ran second, on a warm cache", "answer": "" }
+    { "id": "warm-cache", "text": "Alpha ran second, on a warm cache", "answer": "" },
+    { "id": "slow-alpha", "text": "The cheaper system may be too slow to use",
+      "answeredBy": "alpha-fastest" },
+    { "id": "price-list", "text": "The prices are list prices, not paid ones",
+      "decision": { "by": "the Human", "on": "2026-12-01", "text": "list prices are what a reader pays" } }
   ],
   "norms": { "venue": { "abstract_word_limit": 250 } }
 }
 ```
 
-Here the finding is a sub-claim of the recommendation, so the recommendation fails its rule when the finding is refuted or untested; and the finding is supported but not accepted until someone answers the warm-cache defeater.
+Here the finding is a sub-claim of the recommendation, so the recommendation fails its rule when the finding is refuted or untested; and the finding is supported but not accepted until someone answers the warm-cache defeater. On the recommendation, the slow-alpha defeater is answered while the finding it names is supported, and the price-list defeater by the Human's decision; the recommendation still rests on the finding, so it is accepted only once warm-cache is answered too. A claim never answers a defeater on itself or on a claim it rests on.
 
 ### Rules that make the registry test the paper
 
@@ -73,7 +78,7 @@ Here the finding is a sub-claim of the recommendation, so the recommendation fai
 | Write the scope the sentence gives, and filter the query by it | A number from the wrong run, metric or workload is the commonest wrong number | Scope "on the small workload" and `where` `workload: small` |
 | Make each research question's finding a sub-claim of the claim it serves, through `parents` | Verdicts only flow up edges that exist | The paper's main claim is untested when a finding under it is refuted |
 | Register each recommendation as a `recommendation`, and name it in the `parents` of each finding it rests on | The rule that no recommendation rests on a refuted or untested claim reads these edges | "Use Alpha for small workloads" rests on `alpha-fastest` |
-| Register each threat to validity the paper names as a defeater on the claims it threatens | Accepted means supported with every defeater answered | The answer is the paper's own, as text or as an evidence id; none yet is an empty `answer` |
+| Register each threat to validity the paper names as a defeater on the claims it threatens | Accepted means supported with every defeater answered | Answer it with `answeredBy`, a claim registered for the paper's own answer, or leave the `decision` to the Human; text alone in `answer` is a response that keeps it open |
 | Take a threshold only from the Human, with their reason | "Little change" is a decision, and the paper's own bound is the paper's claim | `threshold` 2, `reason` "the Human, 2026-12-01: two patches of 39 is within run-to-run noise" |
 | One claim to a tagged sentence where the prose allows | The word check reads a sentence's claim words against all its claims together | A sentence stating three results becomes three sentences |
 | Query the released data files | A table flattened for the review adds a script nobody reviews | When only a flattened table can be queried, commit the script that makes it and name it in the report |

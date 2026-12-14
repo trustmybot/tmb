@@ -1,6 +1,7 @@
 // The claim registry: a JSON data file beside the paper listing its claims, evidence, arguments,
 // context and defeaters, each an object with an id unique across the registry. A claim names its
-// kind, scope, parent claims and evidence, and optionally its argument, context and defeaters.
+// kind, scope, parent claims and evidence, and optionally its argument, context and defeaters. A
+// defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings, and its `version` the registry format it is written in.
 import { Defects, type Defect } from "./findings.ts";
@@ -24,6 +25,9 @@ export type RegistryClaim = RegistryEntry & {
   context?: string[];
   defeaters?: string[];
 };
+/** Who accepted a defeater, on which ISO date, and why. */
+export type DefeaterDecision = { by: string; on: string; text: string };
+export const DECISION_FIELDS = ["by", "on", "text"] as const;
 export type ClaimRegistry = {
   claims: RegistryClaim[];
   evidence: RegistryEntry[];
@@ -65,6 +69,36 @@ function claimShapeError(entry: Record<string, unknown>): string | null {
     if (value === undefined && !required) continue;
     if (list ? !isIdList(value) : typeof value !== "string" || value === "") return `${field} must be ${list ? "a list of ids" : "an id"}, got ${JSON.stringify(value)}`;
   }
+  return null;
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isIsoDate(text: string): boolean {
+  const parts = ISO_DATE.exec(text);
+  if (!parts) return false;
+  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+  return date.toISOString().startsWith(text);
+}
+
+const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+/** A defeater's recorded decision, when it has every field; null when it has none or a malformed one. */
+export function defeaterDecision(entry: RegistryEntry): DefeaterDecision | null {
+  const decision = entry.decision;
+  if (!isObject(decision) || !DECISION_FIELDS.every((field) => isText(decision[field])) || !isIsoDate(decision.on as string)) return null;
+  return { by: decision.by as string, on: decision.on as string, text: decision.text as string };
+}
+
+/** What is wrong with a defeater's answeredBy or decision, or null when it is well-formed. */
+function defeaterShapeError(entry: Record<string, unknown>): string | null {
+  if (entry.answeredBy !== undefined && (typeof entry.answeredBy !== "string" || entry.answeredBy === "")) return `answeredBy must be a claim id, got ${JSON.stringify(entry.answeredBy)}`;
+  const decision = entry.decision;
+  if (decision === undefined) return null;
+  if (!isObject(decision)) return `decision must be an object with ${DECISION_FIELDS.join(", ")}, got ${JSON.stringify(decision)}`;
+  const missing = DECISION_FIELDS.filter((field) => !isText(decision[field]));
+  if (missing.length > 0) return `decision needs ${DECISION_FIELDS.join(", ")}, each non-blank text; ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing or blank`;
+  if (!isIsoDate(decision.on as string)) return `decision.on must be an ISO date such as 2026-12-13, got ${JSON.stringify(decision.on)}`;
   return null;
 }
 
@@ -136,6 +170,7 @@ export function validateRegistry(json: unknown): RegistryValidation {
   const duplicated = new Set<string>();
   const claimIds = new Set<string>();
   const wellFormed: { kind: RegistryKind; entry: RegistryEntry }[] = [];
+  const malformedDefeaters: { id: string; error: string }[] = [];
   for (const kind of REGISTRY_KINDS) {
     const list = json[kind] ?? [];
     if (!Array.isArray(list)) {
@@ -159,11 +194,20 @@ export function validateRegistry(json: unknown): RegistryValidation {
         defects.add("invalid_registry", id, `the claim ${id}: ${shapeError}`, [], [id]);
         continue;
       }
+      const defeaterError = kind === "defeaters" ? defeaterShapeError(entry) : null;
+      if (defeaterError) {
+        malformedDefeaters.push({ id, error: defeaterError });
+        continue;
+      }
       wellFormed.push({ kind, entry: entry as RegistryEntry });
     }
   }
   for (const { kind, entry } of wellFormed) (registry[kind] as RegistryEntry[]).push(entry);
 
+  for (const { id, error } of malformedDefeaters) {
+    const concerned = registry.claims.filter((claim) => referencedIds(claim, "defeaters").includes(id)).map((claim) => claim.id);
+    defects.add("invalid_registry", id, `the defeater ${id}: ${error}`, [], concerned);
+  }
   for (const id of duplicated) {
     const concerned = registry.claims.filter((claim) => REFERENCE_FIELDS.some(({ field }) => referencedIds(claim, field).includes(id))).map((claim) => claim.id);
     defects.add("duplicate_id", id, `the id ${id} is given to more than one entry of the registry`, [], claimIds.has(id) ? [id, ...concerned] : concerned);

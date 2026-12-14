@@ -60,6 +60,36 @@ describe("validateRegistry", () => {
     expect(validateRegistry([]).defects.map((defect) => defect.type)).toEqual(["invalid_registry"]);
   });
 
+  test("accepts a defeater's answeredBy and a decision with by, on and text", () => {
+    const validation = validateRegistry({
+      claims: [claim("a", { defeaters: ["d1", "d2"] }), claim("b")],
+      defeaters: [{ id: "d1", answeredBy: "b" }, { id: "d2", decision: { by: "the Human", on: "2026-12-13", text: "the labels were checked" } }],
+    });
+    expect(validation.defects).toEqual([]);
+    expect(validation.registry.defeaters.map((entry) => entry.id)).toEqual(["d1", "d2"]);
+  });
+
+  test("reports a decision missing a field, a blank field, a date that is not ISO or an answeredBy that is no id, concerning the claims naming the defeater", () => {
+    const validation = validateRegistry({
+      claims: [claim("a", { defeaters: ["missing", "blank", "date", "shape", "by"] }), claim("b", { defeaters: ["missing"] }), claim("c")],
+      defeaters: [
+        { id: "missing", decision: { by: "the Human", text: "fine" } },
+        { id: "blank", decision: { by: " ", on: "2026-12-13", text: "" } },
+        { id: "date", decision: { by: "the Human", on: "2026-02-30", text: "fine" } },
+        { id: "shape", decision: "yes" },
+        { id: "by", answeredBy: 3 },
+      ],
+    });
+    expect(validation.defects.map(({ type, subject, detail, claims }) => ({ type, subject, detail, claims }))).toEqual([
+      { type: "invalid_registry", subject: "blank", detail: "the defeater blank: decision needs by, on, text, each non-blank text; by, text are missing or blank", claims: ["a"] },
+      { type: "invalid_registry", subject: "by", detail: "the defeater by: answeredBy must be a claim id, got 3", claims: ["a"] },
+      { type: "invalid_registry", subject: "date", detail: 'the defeater date: decision.on must be an ISO date such as 2026-12-13, got "2026-02-30"', claims: ["a"] },
+      { type: "invalid_registry", subject: "missing", detail: "the defeater missing: decision needs by, on, text, each non-blank text; on is missing or blank", claims: ["a", "b"] },
+      { type: "invalid_registry", subject: "shape", detail: 'the defeater shape: decision must be an object with by, on, text, got "yes"', claims: ["a"] },
+    ]);
+    expect(validation.registry.defeaters).toEqual([]);
+  });
+
   test("reads a registry with no version, or version 1, as version 1, with no defect", () => {
     for (const json of [{ claims: [claim("a")] }, { version: 1, claims: [claim("a")] }]) {
       const validation = validateRegistry(json);

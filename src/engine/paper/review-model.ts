@@ -1,7 +1,7 @@
 // The shapes the paper review writes: its findings by layer, each claim's final verdict with its
 // reason chain, the judgment items and the summaries paper_scan and paper_evaluate return.
 import type { NormSource } from "./norms.ts";
-import type { ChainLink, UnansweredDefeater, Verdict } from "./propagation.ts";
+import type { AnsweredDefeater, ChainLink, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
 import type { ClaimKind, RegistryVersion } from "./registry.ts";
 
@@ -29,6 +29,7 @@ export type ClaimReview = {
   fingerprint: string | null;
   chain: ChainLink[];
   unansweredDefeaters: UnansweredDefeater[];
+  answeredDefeaters: AnsweredDefeater[];
   numbers: NumberMatch[];
 };
 
@@ -47,7 +48,12 @@ export type RegistryCoverage = {
   withSubClaims: CoverageCount;
   withoutDefeaters: CoverageCount;
   defeaters: CoverageCount;
-  unansweredDefeaters: CoverageCount;
+  /** Named answeredBy, not judged: whether that claim answers the defeater needs the verdicts. */
+  defeatersNamingAnsweredBy: CoverageCount;
+  defeatersAnsweredByDecision: CoverageCount;
+  /** Answer text alone: shown, and still blocking acceptance. */
+  defeatersResponded: CoverageCount;
+  defeatersOpen: CoverageCount;
   unlabelledEvidence: CoverageCount;
   taggedOnNoSentence: CoverageCount;
   taggedOnSeveralSentences: CoverageCount;

@@ -53,12 +53,14 @@ const CLAIMS: Entry[] = [
   claim("c_rec", "recommendation", { op: "less_than", operands: ["opus", "haiku"] }),
 ];
 
-function registryText(claims: Entry[] = CLAIMS): string {
+const DEFEATERS: Entry[] = [{ id: "d1", text: "The labels may be noisy." }];
+
+function registryText(claims: Entry[] = CLAIMS, defeaters: Entry[] = DEFEATERS): string {
   return `${JSON.stringify(
     {
       claims,
       evidence: [rate("opus", "opus", "Opus"), rate("haiku", "haiku", "Haiku")],
-      defeaters: [{ id: "d1", text: "The labels may be noisy." }],
+      defeaters,
       norms: { hypotheses: [{ id: "h1", label: "H1" }], internal_codes: ["\\bH\\d\\b"] },
     },
     null,
@@ -250,7 +252,7 @@ describe("paper_evaluate", () => {
     expect(report).toContain("- Claims: 4 (1 supported and accepted, 1 supported but not accepted, 1 refuted, 1 untested)");
     expect(report).toContain("### c_acc: supported and accepted");
     expect(report).toContain("### c_low: supported but not accepted");
-    expect(report).toContain("- d1: the defeater d1 has no answer");
+    expect(report).toContain("- d1 (open): the defeater d1 has no answer");
     expect(report).toContain("### c_rec: untested\n\nReason chain:\n\n- c_rec (untested): the sub-claim c_ref is refuted\n- c_ref (refuted): haiku = 0.74 is not less than opus = 0.7134");
     expect(report).toContain("- Line 5: .71 matched opus");
     for (const heading of ["### Structural", "### Semantic", "### Norm", "## Norms skipped", "## Findings overridden", "## Judgment items (1)"]) expect(report).toContain(heading);
@@ -264,7 +266,26 @@ describe("paper_evaluate", () => {
     commitFiles({ [REGISTRY]: registryText(CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, parents: ["c_acc"] } : entry))) }, "c_low under c_acc");
     const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
     expect(verdictsOf(out).find((held) => held.id === "c_acc")!.status).toBe("supported_not_accepted");
-    expect(read(out, "report.md")).toMatch(/### c_acc: supported but not accepted\n[^#]*Unanswered defeaters:\n\n- d1 on c_low: the defeater d1 has no answer\n/);
+    expect(read(out, "report.md")).toMatch(/### c_acc: supported but not accepted\n[^#]*Unanswered defeaters:\n\n- d1 on c_low \(open\): the defeater d1 has no answer\n/);
+  });
+
+  test("a defeater with answer text alone keeps its claim unaccepted, and the report shows the text beside it", () => {
+    commitFiles({ [REGISTRY]: registryText(CLAIMS, [{ id: "d1", text: "The labels may be noisy.", answer: "TODO" }]) }, "placeholder answer");
+    const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    const low = (JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; status: string; unansweredDefeaters: unknown[] }[] }).claims.find((held) => held.id === "c_low")!;
+    expect(low.status).toBe("supported_not_accepted");
+    expect(low.unansweredDefeaters).toEqual([
+      { id: "d1", claim: "c_low", state: "responded", reason: "the defeater d1 has a response but no answer: a supported claim in answeredBy or a recorded decision answers it", response: "TODO" },
+    ]);
+    expect(read(out, "report.md")).toContain("- d1 (responded): the defeater d1 has a response but no answer: a supported claim in answeredBy or a recorded decision answers it; response: TODO");
+  });
+
+  test("a defeater answered by a supported claim or a decision lets its claim be accepted, and the report shows the answer under the claim", () => {
+    const decision = { by: "the Human", on: "2026-12-13", text: "Two raters agreed on every label." };
+    commitFiles({ [REGISTRY]: registryText(CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, defeaters: ["d1", "d2"] } : entry)), [{ id: "d1", answeredBy: "c_acc" }, { id: "d2", decision }]) }, "answered");
+    const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    expect(verdictsOf(out).find((held) => held.id === "c_low")!.status).toBe("supported_accepted");
+    expect(read(out, "report.md")).toContain("Answered defeaters:\n\n- d1: answered by the claim c_acc\n- d2: answered by a decision of the Human on 2026-12-13: Two raters agreed on every label.\n");
   });
 
   test("writes a fingerprint per claim in the argument graph and the verdicts", () => {
@@ -305,7 +326,10 @@ const FIXTURE_COVERAGE = {
   withSubClaims: counted("c_rec"),
   withoutDefeaters: counted("c_acc", "c_rec", "c_ref"),
   defeaters: counted("d1"),
-  unansweredDefeaters: counted("d1"),
+  defeatersNamingAnsweredBy: counted(),
+  defeatersAnsweredByDecision: counted(),
+  defeatersResponded: counted(),
+  defeatersOpen: counted("d1"),
   unlabelledEvidence: counted(),
   taggedOnNoSentence: counted(),
   taggedOnSeveralSentences: counted(),
@@ -340,7 +364,10 @@ describe("the registry's coverage and version", () => {
         "- Claims with sub-claims: 1 (`c_rec`)",
         "- Claims naming no defeater: 3 (`c_acc`, `c_rec`, `c_ref`)",
         "- Defeaters: 1 (`d1`)",
-        "- Defeaters with no answer: 1 (`d1`)",
+        "- Defeaters naming a claim in answeredBy, not judged here: 0 (none)",
+        "- Defeaters answered by a decision: 0 (none)",
+        "- Defeaters responded to, still open: 0 (none)",
+        "- Defeaters open: 1 (`d1`)",
         "- Evidence with no label: 0 (none)",
         "- Claims tagged on no sentence: 0 (none)",
         "- Claims tagged on several sentences: 0 (none)",
@@ -436,6 +463,13 @@ describe("since", () => {
     registry.defeaters = [{ id: "d1", text: "The labels may be noisy.", answer: "Two raters agreed on every label." }];
     commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` });
     expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_low"], added: [], removed: [] });
+  });
+
+  test("a change in the claim answering a defeater lists the claim the defeater sits on as changed", () => {
+    commitFiles({ [REGISTRY]: registryText(CLAIMS, [{ id: "d1", answeredBy: "c_acc" }]) }, "answered by c_acc");
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    commitFiles({ [PAPER]: PAPER_TEXT.replace("Opus stays within its band.", "Opus stays inside its band.") });
+    expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_acc", "c_low"], added: [], removed: [] });
   });
 
   test("an operand's query changed to one that gives the same value changes the fingerprint of each claim it is an operand of", () => {

@@ -12,10 +12,10 @@ export { type ArgumentGraph, buildArgumentGraph, canonical, EDGE_KINDS, type Edg
 export { type CrossReferenceKind, type NumberFormat } from "./inline.ts";
 export { claimMarkers, COMPARATIVES, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
 export { evaluatePredicate, OPERATOR_NAMES, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
-export { type ChainLink, type ClaimVerdict, type DefeaterStatus, propagateVerdicts, type PropagatedVerdict, type Verdict, VERDICTS } from "./propagation.ts";
+export { type AnsweredDefeater, type ChainLink, type ClaimVerdict, DEFEATER_STATES, type DefeaterState, type DefeaterStatus, propagateVerdicts, type PropagatedVerdict, type UnansweredDefeater, type Verdict, VERDICTS } from "./propagation.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { type NumberMatch, WORD_OPERATORS } from "./prose.ts";
-export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, validateRegistry } from "./registry.ts";
+export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, validateRegistry } from "./registry.ts";
 export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";

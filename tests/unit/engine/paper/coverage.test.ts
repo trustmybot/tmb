@@ -35,7 +35,12 @@ const REGISTRY = {
     claim("same", { predicate: { op: "equals", operands: ["opus", "haiku"], tolerance: 0.05 } }),
   ],
   evidence: [{ id: "opus", label: "Opus" }, { id: "haiku" }, { id: "sonnet", label: " " }],
-  defeaters: [{ id: "warm", answer: "Each run started cold." }, { id: "blinding", answer: "" }],
+  defeaters: [
+    { id: "warm", answer: "Each run started cold." },
+    { id: "blinding", answer: "" },
+    { id: "labels", answeredBy: "band", answer: "TODO" },
+    { id: "rater", answeredBy: "lowest", decision: { by: "the Human", on: "2026-12-13", text: "two raters agreed" } },
+  ],
 };
 
 const count = (...ids: string[]) => ({ count: ids.length, ids });
@@ -47,11 +52,19 @@ describe("registryCoverage", () => {
     expect(coverage.claimsByKind).toEqual({ finding: count("band", "lowest", "same", "stable"), recommendation: count("advice") });
     expect(coverage.withSubClaims).toEqual(count("advice"));
     expect(coverage.withoutDefeaters).toEqual(count("advice", "band", "same", "stable"));
-    expect(coverage.defeaters).toEqual(count("blinding", "warm"));
-    expect(coverage.unansweredDefeaters).toEqual(count("blinding"));
+    expect(coverage.defeaters).toEqual(count("blinding", "labels", "rater", "warm"));
     expect(coverage.unlabelledEvidence).toEqual(count("haiku", "sonnet"));
     expect(coverage.taggedOnNoSentence).toEqual(count("same"));
     expect(coverage.taggedOnSeveralSentences).toEqual(count("band"));
+  });
+
+  test("splits the defeaters by answer: a decision first, then naming a claim in answeredBy, unjudged, then answer text alone, then none", () => {
+    const { registry, document } = reviewed(PAPER, REGISTRY);
+    const coverage = registryCoverage(registry, document);
+    expect(coverage.defeatersAnsweredByDecision).toEqual(count("rater"));
+    expect(coverage.defeatersNamingAnsweredBy).toEqual(count("labels"));
+    expect(coverage.defeatersResponded).toEqual(count("warm"));
+    expect(coverage.defeatersOpen).toEqual(count("blinding"));
   });
 
   test("lists each literal bound a predicate holds with its claim, and none for an operator over evidence alone", () => {
