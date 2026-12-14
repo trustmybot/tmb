@@ -112,7 +112,7 @@ function commentLine(comment: Comment): string {
 function formatDetail({ issue, comments, newestDecision }: IssueDetail): string {
   const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`];
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
-  if (newestDecision) lines.push("", `Decision in force: ${newestDecision.body}`);
+  if (newestDecision) lines.push("", `Newest decision: ${newestDecision.body}`);
   if (comments.length > 0) lines.push("", "Comments, oldest first:", ...comments.map(commentLine));
   return lines.join("\n");
 }

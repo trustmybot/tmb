@@ -15,7 +15,7 @@ Each session runs its own planner with its own tasks, and tmb holds no lock: two
 For each issue the Human named:
 Call MCP tool: `issue_get`
 Parameters: id (each issue the Human named)
-Wait for: its text and decisions; the newest decision is the one in force.
+Wait for: its text and decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
 When the Human says "the open issues" without naming them:
 Call MCP tool: `issue_list`
 Parameters: none (state defaults to open)

@@ -464,7 +464,7 @@ export class IssueRepository {
     return rows.map(toComment);
   }
 
-  /** The decision in force on an issue: its newest one. */
+  /** The newest decision on an issue, or null when it has none. */
   newestDecision(issueId: string): Comment | null {
     const row = this.log.db
       .query("SELECT * FROM comments WHERE issue_id = ? AND kind = 'decision' ORDER BY id DESC LIMIT 1")

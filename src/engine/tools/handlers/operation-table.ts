@@ -100,7 +100,7 @@ const DEFINITIONS = {
   issue_get: {
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions; the newest decision is in force. Use it before working on it.",
+      "Read an issue with its notes and decisions; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -117,7 +117,7 @@ const DEFINITIONS = {
   issue_note: {
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue: a decision when you and the Human settle how to do something; the newest is in force.",
+      "Add a note or decision to an issue: a decision when you and the Human settle how to do something. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },

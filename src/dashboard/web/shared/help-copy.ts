@@ -18,7 +18,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Find an issue by title or milestone.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.'],
   },
   issue: {
-    intro: "One issue's history: its notes, its decisions and the tasks it was split into. The latest decision is the one in force.",
+    intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
     uses: ['Read why a decision was made.', 'Record a note or a decision for the planner to read.', 'Edit the title, body or milestone, or close the issue.'],
   },
   tasks: {
