@@ -88,6 +88,8 @@ export type RegistryCoverage = {
   comparisonsWithoutFactors: CoverageCount & { declared: boolean };
   /** The registry's defined terms (section 10.4); `declared` is false when it lists none. */
   terms: CoverageCount & { declared: boolean };
+  /** Claims whose sentences, or the headings above them, call an analysis planned or exploratory and that name no analysis (section 10.5); `declared` is whether norms.analyses names a plan. */
+  labelledWithoutAnalysis: CoverageCount & { declared: boolean };
   /** `count` counts the bounds; `ids` the claims holding them. */
   thresholdsToConfirm: CoverageCount & { bounds: ThresholdToConfirm[] };
 };

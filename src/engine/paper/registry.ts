@@ -5,7 +5,8 @@
 // may list the people's confirmations of its tagged sentences in `confirmed`, and in `scopeWords` the
 // words each of its sentences must hold, and in `unchecked` the numbers its sentences write that state
 // no operand, each with the reason it needs no check. A comparison claim names in `varies` the factors it is
-// about and in `controlledBy` what answers each other factor its conditions differ in. The top-level `terms`
+// about and in `controlledBy` what answers each other factor its conditions differ in. A claim names the plan's
+// analysis it reports in `analysis` and may assert in `planned` whether the plan held it. The top-level `terms`
 // list gives each defined term its words and the data filter that defines it.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings, and its `version` the registry format it is written in.
@@ -35,6 +36,8 @@ export type RegistryClaim = RegistryEntry & {
   unchecked?: UncheckedNumber[];
   varies?: string[];
   controlledBy?: ComparisonControl[];
+  analysis?: string;
+  planned?: boolean;
 };
 /** A number a claim's sentences write that needs no check against the data: the number as written, and why. */
 export type UncheckedNumber = { text: string; reason: string };
@@ -95,6 +98,8 @@ function claimShapeError(entry: Record<string, unknown>, factorColumns: readonly
     const error = uncheckedShapeError(entry.unchecked);
     if (error !== null) return error;
   }
+  if (entry.analysis !== undefined && !isText(entry.analysis)) return `analysis must be the id of an analysis of the plan, got ${JSON.stringify(entry.analysis)}`;
+  if (entry.planned !== undefined && typeof entry.planned !== "boolean") return `planned must be true or false, got ${JSON.stringify(entry.planned)}`;
   const comparisonError = comparisonShapeError(entry, factorColumns);
   if (comparisonError !== null) return comparisonError;
   return entry.confirmed === undefined ? null : confirmedShapeError(entry.confirmed);

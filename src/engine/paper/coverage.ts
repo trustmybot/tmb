@@ -3,6 +3,7 @@
 // bounds a person typed in. Read from the registry and the structural result alone, so the scan has it
 // too; only the claims with no written number compared need the data. It never changes a verdict. It
 // also counts the tagged sentences by status and the stale confirmations (section 8).
+import { claimsLabelledWithoutAnalysis } from "./analyses.ts";
 import { comparedOperands } from "./comparisons.ts";
 import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
@@ -118,6 +119,7 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     comparisonsWithoutVaries: counted(comparisons.filter((claim) => claim.varies === undefined).map((claim) => claim.id)),
     comparisonsWithoutFactors: { ...counted(factorsDeclared ? [] : comparisons.map((claim) => claim.id)), declared: factorsDeclared },
     terms: { ...counted((registry.terms ?? []).map((term) => term.id)), declared: (registry.terms ?? []).length > 0 },
+    labelledWithoutAnalysis: { ...counted(claimsLabelledWithoutAnalysis(registry, document)), declared: registry.norms.analyses !== null },
     thresholdsToConfirm: { ...counted(bounds.map((bound) => bound.claim)), count: bounds.length, bounds },
   };
   if (numbers === undefined) return coverage;

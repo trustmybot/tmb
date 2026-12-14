@@ -11,7 +11,7 @@ Its top-level `version` names the registry format, the integer `1` or `2`. A reg
 
 | List | Entry |
 |---|---|
-| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold), `unchecked` (the numbers its tagged sentences write that need no check against the data: `text`, the number as written, and `reason`, why, each non-blank), `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank), and on a comparison `varies` (the factor columns it is about) and `controlledBy` (entries of `factor` and `answeredBy` or `decision`, answering a factor that also differs) |
+| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold), `unchecked` (the numbers its tagged sentences write that need no check against the data: `text`, the number as written, and `reason`, why, each non-blank), `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank), on a comparison `varies` (the factor columns it is about) and `controlledBy` (entries of `factor` and `answeredBy` or `decision`, answering a factor that also differs), and `analysis` (the id of the plan's analysis it reports) and `planned` (true or false, whether the plan held it) |
 | `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, count_distinct, sum, mean, min or max); or a `query` over a JSON file: `file` and `path`, dotted keys to one number or ISO date, a list position written as a whole number (`runs.0.recall`); or a `derive` in place of a query: `op` (ratio, difference, share or sum) and `of` (evidence ids, in order; ratio and difference take two, share is the first over the sum of all). And a `label`, the words the paper writes beside the value, which an operand of a claim tagged on a sentence needs. A value is a number or an ISO date (YYYY-MM-DD, or a date-time compared by instant, UTC when it names no zone); min and max take dates, count_distinct counts the column's distinct non-blank values |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
@@ -43,7 +43,7 @@ A predicate is an operator over evidence ids:
 
 Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; `equivalent_within` whose lower bound is above its upper is untested; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
 
-The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern`, `factors` and `bibliography`. A setting left out skips its rule, and the report lists it as skipped.
+The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern`, `factors`, `bibliography`, `analyses` and `artifacts`. A setting left out skips its rule, and the report lists it as skipped.
 
 `norms.factors` declares the study's design: `file` (a CSV file), `key` (the column naming a condition) and `columns` (its factor columns). A comparison claim (`less_than`, `greater_than`, `lowest_of`, `highest_of`, `equals`, `changes_by_at_most`, `before`, `after`) takes each operand's condition from its query's `where` value for the key, a derived operand's from its parts when they agree. Every factor column whose values differ between the operands and that `varies` does not name is the finding `uncontrolled_comparison`; it blocks acceptance like an open defeater until `controlledBy` answers that factor with an accepted claim or a decision, by the defeater's rules. A `varies` naming no factor column, a malformed `controlledBy`, or a condition missing from the query or the factors file leaves the claim untested.
 
@@ -73,6 +73,30 @@ Here the two arms differ in dose and clinic; dose is what the claim varies and t
 "norms": { "bibliography": { "title": "Alpha and Beta on Small Workloads", "authors": ["Rivera"],
                              "identifiers": ["arXiv:2601.01234"], "required_fields": ["title", "year", "doi"] } }
 ```
+
+`norms.analyses` names in `file` the committed plan, read relative to the paper: a CSV file with an `id` column and optional `label` and `planned` columns, or a JSON list of objects with those keys (or an object with an `analyses` list). A blank `planned` means true. A claim whose own clauses, or else the nearest heading above its sentence, call its `analysis` pre-registered, planned or confirmatory when the plan does not hold it, or exploratory or post hoc when it does, is the finding `analysis_label_mismatch`; so is a `planned` the plan contradicts, a sentence holding a plan entry's `label` with a label word that disagrees, and an analysis the plan holds that no sentence names. A plan file missing or unreadable at the commit is the finding too.
+
+`norms.artifacts` lists the paper's artifacts: `id`, `words` (the phrases naming it), `access` (`public`, `on_request`, `private` or `embargoed`), and optionally `path` (a repo path, from the repo's root, that must exist at the commit) and `release` (a git tag). A clause holding an artifact's words with an availability phrase its access does not allow, such as "publicly available" on a private artifact or "will be released" on any but an embargoed one, is the finding `availability_mismatch`, and so is a `path` missing at the commit. The artifact whose `path` is the paper itself may name a `release`: the paper at the commit must equal the paper at that tag, or the finding `source_differs_from_release` names the tag and the differing files. A `release` that is no tag of the repo is a registry defect.
+
+```json
+{
+  "norms": {
+    "analyses": { "file": "plan/analyses.csv" },
+    "artifacts": [
+      { "id": "responses", "words": ["survey responses"], "access": "public", "path": "data/responses.csv" },
+      { "id": "transcripts", "words": ["interview transcripts"], "access": "private" },
+      { "id": "paper", "words": ["this paper"], "access": "public", "path": "papers/survey/paper.md", "release": "v1.0" }
+    ]
+  },
+  "claims": [
+    { "id": "sleep-longer", "kind": "finding", "scope": "in the trial", "parents": [], "evidence": ["hours-new", "hours-old"],
+      "analysis": "duration", "planned": true,
+      "predicate": { "op": "greater_than", "operands": ["hours-new", "hours-old"] } }
+  ]
+}
+```
+
+With `plan/analyses.csv` holding `id,label,planned` and the row `duration,the duration test,true`, "In a pre-registered test, sleep grew longer" on `sleep-longer` passes, and "the duration test was exploratory" anywhere in the paper is a finding. "The interview transcripts are publicly available" is a finding, since their access is private.
 
 ### An entry, with made-up names
 

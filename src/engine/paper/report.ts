@@ -80,6 +80,7 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Comparison claims naming no varies", coverage.comparisonsWithoutVaries),
     line(`Comparison claims unchecked, ${coverage.comparisonsWithoutFactors.declared ? "norms.factors declared" : "no norms.factors declared"}`, coverage.comparisonsWithoutFactors),
     line(`Defined terms${coverage.terms.declared ? "" : ", none declared"}`, coverage.terms),
+    line(`Claims labelled planned or exploratory naming no analysis, ${coverage.labelledWithoutAnalysis.declared ? "norms.analyses declared" : "no norms.analyses declared"}`, coverage.labelledWithoutAnalysis),
   );
   out.push(`- Thresholds to confirm: ${coverage.thresholdsToConfirm.count}`);
   for (const bound of coverage.thresholdsToConfirm.bounds) out.push(`  - \`${bound.claim}\`: ${bound.op} ${bound.field} ${bound.value}`);

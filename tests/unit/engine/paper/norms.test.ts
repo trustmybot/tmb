@@ -208,11 +208,14 @@ describe("a missing or malformed setting", () => {
       "reporting_standard/obligation/reporting_standard.bibliography_missing_field",
       "preregistration/obligation/preregistration.hypotheses_reported",
       "preregistration/obligation/preregistration.deviations_stated",
+      "preregistration/obligation/preregistration.analysis_label_mismatch",
       "project/prohibition/project.internal_codes",
       "project/obligation/project.release_links",
+      "project/obligation/project.availability_mismatch",
+      "project/obligation/project.source_differs_from_release",
       "argument_graph/obligation/argument_graph.uncontrolled_comparison",
     ]);
-    expect(check.skipped[9]!.reason).toBe("the registry sets no norm setting artifact_hosts, release_tag_pattern");
+    expect(check.skipped.find((skipped) => skipped.norm === "project.release_links")!.reason).toBe("the registry sets no norm setting artifact_hosts, release_tag_pattern");
     expect(check.findings.filter((finding) => check.skipped.some((skipped) => skipped.norm === finding.norm))).toEqual([]);
   });
 
@@ -225,7 +228,12 @@ describe("a missing or malformed setting", () => {
     const structure = built(PAPER, { claims: [], norms: { internal_codes: ["CR-(\\d+"], artifact_hosts: ["github.com/org/artifacts"], release_tag_pattern: "v[" } });
     expect(structure.findings.filter((finding) => finding.type === "invalid_registry").map((finding) => finding.subject)).toEqual(["norms.internal_codes", "norms.release_tag_pattern"]);
     const check = checkNorms(structure, evaluateClaims(structure, DATA));
-    expect(check.skipped.filter((skipped) => skipped.norm.startsWith("project.")).map((skipped) => skipped.reason)).toEqual(["the registry's norm setting internal_codes is malformed", "the registry's norm setting release_tag_pattern is malformed"]);
+    expect(check.skipped.filter((skipped) => skipped.norm.startsWith("project.")).map((skipped) => skipped.reason)).toEqual([
+      "the registry's norm setting internal_codes is malformed",
+      "the registry's norm setting release_tag_pattern is malformed",
+      "the registry sets no norm setting artifacts",
+      "the registry sets no norm setting artifacts",
+    ]);
   });
 });
 

@@ -119,6 +119,40 @@ export function claimWordFor(text: string, op: Operator): { word: string; at: nu
   return found ? { word: found.word, at: found.start } : null;
 }
 
+/** What a sentence calls an analysis (section 10.5): planned before the data were seen, or not. */
+export type AnalysisLabel = "planned" | "exploratory";
+/** The phrases that call an analysis planned or exploratory; the longest phrase wins, so "not pre-registered" is exploratory. */
+export const ANALYSIS_LABELS: readonly { label: AnalysisLabel; phrases: readonly string[] }[] = [
+  { label: "planned", phrases: ["pre-registered", "preregistered", "pre-specified", "prespecified", "registered in advance", "planned", "confirmatory", "a priori"] },
+  {
+    label: "exploratory",
+    phrases: ["exploratory", "post hoc", "post-hoc", "unplanned", "not planned", "not pre-registered", "not preregistered", "not pre-specified", "not prespecified", "unregistered", "not registered"],
+  },
+];
+
+/**
+ * The phrases that say whether an artifact is available (section 10.10), what each says and the declared
+ * accesses it agrees with. A future phrase agrees only with embargoed; a negated one with every access but public.
+ */
+export const AVAILABILITY_PHRASES: readonly { phrase: string; says: string; access: readonly ("public" | "on_request" | "private" | "embargoed")[] }[] = [
+  ...["public", "open", "openly available", "publicly available", "publicly released", "freely available", "open source", "open-source", "open access", "released", "available", "available online", "available at"].map((phrase) => ({
+    phrase,
+    says: "public",
+    access: ["public"] as const,
+  })),
+  ...["available on request", "available upon request", "on request", "upon request", "on reasonable request", "upon reasonable request"].map((phrase) => ({ phrase, says: "on request", access: ["on_request"] as const })),
+  ...["not public", "not publicly available", "not publicly released", "not available", "not released", "not shared", "private", "confidential", "proprietary", "withheld"].map((phrase) => ({
+    phrase,
+    says: "not public",
+    access: ["on_request", "private", "embargoed"] as const,
+  })),
+  ...["will be released", "will be made available", "will be made public", "will be published", "will be shared", "to be released", "upon publication", "embargoed", "under embargo"].map((phrase) => ({
+    phrase,
+    says: "to be released later",
+    access: ["embargoed"] as const,
+  })),
+];
+
 /** Where a claim tag sits in its sentence's text. */
 export type TagAt = { id: string; at: number };
 /** A clause of a sentence and the ids of the claims bound to it. */

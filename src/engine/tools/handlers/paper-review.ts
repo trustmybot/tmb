@@ -39,13 +39,16 @@ import {
   LAYERS,
   MECHANICAL_TYPES,
   type NormCheck,
+  type NormFacts,
   NORMS,
   type OverriddenFinding,
   type PaperCompareSummary,
   type PaperEvaluateSummary,
   type PaperScanSummary,
+  paperReleases,
   pointedPaths,
   predicateOperands,
+  readPlan,
   readSnapshot,
   type RegistryClaim,
   type RegistryCoverage,
@@ -218,16 +221,17 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
   const structure = structureOf(read);
   const mechanical = mechanicalOf(input, read);
   const structural = new Set(NORMS.filter((norm) => norm.over === "structure").map((norm) => norm.id));
-  const all = checkNorms(structure, { propagation: [] });
+  const facts = normFactsAt(input.dir, read, structure.registry);
+  const all = checkNorms(structure, { propagation: [] }, facts.facts);
   const norms: NormCheck = {
     findings: all.findings.filter((finding) => structural.has(finding.norm)),
     skipped: all.skipped.filter((norm) => structural.has(norm.norm)),
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
-  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...dataPaths(read.paper, structure.registry).values()]);
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...dataPaths(read.paper, structure.registry).values(), ...facts.inputs]);
   const stale = staleSnapshotFindings(input.dir, read, inputs, null);
   const located = <T>(value: T) => withSourceFiles(value, structure.document, read.paper);
-  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, [], norms);
+  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...facts.defects, ...stale], mechanical, [], norms);
   const items = judgmentItems(structure.structural, reviewSentences(structure.registry, structure.document));
   const summary = summaryOf("scan", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
@@ -278,6 +282,50 @@ function deadDataKeysAt(dir: string, read: Read, structure: Structure): Structur
   return deadDataKeys(read.paper, structure.registry, structure.document, files);
 }
 
+/** The repo path of norms.analyses' plan file, read relative to the paper, or null when the registry names none. */
+function planPathOf(paper: string, registry: ClaimRegistry): string | null {
+  const analyses = registry.norms.analyses;
+  return analyses === null ? null : path.posix.normalize(path.posix.join(path.posix.dirname(paper), analyses.file));
+}
+
+type FactsAt = { facts: NormFacts; inputs: string[]; defects: StructuralFinding[] };
+
+/**
+ * What the norms of sections 10.5 and 10.10 need from git at the commit: the plan file's text, whether
+ * each artifact path is a file or folder there, and the paper's files at the commit and at each release
+ * tag its own artifact names. A release tag git does not know is a registry defect.
+ */
+function normFactsAt(dir: string, read: Read, registry: ClaimRegistry): FactsAt {
+  const facts: NormFacts = {};
+  const inputs: string[] = [];
+  const defects: StructuralFinding[] = [];
+  const plan = planPathOf(read.paper, registry);
+  if (plan !== null) {
+    facts.plan = readFilesAt(dir, read.tree.commit, [plan]).get(plan) ?? null;
+    inputs.push(plan);
+  }
+  const artifacts = registry.norms.artifacts;
+  if (artifacts !== null) {
+    const exists = (repoPath: string) => read.tree.files.some((file) => file === repoPath || file.startsWith(`${repoPath}/`));
+    facts.paths = new Map(artifacts.flatMap((artifact) => (artifact.path === null ? [] : [[artifact.path, exists(artifact.path)] as const])));
+    const files = read.files;
+    facts.releases = paperReleases(artifacts, read.paper).map(({ artifact, tag }) => {
+      const atCommit = blobHashesAt(dir, read.tree.commit, files);
+      let tagged: string | null = null;
+      try {
+        tagged = readCommitTree(dir, `refs/tags/${tag}`).commit;
+      } catch (error) {
+        if (!(error instanceof HandlerError)) throw error;
+      }
+      if (tagged === null) {
+        defects.push({ type: "invalid_registry", subject: `norms.artifacts.${artifact}.release`, detail: `the artifact ${artifact} names the release tag ${tag}, which is no tag of the repo at ${dir}: create the tag or fix the name`, sites: [] });
+      }
+      return { artifact, tag, atCommit, atTag: tagged === null ? null : blobHashesAt(dir, tagged, files) };
+    });
+  }
+  return { facts, inputs, defects };
+}
+
 function sinceOf(dir: string, since: string, paper: string): { out: string; commit: string; fingerprints: Record<string, string> } {
   const file = path.join(outFolderIn(dir, since, DEFAULT_OUT), VERDICTS_FILE);
   if (!existsSync(file)) throw new HandlerError("not_found", `no ${VERDICTS_FILE} in ${since}: give the out folder of an earlier paper_evaluate`);
@@ -324,10 +372,11 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
   const dataFiles = new Map([...paths].flatMap(([named, repoFile]) => (texts.has(repoFile) ? [[named, texts.get(repoFile)!] as const] : [])));
 
   const evaluation = evaluateClaims(structure, dataFiles);
-  const norms = checkNorms(structure, evaluation);
+  const facts = normFactsAt(input.dir, read, structure.registry);
+  const norms = checkNorms(structure, evaluation, facts.facts);
   const items = judgmentItems(structure.structural, evaluation.sentences);
 
-  const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence, evaluation.terms);
+  const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence, evaluation.terms, facts.facts.plan);
   const entries = new Map(structure.registry.claims.map((claim) => [claim.id, claim]));
   const claims: ClaimReview[] = evaluation.propagation.map((verdict) => {
     const entry = entries.get(verdict.id);
@@ -348,10 +397,10 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
   });
-  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...paths.values()]);
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...paths.values(), ...facts.inputs]);
   const snapshot = serializeSnapshot(buildSnapshot({ paper: read.paper, registry: read.registry, inputs, graph: structure.graph, verdicts: evaluation.verdicts, claims }));
   const stale = staleSnapshotFindings(input.dir, read, inputs, snapshot);
-  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, evaluation.findings, norms);
+  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...facts.defects, ...stale], mechanical, evaluation.findings, norms);
   const located = <T>(value: T) => withSourceFiles(value, structure.document, read.paper);
   return { read, structure, paths, evaluation, norms, findings, items: located(items), fingerprints, claims: located(claims), snapshot };
 }
@@ -500,10 +549,17 @@ const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(ca
  * Each registry claim's fingerprint, by id in id order: its entry, its tagged sentences, the registry
  * entries of its defeaters and of its operands' evidence with the parts they derive from, its operands'
  * values, the defined terms that evidence is held to, its sub-claims' fingerprints and those of the registered claims its
- * defeaters and its controlledBy name in answeredBy. Its entry holds its varies and controlledBy. A claim reached again
+ * defeaters and its controlledBy name in answeredBy. Its entry holds its varies and controlledBy. A claim naming an
+ * analysis also holds the plan file's name and what the plan's text says of that analysis. A claim reached again
  * on its own path stands as a cycle mark.
  */
-function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[], terms: readonly TermMatch[]): Record<string, string> {
+function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[], terms: readonly TermMatch[], planText?: string | null): Record<string, string> {
+  const planFile = registry.norms.analyses?.file ?? null;
+  const plan = planFile === null || planText === undefined ? null : planText === null ? { missing: true as const } : readPlan(planText, planFile);
+  const analysisOf = (id: string) => ({
+    file: planFile,
+    plan: plan === null || "missing" in plan ? plan : plan.ok ? (plan.analyses.find((analysis) => analysis.id === id) ?? { id, missing: true }) : { unreadable: plan.reason },
+  });
   const termEntries = new Map((registry.terms ?? []).map((term) => [term.id, term]));
   const claims = new Map<string, RegistryClaim>(registry.claims.map((claim) => [claim.id, claim]));
   const defeaters = new Map(registry.defeaters.map((entry) => [entry.id, entry]));
@@ -543,6 +599,7 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
       operands: predicateOperands(claim).map((operand) => ({ id: operand, ...(values.get(operand) ?? { unresolved: "no such evidence" }) })),
       subClaims: subs.map((sub) => ({ id: sub.id, fingerprint: sub.hash })),
       answeringClaims: answering.map((answer) => ({ id: answer.id, fingerprint: answer.hash })),
+      ...(typeof claim.analysis === "string" ? { analysis: analysisOf(claim.analysis) } : {}),
     });
     const cyclic = [...subs, ...answering].some((held) => held.cyclic);
     if (!cyclic) acyclic.set(id, hash);

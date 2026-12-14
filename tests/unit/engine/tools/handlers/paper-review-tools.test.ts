@@ -210,7 +210,7 @@ describe("paper_scan", () => {
     expect(rows(out).find((row) => row.type === "count_mismatch")).toMatchObject({ subject: "three models", lines: [13] });
     expect(typesOf(out, "semantic")).toEqual([]);
     expect(typesOf(out, "norm")).toEqual([]);
-    expect(summary.norms).toEqual({ findings: 0, skipped: ["venue.abstract_word_limit", "venue.anonymous_authors", "reporting_standard.bibliography_self_entry", "reporting_standard.bibliography_duplicate_entry", "reporting_standard.bibliography_uncited_entry", "reporting_standard.bibliography_missing_field", "preregistration.deviations_stated", "project.release_links"], overridden: 1 });
+    expect(summary.norms).toEqual({ findings: 0, skipped: ["venue.abstract_word_limit", "venue.anonymous_authors", "reporting_standard.bibliography_self_entry", "reporting_standard.bibliography_duplicate_entry", "reporting_standard.bibliography_uncited_entry", "reporting_standard.bibliography_missing_field", "preregistration.deviations_stated", "preregistration.analysis_label_mismatch", "project.release_links", "project.availability_mismatch", "project.source_differs_from_release"], overridden: 1 });
     expect(summary.claims).toEqual({ registered: 4, inGraph: 4, leftOut: [] });
     expect(JSON.parse(read(out, "summary.json"))).toEqual(summary);
   });
@@ -389,6 +389,7 @@ const FIXTURE_COVERAGE = {
   comparisonsWithoutVaries: counted("c_low", "c_rec", "c_ref"),
   comparisonsWithoutFactors: { ...counted("c_low", "c_rec", "c_ref"), declared: false },
   terms: { ...counted(), declared: false },
+  labelledWithoutAnalysis: { ...counted(), declared: false },
 };
 const FIXTURE_THRESHOLDS = {
   count: 2,
@@ -436,6 +437,7 @@ describe("the registry's coverage and version", () => {
         "- Comparison claims naming no varies: 3 (`c_low`, `c_rec`, `c_ref`)",
         "- Comparison claims unchecked, no norms.factors declared: 3 (`c_low`, `c_rec`, `c_ref`)",
         "- Defined terms, none declared: 0 (none)",
+        "- Claims labelled planned or exploratory naming no analysis, no norms.analyses declared: 0 (none)",
         "- Thresholds to confirm: 2",
         "  - `c_acc`: within lower 0.7",
         "  - `c_acc`: within upper 0.72",
@@ -1104,5 +1106,78 @@ describe("a LaTeX paper", () => {
     expect(found.find((row) => row.type === "unresolved_citation")).toMatchObject({ subject: "nobody", lines: [2] });
     expect(found.find((row) => row.type === "latex_unread")).toMatchObject({ subject: "\\begin{widget}", lines: [3] });
     expect(summary.claims.leftOut).toContain("c_low");
+  });
+});
+
+describe("the plan of analyses and the artifacts are read at the commit", () => {
+  const PLAN = "papers/study/plan/analyses.csv";
+  const withNorms = (norms: Entry, claims: Entry[] = CLAIMS) => {
+    const registry = JSON.parse(registryText(claims)) as { norms: Entry };
+    return `${JSON.stringify({ ...registry, norms: { ...registry.norms, ...norms } }, null, 2)}\n`;
+  };
+  const analysed = CLAIMS.map((entry) => (entry.id === "c_acc" ? { ...entry, analysis: "band" } : entry));
+  const labelled = PAPER_TEXT.replace("Opus stays within its band.", "In a pre-registered test, Opus stays within its band.");
+  const normRows = (folder: string, norm: string) => rows(folder).filter((row) => row.type === norm);
+
+  test("paper_evaluate reads norms.analyses' plan relative to the paper and reports a label the plan does not hold", () => {
+    commitFiles({ [PAPER]: labelled, [PLAN]: "id,label,planned\nband,the band test,false\n", [REGISTRY]: withNorms({ analyses: { file: "plan/analyses.csv" } }, analysed) });
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(normRows(outOf(summary.commit), "preregistration.analysis_label_mismatch").map((row) => row.detail)).toEqual([
+      'the claim c_acc calls its analysis band "pre-registered" in the sentence "In a pre-registered test, Opus stays within its band." (line 6), but the plan plan/analyses.csv does not hold band as planned',
+    ]);
+    expect(summary.norms.skipped).not.toContain("preregistration.analysis_label_mismatch");
+  });
+
+  test("the plan file is among the snapshot's inputs, and a change in what it holds for a claim's analysis changes that claim's fingerprint", () => {
+    commitFiles({ [PAPER]: labelled, [PLAN]: "id,label,planned\nband,the band test,true\n", [REGISTRY]: withNorms({ analyses: { file: "plan/analyses.csv" } }, analysed) });
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const snapshot = JSON.parse(read(outOf(first.commit), "snapshot.json")) as { inputs: Record<string, string> };
+    expect(snapshot.inputs[PLAN]).toBe(git(project, "rev-parse", `HEAD:${PLAN}`));
+    commitFiles({ [PLAN]: "id,label,planned\nband,the band test,false\n" });
+    expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_acc"] });
+  });
+
+  test("a plan file missing at the commit is a finding of the rule, not a refused run", () => {
+    commitFiles({ [REGISTRY]: withNorms({ analyses: { file: "plan/analyses.csv" } }, analysed) });
+    const out = scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit);
+    expect(normRows(out, "preregistration.analysis_label_mismatch").map((row) => row.detail)).toEqual(["the plan file plan/analyses.csv that norms.analyses names is not at the commit"]);
+  });
+
+  test("paper_scan reports an availability word that disagrees with the declared access, and an artifact path missing at the commit", () => {
+    const artifacts = [
+      { id: "rates", words: ["rates file"], access: "private" },
+      { id: "notes", words: ["lab notes"], access: "public", path: "papers/study/notes" },
+    ];
+    const text = PAPER_TEXT.replace("Most runs were short.", "The rates file is publicly available. The lab notes are public.");
+    commitFiles({ [PAPER]: text, [REGISTRY]: withNorms({ artifacts }) });
+    const out = scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit);
+    expect(normRows(out, "project.availability_mismatch").map((row) => [row.subject, row.detail, row.lines])).toEqual([
+      ["notes", "the artifact notes names the path papers/study/notes, which does not exist at the commit", [10]],
+      ["rates", 'the sentence "The rates file is publicly available." (line 10) calls the artifact rates "publicly available", which says public, but norms.artifacts declares its access private', [10]],
+    ]);
+    commitFiles({ "papers/study/notes/a.md": "notes\n" });
+    expect(normRows(scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit), "project.availability_mismatch").map((row) => row.subject)).toEqual(["rates"]);
+  });
+
+  test("the paper's source equal to its release tag gives no finding; once it moves on, the finding names the tag and the file", () => {
+    const artifacts = [{ id: "paper", words: ["this paper"], access: "public", path: PAPER, release: "v1.0" }];
+    commitFiles({ [REGISTRY]: withNorms({ artifacts }) });
+    git(project, "tag", "-a", "v1.0", "-m", "release");
+    const tagged = paperScan(store, PLANNER, { paper: PAPER }, context());
+    expect(normRows(scanOut(tagged.commit), "project.source_differs_from_release")).toEqual([]);
+    expect(tagged.norms.skipped).not.toContain("project.source_differs_from_release");
+    const moved = paperScan(store, PLANNER, { paper: PAPER, commit: commitFiles({ [PAPER]: PAPER_TEXT.replace("Most runs were short.", "Most runs were brief.") }) }, context());
+    expect(normRows(scanOut(moved.commit), "project.source_differs_from_release").map((row) => [row.subject, row.detail])).toEqual([
+      ["v1.0", `the paper's source at the reviewed commit differs from its release tag v1.0, which the artifact paper names, in ${PAPER}`],
+    ]);
+  });
+
+  test("a release tag the repo does not have is a registry defect, and the rule is skipped", () => {
+    const artifacts = [{ id: "paper", words: ["this paper"], access: "public", path: PAPER, release: "v9" }];
+    const summary = paperScan(store, PLANNER, { paper: PAPER, commit: commitFiles({ [REGISTRY]: withNorms({ artifacts }) }) }, context());
+    const defects = rows(scanOut(summary.commit)).filter((row) => row.type === "invalid_registry");
+    expect(defects.map((row) => row.subject)).toEqual(["norms.artifacts.paper.release"]);
+    expect(defects[0]!.detail).toContain("the artifact paper names the release tag v9, which is no tag of the repo");
+    expect(summary.norms.skipped).toContain("project.source_differs_from_release");
   });
 });
