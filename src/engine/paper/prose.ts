@@ -98,5 +98,6 @@ export function valueDecimals(number: { text: string; format: NumberFormat }): n
 export function asWritten(value: number, number: { text: string; format: NumberFormat }): string {
   const decimals = writtenDecimals(number.text);
   const written = (roundedAt(inWrittenUnits(value, number.format), decimals) / 10 ** decimals).toFixed(decimals);
-  return number.format === "percentage" ? `${written}%` : written;
+  if (number.format === "percentage") return `${written}%`;
+  return number.format === "apa_decimal" ? written.replace(/^(-?)0\./, "$1.") : written;
 }
