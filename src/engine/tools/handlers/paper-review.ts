@@ -47,14 +47,14 @@ import { knownBase, noBaseBranch } from "./feature-branches.ts";
 /** Code-point order, so the same input sorts the same on every machine and locale. */
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-export const ARGUMENT_GRAPH_FILE = "argument-graph.json";
-export const FINDINGS_FILE = "findings.jsonl";
-export const SUMMARY_FILE = "summary.json";
-export const VERDICTS_FILE = "verdicts.json";
-export const REPORT_FILE = "report.md";
+const ARGUMENT_GRAPH_FILE = "argument-graph.json";
+const FINDINGS_FILE = "findings.jsonl";
+const SUMMARY_FILE = "summary.json";
+const VERDICTS_FILE = "verdicts.json";
+const REPORT_FILE = "report.md";
 const DEFAULT_OUT = ".tmb/paper-review/<commit>/";
 
-export type PaperReviewInput = {
+type PaperReviewInput = {
   dir: string;
   /** The commit, branch or tag to read. */
   commit: string;
@@ -69,10 +69,10 @@ export type PaperReviewInput = {
 };
 
 /** paper_evaluate's input: an earlier run's out folder in `since` lists the claims that changed since. */
-export type PaperEvaluateInput = PaperReviewInput & { since?: string };
+type PaperEvaluateInput = PaperReviewInput & { since?: string };
 
 /** What one run writes, by file name in its out folder, and the summary it returns. */
-export type PaperReviewResult<Summary> = { summary: Summary; files: Map<string, string> };
+type PaperReviewResult<Summary> = { summary: Summary; files: Map<string, string> };
 
 /** The rules scan needs a tool catalog and a record; the paper review keeps none of their findings. */
 const NO_TOOLS: ToolCatalog = { isToolName: () => false, prefixes: [], inputFields: new Set() };
@@ -155,7 +155,7 @@ function summaryOf(input: PaperReviewInput, read: Read, structure: Structure, fi
 }
 
 /** The structural layer, the structural norms and the rules scan's checks on the paper; writes nothing. */
-export function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary> {
+function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary> {
   const read = readAtCommit(input);
   const structure = structureOf(read);
   const mechanical = mechanicalOf(input, read);
@@ -208,7 +208,7 @@ function sinceOf(dir: string, since: string): { out: string; commit: string; fin
 const statusOf = (verdict: Verdict, accepted: boolean): ClaimStatus => (verdict === "supported" ? (accepted ? "supported_accepted" : "supported_not_accepted") : verdict);
 
 /** paper_scan's work, then the semantic layer, propagation and the norms over verdicts, and the report; writes nothing. */
-export function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvaluateSummary> {
+function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvaluateSummary> {
   const read = readAtCommit(input);
   const structure = structureOf(read);
   const mechanical = mechanicalOf(input, read);
@@ -271,7 +271,7 @@ export function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<Pape
  * are removed first, so the folder holds only this run's; a folder that is the repo itself, resolves
  * outside it or lies in its git folder is refused before anything is touched.
  */
-export function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): string {
+function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): string {
   const out = outFolderIn(dir, result.summary.out, DEFAULT_OUT);
   mkdirSync(out, { recursive: true });
   for (const file of [VERDICTS_FILE, REPORT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
@@ -282,7 +282,7 @@ export function writePaperReview(dir: string, result: PaperReviewResult<PaperSca
 // --- fingerprints ------------------------------------------------------------------------------
 
 /** The ids a claim's predicate names as operands, as written; none when it has no readable list. */
-export function predicateOperands(claim: RegistryEntry): string[] {
+function predicateOperands(claim: RegistryEntry): string[] {
   const predicate = claim.predicate;
   if (typeof predicate !== "object" || predicate === null || !Array.isArray((predicate as { operands?: unknown }).operands)) return [];
   return ((predicate as { operands: unknown[] }).operands).filter((operand): operand is string => typeof operand === "string");
@@ -291,7 +291,7 @@ export function predicateOperands(claim: RegistryEntry): string[] {
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 
 /** Each registry claim's fingerprint, by id in id order. A sub-claim reached again on its own path stands as a cycle mark. */
-export function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[]): Record<string, string> {
+function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[]): Record<string, string> {
   const claims = new Map<string, RegistryClaim>(registry.claims.map((claim) => [claim.id, claim]));
   const values = new Map(evidence.map((value) => [value.id, value.resolved ? { value: value.value } : { unresolved: value.reason }]));
   const subClaims = new Map<string, string[]>();
@@ -320,7 +320,7 @@ export function claimFingerprints(document: DocumentGraph, registry: ClaimRegist
 }
 
 /** The claims whose fingerprint differs between two runs, and those only one run has, each in id order. */
-export function claimChanges(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): ClaimChanges {
+function claimChanges(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): ClaimChanges {
   const ids = (record: Readonly<Record<string, string>>) => Object.keys(record).sort(compareText);
   return {
     changed: ids(after).filter((id) => id in before && before[id] !== after[id]),
