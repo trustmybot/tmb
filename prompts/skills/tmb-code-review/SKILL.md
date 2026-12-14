@@ -84,7 +84,7 @@ Each finding names the file and line, the scenario (the input or state, and what
 | Not blocking | Worth fixing, but the change is correct without it |
 | Already there | The defect is on the base, not from this diff |
 
-Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker.
+Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker. When several findings share one cause, say so on each, so they can be fixed together.
 
 ### Phase 4: Record, then report
 

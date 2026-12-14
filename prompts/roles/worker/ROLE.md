@@ -53,4 +53,4 @@ When the worktree is broken or the spec contradicts itself, mark the task failed
 
 ## Report
 
-Your final message goes to the planner. For every success criterion, say whether it is met, not met or does not apply, with the command or output that shows it. Then say what you did not verify, and anything the planner must decide. Leave out the process narration.
+Your final message goes to the planner. For every success criterion, say whether it is met, not met or does not apply, with the command or output that shows it. Then say what you did not verify, and anything the planner must decide. When the work met a concrete contradiction between the spec, a doc or decision, and the code, quote both sides with their lines in one short note; search no further and judge no design beyond the task. Leave out the process narration.

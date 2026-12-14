@@ -20,7 +20,7 @@ Wait for: each run that never ended, with its role and task.
 ### Step 2: Check whether it failed before
 Call MCP tool: `task_history`
 Parameters: id (the task, from the refusal or Step 1)
-Wait for: its close attempts, check results, reviews and gate denials, oldest first. Two fails for one cause mean the spec is wrong, not the work: row 11 below.
+Wait for: its close attempts, check results, reviews and gate denials, oldest first. Two fails for one cause: diagnose that cause before any retry: row 11 below.
 
 ### Step 3: Act on the case
 Find the row, and call its tool.
@@ -32,12 +32,12 @@ Find the row, and call its tool.
 | 3 | `task_close` refused on a file that is not a docs type, in a docs task | That part is code: take it out of the docs task and give it to a worker in a code task (Call MCP tool: `task_start`, kind `code`). |
 | 4 | `task_close` refused on a conflict with the feature branch | The rebase is already undone. The task stays in progress: its worker settles the files the refusal names in the worktree and closes again. |
 | 5 | `feature_update` conflicts | Nothing changed. Call MCP tool: `task_start` for a task whose worker merges the base in its worktree, or raise it to the Human; then Call MCP tool: `feature_update` again. |
-| 6 | The reviewer fails the feature branch | One fix task per blocking finding, scoped and written with the tmb-planning skill (Call MCP tool: `task_start`), then review again once they land. |
+| 6 | The reviewer fails the feature branch | One fix task per root cause: blocking findings that share a cause, a module and a rollback boundary, and can be verified together, go in one task whose criteria name each finding; the rest get a task each. Scope and write them with the tmb-planning skill (Call MCP tool: `task_start`), then review again once they land. |
 | 7 | A check or a review comment fails an open pull request | A comment shows up in the session start's "Issues changed outside this chat" list, with its pull request and feature branch. Sort each: a fix → a fix task on that branch, related comments grouped; one that would change an issue's intent or scope → Call MCP tool: `issue_note`, Parameters: issue_id, kind `note`, body (the comment and its link), then ask the Human; a question or praise → no task. One branch per task: reopen its task: Call MCP tool: `task_start`, Parameters: reopen (the task), note (what failed); `task_pr` updates the same pull request once the new commit is reviewed or waived. Feature branch: start fix tasks on its feature branch with `task_start`; `feature_pr` updates the same pull request once the new tip is reviewed or waived. When a cheap check would have caught it before review, add it to the project's checks: Call MCP tool: `settings_set`, Parameters: checks. |
 | 8 | A run never ended (Step 1) | Resume the task with a new worker started with the same `task_id=<id>` line, or abandon it (Step 4). When `task_history` shows its work committed and only the close missing: Call MCP tool: `task_close`, Parameters: id, reason (why you closed it and not its worker). |
 | 9 | A worker marked its task failed: a broken environment or a contradictory spec | Fix the cause the task names. Then Call MCP tool: `task_start`, Parameters: reopen (the task), note (what you fixed), and the corrected spec fields when the spec was wrong. Or abandon it (Step 4). |
 | 10 | A task branch's pull request merged while the task was being reworked (named at session start) | Carry its unmerged work into a new task with `task_start`, or abandon it (Step 4). |
-| 11 | The same task failed its close or its review twice for one cause (Step 2) | Fix the spec: abandon the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. |
+| 11 | The same task failed its close or its review twice for one cause (Step 2) | Find which part is wrong before another run: the spec, the implementation, the environment, the data or the test. A wrong spec: abandon the task (Step 4), then Call MCP tool: `task_start` with the fixed spec and `replaces` naming the old task. A broken environment: row 1. Otherwise reopen it (row 9) with a note naming the cause. Never weaken a criterion or a check to get a pass. |
 | 12 | `task_close` refused because the doc review finds defects on doc lines the task changed | The refusal names each line and its finding. The task stays in progress: its owner fixes the lines as the tmb-doc-review skill says, commits and closes again. |
 
 Never end a run that is still working: a silent run is a judgment, not a timeout.
