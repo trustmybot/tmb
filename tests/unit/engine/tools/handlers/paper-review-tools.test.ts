@@ -1,4 +1,4 @@
-// paper_scan, paper_evaluate and paper_compare: the planner's alone (checks.dry-run); they read the paper,
+// paper_scan, paper_evaluate and paper_compare: the Human's and the planner's (paper.review); they read the paper,
 // its registry and its data at one commit through git, write only their out folder, the same bytes each
 // run; with since paper_evaluate lists the claims whose fingerprint changed, and paper_compare writes the
 // difference of the review at two commits.
@@ -115,32 +115,32 @@ const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort(
 
 describe("the operation table", () => {
   for (const tool of ["paper_scan", "paper_evaluate"] as const) {
-    test(`${tool} is a write to its out folder with a closed schema needing paper, and only the planner may call it`, () => {
+    test(`${tool} is a write to its out folder with a closed schema needing paper, and only the Human and the planner may call it`, () => {
       const operation = OPERATIONS[tool];
       expect(operation.inputSchema.additionalProperties).toBe(false);
       expect(operation.inputSchema.required).toEqual(["paper"]);
       expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
-      expect("permission" in operation && operation.permission).toBe("checks.dry-run");
-      expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain(tool);
+      expect("permission" in operation && operation.permission).toBe("paper.review");
+      for (const role of ["human", "planner"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain(tool);
       for (const role of ["worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).toContain(tool);
     });
   }
 
-  test("paper_compare is a write to its out folder with a closed schema needing paper and base, and only the planner may call it", () => {
+  test("paper_compare is a write to its out folder with a closed schema needing paper and base, and only the Human and the planner may call it", () => {
     const operation = OPERATIONS.paper_compare;
     expect(operation.inputSchema.additionalProperties).toBe(false);
     expect(operation.inputSchema.required).toEqual(["paper", "base"]);
     expect(Object.keys(operation.inputSchema.properties ?? {})).not.toContain("since");
     expect(operation.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
-    expect("permission" in operation && operation.permission).toBe("checks.dry-run");
-    expect(toolsOutOfReach(defaultPermissions("planner"))).not.toContain("paper_compare");
+    expect("permission" in operation && operation.permission).toBe("paper.review");
+    for (const role of ["human", "planner"] as const) expect(toolsOutOfReach(defaultPermissions(role))).not.toContain("paper_compare");
     for (const role of ["worker", "reviewer"] as const) expect(toolsOutOfReach(defaultPermissions(role))).toContain("paper_compare");
   });
 
   test("refuses a worker and the reviewer, writing nothing", async () => {
     for (const actor of [WORKER, REVIEWER]) {
       for (const tool of ["paper_scan", "paper_evaluate", "paper_compare"] as const) {
-        await expect(Promise.resolve().then(() => OPERATIONS[tool].run(store, actor, { paper: PAPER, ...(tool === "paper_compare" ? { base: "main" } : {}) }, context()))).rejects.toThrow("(checks.dry-run)");
+        await expect(Promise.resolve().then(() => OPERATIONS[tool].run(store, actor, { paper: PAPER, ...(tool === "paper_compare" ? { base: "main" } : {}) }, context()))).rejects.toThrow("(paper.review)");
       }
     }
     expect(existsSync(path.join(project, ".tmb", "paper-review"))).toBe(false);

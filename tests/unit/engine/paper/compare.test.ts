@@ -1,7 +1,10 @@
 // comparePaperReviews: the difference of one paper's review at two commits, pure and sorted, and
 // renderComparison, its Markdown with the flips first.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type ClaimRegistry, type ClaimReview, type ComparedSide, comparePaperReviews, comparisonCounts, type LayeredFinding, type RegistryClaim, renderComparison } from "../../../../src/engine/paper/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 const entry = (id: string, fields: Partial<RegistryClaim> = {}): RegistryClaim => ({ id, kind: "finding", scope: "all", parents: [], evidence: ["x"], predicate: { op: "less_than", operands: ["x", "y"] }, ...fields });
 

@@ -131,7 +131,7 @@ What code cannot decide is listed and counted in the report, never given a verdi
 
 ## 7. A new skill drives the tools
 
-The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and norm layers, one evaluates the semantic layer, and one, paper_compare, compares the paper's review at two commits. It is not part of the doc review.
+The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and norm layers, one evaluates the semantic layer, and one, paper_compare, compares the paper's review at two commits. It is not part of the doc review. The tools are held by the Human and the planner under their own permission, `paper.review`, which a project may grant another role ([PERMISSIONS.md](PERMISSIONS.md)); the Human, or a CI job, runs them without an agent session with `tmb paper scan`, `evaluate` and `compare`, which exit 0 when nothing blocks, 1 on blocking results and 2 on a refusal ([reference](../reference/README.md#review-a-papers-claims)).
 
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
 - **Example 2.** Planned: a paper's own check calls the tools on every change, so a broken claim fails the build before review.

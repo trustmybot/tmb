@@ -1,17 +1,17 @@
-// `tmb paper scan|evaluate|compare`: each runs its paper review tool as the Human; a call the command
-// does not take prints the action's usage and exits 2 without running a tool, a refusal exits 2 with
-// the tool's text, and the help lists the command.
+// `tmb paper scan|evaluate|compare`: each runs its paper review tool as the Human, who holds paper.review,
+// writes the tool's out folder files and with --json prints its summary; it exits 0 on a clean run, 1 on
+// findings, a claim not accepted or a flip for the worse, and 2 on a refusal or a call it does not take.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PAPER_REFUSED_EXIT, PaperCommand } from "../../../src/cli/commands/index.ts";
+import { PAPER_CLEAN_EXIT, PAPER_FINDINGS_EXIT, PAPER_REFUSED_EXIT, PaperCommand } from "../../../src/cli/commands/index.ts";
 import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
 import { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { Paint } from "../../../src/cli/program/help.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
-import type { Store } from "../../../src/engine/record/index.ts";
+import { openProjectStore, runTool } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 
@@ -109,13 +109,87 @@ describe("a call the command does not take", () => {
   });
 });
 
-describe("a refused call", () => {
-  test("exits 2 with the tool's refusal text", async () => {
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+
+/** Commits a change to the fixture's files and returns the new commit. */
+function commit(files: Record<string, string>, message: string): string {
+  for (const [file, text] of Object.entries(files)) writeFileSync(path.join(project, file), text);
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", message);
+  return git(project, "rev-parse", "HEAD").trim();
+}
+
+const REFUTING_DATA = { "papers/study/data/rates.csv": "model,rate\nopus,0.80\nhaiku,0.74\n" };
+const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort().map((file) => [file, readFileSync(path.join(folder, file), "utf8")]));
+
+describe("a real run as the Human", () => {
+  for (const [action, tool, extra, files] of [
+    ["scan", "paper_scan", [], ["argument-graph.json", "findings.jsonl", "summary.json"]],
+    ["evaluate", "paper_evaluate", [], ["argument-graph.json", "findings.jsonl", "report.md", "summary.json", "verdicts.json"]],
+    ["compare", "paper_compare", ["--base", "main"], ["comparison.json", "comparison.md"]],
+  ] as const) {
+    test(`paper ${action} --json prints the tool's summary and writes the same files as ${tool}`, async () => {
+      const result = await paper(action, PAPER, ...extra, "--json");
+      expect(result.err).toBe("");
+      expect(result.code).toBe(PAPER_CLEAN_EXIT);
+      const summary = JSON.parse(result.out) as { out: string };
+      const folder = path.resolve(project, summary.out);
+      expect(Object.keys(filesIn(folder))).toEqual([...files]);
+      const fromCommand = filesIn(folder);
+      const fromTool = await runTool(tool, store, PLANNER, { paper: PAPER, ...(action === "compare" ? { base: "main" } : {}) }, { projectDir: project });
+      expect(fromTool).toEqual(summary);
+      expect(filesIn(folder)).toEqual(fromCommand);
+    });
+  }
+
+  test("paper scan prints its counts and the out folder without --json", async () => {
     const result = await paper("scan", PAPER);
+    expect(result.code).toBe(PAPER_CLEAN_EXIT);
+    expect(result.out).toContain(`Paper scan of ${PAPER}`);
+    expect(result.out).toContain("Out folder: ");
+    expect(result.out).toContain("Findings: 0");
+  });
+});
+
+describe("the exit code", () => {
+  test("a scan with findings exits 1", async () => {
+    commit({ [PAPER]: `# A study of rates\n\n## Results\n\n${SENTENCE} <!-- claim: c_low -->\nSee [the notes](notes.md).\n` }, "a dead link");
+    const result = await paper("scan", PAPER, "--json");
+    expect(result.code).toBe(PAPER_FINDINGS_EXIT);
+    const summary = JSON.parse(result.out) as { findings: Record<string, number> };
+    expect(Object.values(summary.findings).reduce((total, count) => total + count, 0)).toBeGreaterThan(0);
+  });
+
+  test("an evaluation with a claim not accepted exits 1 and names the claim", async () => {
+    commit(REFUTING_DATA, "opus rises");
+    const result = await paper("evaluate", PAPER);
+    expect(result.code).toBe(PAPER_FINDINGS_EXIT);
+    expect(result.out).toContain("c_low");
+  });
+
+  test("a comparison exits 1 on a flip for the worse and 0 the other way", async () => {
+    const before = git(project, "rev-parse", "HEAD").trim();
+    const after = commit(REFUTING_DATA, "opus rises");
+    const worse = await paper("compare", PAPER, "--base", before, "--commit", after);
+    expect(worse.code).toBe(PAPER_FINDINGS_EXIT);
+    expect(worse.out).toContain("c_low");
+    const better = await paper("compare", PAPER, "--base", after, "--commit", before);
+    expect(better.code).toBe(PAPER_CLEAN_EXIT);
+  });
+
+  test("a refused call exits 2 with the tool's refusal text and writes nothing", async () => {
+    const result = await paper("scan", "papers/study/missing.md");
     expect(result.code).toBe(PAPER_REFUSED_EXIT);
     expect(result.err).toStartWith("tmb paper: ");
-    expect(result.err).toContain("(checks.dry-run)");
+    expect(result.err).toContain("papers/study/missing.md");
     expect(result.out).toBe("");
+    expect(existsSync(reviewFolder())).toBe(false);
+  });
+
+  test("a comparison whose base cannot be read exits 2, naming the commit", async () => {
+    const refused = await paper("compare", PAPER, "--base", "no-such-commit");
+    expect(refused.code).toBe(PAPER_REFUSED_EXIT);
+    expect(refused.err).toContain("no-such-commit");
   });
 });
 

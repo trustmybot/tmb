@@ -38,7 +38,8 @@ export const PERMISSIONS = {
   "task.pr": "open a task's pull request",
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
-  "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan, paper_evaluate and paper_compare",
+  "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, or the doc review's rules_scan and rules_merge",
+  "paper.review": "run the paper review's scan, evaluation and comparison: paper_scan, paper_evaluate and paper_compare",
   "code_graph.write": "record concepts, areas and named databases in the code graph",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",
@@ -75,7 +76,7 @@ const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permiss
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
- * settings, roles and feedback. The Human takes these through the dashboard or by
+ * settings, roles, feedback and the paper review. The Human takes these through the dashboard or by
  * asking the planner; holding one is not a command.
  */
 const SHARED_WITH_PLANNER: readonly Permission[] = [
@@ -93,6 +94,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "team.role_delete",
   "permissions.manage",
   "feedback.send",
+  "paper.review",
 ];
 
 /**
