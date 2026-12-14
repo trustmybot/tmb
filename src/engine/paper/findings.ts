@@ -1,5 +1,5 @@
-// A structural defect, shaped like the rules scan's finding: its type, what it is about, a detail
-// and its sites, here the paper's source lines (none for a defect in the registry).
+// A defect of the paper or its registry, shaped like the rules scan's finding: its type, what it is
+// about, a detail and its sites, here the paper's source lines (none for a defect in the registry).
 
 export const FINDING_TYPES = [
   "invalid_registry",
@@ -13,6 +13,10 @@ export const FINDING_TYPES = [
   "unknown_claim_tag",
   "untagged_claim",
   "untagged_claim_sentence",
+  "invalid_predicate",
+  "threshold_without_reason",
+  "word_operator_mismatch",
+  "number_mismatch",
 ] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 
