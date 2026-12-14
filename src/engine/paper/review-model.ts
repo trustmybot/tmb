@@ -3,6 +3,7 @@
 import type { NormSource } from "./norms.ts";
 import type { ChainLink, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
+import type { ClaimKind, RegistryVersion } from "./registry.ts";
 
 export const LAYERS = ["structural", "semantic", "norm"] as const;
 export type Layer = (typeof LAYERS)[number];
@@ -31,11 +32,37 @@ export type ClaimReview = {
   numbers: NumberMatch[];
 };
 
+/** How many entries a coverage line counts, and their ids in code-point order. */
+export type CoverageCount = { count: number; ids: string[] };
+
+/** A literal number a claim's predicate holds as a bound: a person's call, never data. `field` is where it sits, such as upper or operands[1]. */
+export type ThresholdToConfirm = { claim: string; op: string; field: string; value: number };
+
+/**
+ * How much of the paper the registry covers, from the registry and the structural result alone.
+ * `noNumberCompared` needs the data, so only paper_evaluate holds it. It reports and changes no verdict.
+ */
+export type RegistryCoverage = {
+  claimsByKind: Record<ClaimKind, CoverageCount>;
+  withSubClaims: CoverageCount;
+  withoutDefeaters: CoverageCount;
+  defeaters: CoverageCount;
+  unansweredDefeaters: CoverageCount;
+  unlabelledEvidence: CoverageCount;
+  taggedOnNoSentence: CoverageCount;
+  taggedOnSeveralSentences: CoverageCount;
+  noNumberCompared?: CoverageCount;
+  /** `count` counts the bounds; `ids` the claims holding them. */
+  thresholdsToConfirm: CoverageCount & { bounds: ThresholdToConfirm[] };
+};
+
 export type PaperScanSummary = {
   commit: string;
   committedAt: string;
   paper: string;
   registry: string;
+  /** Null when the registry names a version the tool does not read; that is a structural finding. */
+  registryVersion: RegistryVersion | null;
   vocabulary: string | null;
   out: string;
   claims: { registered: number; inGraph: number; leftOut: string[] };
@@ -43,6 +70,7 @@ export type PaperScanSummary = {
   types: Record<string, number>;
   norms: { findings: number; skipped: string[]; overridden: number };
   judgmentItems: number;
+  coverage: RegistryCoverage;
 };
 
 /** The claims whose fingerprint differs between two runs, and those only one run has, each in id order. */

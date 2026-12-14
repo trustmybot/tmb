@@ -1,7 +1,7 @@
 // The claim registry's validator: duplicate ids, unknown ids and cycles among claims are reported,
 // each with the claims it concerns, and fields the schema does not name pass through untouched.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { validateRegistry } from "../../../../src/engine/paper/index.ts";
+import { REGISTRY_VERSIONS, validateRegistry } from "../../../../src/engine/paper/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -58,5 +58,26 @@ describe("validateRegistry", () => {
     ]);
     expect(validation.claimIds).toEqual(["a"]);
     expect(validateRegistry([]).defects.map((defect) => defect.type)).toEqual(["invalid_registry"]);
+  });
+
+  test("reads a registry with no version, or version 1, as version 1, with no defect", () => {
+    for (const json of [{ claims: [claim("a")] }, { version: 1, claims: [claim("a")] }]) {
+      const validation = validateRegistry(json);
+      expect(validation.defects).toEqual([]);
+      expect(validation.registry.version).toBe(1);
+      expect(validation.claimIds).toEqual(["a"]);
+    }
+  });
+
+  test("reports any other version as a registry defect naming the versions the tool reads, and still reads the claims", () => {
+    expect(REGISTRY_VERSIONS).toEqual([1]);
+    for (const version of [2, "1", 0, null, 1.5]) {
+      const validation = validateRegistry({ version, claims: [claim("a")] });
+      expect(validation.defects).toEqual([
+        { type: "invalid_registry", subject: "version", detail: `version must be 1, the registry versions this tool reads, got ${JSON.stringify(version)}`, sites: [], claims: [] },
+      ]);
+      expect(validation.registry.version).toBeNull();
+      expect(validation.registry.claims.map((entry) => entry.id)).toEqual(["a"]);
+    }
   });
 });

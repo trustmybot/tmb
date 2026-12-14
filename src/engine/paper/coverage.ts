@@ -1,0 +1,83 @@
+// The registry's coverage of the paper (PAPER_REVIEW.md section 7): counts, each with the ids it counts,
+// of what the registry leaves thin, such as claims with no defeater, evidence with no label and the
+// bounds a person typed in. Read from the registry and the structural result alone, so the scan has it
+// too; only the claims with no written number compared need the data. It never changes a verdict.
+import type { DocumentGraph } from "./document.ts";
+import { compareText } from "./findings.ts";
+import type { NumberMatch } from "./prose.ts";
+import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryEntry, referencedIds } from "./registry.ts";
+import type { CoverageCount, RegistryCoverage, ThresholdToConfirm } from "./review-model.ts";
+
+const counted = (ids: Iterable<string>): CoverageCount => {
+  const sorted = [...new Set(ids)].sort(compareText);
+  return { count: sorted.length, ids: sorted };
+};
+
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function predicateOf(claim: RegistryEntry): Record<string, unknown> | null {
+  const predicate = claim.predicate;
+  return typeof predicate === "object" && predicate !== null && !Array.isArray(predicate) ? (predicate as Record<string, unknown>) : null;
+}
+
+/** The ids a claim's predicate names as operands, as written; none when it has no readable list. */
+export function predicateOperands(claim: RegistryEntry): string[] {
+  const operands = predicateOf(claim)?.operands;
+  return Array.isArray(operands) ? operands.filter((operand): operand is string => typeof operand === "string") : [];
+}
+
+const BOUND_FIELDS: Readonly<Record<string, readonly string[]>> = { within: ["lower", "upper"], changes_by_at_most: ["threshold"], equals: ["tolerance"] };
+const COMPARED_OPERATORS = new Set(["equals", "less_than", "greater_than"]);
+
+function thresholdsOf(claim: RegistryEntry): ThresholdToConfirm[] {
+  const predicate = predicateOf(claim);
+  if (predicate === null || typeof predicate.op !== "string") return [];
+  const op = predicate.op;
+  const bounds: ThresholdToConfirm[] = [];
+  for (const field of BOUND_FIELDS[op] ?? []) {
+    const value = predicate[field];
+    if (isNumber(value)) bounds.push({ claim: claim.id, op, field, value });
+  }
+  if (COMPARED_OPERATORS.has(op) && Array.isArray(predicate.operands)) {
+    for (const [position, value] of predicate.operands.entries()) if (isNumber(value)) bounds.push({ claim: claim.id, op, field: `operands[${position}]`, value });
+  }
+  return bounds;
+}
+
+/**
+ * The registry's coverage of the paper. Given the written numbers paper_evaluate compared, it also
+ * lists the claims none of whose tagged sentences holds a number that states one of its operands.
+ */
+export function registryCoverage(registry: ClaimRegistry, document: DocumentGraph, numbers?: readonly NumberMatch[]): RegistryCoverage {
+  const { claims } = registry;
+  const parents = new Set(claims.flatMap((claim) => claim.parents));
+  const taggedLines = new Map<string, number[]>();
+  const sentenceCounts = new Map<string, number>();
+  for (const sentence of document.sentences) {
+    for (const id of new Set(sentence.claims)) {
+      sentenceCounts.set(id, (sentenceCounts.get(id) ?? 0) + 1);
+      taggedLines.set(id, [...(taggedLines.get(id) ?? []), sentence.line]);
+    }
+  }
+  const unanswered = registry.defeaters.filter((defeater) => typeof defeater.answer !== "string" || defeater.answer.trim() === "");
+  const bounds = claims.flatMap(thresholdsOf).sort((a, b) => compareText(a.claim, b.claim));
+  const coverage: RegistryCoverage = {
+    claimsByKind: Object.fromEntries(CLAIM_KINDS.map((kind) => [kind, counted(claims.filter((claim) => claim.kind === kind).map((claim) => claim.id))])) as Record<ClaimKind, CoverageCount>,
+    withSubClaims: counted(claims.filter((claim) => parents.has(claim.id)).map((claim) => claim.id)),
+    withoutDefeaters: counted(claims.filter((claim) => referencedIds(claim, "defeaters").length === 0).map((claim) => claim.id)),
+    defeaters: counted(registry.defeaters.map((defeater) => defeater.id)),
+    unansweredDefeaters: counted(unanswered.map((defeater) => defeater.id)),
+    unlabelledEvidence: counted(registry.evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id)),
+    taggedOnNoSentence: counted(claims.filter((claim) => !sentenceCounts.has(claim.id)).map((claim) => claim.id)),
+    taggedOnSeveralSentences: counted(claims.filter((claim) => (sentenceCounts.get(claim.id) ?? 0) > 1).map((claim) => claim.id)),
+    thresholdsToConfirm: { ...counted(bounds.map((bound) => bound.claim)), count: bounds.length, bounds },
+  };
+  if (numbers === undefined) return coverage;
+  const compared = (claim: RegistryEntry) => {
+    const lines = new Set(taggedLines.get(claim.id) ?? []);
+    const operands = new Set(predicateOperands(claim));
+    return numbers.some((match) => lines.has(match.line) && match.operands.some((operand) => operands.has(operand)));
+  };
+  const { thresholdsToConfirm, ...counts } = coverage;
+  return { ...counts, noNumberCompared: counted(claims.filter((claim) => !compared(claim)).map((claim) => claim.id)), thresholdsToConfirm };
+}

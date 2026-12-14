@@ -29,8 +29,10 @@ import {
   type OverriddenFinding,
   type PaperEvaluateSummary,
   type PaperScanSummary,
+  predicateOperands,
   type RegistryClaim,
-  type RegistryEntry,
+  type RegistryCoverage,
+  registryCoverage,
   renderReport,
   reviewStructure,
   serializeArgumentGraph,
@@ -144,7 +146,7 @@ function overriddenOf(norms: NormCheck): OverriddenFinding[] {
   return norms.overridden.map((finding) => ({ norm: finding.norm, source: finding.source, subject: finding.subject, detail: finding.detail, lines: finding.sites, overriddenBy: finding.overriddenBy }));
 }
 
-function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, structure: Structure, findings: readonly LayeredFinding[], norms: NormCheck, items: number): PaperScanSummary {
+function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, structure: Structure, findings: readonly LayeredFinding[], norms: NormCheck, items: number, coverage: RegistryCoverage): PaperScanSummary {
   const types: Record<string, number> = {};
   for (const finding of findings) types[`${finding.layer}.${finding.type}`] = (types[`${finding.layer}.${finding.type}`] ?? 0) + 1;
   return {
@@ -152,6 +154,7 @@ function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, s
     committedAt: read.tree.committedAt,
     paper: read.paper,
     registry: read.registry,
+    registryVersion: structure.registry.version,
     vocabulary: input.vocabulary === undefined ? null : repoPath(input.vocabulary),
     out: input.out ?? defaultOutOf(read.tree.commit, read.paper, tool),
     claims: { registered: structure.registry.claims.length, inGraph: structure.graph.nodes.filter((node) => node.kind === "claim").length, leftOut: structure.graph.untested.map((claim) => claim.id) },
@@ -159,6 +162,7 @@ function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, s
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => compareText(a, b))),
     norms: { findings: norms.findings.length, skipped: norms.skipped.map((norm) => norm.norm), overridden: norms.overridden.length },
     judgmentItems: items,
+    coverage,
   };
 }
 
@@ -175,7 +179,7 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
   const findings = layered(structure, mechanical, [], norms);
-  const summary = summaryOf("scan", input, read, structure, findings, norms, judgmentItems(structure.structural).length);
+  const summary = summaryOf("scan", input, read, structure, findings, norms, judgmentItems(structure.structural).length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
     [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(structure.graph)],
     [FINDINGS_FILE, jsonl(findings)],
@@ -256,7 +260,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
   const changes = since === null ? null : { out: since.out, commit: since.commit, ...claimChanges(since.fingerprints, fingerprints) };
 
   const summary: PaperEvaluateSummary = {
-    ...summaryOf("evaluate", input, read, structure, findings, norms, items.length),
+    ...summaryOf("evaluate", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document, evaluation.numbers)),
     dataFiles: [...new Set(paths.values())].sort(compareText),
     verdicts: Object.fromEntries(CLAIM_STATUSES.map((status) => [status, claims.filter((claim) => claim.status === status).length])) as Record<ClaimStatus, number>,
     since: changes,
@@ -271,7 +275,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
     [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(graph)],
     [FINDINGS_FILE, jsonl(findings)],
     [SUMMARY_FILE, json(summary)],
-    [VERDICTS_FILE, json({ commit: read.tree.commit, paper: read.paper, claims, evidence: evaluation.evidence })],
+    [VERDICTS_FILE, json({ commit: read.tree.commit, paper: read.paper, registryVersion: structure.registry.version, claims, evidence: evaluation.evidence })],
     [REPORT_FILE, report],
   ]);
   return { summary, files };
@@ -304,13 +308,6 @@ function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummar
 }
 
 // --- fingerprints ------------------------------------------------------------------------------
-
-/** The ids a claim's predicate names as operands, as written; none when it has no readable list. */
-function predicateOperands(claim: RegistryEntry): string[] {
-  const predicate = claim.predicate;
-  if (typeof predicate !== "object" || predicate === null || !Array.isArray((predicate as { operands?: unknown }).operands)) return [];
-  return ((predicate as { operands: unknown[] }).operands).filter((operand): operand is string => typeof operand === "string");
-}
 
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 

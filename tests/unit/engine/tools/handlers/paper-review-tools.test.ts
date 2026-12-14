@@ -298,6 +298,94 @@ describe("paper_evaluate", () => {
   });
 });
 
+const counted = (...ids: string[]) => ({ count: ids.length, ids });
+
+const FIXTURE_COVERAGE = {
+  claimsByKind: { finding: counted("c_acc", "c_low", "c_ref"), recommendation: counted("c_rec") },
+  withSubClaims: counted("c_rec"),
+  withoutDefeaters: counted("c_acc", "c_rec", "c_ref"),
+  defeaters: counted("d1"),
+  unansweredDefeaters: counted("d1"),
+  unlabelledEvidence: counted(),
+  taggedOnNoSentence: counted(),
+  taggedOnSeveralSentences: counted(),
+};
+const FIXTURE_THRESHOLDS = {
+  count: 2,
+  ids: ["c_acc"],
+  bounds: [
+    { claim: "c_acc", op: "within", field: "lower", value: 0.7 },
+    { claim: "c_acc", op: "within", field: "upper", value: 0.72 },
+  ],
+};
+
+describe("the registry's coverage and version", () => {
+  test("paper_scan writes the coverage to summary.json and returns it, with no claims-compared line, since that needs the data", () => {
+    const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
+    expect(summary.coverage).toEqual({ ...FIXTURE_COVERAGE, thresholdsToConfirm: FIXTURE_THRESHOLDS });
+    expect(JSON.parse(read(scanOut(summary.commit), "summary.json")).coverage).toEqual(summary.coverage);
+  });
+
+  test("paper_evaluate also lists the claims with no written number compared, and report.md shows the coverage as a section", () => {
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const out = outOf(summary.commit);
+    expect(summary.coverage).toEqual({ ...FIXTURE_COVERAGE, noNumberCompared: counted("c_acc", "c_rec", "c_ref"), thresholdsToConfirm: FIXTURE_THRESHOLDS });
+    expect(JSON.parse(read(out, "summary.json")).coverage).toEqual(summary.coverage);
+    expect(read(out, "report.md")).toContain(
+      [
+        "## Registry coverage",
+        "",
+        "- Claims of kind finding: 3 (`c_acc`, `c_low`, `c_ref`)",
+        "- Claims of kind recommendation: 1 (`c_rec`)",
+        "- Claims with sub-claims: 1 (`c_rec`)",
+        "- Claims naming no defeater: 3 (`c_acc`, `c_rec`, `c_ref`)",
+        "- Defeaters: 1 (`d1`)",
+        "- Defeaters with no answer: 1 (`d1`)",
+        "- Evidence with no label: 0 (none)",
+        "- Claims tagged on no sentence: 0 (none)",
+        "- Claims tagged on several sentences: 0 (none)",
+        "- Claims with no written number compared: 3 (`c_acc`, `c_rec`, `c_ref`)",
+        "- Thresholds to confirm: 2",
+        "  - `c_acc`: within lower 0.7",
+        "  - `c_acc`: within upper 0.72",
+        "",
+        "## Claims",
+      ].join("\n"),
+    );
+  });
+
+  test("the coverage changes no verdict", () => {
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(summary.verdicts).toEqual({ supported_accepted: 1, supported_not_accepted: 1, refuted: 1, untested: 1 });
+  });
+
+  test("a registry with no version is read as version 1, named in summary.json, verdicts.json and the report", () => {
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const out = outOf(summary.commit);
+    expect(summary.registryVersion).toBe(1);
+    expect(JSON.parse(read(out, "summary.json")).registryVersion).toBe(1);
+    expect(JSON.parse(read(out, "verdicts.json")).registryVersion).toBe(1);
+    expect(read(out, "report.md")).toContain(`- Registry: \`${REGISTRY}\`, version 1`);
+    expect(rows(out).filter((row) => row.type === "invalid_registry")).toEqual([]);
+  });
+
+  test("version 1 reads as today; any other version is a structural finding naming the versions read, and the version is null", () => {
+    const withVersion = (version: unknown) => `${JSON.stringify({ version, ...JSON.parse(registryText()) })}\n`;
+    commitFiles({ [REGISTRY]: withVersion(1) }, "version 1");
+    const one = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(one.registryVersion).toBe(1);
+    expect(one.verdicts).toEqual({ supported_accepted: 1, supported_not_accepted: 1, refuted: 1, untested: 1 });
+
+    commitFiles({ [REGISTRY]: withVersion(2) }, "version 2");
+    const two = paperScan(store, PLANNER, { paper: PAPER }, context());
+    expect(two.registryVersion).toBeNull();
+    const invalid = rows(scanOut(two.commit)).filter((row) => row.type === "invalid_registry");
+    expect(invalid).toEqual([{ layer: "structural", type: "invalid_registry", subject: "version", detail: "version must be 1, the registry versions this tool reads, got 2", lines: [] } as never]);
+    const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(JSON.parse(read(outOf(evaluated.commit), "verdicts.json")).registryVersion).toBeNull();
+  });
+});
+
 describe("since", () => {
   test("lists the claims whose fingerprint changed, were added or were removed, and every claim is still evaluated", () => {
     const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());

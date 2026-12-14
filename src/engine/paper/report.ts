@@ -1,9 +1,9 @@
 // The review report (PAPER_REVIEW.md section 2's chart, and section 6): Markdown, so it renders on
-// GitHub. A header with the commit, the paper and the counts; each claim's final verdict, its reason
+// GitHub. A header with the commit, the paper and the counts; the registry's coverage; each claim's final verdict, its reason
 // chain and the written numbers that matched its operands; the findings by layer; the skipped norms and
 // the overridden findings; and the judgment items, listed and counted, never judged. Same input, same bytes.
 import type { SkippedNorm } from "./norms.ts";
-import { type ClaimReview, type ClaimStatus, type JudgmentItem, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
+import { type ClaimReview, type ClaimStatus, type CoverageCount, type JudgmentItem, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
 
 export type ReportInput = {
   summary: PaperEvaluateSummary;
@@ -34,7 +34,7 @@ function header(summary: PaperEvaluateSummary): string[] {
     "",
     `- Commit: \`${summary.commit}\``,
     `- Paper: \`${summary.paper}\``,
-    `- Registry: \`${summary.registry}\``,
+    `- Registry: \`${summary.registry}\`, version ${summary.registryVersion ?? "not read"}`,
     `- Data files: ${listed(summary.dataFiles)}`,
     `- Claims: ${summary.verdicts.supported_accepted + summary.verdicts.supported_not_accepted + summary.verdicts.refuted + summary.verdicts.untested} (${verdicts})`,
     `- Findings: ${findings}`,
@@ -47,6 +47,26 @@ function sinceSection(summary: PaperEvaluateSummary): string[] {
   if (summary.since === null) return [];
   const { commit, changed, added, removed } = summary.since;
   return ["", `## Changed since \`${commit}\``, "", `- Changed: ${listed(changed)}`, `- Added: ${listed(added)}`, `- Removed: ${listed(removed)}`];
+}
+
+function coverageSection(summary: PaperEvaluateSummary): string[] {
+  const { coverage } = summary;
+  const line = (label: string, counted: CoverageCount) => `- ${label}: ${counted.count} (${listed(counted.ids)})`;
+  const out = ["", "## Registry coverage", ""];
+  for (const kind of Object.keys(coverage.claimsByKind) as (keyof typeof coverage.claimsByKind)[]) out.push(line(`Claims of kind ${kind}`, coverage.claimsByKind[kind]));
+  out.push(
+    line("Claims with sub-claims", coverage.withSubClaims),
+    line("Claims naming no defeater", coverage.withoutDefeaters),
+    line("Defeaters", coverage.defeaters),
+    line("Defeaters with no answer", coverage.unansweredDefeaters),
+    line("Evidence with no label", coverage.unlabelledEvidence),
+    line("Claims tagged on no sentence", coverage.taggedOnNoSentence),
+    line("Claims tagged on several sentences", coverage.taggedOnSeveralSentences),
+  );
+  if (coverage.noNumberCompared !== undefined) out.push(line("Claims with no written number compared", coverage.noNumberCompared));
+  out.push(`- Thresholds to confirm: ${coverage.thresholdsToConfirm.count}`);
+  for (const bound of coverage.thresholdsToConfirm.bounds) out.push(`  - \`${bound.claim}\`: ${bound.op} ${bound.field} ${bound.value}`);
+  return out;
 }
 
 function claimSection(claim: ClaimReview): string[] {
@@ -102,5 +122,5 @@ export function renderReport(input: ReportInput): string {
   const claims = ["", "## Claims"];
   if (input.claims.length === 0) claims.push("", "None.");
   for (const claim of input.claims) claims.push(...claimSection(claim));
-  return `${[...header(input.summary), ...sinceSection(input.summary), ...claims, ...findingSection(input.findings), ...normSection(input.skipped, input.overridden), ...judgmentSection(input.judgment)].join("\n")}\n`;
+  return `${[...header(input.summary), ...sinceSection(input.summary), ...coverageSection(input.summary), ...claims, ...findingSection(input.findings), ...normSection(input.skipped, input.overridden), ...judgmentSection(input.judgment)].join("\n")}\n`;
 }

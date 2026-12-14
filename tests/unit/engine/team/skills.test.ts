@@ -46,6 +46,7 @@ describe("tmb's own skills", () => {
       "references/patterns.md",
       "references/templates.md",
     ]);
+    expect(SKILLS.find((skill) => skill.name === "tmb-paper-review")?.references?.map((ref) => ref.path)).toEqual(["references/registry.md"]);
   });
 
   test("names are unique", () => {

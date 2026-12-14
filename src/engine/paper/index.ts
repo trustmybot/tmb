@@ -3,6 +3,7 @@
 // with no file or git reads. The paper_scan and paper_evaluate tools in tools/handlers/paper-review.ts
 // read those at one commit and write what these return.
 export { structuralDefects } from "./checks.ts";
+export { predicateOperands, registryCoverage } from "./coverage.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
 export { type Caption, type ClaimTag, type Citation, type CrossReference, type DocumentGraph, type Figure, type PaperNumber, type ParseFailure, type ParseResult, parseDocument, type Reference, type Section, type Sentence, type SentenceKind, type Table } from "./document.ts";
 export { type Aggregate, AGGREGATES, type DataFiles, type EvidenceQuery, type EvidenceValue, resolveEvidence, type ResolvedEvidence, type UnresolvedEvidence } from "./evidence.ts";
@@ -14,10 +15,10 @@ export { evaluatePredicate, OPERATOR_NAMES, type Operator, OPERATORS, type Predi
 export { type ChainLink, type ClaimVerdict, type DefeaterStatus, propagateVerdicts, type PropagatedVerdict, type Verdict, VERDICTS } from "./propagation.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { type NumberMatch, WORD_OPERATORS } from "./prose.ts";
-export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, validateRegistry } from "./registry.ts";
+export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, validateRegistry } from "./registry.ts";
 export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";
 export { renderReport, type ReportInput, STATUS_WORDS } from "./report.ts";
-export { CLAIM_STATUSES, type ClaimChanges, type ClaimReview, type ClaimStatus, type JudgmentItem, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type SinceChanges } from "./review-model.ts";
+export { CLAIM_STATUSES, type ClaimChanges, type ClaimReview, type ClaimStatus, type CoverageCount, type JudgmentItem, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type RegistryCoverage, type SinceChanges, type ThresholdToConfirm } from "./review-model.ts";

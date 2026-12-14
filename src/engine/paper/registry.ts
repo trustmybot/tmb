@@ -2,7 +2,7 @@
 // context and defeaters, each an object with an id unique across the registry. A claim names its
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
-// holds the norm layer's settings.
+// holds the norm layer's settings, and its `version` the registry format it is written in.
 import { Defects, type Defect } from "./findings.ts";
 import { emptyNormSettings, type NormSettings, readNormSettings } from "./settings.ts";
 
@@ -10,6 +10,9 @@ export const REGISTRY_KINDS = ["claims", "evidence", "arguments", "context", "de
 export type RegistryKind = (typeof REGISTRY_KINDS)[number];
 export const CLAIM_KINDS = ["finding", "recommendation"] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
+/** The registry formats this tool reads; a registry that names none is read as the first. */
+export const REGISTRY_VERSIONS = [1] as const;
+export type RegistryVersion = (typeof REGISTRY_VERSIONS)[number];
 
 export type RegistryEntry = { id: string; [field: string]: unknown };
 export type RegistryClaim = RegistryEntry & {
@@ -28,6 +31,8 @@ export type ClaimRegistry = {
   context: RegistryEntry[];
   defeaters: RegistryEntry[];
   norms: NormSettings;
+  /** Null when the registry names a version this tool does not read. */
+  version: RegistryVersion | null;
 };
 
 /** The registry's well-formed entries, its defects, and every claim id it declares, well-formed or not. */
@@ -106,6 +111,13 @@ function claimCycles(claims: readonly RegistryClaim[]): string[][] {
   return cycles;
 }
 
+function readVersion(value: unknown, defects: Defects): RegistryVersion | null {
+  if (value === undefined) return REGISTRY_VERSIONS[0];
+  if (REGISTRY_VERSIONS.includes(value as RegistryVersion)) return value as RegistryVersion;
+  defects.add("invalid_registry", "version", `version must be ${REGISTRY_VERSIONS.join(" or ")}, the registry versions this tool reads, got ${JSON.stringify(value)}`);
+  return null;
+}
+
 /**
  * Validates a parsed registry: reports a malformed entry, a duplicate id, a reference to an id the
  * registry does not declare (or declares as another kind) and a cycle among claims. Each defect names
@@ -113,11 +125,12 @@ function claimCycles(claims: readonly RegistryClaim[]): string[][] {
  */
 export function validateRegistry(json: unknown): RegistryValidation {
   const defects = new Defects();
-  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings() };
+  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings(), version: REGISTRY_VERSIONS[0] };
   if (!isObject(json)) {
     defects.add("invalid_registry", "registry", `the registry must be a JSON object with the lists ${REGISTRY_KINDS.join(", ")}, got ${Array.isArray(json) ? "a list" : JSON.stringify(json)}`);
     return { registry, defects: defects.all(), claimIds: [] };
   }
+  registry.version = readVersion(json.version, defects);
   registry.norms = readNormSettings(json.norms, defects);
   const kindOfId = new Map<string, RegistryKind>();
   const duplicated = new Set<string>();
