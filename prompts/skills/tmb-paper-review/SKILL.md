@@ -13,6 +13,8 @@ A verdict is only as good as the claim registry it tests. "Supported" means the 
 
 CRITICAL: no verdict comes from your own reading. Every verdict is the tool's. When you disagree with one, fix the registry or the data where they are wrong, or report it to the Human; never override it, restate it or soften it in your answer. And never report a share of supported claims as the paper's quality: report it with the registry's weaknesses from Step 3 beside it.
 
+A review is read-only by default: it writes only its out folder. Commit a draft registry, a tag or a fix only when the Human asks for that change, each on its own commit, and never push as a side effect.
+
 ## Instructions
 
 ### Phase 1: Before the first run
@@ -32,7 +34,7 @@ The registry decides what is tested, so it is the author's, written with the pap
 |---|---|
 | A committed registry the author wrote | Go to Step 3 |
 | No registry, and the author can write one | Ask for it; give them the claim registry section below |
-| No registry, and the Human asks you to draft one | Draft it by the claim registry section below, commit it, and treat every verdict from it as a draft: it shows that your reading of the paper agrees with the data, no more. Say so first in the report, and hand the draft to the Human for the author's approval |
+| No registry, and the Human asks you to draft one | Draft it by the claim registry section below, commit it on its own commit, and treat every verdict from it as a draft: it shows that your reading of the paper agrees with the data, no more. Say so first in the report, and hand the draft to the Human for the author's approval |
 
 Never draft a registry and then report its verdicts as the review's result without that line.
 
@@ -57,20 +59,22 @@ Each sentence that states a claim ends with its tag, an HTML comment naming the 
 On the small workload, Alpha has the lowest mean latency, 12.4 ms for Alpha. <!-- claim: alpha-fastest -->
 ```
 
-The tag links the sentence to its claim: its words are checked against the predicate's operator ("lowest" against lowest of), and a number in the same clause as an evidence entry's `label` ("Alpha") against that entry's value. A sentence stating several claims is better split, one claim to a sentence. The registry, the tags and the data are committed before the run.
+The tag links the sentence to its claim: its words are checked against the predicate's operator ("lowest" against lowest of), and a number in the same clause as an evidence entry's `label` ("Alpha") against that entry's value. A sentence stating several claims is better split, one claim to a sentence. The registry, the tags and the data are committed before the run. When one is not, name the uncommitted files and ask the Human; never commit them to make the run possible.
+
+Then read each tagged sentence against its claim, because the tools do not: the same subject, the same scope, and no negation. "Beta has the lowest" and "Alpha does not have the lowest" both pass on the claim that Alpha has the lowest. Note each difference for Step 10 as your own reading, apart from the tool's findings.
 
 ### Phase 2: The run
 
 #### Step 5: Scan the structure and the norms
 Call MCP tool: `paper_scan`
-Parameters: paper (the paper's repo path), commit (the branch or commit that holds the paper; left out, the base branch's tip), registry (only when it is not `claims.json` beside the paper), vocabulary (a keys file, when the project keeps one, for retired names), repo (only in a workspace of several repos)
-Wait for: the summary, with the claims registered and left out of the graph, and the findings by layer. Its files go to `.tmb/paper-review/<the commit's first 8>/`.
+Parameters: paper (the paper's repo path), commit (the branch or commit that holds the paper; left out, the base branch's tip), out (a folder for this paper and this tool, such as `.tmb/paper-review/<the commit's first 8>/<the paper's name>/scan`), registry (only when it is not `claims.json` beside the paper), vocabulary (a keys file, when the project keeps one, for retired names), repo (only in a workspace of several repos)
+Wait for: the summary, with the claims registered and left out of the graph, and the findings by layer. Take the full commit id from the summary and pass it as commit to every later call: a branch can move between calls. Left out, out is `.tmb/paper-review/<the commit's first 8>/`, which every paper at that commit and both tools share: a scan written there removes an earlier evaluation's `verdicts.json` and `report.md`.
 A refusal names the missing paper or registry, or the line the paper does not parse at: commit the file or fix that line, then scan again.
 
 #### Step 6: Evaluate the claims
 Call MCP tool: `paper_evaluate`
-Parameters: the same as Step 5; since (the out folder of an earlier `paper_evaluate`, when there was one)
-Wait for: the verdict counts and `report.md` in the out folder. With since, the summary and the report list the claims changed, added or removed since that run; every claim is still evaluated.
+Parameters: the same as Step 5, with commit the full id from its summary and out ending in `/evaluate`; since (the out folder of an earlier `paper_evaluate` of the same paper and registry, when there was one: the tool does not check that it is, so check the `paper` in its `verdicts.json` first)
+Wait for: the verdict counts and `report.md` in the out folder. With since, the summary and the report list the claims changed, added or removed since that run; every claim is still evaluated. The evaluation repeats the scan's findings: count each once. The change list covers a claim's entry, its sentences, its operands' values and its sub-claims; a defeater's changed answer, or a query changed to another that gives the same value, is not listed, so compare the two registries for those yourself.
 A refusal naming a data file means an evidence query names a file not committed at that commit: commit it, or fix the query's path.
 
 ### Phase 3: Reading the report
@@ -80,10 +84,10 @@ Read `report.md`: the counts, then each claim with its verdict and reason chain,
 
 | Verdict | It means | What to do |
 |---|---|---|
-| Supported and accepted | The predicate holds on the data, every sub-claim is supported and every defeater is answered | Nothing; with no defeaters and no sub-claims registered, read it as "the predicate holds" only |
+| Supported and accepted | The predicate holds on the data, every sub-claim is supported and every defeater is answered | With no defeaters and no sub-claims registered, read it as "the predicate holds" only. Otherwise check what the tool does not: each defeater on the sub-claims under it is answered, and each answer is an answer, not a placeholder such as "TODO". Report either as your own finding |
 | Supported but not accepted | The predicate holds, but a defeater on it is unanswered | Report the unanswered defeaters; the answer is the Human's or the author's, written into the defeater's `answer` |
 | Refuted | The predicate fails on the data | Report it with its reason chain. The paper's sentence or its conclusion changes, or the data was wrong; never edit a predicate only to turn the verdict |
-| Untested | Its evidence did not resolve, its predicate is missing or unreadable, it was left out of the graph, or it rests on a sub-claim that is refuted or untested | Follow the reason chain to the first cause and fix that: the query, the predicate, the tag or the sub-claim |
+| Untested | Its evidence did not resolve, its predicate is missing or unreadable, it was left out of the graph, or it rests on a sub-claim that is refuted or untested | Follow the reason chain to the first cause and fix that: the query, the predicate, the tag or the sub-claim. A claim resting on a failing sub-claim is untested even when its own predicate fails: check it against its evidence's values in `verdicts.json`, and report that failure too |
 
 Under each claim the report lists its written numbers. "None matched an operand" means no number of the sentence was compared with that claim's data: count these claims for Step 10.
 
@@ -113,7 +117,7 @@ The report lists each sentence that holds a claim marker but no tag as a judgmen
 Give the Human, in this order:
 1. The commit, whose registry it is (the author's, or your draft), and the text reviewed (the source, or a converted copy).
 2. The verdict counts, and each refuted, untested or not accepted claim with its reason chain.
-3. The registry's weaknesses from Step 3, as counts, and the claims with no written number compared (Step 7).
+3. The registry's weaknesses from Step 3, as counts, and the claims with no written number compared (Step 7). Then, marked as your own reading: each tagged sentence whose subject, scope or negation differs from its claim (Step 4), and each unanswered or placeholder defeater under an accepted claim (Step 7).
 4. The findings fixed, those left, and those you call false alarms, each with its reason; the skipped norms.
 5. The judgment items: the count, and those in the four sections named in Step 9.
 6. What the review did not check, always: wording stronger than its evidence, comparisons that differ in more than the thing compared, a term whose meaning shifts, claims about the order of events, figures cited from other papers, and every claim nobody registered. Say that a reader is still needed for these.

@@ -4,7 +4,7 @@ How tmb checks a research paper's logic with code: the paper as an argument grap
 
 **Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
-**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a status for each tagged sentence, acceptance that follows the sub-claims, an out folder for each paper, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
@@ -57,6 +57,7 @@ A paper is a directed acyclic graph of claims, arguments and evidence, the struc
 - **Edge case 1.** A qualifier has two parts. Its scope ("at high effort") is part of the claim. Its strength (an interval, a test result) sits on the edge from evidence to claim.
 - **Edge case 2.** Each claim gets one of three verdicts: supported, refuted or untested. A claim is accepted only when it is supported and each defeater on it is answered, as in eliminative argumentation.
 - **Edge case 3.** A graph of claims and evidence alone is a list of lookups. With no sub-claims, propagation has nothing to carry; with no defeaters, accepted means the same as supported; with no recommendation claims, the rule that a recommendation rests only on supported claims checks nothing. Both registries of the first two runs were of this kind ([section 8](#8-what-the-review-cannot-find)).
+- **Edge case 4.** Acceptance reads a claim's own defeaters and no others, and any text that is not empty answers one. A recommendation is accepted while the finding under it has an unanswered defeater, and a defeater answered "TODO" counts as answered. Planned: an open defeater blocks every claim that rests on its target, and an answer is a counter-claim that holds or a decision the Human recorded.
 
 ## 3. Structural formalization builds the graph
 
@@ -109,7 +110,7 @@ The semantic layer gives each claim a meaning, a predicate over its evidence, an
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words map to an operator that none of its claims has fails.
 - **Example 3.** Planned: numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data, as Quarto's inline code does for a manuscript. Built today is the check after the fact: a number written in the same clause as an operand's label must equal that operand's value at the precision it is written to.
 - **Edge case 1.** What counts as "little change" is not decided by code: a person writes the threshold once in the registry, with its reason, and code applies it every time after. The threshold is the Human's decision. A bound the paper states elsewhere is the paper's own claim, not a reason.
-- **Edge case 2.** Verdicts flow up the graph. A claim resting on a refuted or untested claim is untested.
+- **Edge case 2.** Verdicts flow up the graph. A claim resting on a refuted or untested claim is untested. This holds when the claim's own predicate fails too: it is reported untested, and its reason chain names the sub-claim, not its own failure. Reporting both is Planned.
 - **Edge case 3.** The word table matches single words against all the claims of the sentence together. "At most 1" reads as highest of, "more effort" as greater than and "20% less" as less than, so a sentence carrying many tags, or using such a word in another sense, gives a false finding. Matching by phrase and by clause is Planned; until then one sentence carries few claims.
 - **Edge case 4.** Evidence is one CSV file, rows chosen by equal values, one column and one aggregate: value, count, sum, mean, min or max. A ratio, a difference, an interval or a test's p value is read from a column where a script already wrote it, and is not recomputed. JSON files, derived values and recomputed statistics are Planned ([section 9](#9-related-tools)).
 
@@ -133,7 +134,9 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
 - **Example 2.** Planned: a paper's own check calls the tools on every change, so a broken claim fails the build before review.
-- **Edge case.** Planned: the writing side changes too. The tmb-research-paper skill gains the convention of writing the registry with the paper, tagging each claim, labelling each stated value and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+- **Edge case 1.** Planned: the writing side changes too. The tmb-research-paper skill gains the convention of writing the registry with the paper, tagging each claim, labelling each stated value and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+- **Edge case 2.** Left to its default, the out folder is named by the commit's first eight characters alone, so every paper at that commit and both tools share it, and a scan written after an evaluation removes that evaluation's verdicts and report. The skill names a folder for each paper and each tool. An earlier run given for comparison is not checked to be of the same paper. Planned: an out folder named by the paper and the full commit, and a comparison refused across papers.
+- **Edge case 3.** A claim's fingerprint covers its registry entry, its tagged sentences, the values of its operands and its sub-claims' fingerprints. A defeater's changed answer, or a query changed to another that gives the same value, changes no fingerprint, so the list of changed claims leaves it out. Planned: the fingerprint covers the answers and the queries.
 
 ## 8. What the review cannot find
 
@@ -141,6 +144,7 @@ The review answers one question: does each registered predicate hold on the comm
 
 | What goes wrong | Why the review misses it |
 |---|---|
+| A tagged sentence names another subject or another scope than its claim, or negates it, such as "Beta has the lowest" or "Alpha does not have the lowest" on the claim that Alpha has | The claim word still maps to the predicate's operator and the labelled number still matches; nothing reads the subject, the scope or a "not" |
 | A sentence claims more than its evidence shows, such as "the gain stopped" from a difference that was not significant | The predicate holds; the strength of the wording is judgment |
 | A comparison is confounded, such as two settings that also differ in tool and date | The evidence query holds no record of what else differs |
 | A term changes meaning between sections | No check binds a term to one definition |
@@ -152,6 +156,7 @@ The review answers one question: does each registered predicate hold on the comm
 - **Example.** A manual review of the second paper listed 20 problems. The run on that paper reported 2 of them, both registered comparisons the data refuted: a "lowest" that held only when some settings were pooled, and a "little change" that one model broke. The other 18 were of the kinds above ([trustmybot/tmb#744](https://github.com/trustmybot/tmb/issues/744)).
 - **Edge case 1.** A high share of supported claims is not a measure of the paper. In that run 74 of 103 predicates were bounds copied from the sentence they sat on, and no evidence entry had a label, so no written number was compared with the data.
 - **Edge case 2.** The review complements a reader; it does not replace one. Its findings are exact and repeat on every change, which a reader's are not. A reader finds the kinds in the table, which it does not.
+- **Edge case 3.** Planned: each tagged sentence gets its own status beside its claim's verdict: verified when the sentence is generated from the claim or a person confirmed it, mismatch when a field differs, and unverified otherwise. Until then a supported claim says nothing about which sentence was read.
 
 ## 9. Related tools
 
