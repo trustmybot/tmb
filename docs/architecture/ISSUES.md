@@ -20,6 +20,12 @@ flowchart LR
     L --> H2["The remote's labels"]
 ```
 
+## Closing an issue
+
+tmb closes an issue when every task on it that is not abandoned is merged. An issue's required outcomes are the planner's to check ([PRINCIPLES.md](PRINCIPLES.md#4-one-owner-per-check)); an abandoned task leaves its outcome open unless another task covers it or the Human removes it.
+
+- **Planned.** Automatic closure does not yet check the issue's required outcomes, so an issue can close with an outcome unmet. Until it does, the planner notes any unmet outcome on the issue before the last task lands.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.

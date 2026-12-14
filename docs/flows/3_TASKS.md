@@ -66,7 +66,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The close does not report it: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then has only the close's report, and the review carries the rest.
 
-Open, for the Human (trustmybot/tmb#306): should the acceptance test be written by a different agent than the worker? That needs a step the task flow does not have yet: who writes the test, when, and what keeps the worker from changing it.
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. Still open, for the Human: what keeps a worker from changing an acceptance test it did not write. That needs a step the task flow does not have yet.
 
 ## 3.1 Task
 

@@ -203,7 +203,7 @@ flowchart TD
 | Record | Holds |
 |---|---|
 | Issue | A goal, its state, its milestone, its priority, type, labels and assignees, the repo it belongs to, and its links to other issues |
-| Comment | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
+| Comment | Notes and decisions on an issue. A decision stays in force until a later one says it replaces it, within its scope; one that conflicts with an earlier decision without saying so is settled by the Human, never by date |
 | Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |

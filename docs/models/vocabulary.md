@@ -307,6 +307,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |
 | skill:tmb-code-review | tmb-code-review |  |
 | skill:tmb-doc-review | doc review skill | tmb-design-check, tmb-rules-check |
+| skill:tmb-system-review | system review skill | architecture review, design audit |
 | skill:tmb-docs | tmb-docs |  |
 | skill:tmb-feedback | tmb-feedback |  |
 | skill:tmb-onboarding | tmb-onboarding |  |
