@@ -99,7 +99,9 @@ afterEach(() => {
 });
 
 const context = () => ({ projectDir: project });
-const outOf = (commit: string) => path.join(project, ".tmb", "paper-review", commit.slice(0, 8));
+const outIn = (commit: string, tool: "scan" | "evaluate", paper = PAPER) => path.posix.join(".tmb", "paper-review", commit, paper.replace(/\.md$/, ""), tool);
+const scanOut = (commit: string) => path.join(project, outIn(commit, "scan"));
+const outOf = (commit: string) => path.join(project, outIn(commit, "evaluate"));
 const read = (folder: string, file: string) => readFileSync(path.join(folder, file), "utf8");
 const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
 const typesOf = (folder: string, layer: string) => rows(folder).filter((row) => row.layer === layer).map((row) => row.type);
@@ -175,7 +177,7 @@ describe("reading at the commit", () => {
 describe("paper_scan", () => {
   test("reports the structural layer, the structural norms and the rules scan's checks on the paper, and writes only its three files", () => {
     const summary = paperScan(store, PLANNER, { paper: PAPER, vocabulary: "docs/keys.md" }, context());
-    const out = outOf(summary.commit);
+    const out = scanOut(summary.commit);
     expect(readdirSync(out).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
     expect(typesOf(out, "structural")).toEqual(["untagged_claim_sentence", "retired_name", "missing_path", "count_mismatch"]);
     expect(rows(out).find((row) => row.type === "missing_path")).toMatchObject({ subject: "papers/study/notes.md", lines: [11] });
@@ -189,14 +191,14 @@ describe("paper_scan", () => {
 
   test("finds a retired name only with a vocabulary", () => {
     const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
-    expect(typesOf(outOf(summary.commit), "structural")).not.toContain("retired_name");
+    expect(typesOf(scanOut(summary.commit), "structural")).not.toContain("retired_name");
     expect(summary.vocabulary).toBeNull();
   });
 
   test("a structural norm's finding is reported on the scan", () => {
     commitFiles({ [PAPER]: PAPER_TEXT.replace("H1 was supported.", "H2 was supported.") });
     const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
-    expect(typesOf(outOf(summary.commit), "norm")).toEqual(["preregistration.hypotheses_reported", "project.internal_codes"]);
+    expect(typesOf(scanOut(summary.commit), "norm")).toEqual(["preregistration.hypotheses_reported", "project.internal_codes"]);
   });
 
   test("keeps the verdicts.json and report.md of an out folder no paper review wrote", () => {
@@ -221,7 +223,7 @@ describe("paper_scan", () => {
     commitFiles({ [PAPER]: `${PAPER_TEXT}Opus is fast. <!-- claim: c_none -->\n` });
     const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
     expect(summary.claims.leftOut).toEqual(["c_none"]);
-    expect(typesOf(outOf(summary.commit), "structural")).toContain("unknown_claim_tag");
+    expect(typesOf(scanOut(summary.commit), "structural")).toContain("unknown_claim_tag");
   });
 });
 
@@ -274,10 +276,25 @@ describe("paper_evaluate", () => {
     expect(Object.fromEntries(graph.nodes.filter((held) => held.kind === "claim").map((node) => [node.id, node.fingerprint]))).toEqual(fingerprints as Record<string, string>);
   });
 
-  test("a scan after an evaluation leaves only the scan's files", () => {
-    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
-    paperScan(store, PLANNER, { paper: PAPER }, context());
-    expect(readdirSync(outOf(summary.commit)).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
+  test("with no out, a scan and an evaluation write to their own folders under the full commit and the paper, and a scan keeps the evaluation's files", () => {
+    const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const before = filesIn(outOf(evaluated.commit));
+    const scanned = paperScan(store, PLANNER, { paper: PAPER }, context());
+    expect(evaluated.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper/evaluate`);
+    expect(scanned.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper/scan`);
+    expect(readdirSync(scanOut(scanned.commit)).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
+    expect(filesIn(outOf(evaluated.commit))).toEqual(before);
+  });
+
+  test("two papers at one commit get different default out folders", () => {
+    const other = "papers/other/paper.md";
+    commitFiles({ [other]: PAPER_TEXT, "papers/other/claims.json": registryText(), "papers/other/data/rates.csv": RATES });
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const second = paperEvaluate(store, PLANNER, { paper: other }, context());
+    expect(second.commit).toBe(first.commit);
+    expect(second.out).not.toBe(first.out);
+    expect(JSON.parse(read(outOf(first.commit), "verdicts.json")).paper).toBe(PAPER);
+    expect(JSON.parse(read(path.join(project, outIn(second.commit, "evaluate", other)), "verdicts.json")).paper).toBe(other);
   });
 });
 
@@ -292,7 +309,7 @@ describe("since", () => {
       [PAPER]: PAPER_TEXT.replace("Opus stays within its band. <!-- claim: c_acc -->", "Opus beats Haiku. <!-- claim: c_new -->"),
       [DATA]: "model,rate\nopus,0.7134\nhaiku,0.80\n",
     });
-    const since = path.posix.join(".tmb", "paper-review", first.commit.slice(0, 8));
+    const since = outIn(first.commit, "evaluate");
     const second = paperEvaluate(store, PLANNER, { paper: PAPER, since }, context());
     expect(second.since).toEqual({ out: since, commit: first.commit, changed: ["c_low", "c_rec", "c_ref"], added: ["c_new"], removed: ["c_acc"] });
     expect(second.verdicts).toEqual({ supported_accepted: 1, supported_not_accepted: 1, refuted: 1, untested: 1 });
@@ -303,15 +320,44 @@ describe("since", () => {
   test("a change to a sub-claim alone changes its parent's fingerprint", () => {
     const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     commitFiles({ [PAPER]: PAPER_TEXT.replace("Haiku is lower than Opus, .75 for Haiku.", "Haiku is below Opus, .75 for Haiku.") });
-    const since = path.posix.join(".tmb", "paper-review", first.commit.slice(0, 8));
+    const since = outIn(first.commit, "evaluate");
     expect(paperEvaluate(store, PLANNER, { paper: PAPER, since }, context()).since).toMatchObject({ changed: ["c_rec", "c_ref"], added: [], removed: [] });
   });
 
   test("an unchanged paper at a new commit lists no change", () => {
     const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     commitFiles({ "README.md": "# Elsewhere\n" });
-    const since = path.posix.join(".tmb", "paper-review", first.commit.slice(0, 8));
+    const since = outIn(first.commit, "evaluate");
     expect(paperEvaluate(store, PLANNER, { paper: PAPER, since }, context()).since).toMatchObject({ changed: [], added: [], removed: [] });
+  });
+
+  test("refuses an earlier run of another paper, naming both papers, and writes nothing", () => {
+    const other = "papers/other/paper.md";
+    commitFiles({ [other]: PAPER_TEXT, "papers/other/claims.json": registryText(), "papers/other/data/rates.csv": RATES });
+    const earlier = paperEvaluate(store, PLANNER, { paper: other }, context());
+    const since = outIn(earlier.commit, "evaluate", other);
+    expect(() => paperEvaluate(store, PLANNER, { paper: PAPER, since }, context())).toThrow(`since ${since} is a run of the paper ${other}, not of ${PAPER}: give an earlier paper_evaluate of ${PAPER}`);
+    expect(existsSync(path.join(project, ".tmb", "paper-review", earlier.commit, "papers", "study"))).toBe(false);
+    expect(() => paperEvaluate(store, PLANNER, { paper: PAPER, since, out: "review-out" }, context())).toThrow(HandlerError);
+    expect(existsSync(path.join(project, "review-out"))).toBe(false);
+  });
+
+  test("a defeater's changed answer changes the fingerprint of the claim it sits on", () => {
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const registry = JSON.parse(registryText()) as { defeaters: Entry[] };
+    registry.defeaters = [{ id: "d1", text: "The labels may be noisy.", answer: "Two raters agreed on every label." }];
+    commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` });
+    expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_low"], added: [], removed: [] });
+  });
+
+  test("an operand's query changed to one that gives the same value changes the fingerprint of each claim it is an operand of", () => {
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const registry = JSON.parse(registryText()) as { evidence: Entry[] };
+    registry.evidence = registry.evidence.map((entry) => (entry.id === "opus" ? { ...entry, query: { file: "data/rates.csv", where: { model: "opus" }, column: "rate", aggregate: "max" } } : entry));
+    commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` });
+    const second = paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context());
+    expect(second.verdicts).toEqual(first.verdicts);
+    expect(second.since).toMatchObject({ changed: ["c_acc", "c_low", "c_rec", "c_ref"], added: [], removed: [] });
   });
 
   test("refuses a folder with no verdicts and one outside the repo", () => {

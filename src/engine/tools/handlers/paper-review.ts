@@ -52,7 +52,15 @@ const FINDINGS_FILE = "findings.jsonl";
 const SUMMARY_FILE = "summary.json";
 const VERDICTS_FILE = "verdicts.json";
 const REPORT_FILE = "report.md";
-const DEFAULT_OUT = ".tmb/paper-review/<commit>/";
+const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/<scan or evaluate>/";
+
+type PaperReviewTool = "scan" | "evaluate";
+
+/** DEFAULT_OUT for one run: unique to its full commit, its paper and its tool. */
+function defaultOutOf(commit: string, paper: string, tool: PaperReviewTool): string {
+  const extension = path.posix.extname(paper);
+  return path.posix.join(".tmb", "paper-review", commit, extension === "" ? paper : paper.slice(0, -extension.length), tool);
+}
 
 type PaperReviewInput = {
   dir: string;
@@ -64,7 +72,7 @@ type PaperReviewInput = {
   registry?: string;
   /** The repo path of a rules-scan vocabulary, for retired names. */
   vocabulary?: string;
-  /** The folder to write to, from `dir`; left out, .tmb/paper-review/<commit's first 8>/. */
+  /** The folder to write to, from `dir`; left out, DEFAULT_OUT. */
   out?: string;
 };
 
@@ -136,7 +144,7 @@ function overriddenOf(norms: NormCheck): OverriddenFinding[] {
   return norms.overridden.map((finding) => ({ norm: finding.norm, source: finding.source, subject: finding.subject, detail: finding.detail, lines: finding.sites, overriddenBy: finding.overriddenBy }));
 }
 
-function summaryOf(input: PaperReviewInput, read: Read, structure: Structure, findings: readonly LayeredFinding[], norms: NormCheck, items: number): PaperScanSummary {
+function summaryOf(tool: PaperReviewTool, input: PaperReviewInput, read: Read, structure: Structure, findings: readonly LayeredFinding[], norms: NormCheck, items: number): PaperScanSummary {
   const types: Record<string, number> = {};
   for (const finding of findings) types[`${finding.layer}.${finding.type}`] = (types[`${finding.layer}.${finding.type}`] ?? 0) + 1;
   return {
@@ -145,7 +153,7 @@ function summaryOf(input: PaperReviewInput, read: Read, structure: Structure, fi
     paper: read.paper,
     registry: read.registry,
     vocabulary: input.vocabulary === undefined ? null : repoPath(input.vocabulary),
-    out: input.out ?? path.posix.join(".tmb", "paper-review", read.tree.commit.slice(0, 8)),
+    out: input.out ?? defaultOutOf(read.tree.commit, read.paper, tool),
     claims: { registered: structure.registry.claims.length, inGraph: structure.graph.nodes.filter((node) => node.kind === "claim").length, leftOut: structure.graph.untested.map((claim) => claim.id) },
     findings: Object.fromEntries(LAYERS.map((layer) => [layer, findings.filter((finding) => finding.layer === layer).length])) as Record<Layer, number>,
     types: Object.fromEntries(Object.entries(types).sort(([a], [b]) => compareText(a, b))),
@@ -167,7 +175,7 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
   const findings = layered(structure, mechanical, [], norms);
-  const summary = summaryOf(input, read, structure, findings, norms, judgmentItems(structure.structural).length);
+  const summary = summaryOf("scan", input, read, structure, findings, norms, judgmentItems(structure.structural).length);
   const files = new Map([
     [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(structure.graph)],
     [FINDINGS_FILE, jsonl(findings)],
@@ -188,16 +196,19 @@ function dataPaths(paper: string, registry: ClaimRegistry): Map<string, string> 
   return new Map([...named].sort(([a], [b]) => compareText(a, b)));
 }
 
-function sinceOf(dir: string, since: string): { out: string; commit: string; fingerprints: Record<string, string> } {
+function sinceOf(dir: string, since: string, paper: string): { out: string; commit: string; fingerprints: Record<string, string> } {
   const file = path.join(outFolderIn(dir, since, DEFAULT_OUT), VERDICTS_FILE);
   if (!existsSync(file)) throw new HandlerError("not_found", `no ${VERDICTS_FILE} in ${since}: give the out folder of an earlier paper_evaluate`);
-  let earlier: { commit?: unknown; claims?: unknown };
+  let earlier: { commit?: unknown; paper?: unknown; claims?: unknown };
   try {
     earlier = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     throw new HandlerError("invalid_input", `${since}/${VERDICTS_FILE} is not JSON: run paper_evaluate again for that commit`);
   }
-  if (typeof earlier.commit !== "string" || !Array.isArray(earlier.claims)) throw new HandlerError("invalid_input", `${since}/${VERDICTS_FILE} is not a paper_evaluate verdicts file: run paper_evaluate again for that commit`);
+  if (typeof earlier.commit !== "string" || typeof earlier.paper !== "string" || !Array.isArray(earlier.claims)) {
+    throw new HandlerError("invalid_input", `${since}/${VERDICTS_FILE} is not a paper_evaluate verdicts file: run paper_evaluate again for that commit`);
+  }
+  if (earlier.paper !== paper) throw new HandlerError("invalid_input", `since ${since} is a run of the paper ${earlier.paper}, not of ${paper}: give an earlier paper_evaluate of ${paper}`);
   const fingerprints: Record<string, string> = {};
   for (const claim of earlier.claims as { id?: unknown; fingerprint?: unknown }[]) {
     if (typeof claim?.id === "string" && typeof claim.fingerprint === "string") fingerprints[claim.id] = claim.fingerprint;
@@ -218,7 +229,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
     if (!texts.has(repoFile)) throw new HandlerError("not_found", `no data file ${repoFile} at ${read.tree.commit.slice(0, 8)}: the registry's evidence names it relative to ${read.paper}; commit it or fix the query`);
   }
   const dataFiles = new Map([...paths].map(([named, repoFile]) => [named, texts.get(repoFile)!]));
-  const since = input.since === undefined ? null : sinceOf(input.dir, input.since);
+  const since = input.since === undefined ? null : sinceOf(input.dir, input.since, read.paper);
 
   const evaluation = evaluateClaims(structure, dataFiles);
   const norms = checkNorms(structure, evaluation);
@@ -245,7 +256,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
   const changes = since === null ? null : { out: since.out, commit: since.commit, ...claimChanges(since.fingerprints, fingerprints) };
 
   const summary: PaperEvaluateSummary = {
-    ...summaryOf(input, read, structure, findings, norms, items.length),
+    ...summaryOf("evaluate", input, read, structure, findings, norms, items.length),
     dataFiles: [...new Set(paths.values())].sort(compareText),
     verdicts: Object.fromEntries(CLAIM_STATUSES.map((status) => [status, claims.filter((claim) => claim.status === status).length])) as Record<ClaimStatus, number>,
     since: changes,
@@ -303,9 +314,15 @@ function predicateOperands(claim: RegistryEntry): string[] {
 
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 
-/** Each registry claim's fingerprint, by id in id order. A sub-claim reached again on its own path stands as a cycle mark. */
+/**
+ * Each registry claim's fingerprint, by id in id order: its entry, its tagged sentences, the registry
+ * entries of its defeaters and of its operands' evidence, its operands' values and its sub-claims'
+ * fingerprints. A sub-claim reached again on its own path stands as a cycle mark.
+ */
 function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[]): Record<string, string> {
   const claims = new Map<string, RegistryClaim>(registry.claims.map((claim) => [claim.id, claim]));
+  const defeaters = new Map(registry.defeaters.map((entry) => [entry.id, entry]));
+  const evidenceEntries = new Map(registry.evidence.map((entry) => [entry.id, entry]));
   const values = new Map(evidence.map((value) => [value.id, value.resolved ? { value: value.value } : { unresolved: value.reason }]));
   const subClaims = new Map<string, string[]>();
   for (const claim of registry.claims) for (const parent of claim.parents) subClaims.set(parent, [...(subClaims.get(parent) ?? []), claim.id]);
@@ -321,6 +338,8 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
     const hash = sha256({
       entry: claim,
       sentences: document.sentences.filter((sentence) => sentence.claims.includes(id)).map((sentence) => sentence.text),
+      defeaters: [claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater) ?? { id: defeater, missing: true }),
+      evidence: predicateOperands(claim).map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
       operands: predicateOperands(claim).map((operand) => ({ id: operand, ...(values.get(operand) ?? { unresolved: "no such evidence" }) })),
       subClaims: subs.map((sub) => ({ id: sub.id, fingerprint: sub.hash })),
     });
@@ -358,7 +377,7 @@ const COMMON_PROPERTIES = {
     description: "Repo path of a keys file, as rules_scan's: a markdown table headed | key | aliases | retired |. With it, retired names in the paper are findings.",
     pattern: NOT_BLANK,
   },
-  out: { type: "string", description: "Folder to write to, from the repo; default .tmb/paper-review/<commit's first 8>/.", pattern: NOT_BLANK },
+  out: { type: "string", description: `Folder to write to, from the repo; default ${DEFAULT_OUT}`, pattern: NOT_BLANK },
 } as const;
 
 export const paperScanSchema: InputSchema = {

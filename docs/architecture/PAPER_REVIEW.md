@@ -4,7 +4,7 @@ How tmb checks a research paper's logic with code: the paper as an argument grap
 
 **Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
-**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a status for each tagged sentence, an out folder for each paper, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a status for each tagged sentence, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
@@ -135,8 +135,8 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
 - **Example 2.** Planned: a paper's own check calls the tools on every change, so a broken claim fails the build before review.
 - **Edge case 1.** Planned: the writing side changes too. The tmb-research-paper skill gains the convention of writing the registry with the paper, tagging each claim, labelling each stated value and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
-- **Edge case 2.** Left to its default, the out folder is named by the commit's first eight characters alone, so every paper at that commit and both tools share it, and a scan written after an evaluation removes that evaluation's verdicts and report. The skill names a folder for each paper and each tool. An earlier run given for comparison is not checked to be of the same paper. Planned: an out folder named by the paper and the full commit, and a comparison refused across papers.
-- **Edge case 3.** A claim's fingerprint covers its registry entry, its tagged sentences, the values of its operands and its sub-claims' fingerprints. A defeater's changed answer, or a query changed to another that gives the same value, changes no fingerprint, so the list of changed claims leaves it out. Planned: the fingerprint covers the answers and the queries.
+- **Edge case 2.** Left to its default, the out folder is `.tmb/paper-review/<the full commit id>/<the paper's repo path without its extension>/scan/` for a scan and `.../evaluate/` for an evaluation, so each paper and each tool at a commit has its own folder, and a scan leaves an evaluation's verdicts and report in place. An out folder the caller names is used as given: a scan written there after an evaluation removes that evaluation's verdicts and report. An earlier run given for comparison whose verdicts name another paper is refused before anything is written.
+- **Edge case 3.** A claim's fingerprint covers its registry entry, its tagged sentences, the registry entries of its defeaters and of the evidence its predicate names as operands, the values of those operands and its sub-claims' fingerprints. A defeater's changed answer, or an evidence query changed to another that gives the same value, changes the fingerprint, so the list of changed claims names the claim.
 
 ## 8. What the review cannot find
 
