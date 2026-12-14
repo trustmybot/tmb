@@ -45,13 +45,15 @@ const PAPER_TEXT = [
 type Entry = Record<string, unknown>;
 const rate = (id: string, model: string, label: string): Entry => ({ id, label, query: { file: "data/rates.csv", where: { model }, column: "rate", aggregate: "value" } });
 const claim = (id: string, kind: string, predicate: Entry, fields: Entry = {}): Entry => ({ id, kind, scope: "at high effort", parents: [], evidence: ["opus", "haiku"], predicate, ...fields });
+const confirmedAs = (sentence: string): Entry => ({ confirmed: [{ sentence, by: "the Human", on: "2026-12-13" }] });
 
 const CLAIMS: Entry[] = [
-  claim("c_low", "finding", { op: "lowest_of", operands: ["opus", "haiku"] }, { defeaters: ["d1"] }),
-  claim("c_acc", "finding", { op: "within", operands: ["opus"], lower: 0.7, upper: 0.72 }),
-  claim("c_ref", "finding", { op: "less_than", operands: ["haiku", "opus"] }, { parents: ["c_rec"] }),
-  claim("c_rec", "recommendation", { op: "less_than", operands: ["opus", "haiku"] }),
+  claim("c_low", "finding", { op: "lowest_of", operands: ["opus", "haiku"] }, { defeaters: ["d1"], ...confirmedAs("Opus has the lowest false-alarm rate, .71 for Opus.") }),
+  claim("c_acc", "finding", { op: "within", operands: ["opus"], lower: 0.7, upper: 0.72 }, confirmedAs("Opus stays within its band.")),
+  claim("c_ref", "finding", { op: "less_than", operands: ["haiku", "opus"] }, { parents: ["c_rec"], ...confirmedAs("Haiku is lower than Opus, .75 for Haiku.") }),
+  claim("c_rec", "recommendation", { op: "less_than", operands: ["opus", "haiku"] }, confirmedAs("Teams should pick Opus.")),
 ];
+const unconfirmed = (claims: Entry[] = CLAIMS) => claims.map(({ confirmed: _confirmed, ...entry }) => entry);
 
 const DEFEATERS: Entry[] = [{ id: "d1", text: "The labels may be noisy." }];
 
@@ -333,6 +335,10 @@ const FIXTURE_COVERAGE = {
   unlabelledEvidence: counted(),
   taggedOnNoSentence: counted(),
   taggedOnSeveralSentences: counted(),
+  sentencesVerified: counted("c_acc", "c_low", "c_rec", "c_ref"),
+  sentencesMismatched: counted(),
+  sentencesUnverified: counted(),
+  staleConfirmations: counted(),
 };
 const FIXTURE_THRESHOLDS = {
   count: 2,
@@ -371,6 +377,10 @@ describe("the registry's coverage and version", () => {
         "- Evidence with no label: 0 (none)",
         "- Claims tagged on no sentence: 0 (none)",
         "- Claims tagged on several sentences: 0 (none)",
+        "- Sentences verified: 4 (`c_acc`, `c_low`, `c_rec`, `c_ref`)",
+        "- Sentences mismatched: 0 (none)",
+        "- Sentences unverified: 0 (none)",
+        "- Stale confirmations: 0 (none)",
         "- Claims with no written number compared: 3 (`c_acc`, `c_rec`, `c_ref`)",
         "- Thresholds to confirm: 2",
         "  - `c_acc`: within lower 0.7",
@@ -413,12 +423,76 @@ describe("the registry's coverage and version", () => {
   });
 });
 
+describe("the tagged sentences' statuses", () => {
+  const UNVERIFIED_REASON = "no person has confirmed it and no heuristic fires: a person confirms it in the claim's confirmed list";
+  type Reviewed = { id: string; status: string; verdict: string; sentences: unknown[]; staleConfirmations: unknown[] };
+  const reviewsOf = (folder: string) => (JSON.parse(read(folder, "verdicts.json")) as { claims: Reviewed[] }).claims;
+
+  function commitStatuses(): void {
+    const kept = (id: string) => CLAIMS.find((entry) => entry.id === id)!;
+    commitFiles(
+      {
+        [REGISTRY]: registryText([...unconfirmed([kept("c_low"), kept("c_rec")]), kept("c_acc"), kept("c_ref")]),
+        [PAPER]: PAPER_TEXT.replace("Opus stays within its band.", "Opus stays within its narrow band.").replace("Teams should pick Opus.", "Teams should never pick Haiku over Opus."),
+      },
+      "statuses",
+    );
+  }
+
+  test("verdicts.json gives each claim its sentences with status and reason and its stale confirmations, and no verdict changes", () => {
+    const confirmed = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    commitStatuses();
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const out = outOf(summary.commit);
+    const reviews = reviewsOf(out);
+    const byId = (id: string) => reviews.find((held) => held.id === id)!;
+    expect(byId("c_acc").sentences).toEqual([{ line: 6, text: "Opus stays within its narrow band.", status: "unverified", reason: UNVERIFIED_REASON }]);
+    expect(byId("c_acc").staleConfirmations).toEqual([{ sentence: "Opus stays within its band.", by: "the Human", on: "2026-12-13" }]);
+    expect(byId("c_rec").sentences).toEqual([{ line: 8, text: "Teams should never pick Haiku over Opus.", status: "mismatch", reason: 'holds the negation word "never"' }]);
+    expect(byId("c_ref").sentences).toEqual([{ line: 7, text: "Haiku is lower than Opus, .75 for Haiku.", status: "verified", reason: "confirmed by the Human on 2026-12-13" }]);
+    expect(reviews.map(({ id, verdict }) => [id, verdict])).toEqual(reviewsOf(outOf(confirmed.commit)).map(({ id, verdict }) => [id, verdict]));
+    expect(byId("c_acc").status).toBe("supported_not_accepted");
+    expect(rows(out).filter((row) => row.type === "sentence_mismatch")).toEqual([
+      { layer: "semantic", type: "sentence_mismatch", subject: "c_rec", detail: 'negation: the sentence on line 8, tagged with the claim c_rec, holds the negation word "never"', lines: [8] } as never,
+    ]);
+  });
+
+  test("the coverage counts the sentences by status and the stale confirmations, and the judgment items name the unverified sentences", () => {
+    commitStatuses();
+    const scanned = paperScan(store, PLANNER, { paper: PAPER }, context());
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    for (const coverage of [scanned.coverage, summary.coverage]) {
+      expect(coverage).toMatchObject({ sentencesVerified: counted("c_ref"), sentencesMismatched: counted("c_rec"), sentencesUnverified: counted("c_acc", "c_low"), staleConfirmations: counted("c_acc") });
+    }
+    expect(scanned.judgmentItems).toBe(3);
+    expect(summary.judgmentItems).toBe(3);
+    const report = read(outOf(summary.commit), "report.md");
+    expect(report).toContain("## Judgment items (3)");
+    expect(report).toContain("- Line 6, to confirm: Opus stays within its narrow band. (a person must confirm it states the claim c_acc, in that claim's confirmed list)");
+    expect(report).toContain("- Line 5, to confirm: Opus has the lowest false-alarm rate, .71 for Opus. (a person must confirm it states the claim c_low, in that claim's confirmed list)");
+    expect(report).toContain("- Sentences unverified: 2 (`c_acc`, `c_low`)");
+    expect(report).toContain("- Stale confirmations: 1 (`c_acc`)");
+  });
+
+  test("report.md lists each claim's sentences under it, those beneath it that are not verified, and its stale confirmations", () => {
+    commitStatuses();
+    const report = read(outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit), "report.md");
+    expect(report).toContain(`### c_acc: supported but not accepted`);
+    expect(report).toContain(`Sentences:\n\n- Line 6 (unverified): Opus stays within its narrow band.; ${UNVERIFIED_REASON}\n\nStale confirmations:\n\n- by the Human on 2026-12-13, of a sentence no longer tagged: Opus stays within its band.\n`);
+    expect(report).toContain('Sentences:\n\n- Line 8 (mismatch): Teams should never pick Haiku over Opus.; holds the negation word "never"\n');
+    expect(report).toContain("Sentences:\n\n- Line 7 (verified): Haiku is lower than Opus, .75 for Haiku.; confirmed by the Human on 2026-12-13\n");
+    commitFiles({ [REGISTRY]: registryText(CLAIMS.map((entry) => (entry.id === "c_low" ? { ...unconfirmed([entry])[0], parents: ["c_acc"], defeaters: [] } : entry))) }, "c_low under c_acc");
+    const nested = read(outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit), "report.md");
+    expect(nested).toContain(`Sentences not verified beneath it:\n\n- Line 5 on c_low (unverified): ${UNVERIFIED_REASON}\n`);
+  });
+});
+
 describe("since", () => {
   test("lists the claims whose fingerprint changed, were added or were removed, and every claim is still evaluated", () => {
     const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     expect(first.since).toBeNull();
     const kept = CLAIMS.filter((held) => held.id !== "c_acc");
-    const added = claim("c_new", "finding", { op: "less_than", operands: ["opus", "haiku"] });
+    const added = claim("c_new", "finding", { op: "less_than", operands: ["opus", "haiku"] }, confirmedAs("Opus beats Haiku."));
     commitFiles({
       [REGISTRY]: registryText([...kept, added]),
       [PAPER]: PAPER_TEXT.replace("Opus stays within its band. <!-- claim: c_acc -->", "Opus beats Haiku. <!-- claim: c_new -->"),

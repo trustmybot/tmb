@@ -11,7 +11,7 @@ Its top-level `version` names the registry format, the integer `1`. A registry w
 
 | List | Entry |
 |---|---|
-| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids) |
+| `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold) and `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank) |
 | `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, sum, mean, min or max); and a `label`, the words the paper writes beside the value |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
@@ -36,7 +36,9 @@ The `norms` object holds the settings the norm rules check against: `venue` (`ab
   "claims": [
     { "id": "alpha-fastest", "kind": "finding", "scope": "on the small workload",
       "parents": ["use-alpha"], "evidence": ["latency-alpha", "latency-beta"],
-      "defeaters": ["warm-cache"],
+      "defeaters": ["warm-cache"], "scopeWords": ["small workload"],
+      "confirmed": [{ "sentence": "Alpha had the lowest latency on the small workload, 12.4 ms for Alpha.",
+                      "by": "the Human", "on": "2026-12-01" }],
       "predicate": { "op": "lowest_of", "operands": ["latency-alpha", "latency-beta"] } },
     { "id": "use-alpha", "kind": "recommendation", "scope": "for small workloads",
       "parents": [], "evidence": ["cost-alpha", "cost-beta"],
@@ -66,6 +68,8 @@ The `norms` object holds the settings the norm rules check against: `venue` (`ab
 ```
 
 Here the finding is a sub-claim of the recommendation, so the recommendation fails its rule when the finding is refuted or untested; and the finding is supported but not accepted until someone answers the warm-cache defeater. On the recommendation, the slow-alpha defeater is answered while the finding it names is supported, and the price-list defeater by the Human's decision; the recommendation still rests on the finding, so it is accepted only once warm-cache is answered too. A claim never answers a defeater on itself or on a claim it rests on.
+
+Each tagged sentence has a status. It is verified when its claim's `confirmed` holds its text, equal after trimming and collapsing whitespace; any edit makes the confirmation lapse, and the run reports it as stale. Unconfirmed, it is a mismatch when it holds a negation word, lacks the subject's label (the first operand of `lowest_of`, `highest_of`, `less_than` and `greater_than`), names another operand's label before the claim word while the subject's comes after, or lacks one of the claim's `scopeWords`; else it is unverified. A claim is accepted only when every sentence on it and beneath it is verified. Here the finding's sentence is confirmed; the recommendation's sentence is not, so the recommendation waits for a person's confirmation. Only the person writes a confirmation, never the agent on their behalf.
 
 ### Rules that make the registry test the paper
 
