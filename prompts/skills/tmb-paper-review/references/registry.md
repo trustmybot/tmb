@@ -30,7 +30,7 @@ A predicate is an operator over evidence ids:
 
 Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
 
-The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern` and `factors`. A setting left out skips its rule, and the report lists it as skipped.
+The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern`, `factors` and `bibliography`. A setting left out skips its rule, and the report lists it as skipped.
 
 `norms.factors` declares the study's design: `file` (a CSV file), `key` (the column naming a condition) and `columns` (its factor columns). A comparison claim (`less_than`, `greater_than`, `lowest_of`, `highest_of`, `equals`, `changes_by_at_most`, `before`, `after`) takes each operand's condition from its query's `where` value for the key, a derived operand's from its parts when they agree. Every factor column whose values differ between the operands and that `varies` does not name is the finding `uncontrolled_comparison`; it blocks acceptance like an open defeater until `controlledBy` answers that factor with an accepted claim or a decision, by the defeater's rules. A `varies` naming no factor column, a malformed `controlledBy`, or a condition missing from the query or the factors file leaves the claim untested.
 
@@ -53,6 +53,13 @@ The `norms` object holds the settings the norm rules check against: `venue` (`ab
 ```
 
 Here the two arms differ in dose and clinic; dose is what the claim varies and the Human's decision answers clinic, so the claim can be accepted. Evidence labelled "dropouts" must filter `data/visits.csv` by `left_before_week` = 4; one labelled "any dropout" is held to the second term, whose longer phrase wins, not to dropout.
+
+`bibliography` declares the paper's own identity, so the reference list can be checked against it: `title` (required), `authors` and `identifiers` (the paper's own DOI or arXiv id), `checks` (any of `self_entry`, `duplicate_entry`, `uncited_entry`, `missing_field`; all when left out) and `required_fields` (any of `authors`, `title`, `year`, `doi`, `url`; `title` and `year` when left out). Titles are compared lower-cased, with punctuation dropped and spaces collapsed. With made-up names:
+
+```json
+"norms": { "bibliography": { "title": "Alpha and Beta on Small Workloads", "authors": ["Rivera"],
+                             "identifiers": ["arXiv:2601.01234"], "required_fields": ["title", "year", "doi"] } }
+```
 
 ### An entry, with made-up names
 

@@ -22,6 +22,7 @@ export const FINDING_TYPES = [
   "sentence_mismatch",
   "term_filter_mismatch",
   "stale_snapshot",
+  "dead_data_key",
 ] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 

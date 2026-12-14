@@ -202,13 +202,17 @@ describe("a missing or malformed setting", () => {
     expect(check.skipped.map(({ norm, source, kind }) => `${source}/${kind}/${norm}`)).toEqual([
       "venue/obligation/venue.abstract_word_limit",
       "venue/prohibition/venue.anonymous_authors",
+      "reporting_standard/prohibition/reporting_standard.bibliography_self_entry",
+      "reporting_standard/prohibition/reporting_standard.bibliography_duplicate_entry",
+      "reporting_standard/prohibition/reporting_standard.bibliography_uncited_entry",
+      "reporting_standard/obligation/reporting_standard.bibliography_missing_field",
       "preregistration/obligation/preregistration.hypotheses_reported",
       "preregistration/obligation/preregistration.deviations_stated",
       "project/prohibition/project.internal_codes",
       "project/obligation/project.release_links",
       "argument_graph/obligation/argument_graph.uncontrolled_comparison",
     ]);
-    expect(check.skipped[5]!.reason).toBe("the registry sets no norm setting artifact_hosts, release_tag_pattern");
+    expect(check.skipped[9]!.reason).toBe("the registry sets no norm setting artifact_hosts, release_tag_pattern");
     expect(check.findings.filter((finding) => check.skipped.some((skipped) => skipped.norm === finding.norm))).toEqual([]);
   });
 

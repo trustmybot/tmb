@@ -1,9 +1,10 @@
 // The norm settings (PAPER_REVIEW.md section 4): the claim registry's `norms` object, read into the
 // values the norm layer checks the paper against. A setting left out is null, so the norms that need
 // it are skipped; a malformed one, such as a bad regular expression, is a registry defect.
+import { type Bibliography, readBibliography } from "./bibliography.ts";
 import type { Defects } from "./findings.ts";
 
-export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern", "factors"] as const;
+export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern", "factors", "bibliography"] as const;
 export type NormSetting = (typeof NORM_SETTINGS)[number];
 
 export type Hypothesis = { id: string; label: string };
@@ -22,11 +23,12 @@ export type NormSettings = {
   artifactHosts: string[] | null;
   releaseTagPattern: string | null;
   factors: Factors | null;
+  bibliography: Bibliography | null;
   invalid: NormSetting[];
 };
 
 export function emptyNormSettings(): NormSettings {
-  return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, factors: null, invalid: [] };
+  return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, factors: null, bibliography: null, invalid: [] };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -116,6 +118,11 @@ export function readNormSettings(json: unknown, defects: Defects): NormSettings 
       const { file, key, columns } = json.factors as Factors;
       settings.factors = { file, key, columns: [...columns] };
     } else invalid("factors", error);
+  }
+  if (json.bibliography !== undefined) {
+    const read = readBibliography(json.bibliography);
+    if (read.ok) settings.bibliography = read.bibliography;
+    else invalid("bibliography", read.detail);
   }
   return settings;
 }

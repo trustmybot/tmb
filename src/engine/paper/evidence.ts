@@ -36,7 +36,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 const isJsonFile = (file: string) => file.toLowerCase().endsWith(".json");
 
-function queryOf(query: unknown): { ok: true; query: EvidenceQuery } | { ok: false; reason: string } {
+export function queryOf(query: unknown): { ok: true; query: EvidenceQuery } | { ok: false; reason: string } {
   if (!isObject(query)) return { ok: false, reason: `its query must be an object with file, where, column and aggregate, or file and path, got ${JSON.stringify(query)}` };
   const { file, where = {}, column, aggregate, path } = query;
   if (typeof file !== "string" || file === "") return { ok: false, reason: `its query's file must be a CSV or JSON path, got ${JSON.stringify(file)}` };

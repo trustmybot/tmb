@@ -24,6 +24,8 @@ import {
   comparePaperReviews,
   type ComparedSide,
   comparisonCounts,
+  type DataFileRead,
+  deadDataKeys,
   type DocumentGraph,
   type EvidenceValue,
   evaluateClaims,
@@ -39,6 +41,7 @@ import {
   type PaperCompareSummary,
   type PaperEvaluateSummary,
   type PaperScanSummary,
+  pointedPaths,
   predicateOperands,
   readSnapshot,
   type RegistryClaim,
@@ -202,7 +205,7 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
   };
   const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...dataPaths(read.paper, structure.registry).values()]);
   const stale = staleSnapshotFindings(input.dir, read, inputs, null);
-  const findings = layered([...structure.structural, ...stale], mechanical, [], norms);
+  const findings = layered([...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, [], norms);
   const items = judgmentItems(structure.structural, reviewSentences(structure.registry, structure.document));
   const summary = summaryOf("scan", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
@@ -225,6 +228,32 @@ function dataPaths(paper: string, registry: ClaimRegistry): Map<string, string> 
     if (typeof file === "string" && file !== "") named.set(file, path.posix.normalize(path.posix.join(path.posix.dirname(paper), file)));
   }
   return new Map([...named].sort(([a], [b]) => compareText(a, b)));
+}
+
+/** The largest file the data pointer check reads; a larger one is reported unread rather than read in part. */
+const MAX_POINTED_FILE_BYTES = 16 * 1024 * 1024;
+
+/** Each of `paths` at `commit`: its text, missing when it is no file there, or unread when it is too large or binary. */
+function dataFilesAt(dir: string, commit: string, paths: readonly string[]): Map<string, DataFileRead> {
+  const wanted = paths.filter((file) => !file.includes("\n"));
+  const reads = new Map<string, DataFileRead>(paths.map((file) => [file, { status: "missing" }]));
+  if (wanted.length === 0) return reads;
+  const lines = gitLines(dir, ["cat-file", "--batch-check"], wanted.map((file) => `${commit}:${file}\n`).join(""), `git could not read the data files at ${commit} in ${dir}`);
+  const small: string[] = [];
+  wanted.forEach((file, index) => {
+    const [, type, size] = (lines[index] ?? "").split(" ");
+    if (type !== "blob") return;
+    if (Number(size) > MAX_POINTED_FILE_BYTES) reads.set(file, { status: "unread", reason: `it is ${size} bytes, over the ${MAX_POINTED_FILE_BYTES} a data pointer check reads` });
+    else small.push(file);
+  });
+  for (const [file, text] of readFilesAt(dir, commit, small)) reads.set(file, text.includes("\0") ? { status: "unread", reason: "it is binary" } : { status: "read", text });
+  return reads;
+}
+
+/** The dead_data_key findings of the registry's evidence queries and the paper's code paths, the files read at the commit. */
+function deadDataKeysAt(dir: string, read: Read, structure: Structure): StructuralFinding[] {
+  const files = dataFilesAt(dir, read.tree.commit, pointedPaths(read.paper, structure.registry, structure.document));
+  return deadDataKeys(read.paper, structure.registry, structure.document, files);
 }
 
 function sinceOf(dir: string, since: string, paper: string): { out: string; commit: string; fingerprints: Record<string, string> } {
@@ -270,10 +299,7 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
   const mechanical = mechanicalOf(input, read);
   const paths = dataPaths(read.paper, structure.registry);
   const texts = readFilesAt(input.dir, read.tree.commit, [...new Set(paths.values())]);
-  for (const repoFile of paths.values()) {
-    if (!texts.has(repoFile)) throw new HandlerError("not_found", `no data file ${repoFile} at ${read.tree.commit.slice(0, 8)}: the registry's evidence names it relative to ${read.paper}; commit it or fix the query`);
-  }
-  const dataFiles = new Map([...paths].map(([named, repoFile]) => [named, texts.get(repoFile)!]));
+  const dataFiles = new Map([...paths].flatMap(([named, repoFile]) => (texts.has(repoFile) ? [[named, texts.get(repoFile)!] as const] : [])));
 
   const evaluation = evaluateClaims(structure, dataFiles);
   const norms = checkNorms(structure, evaluation);
@@ -303,7 +329,7 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
   const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...paths.values()]);
   const snapshot = serializeSnapshot(buildSnapshot({ paper: read.paper, registry: read.registry, inputs, graph: structure.graph, verdicts: evaluation.verdicts, claims }));
   const stale = staleSnapshotFindings(input.dir, read, inputs, snapshot);
-  const findings = layered([...structure.structural, ...stale], mechanical, evaluation.findings, norms);
+  const findings = layered([...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, evaluation.findings, norms);
   return { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims, snapshot };
 }
 
@@ -315,7 +341,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
 
   const summary: PaperEvaluateSummary = {
     ...summaryOf("evaluate", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document, evaluation.numbers)),
-    dataFiles: [...new Set(paths.values())].sort(compareText),
+    dataFiles: [...new Set(paths.values())].filter((file) => read.tree.files.includes(file)).sort(compareText),
     verdicts: Object.fromEntries(CLAIM_STATUSES.map((status) => [status, claims.filter((claim) => claim.status === status).length])) as Record<ClaimStatus, number>,
     since: changes,
   };

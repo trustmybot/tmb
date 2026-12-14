@@ -30,6 +30,7 @@ export {
   type Verdict,
   VERDICTS,
 } from "./propagation.ts";
+export { type DataFileRead, deadDataKeys, pointedPaths } from "./pointers.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { type NumberMatch, PHRASE_OPERATORS, WORD_OPERATORS } from "./prose.ts";
 export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type ComparisonControl, CONFIRMATION_FIELDS, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, UNCHECKED_FIELDS, type UncheckedNumber, validateRegistry } from "./registry.ts";

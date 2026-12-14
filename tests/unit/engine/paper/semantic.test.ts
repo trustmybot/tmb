@@ -292,6 +292,22 @@ describe("every number of a tagged sentence is bound", () => {
     expect(unbound(evaluate([{ id: "claim-7", text: "As in [3] and Table 2, Figure 4 and Section 5, Opus was lowest at .71.", fields: lowest }]))).toEqual([]);
   });
 
+  test("the year of an author-year citation is part of the citation, not a number of the sentence", () => {
+    for (const text of [
+      "As (Lee, 2020) found, Opus was lowest at .71.",
+      "As Lee (2020) found, Opus was lowest at .71.",
+      "As Lee et al., 2020 found, Opus was lowest at .71.",
+      "As Lee and Park (2019, 2021b) found, Opus was lowest at .71.",
+      "Opus was lowest at .71 (Lee & Park, 2019; see Kim et al., 2021).",
+    ]) {
+      expect(unbound(evaluate([{ id: "low", text, fields: lowest }]))).toEqual([]);
+    }
+  });
+
+  test("a year outside a citation is still a number of the sentence", () => {
+    expect(unbound(evaluate([{ id: "low", text: "In 2020, Opus was lowest at .71.", fields: lowest }])).map(({ detail }) => detail.split(",")[0])).toEqual(["the sentence writes 2020"]);
+  });
+
   test("a misstated labelled number is number_mismatch alone, not unbound too", () => {
     expect(findingsOf(evaluate([{ id: "low", text: "Opus had the lowest rate, .68.", fields: lowest }])).map(({ type }) => type)).toEqual(["number_mismatch"]);
   });

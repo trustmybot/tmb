@@ -3,6 +3,7 @@
 // values (section 1, Example 1). A number written next to an operand's label must state that operand,
 // and every number must state a labelled operand of its clause's claims or be listed in one of their
 // `unchecked` lists (section 10.9).
+import { authorYearCitations } from "./citations.ts";
 import { scanWrittenDates } from "./dates.ts";
 import { type InlineNumber, type NumberFormat, scanInline, splitClauses } from "./inline.ts";
 import { agreesAtWrittenPrecision, inWrittenUnits, roundedAt, writtenDecimals } from "./precision.ts";
@@ -220,7 +221,9 @@ export function checkNumbers(
   const spans = labelSpans(text, own);
   const dates = scanWrittenDates(text);
   const inDate = (number: InlineNumber) => dates.some((date) => date.offset <= number.offset && number.offset < date.offset + date.text.length);
-  const numbers = scanInline(text, true).numbers.filter((number) => !inDate(number) && !spans.some((span) => span.start <= number.offset && number.offset < span.end));
+  const cited = authorYearCitations(text);
+  const inSpan = (number: InlineNumber, held: readonly { start: number; end: number }[]) => held.some((span) => span.start <= number.offset && number.offset < span.end);
+  const numbers = scanInline(text, true).numbers.filter((number) => !inDate(number) && !inSpan(number, spans) && !inSpan(number, cited));
   const matches: NumberMatch[] = [];
   const mismatches: NumberMismatch[] = [];
   const unbound: UnboundNumber[] = [];

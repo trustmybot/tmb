@@ -170,15 +170,25 @@ describe("reading at the commit", () => {
     expect(typesOf(outOf(tip.commit), "structural")).not.toContain("invalid_registry");
   });
 
-  test("refuses a missing paper, registry or data file at the commit by its path", () => {
+  test("refuses a missing paper or registry at the commit by its path", () => {
     expect(() => paperScan(store, PLANNER, { paper: "papers/study/none.md" }, context())).toThrow("no paper papers/study/none.md");
     expect(() => paperScan(store, PLANNER, { paper: PAPER, registry: "papers/study/other.json" }, context())).toThrow("no registry papers/study/other.json");
+  });
+
+  test("a data file missing at the commit is a dead_data_key finding per evidence entry, not a refusal, and leaves its claims untested", () => {
     git(project, "rm", "-q", DATA);
     git(project, "commit", "-q", "-m", "drop the data");
     mkdirSync(path.dirname(path.join(project, DATA)), { recursive: true });
     writeFileSync(path.join(project, DATA), RATES);
-    expect(() => paperEvaluate(store, PLANNER, { paper: PAPER }, context())).toThrow(`no data file ${DATA}`);
-    expect(paperScan(store, PLANNER, { paper: PAPER }, context()).claims.registered).toBe(4);
+    for (const summary of [paperScan(store, PLANNER, { paper: PAPER }, context()), paperEvaluate(store, PLANNER, { paper: PAPER }, context())]) {
+      expect(summary.types["structural.dead_data_key"]).toBe(2);
+      expect(summary.claims.registered).toBe(4);
+    }
+    const out = outOf(git(project, "rev-parse", "HEAD"));
+    const dead = rows(out).filter((row) => row.type === "dead_data_key");
+    expect(dead.map((row) => row.subject)).toEqual(["haiku", "opus"]);
+    expect(dead[0]!.detail).toContain("data/rates.csv is missing at the commit");
+    expect(verdictsOf(out).every((claim) => claim.status === "untested")).toBe(true);
   });
 
   test("a registry that does not parse is a finding, not a refusal", () => {
@@ -200,7 +210,7 @@ describe("paper_scan", () => {
     expect(rows(out).find((row) => row.type === "count_mismatch")).toMatchObject({ subject: "three models", lines: [13] });
     expect(typesOf(out, "semantic")).toEqual([]);
     expect(typesOf(out, "norm")).toEqual([]);
-    expect(summary.norms).toEqual({ findings: 0, skipped: ["venue.abstract_word_limit", "venue.anonymous_authors", "preregistration.deviations_stated", "project.release_links"], overridden: 1 });
+    expect(summary.norms).toEqual({ findings: 0, skipped: ["venue.abstract_word_limit", "venue.anonymous_authors", "reporting_standard.bibliography_self_entry", "reporting_standard.bibliography_duplicate_entry", "reporting_standard.bibliography_uncited_entry", "reporting_standard.bibliography_missing_field", "preregistration.deviations_stated", "project.release_links"], overridden: 1 });
     expect(summary.claims).toEqual({ registered: 4, inGraph: 4, leftOut: [] });
     expect(JSON.parse(read(out, "summary.json"))).toEqual(summary);
   });
@@ -233,6 +243,30 @@ describe("paper_scan", () => {
     expect(existsSync(path.join(out, "report.md"))).toBe(true);
     paperScan(store, PLANNER, { paper: PAPER, out: "review-out" }, context());
     expect(readdirSync(out).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
+  });
+
+  test("an evidence column, a where key or a code path in the paper that does not exist at the commit is dead_data_key, read through git", () => {
+    const registry = JSON.parse(registryText()) as { evidence: Entry[] };
+    registry.evidence.push({ id: "unused", label: "Sonnet", query: { file: "data/rates.csv", where: { family: "sonnet" }, column: "recall", aggregate: "value" } });
+    const paper = PAPER_TEXT.replace("Most runs were short.", "Most runs were short, per `papers/study/data/rates.csv:rate` and `data/rates.csv#latency` and `data/runs.json:by_model.<model>.runs`.");
+    commitFiles({ [PAPER]: paper, [REGISTRY]: JSON.stringify(registry), "papers/study/data/runs.json": JSON.stringify({ by_model: { opus: { steps: 3 } } }) });
+    writeFileSync(path.join(project, "papers/study/data/runs.json"), JSON.stringify({ by_model: { opus: { runs: 3 } } }));
+    const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
+    const dead = rows(scanOut(summary.commit)).filter((row) => row.type === "dead_data_key");
+    expect(dead.map(({ subject, lines }) => ({ subject, lines }))).toEqual([
+      { subject: "data/rates.csv:latency", lines: [10] },
+      { subject: "data/runs.json:by_model.<model>.runs", lines: [10] },
+      { subject: "unused", lines: [] },
+    ]);
+    expect(dead[2]!.detail).toContain('"family", "recall"');
+  });
+
+  test("a code path into a binary file is only checked to exist, and a key into it is reported as unread", () => {
+    commitFiles({ "papers/study/data/plot.json": "\u0000\u0001binary", [PAPER]: PAPER_TEXT.replace("Most runs were short.", "Most runs were short, per `data/plot.json` and `data/plot.json:a.b`.") });
+    const summary = paperScan(store, PLANNER, { paper: PAPER }, context());
+    const dead = rows(scanOut(summary.commit)).filter((row) => row.type === "dead_data_key");
+    expect(dead.map((row) => row.subject)).toEqual(["data/plot.json:a.b"]);
+    expect(dead[0]!.detail).toContain("not read: it is binary");
   });
 
   test("leaves out the claims of a tag naming no registry claim, and keeps the other analyses running", () => {

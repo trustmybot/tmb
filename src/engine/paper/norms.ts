@@ -4,6 +4,7 @@
 // verdicts run on the same run's propagated verdicts. When two norms conflict on one text, the written
 // precedence decides and the losing finding is kept as overridden.
 import { type ComparisonCheck, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
+import { type BibliographyCheck, checkBibliography } from "./bibliography.ts";
 import type { DocumentGraph, Sentence } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
@@ -297,6 +298,13 @@ function comparisonsControlled({ graph, verdicts, comparisons }: VerdictContext)
   return ok(violations);
 }
 
+function bibliographyNorm(check: BibliographyCheck): (context: StructureContext) => Outcome {
+  return ({ document, settings }) => {
+    const outcome = checkBibliography(check, document, settings.bibliography!);
+    return "skipped" in outcome ? outcome : ok(outcome.violations);
+  };
+}
+
 /** Every norm, in source order. */
 export const NORMS: readonly Norm[] = [
   { id: "venue.abstract_word_limit", source: "venue", kind: "obligation", settings: ["venue.abstract_word_limit"], over: "structure", check: abstractWordLimit },
@@ -304,6 +312,10 @@ export const NORMS: readonly Norm[] = [
   { id: "reporting_standard.test_complete", source: "reporting_standard", kind: "obligation", settings: [], over: "structure", check: testsComplete },
   { id: "reporting_standard.p_leading_zero", source: "reporting_standard", kind: "prohibition", settings: [], over: "structure", check: pFormat("leading_zero", (written) => `the p value ${written} is written with a leading zero; p cannot exceed 1, so APA drops it`) },
   { id: "reporting_standard.p_below_001", source: "reporting_standard", kind: "obligation", settings: [], over: "structure", check: pFormat("below_smallest", (written) => `the p value ${written} is below ${String(SMALLEST_EXACT_P).replace(/^0/, "")}; write it p < .001`) },
+  { id: "reporting_standard.bibliography_self_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("self_entry") },
+  { id: "reporting_standard.bibliography_duplicate_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("duplicate_entry") },
+  { id: "reporting_standard.bibliography_uncited_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("uncited_entry") },
+  { id: "reporting_standard.bibliography_missing_field", source: "reporting_standard", kind: "obligation", settings: ["bibliography"], over: "structure", check: bibliographyNorm("missing_field") },
   { id: "preregistration.hypotheses_reported", source: "preregistration", kind: "obligation", settings: ["hypotheses"], over: "structure", check: hypothesesReported },
   { id: "preregistration.deviations_stated", source: "preregistration", kind: "obligation", settings: ["deviations"], over: "structure", check: deviationsStated },
   { id: "project.internal_codes", source: "project", kind: "prohibition", settings: ["internal_codes"], over: "structure", check: internalCodes },
@@ -323,6 +335,7 @@ const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = 
   artifact_hosts: (settings) => settings.artifactHosts,
   release_tag_pattern: (settings) => settings.releaseTagPattern,
   factors: (settings) => settings.factors,
+  bibliography: (settings) => settings.bibliography,
 };
 
 function unsetReason(norm: Norm, settings: NormSettings): string | null {
