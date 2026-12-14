@@ -1,6 +1,7 @@
-// The paper review's structural, semantic and norm layers (docs/architecture/PAPER_REVIEW.md, sections
-// 1 to 5): pure functions over a paper's Markdown, its claim registry's parsed JSON and its data
-// files' text, with no file or git reads.
+// The paper review (docs/architecture/PAPER_REVIEW.md): its structural, semantic and norm layers, pure
+// functions over a paper's Markdown, its claim registry's parsed JSON and its data files' text; and the
+// review at one commit, which reads them through git and gives the files the paper_scan and
+// paper_evaluate tools write.
 export { structuralDefects } from "./checks.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
 export { type Caption, type ClaimTag, type Citation, type CrossReference, type DocumentGraph, type Figure, type PaperNumber, type ParseFailure, type ParseResult, parseDocument, type Reference, type Section, type Sentence, type SentenceKind, type Table } from "./document.ts";
@@ -18,3 +19,7 @@ export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./re
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";
+export { ARGUMENT_GRAPH_FILE, evaluatePaper, FINDINGS_FILE, type PaperEvaluateInput, type PaperReviewInput, type PaperReviewResult, REPORT_FILE, scanPaper, SUMMARY_FILE, VERDICTS_FILE, writePaperReview } from "./commit-review.ts";
+export { claimChanges, type ClaimChanges, claimFingerprints } from "./fingerprint.ts";
+export { renderReport, type ReportInput, STATUS_WORDS } from "./report.ts";
+export { CLAIM_STATUSES, type ClaimReview, type ClaimStatus, type JudgmentItem, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type SinceChanges } from "./review-model.ts";

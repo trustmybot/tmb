@@ -57,7 +57,8 @@ export function buildArgumentGraph(document: DocumentGraph, registry: ClaimRegis
   return { nodes, edges: edges.filter((edge, index) => index === 0 || JSON.stringify(edge) !== JSON.stringify(edges[index - 1])), untested };
 }
 
-function canonical(value: unknown): unknown {
+/** `value` with every object's keys in code-point order, so it serializes to the same bytes. */
+export function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value !== "object" || value === null) return value;
   const sorted: Record<string, unknown> = {};
