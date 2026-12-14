@@ -109,6 +109,39 @@ describe("includes", () => {
     ]);
   });
 
+  test("an \\input, \\include or \\bibliography path that leaves the repo is latex_include naming the path as written, and is never read", () => {
+    const asked: string[] = [];
+    const files: Record<string, string> = { [PAPER]: "\\input{../../shared/macros}\n\\section{A}\nOpus wins \\cite{smith20}.\n\\include{../../../ch}\n\\bibliography{../../refs}\n" };
+    const result = parseLatex(PAPER, (file) => {
+      asked.push(file);
+      return files[file];
+    });
+    if (!result.ok) throw new Error(result.error.reason);
+    const includes = checkStructure(result.document).filter((finding) => finding.type === "latex_include");
+    expect(includes.map(({ subject, lines }) => [subject, lines])).toEqual([
+      ["../../../ch", [4]],
+      ["../../refs", [5]],
+      ["../../shared/macros", [1]],
+    ]);
+    expect(includes[0]!.detail).toContain("not a file at the commit");
+    expect(asked).toEqual([PAPER]);
+  });
+
+  test("a file included many times is read once, and a cycle through it is still found with its chain", () => {
+    const files: Record<string, string> = { [PAPER]: "\\section{A}\n\\input{f0}\n\\input{f0}\n" };
+    for (let depth = 0; depth < 8; depth++) files[`p/f${depth}.tex`] = depth < 7 ? `Opus wins.\n\\input{f${depth + 1}}\n\\input{f${depth + 1}}\n` : "Haiku loses.\n\\input{f0}\n";
+    const reads = new Map<string, number>();
+    const result = parseLatex(PAPER, (file) => {
+      reads.set(file, (reads.get(file) ?? 0) + 1);
+      return files[file];
+    });
+    if (!result.ok) throw new Error(result.error.reason);
+    expect([...reads.values()].every((count) => count === 1)).toBe(true);
+    expect([...reads.keys()].sort()).toEqual(Object.keys(files).sort());
+    const cycle = result.document.latex!.includes.find((include) => include.problem === "cycle")!;
+    expect(cycle.chain).toEqual(["p/f0.tex", "p/f1.tex", "p/f2.tex", "p/f3.tex", "p/f4.tex", "p/f5.tex", "p/f6.tex", "p/f7.tex", "p/f0.tex"]);
+  });
+
   test("withSourceFiles writes a detail's line of an included file as file:line", () => {
     const document = parsed(FILES);
     expect(withSourceFiles({ detail: "the sentence on line 3 is wrong", line: 3 }, document, PAPER)).toEqual({ detail: "the sentence on line 3 is wrong", line: 3 });
@@ -206,6 +239,16 @@ describe("references, citations, floats and numbers", () => {
     expect(typesOf(document)).not.toContain("unresolved_citation");
   });
 
+  test("a .bib file of 20,000 entries gives each key the line it starts on", () => {
+    const entries = Array.from({ length: 20_000 }, (_, index) => `@article{k${index},\n  title = {T${index}},\n}`);
+    const document = parsed({ [PAPER]: "\\section{A}\nOpus wins \\cite{k0,k19999}.\n\\bibliography{big}\n", "p/big.bib": `${entries.join("\n")}\n` });
+    const bib = document.latex!.files.find((file) => file.file === "p/big.bib")!;
+    expect(document.references.map((reference) => [reference.key, reference.line - bib.offset])).toEqual([
+      ["k0", 1],
+      ["k19999", 59_998],
+    ]);
+  });
+
   test("numbers in inline math, \\num and a decimal with no leading zero are numbers; display math's are not", () => {
     const document = parsed(FILES);
     const numbers = document.numbers.map((number) => [number.text, number.value]);
@@ -232,6 +275,13 @@ describe("unknown constructs", () => {
     expect(unread[2]!.detail).toContain("used 2 times");
     const all = texts(document).join(" ");
     for (const hidden of ["secret", "99", "hidden", "33", "5", "7"]) expect(all).not.toContain(hidden);
+  });
+
+  test("a self-recursive macro stops at the expansion bound as latex_unread naming it and its line, and the rest of the paper is read", () => {
+    const document = parsed({ [PAPER]: ["\\newcommand{\\a}{\\a\\a\\a\\a\\a\\a\\a\\a\\a\\a}", "\\section{A}", "Opus wins \\a here.", "Haiku loses."].join("\n") });
+    const unread = checkStructure(document).filter((finding) => finding.type === "latex_unread");
+    expect(unread.map(({ subject, lines }) => [subject, lines])).toEqual([["\\a", [3]]]);
+    expect(texts(document)).toContain("Haiku loses.");
   });
 
   test("verbatim and lstlisting bodies are skipped silently, tags and all", () => {

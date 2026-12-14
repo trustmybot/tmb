@@ -1025,6 +1025,26 @@ describe("the comparison and term checks read their data at the commit", () => {
     expect(rows(out).filter((row) => row.type === "argument_graph.uncontrolled_comparison").map((row) => row.subject)).toEqual(["c_low", "c_ref", "c_rec"]);
   });
 
+  test("a norms.factors file or an evidence query file whose path leaves the repo is reported as a missing file of its kind, and both tools run", () => {
+    const outside = "../../../design.csv";
+    const registry = JSON.parse(withNorms(CLAIMS)) as { norms: { factors: Entry }; evidence: Entry[] };
+    registry.norms.factors = { ...registry.norms.factors, file: outside };
+    registry.evidence = [...registry.evidence, { id: "far", label: "Far", query: { file: "../../../rates.csv", where: { model: "opus" }, column: "rate", aggregate: "value" } }];
+    commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` });
+    const scanned = scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit);
+    const evaluated = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    for (const out of [scanned, evaluated]) {
+      const dead = rows(out).filter((row) => row.type === "dead_data_key");
+      expect(dead.map((row) => row.subject)).toEqual(["far"]);
+      expect(dead[0]!.detail).toContain("../../../rates.csv is missing at the commit");
+    }
+    expect(rows(evaluated).filter((row) => row.detail.includes(`the factors file ${outside} is missing`)).map((row) => [row.type, row.subject])).toEqual([
+      ["invalid_registry", "c_low"],
+      ["invalid_registry", "c_rec"],
+      ["invalid_registry", "c_ref"],
+    ]);
+  });
+
   test("a change in the claim answering a controlledBy, or in a term the claim's evidence is held to, changes the claim's fingerprint", () => {
     const design = "model,size,vendor\nopus,large,anthropic\nhaiku,small,anthropic\n";
     const controlled = CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, controlledBy: [{ factor: "size", answeredBy: "c_acc" }] } : entry));
@@ -1153,6 +1173,21 @@ describe("a LaTeX paper", () => {
     expect(includes[1]!.detail).toContain("not a file at the commit");
   });
 
+  test("an \\input or \\bibliography path that leaves the repo is one latex_include naming it, and neither tool refuses", () => {
+    commitFiles({ [TEX]: ["\\input{../../../shared/macros}", TEX_TEXT, "\\bibliography{../../../refs}"].join("\n") });
+    for (const [tool, run] of [
+      ["scan", paperScan],
+      ["evaluate", paperEvaluate],
+    ] as const) {
+      const summary = run(store, PLANNER, { paper: TEX }, context());
+      const includes = rows(texOut(summary.commit, tool)).filter((row) => row.type === "latex_include");
+      expect(includes.map(({ subject, lines }) => [subject, lines])).toEqual([
+        ["../../../refs", [19]],
+        ["../../../shared/macros", [1]],
+      ]);
+    }
+  });
+
   test("the snapshot's inputs, the fingerprints and the stale-snapshot check cover every included .tex file and the .bib file", () => {
     const files = {
       [TEX]: ["\\section{Results}", "\\input{sections/results}", "Teams should pick Opus \\citep{smith}. % claim: c_rec", "\\bibliography{refs}"].join("\n"),
@@ -1228,6 +1263,16 @@ describe("the plan of analyses and the artifacts are read at the commit", () => 
     commitFiles({ [REGISTRY]: withNorms({ analyses: { file: "plan/analyses.csv" } }, analysed) });
     const out = scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit);
     expect(normRows(out, "preregistration.analysis_label_mismatch").map((row) => row.detail)).toEqual(["the plan file plan/analyses.csv that norms.analyses names is not at the commit"]);
+  });
+
+  test("a plan file whose path leaves the repo is the plan file's finding, not a refused run", () => {
+    commitFiles({ [REGISTRY]: withNorms({ analyses: { file: "../../../plan/analyses.csv" } }, analysed) });
+    for (const [out, summary] of [
+      [scanOut, paperScan(store, PLANNER, { paper: PAPER }, context())],
+      [outOf, paperEvaluate(store, PLANNER, { paper: PAPER }, context())],
+    ] as const) {
+      expect(normRows(out(summary.commit), "preregistration.analysis_label_mismatch").map((row) => row.detail)).toEqual(["the plan file ../../../plan/analyses.csv that norms.analyses names is not at the commit"]);
+    }
   });
 
   test("paper_scan reports an availability word that disagrees with the declared access, and an artifact path missing at the commit", () => {

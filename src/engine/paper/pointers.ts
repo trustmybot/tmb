@@ -28,7 +28,7 @@ const FILE_EXTENSIONS = new Set([...KEYED_EXTENSIONS, "tsv", "jsonl", "ndjson", 
 const extensionOf = (file: string) => file.slice(file.lastIndexOf(".") + 1).toLowerCase();
 
 /** `relative` joined to `folder` with . and .. resolved, or null when it leaves the repo. */
-function joined(folder: string, relative: string): string | null {
+export function joined(folder: string, relative: string): string | null {
   const parts: string[] = [];
   for (const segment of [...folder.split("/"), ...relative.split("/")]) {
     if (segment === "" || segment === ".") continue;
@@ -40,7 +40,7 @@ function joined(folder: string, relative: string): string | null {
   return parts.join("/");
 }
 
-const folderOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "");
+export const folderOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "");
 
 function asPath(span: string): { file: string; key: string | null } | null {
   const text = span.trim().replace(/\\([_#&%$])/g, "$1");

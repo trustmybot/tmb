@@ -4,6 +4,7 @@
 // bodies are skipped. Lines of the paper keep their number; each included file gets a block of lines
 // after the paper's, so every line still maps back to its file.
 import type { LatexInclude, SourceFile } from "./document.ts";
+import { folderOf, joined } from "./pointers.ts";
 
 /** Reads a repo file's text at the reviewed commit, undefined when it is not a file there. */
 export type LatexFileReader = (repoPath: string) => string | undefined;
@@ -38,18 +39,20 @@ export const isTagMarker = (char: string) => {
   return code >= TAG_BASE && code <= TAG_BASE + TAG_LIMIT;
 };
 
-/** Where a LaTeX path written in the paper points in the repo: relative to the paper's folder, `extension` added when it has none. */
-export function latexPathOf(paper: string, written: string, extension: string): string {
+/** Where a LaTeX path written in the paper points in the repo: relative to the paper's folder, `extension` added when it has none; null when it leaves the repo. */
+export function latexPathOf(paper: string, written: string, extension: string): string | null {
   const named = written.trim();
   const base = named.slice(named.lastIndexOf("/") + 1);
-  const withExtension = base.lastIndexOf(".") > 0 ? named : `${named}${extension}`;
-  const parts: string[] = [];
-  for (const part of [...paper.split("/").slice(0, -1), ...withExtension.split("/")]) {
-    if (part === "" || part === ".") continue;
-    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-    else parts.push(part);
-  }
-  return parts.join("/");
+  return joined(folderOf(paper), base.lastIndexOf(".") > 0 ? named : `${named}${extension}`);
+}
+
+/** `readFile` reading each path once, however often it is asked for. */
+export function readOnce(readFile: LatexFileReader): LatexFileReader {
+  const texts = new Map<string, string | undefined>();
+  return (repoPath) => {
+    if (!texts.has(repoPath)) texts.set(repoPath, readFile(repoPath));
+    return texts.get(repoPath);
+  };
 }
 
 /** The index of the first unescaped % in a line, or -1. */
@@ -138,6 +141,10 @@ export function readLatexStream(paper: string, readFile: LatexFileReader): Latex
 
   const include = (written: string, line: number, stack: string[]): { line: number; reason: string } | null => {
     const file = latexPathOf(paper, written, ".tex");
+    if (file === null) {
+      includes.push({ file: written.trim(), line, problem: "missing", chain: [...stack, written.trim()] });
+      return null;
+    }
     if (stack.includes(file)) {
       includes.push({ file, line, problem: "cycle", chain: [...stack.slice(stack.indexOf(file)), file] });
       return null;
@@ -171,9 +178,12 @@ const NOT_ENTRIES = new Set(["comment", "string", "preamble"]);
 /** The entry keys of a .bib file with the line of each, in file order. */
 export function bibKeys(text: string): { key: string; line: number }[] {
   const keys: { key: string; line: number }[] = [];
+  let line = 1;
+  let counted = 0;
   for (const match of text.matchAll(BIB_ENTRY)) {
+    for (; counted < match.index; counted++) if (text.charCodeAt(counted) === 0x0a) line++;
     if (NOT_ENTRIES.has(match[1]!.toLowerCase())) continue;
-    keys.push({ key: match[2]!, line: text.slice(0, match.index).split("\n").length });
+    keys.push({ key: match[2]!, line });
   }
   return keys;
 }

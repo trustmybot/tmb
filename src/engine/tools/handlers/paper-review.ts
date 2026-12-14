@@ -32,6 +32,8 @@ import {
   type DocumentGraph,
   type EvidenceValue,
   evaluateClaims,
+  folderOf,
+  joined,
   parseLatex,
   type ParseResult,
   type Finding as StructuralFinding,
@@ -263,16 +265,23 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
   return { summary, files };
 }
 
-/** The repo path of each data file the registry's evidence queries and norms.factors name, read relative to the paper, by the name the registry gives. */
+/**
+ * The repo path of each data file the registry's evidence queries and norms.factors name, read relative to the paper, by the name the
+ * registry gives; a name whose path leaves the repo is left out, so it reads as a missing file.
+ */
 function dataPaths(paper: string, registry: ClaimRegistry): Map<string, string> {
   const named = new Map<string, string>();
+  const add = (file: string) => {
+    const repoFile = joined(folderOf(paper), file);
+    if (repoFile !== null) named.set(file, repoFile);
+  };
   const factors = registry.norms.factors;
-  if (factors !== null) named.set(factors.file, path.posix.normalize(path.posix.join(path.posix.dirname(paper), factors.file)));
+  if (factors !== null) add(factors.file);
   for (const entry of registry.evidence) {
     const query = entry.query;
     if (typeof query !== "object" || query === null) continue;
     const file = (query as { file?: unknown }).file;
-    if (typeof file === "string" && file !== "") named.set(file, path.posix.normalize(path.posix.join(path.posix.dirname(paper), file)));
+    if (typeof file === "string" && file !== "") add(file);
   }
   return new Map([...named].sort(([a], [b]) => compareText(a, b)));
 }
@@ -303,10 +312,10 @@ function deadDataKeysAt(dir: string, read: Read, structure: Structure): Structur
   return deadDataKeys(read.paper, structure.registry, structure.document, files);
 }
 
-/** The repo path of norms.analyses' plan file, read relative to the paper, or null when the registry names none. */
-function planPathOf(paper: string, registry: ClaimRegistry): string | null {
+/** The repo path of norms.analyses' plan file, read relative to the paper; undefined when the registry names none, null when it leaves the repo. */
+function planPathOf(paper: string, registry: ClaimRegistry): string | null | undefined {
   const analyses = registry.norms.analyses;
-  return analyses === null ? null : path.posix.normalize(path.posix.join(path.posix.dirname(paper), analyses.file));
+  return analyses === null ? undefined : joined(folderOf(paper), analyses.file);
 }
 
 type FactsAt = { facts: NormFacts; inputs: string[]; defects: StructuralFinding[] };
@@ -321,7 +330,8 @@ function normFactsAt(dir: string, read: Read, registry: ClaimRegistry): FactsAt 
   const inputs: string[] = [];
   const defects: StructuralFinding[] = [];
   const plan = planPathOf(read.paper, registry);
-  if (plan !== null) {
+  if (plan === null) facts.plan = null;
+  else if (plan !== undefined) {
     facts.plan = readFilesAt(dir, read.tree.commit, [plan]).get(plan) ?? null;
     inputs.push(plan);
   }

@@ -5,7 +5,7 @@
 // sentence, and \ref and \cite give the text LaTeX would print, kept out of the numbers.
 import type { Caption, DocumentGraph, LatexUnread, ParseFailure, ParseResult, Reference, SentenceKind, SourceFile } from "./document.ts";
 import { type CrossReferenceKind, scanInline, splitSentences } from "./inline.ts";
-import { bibKeys, isTagMarker, type LatexFileReader, latexPathOf, type LatexStream, readLatexStream, TAG_BASE } from "./latex-source.ts";
+import { bibKeys, isTagMarker, type LatexFileReader, latexPathOf, type LatexStream, readLatexStream, readOnce, TAG_BASE } from "./latex-source.ts";
 
 type Range = { start: number; end: number; next: number };
 type Target = { kind: CrossReferenceKind; target: string };
@@ -55,6 +55,8 @@ const DISPLAY_MATH = new Set(["equation", "align", "gather", "multline", "eqnarr
 const MULTI_ROW_MATH = new Set(["align", "gather", "eqnarray", "flalign", "alignat"]);
 const DEFINITIONS = new Set(["newcommand", "renewcommand", "providecommand", "def"]);
 const MAX_EXPANSION_DEPTH = 16;
+/** The macro expansions one read of a paper makes at most, so a macro that grows as it expands stops. */
+const MAX_EXPANSIONS = 100_000;
 const LETTER = /[A-Za-z@]/;
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -81,6 +83,7 @@ class LatexReader {
   private inBibliography = false;
   private lineOverride: number | null = null;
   private depth = 0;
+  private expansions = 0;
 
   constructor(
     private readonly stream: LatexStream,
@@ -601,10 +604,15 @@ class LatexReader {
   }
 
   private expand(name: string, definition: Definition, at: number, after: number, to: number): number {
-    if (definition.body === null || this.depth >= MAX_EXPANSION_DEPTH) {
+    if (definition.body === null) {
       this.markUnread(`\\${name}`, at);
       return this.skipGroups(after, to);
     }
+    if (this.depth >= MAX_EXPANSION_DEPTH || this.expansions >= MAX_EXPANSIONS) {
+      if (this.unread.get(`\\${name}`)?.at(-1) !== this.lineOf(at)) this.markUnread(`\\${name}`, at);
+      return this.skipGroups(after, to);
+    }
+    this.expansions++;
     const line = this.lineOverride;
     this.lineOverride = this.lineOf(at);
     this.depth++;
@@ -814,20 +822,21 @@ class LatexReader {
   }
 }
 
-/** The bibliography files a paper names with \bibliography or \addbibresource, as repo paths. */
-function bibliographyFiles(paper: string, text: string): { file: string; at: number }[] {
-  const files: { file: string; at: number }[] = [];
-  for (const match of text.matchAll(/\\bibliography\s*\{([^}]*)\}/g)) for (const name of match[1]!.split(",")) if (name.trim() !== "") files.push({ file: latexPathOf(paper, name, ".bib"), at: match.index });
-  for (const match of text.matchAll(/\\addbibresource\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) files.push({ file: latexPathOf(paper, match[1]!, ".bib"), at: match.index });
-  return files;
+/** The bibliography files a paper names with \bibliography or \addbibresource, each as written and as a repo path, null when it leaves the repo. */
+function bibliographyFiles(paper: string, text: string): { written: string; file: string | null; at: number }[] {
+  const names: { written: string; at: number }[] = [];
+  for (const match of text.matchAll(/\\bibliography\s*\{([^}]*)\}/g)) for (const name of match[1]!.split(",")) if (name.trim() !== "") names.push({ written: name.trim(), at: match.index });
+  for (const match of text.matchAll(/\\addbibresource\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) names.push({ written: match[1]!.trim(), at: match.index });
+  return names.map((name) => ({ ...name, file: latexPathOf(paper, name.written, ".bib") }));
 }
 
 /**
  * Parses a LaTeX paper into its document graph, reading its \input and \include files and its .bib files
- * through `readFile`, or says why it cannot. Lines of the paper keep their number; the lines of every other
+ * through `readGitFile`, each once, or says why it cannot. Lines of the paper keep their number; the lines of every other
  * file read follow, and `latex.files` maps them back to their file.
  */
-export function parseLatex(paper: string, readFile: LatexFileReader): ParseResult {
+export function parseLatex(paper: string, readGitFile: LatexFileReader): ParseResult {
+  const readFile = readOnce(readGitFile);
   const streamed = readLatexStream(paper, readFile);
   if (!streamed.ok) return streamed;
   const stream = streamed.stream;
@@ -848,10 +857,10 @@ export function parseLatex(paper: string, readFile: LatexFileReader): ParseResul
   const includes = [...stream.includes];
   let bibliography: Bibliography = { keys: null, missing: false };
   let nextLine = stream.lastLine;
-  for (const { file, at } of bibliographyFiles(paper, stream.text)) {
-    const text = readFile(file);
-    if (text === undefined) {
-      includes.push({ file, line: stream.lines[at] ?? 1, problem: "missing", chain: [paper, file] });
+  for (const { written, file, at } of bibliographyFiles(paper, stream.text)) {
+    const text = file === null ? undefined : readFile(file);
+    if (file === null || text === undefined) {
+      includes.push({ file: file ?? written, line: stream.lines[at] ?? 1, problem: "missing", chain: [paper, file ?? written] });
       bibliography = { ...bibliography, missing: true };
       continue;
     }

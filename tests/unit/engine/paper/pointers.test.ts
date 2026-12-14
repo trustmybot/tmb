@@ -53,6 +53,14 @@ describe("evidence queries", () => {
     expect(detail("deep")).toContain('"reed"');
   });
 
+  test("a query whose file leaves the repo is dead_data_key naming the file as written, and the path is never asked for", () => {
+    const structure = built("# P", [csv("far", { lake: "moss" }, "herons", "../../../counts.csv")]);
+    expect(pointedPaths(PAPER, structure.registry, structure.document)).toEqual([]);
+    const findings = findingsOf(structure);
+    expect(findings.map(({ type, subject }) => [type, subject])).toEqual([["dead_data_key", "far"]]);
+    expect(findings[0]!.detail).toContain("../../../counts.csv is missing at the commit");
+  });
+
   test("an entry no claim uses is checked too", () => {
     expect(findingsOf(built("# P", [json("unused", "nothing.here")])).map((finding) => finding.subject)).toEqual(["unused"]);
   });
