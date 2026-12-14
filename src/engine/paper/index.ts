@@ -37,6 +37,7 @@ export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type 
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";
 export { MISMATCH_HEURISTICS, type MismatchHeuristic, reviewSentences, SENTENCE_STATUSES, type SentenceMismatch, type SentenceReview, type SentenceStatus, type StaleConfirmation, type TaggedSentence } from "./sentences.ts";
 export { renderReport, type ReportInput, STATUS_WORDS } from "./report.ts";
+export { buildSnapshot, changedInputs, readSnapshot, type ReviewSnapshot, serializeSnapshot, type SnapshotClaim, type SnapshotInput, type SnapshotNode, snapshotPathOf, type SnapshotRead, SNAPSHOT_VERSION } from "./snapshot.ts";
 export {
   type Change,
   CLAIM_STATUSES,

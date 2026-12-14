@@ -1,8 +1,9 @@
 // `tmb paper`: the paper review's paper_scan, paper_evaluate and paper_compare from the command line,
-// each run as its tool, with an exit code a CI job can gate on (docs/architecture/PAPER_REVIEW.md section 7).
+// each run as its tool, with an exit code a CI job can gate on, and `snapshot`, which runs paper_evaluate
+// and puts its review snapshot beside the paper in the working tree (docs/architecture/PAPER_REVIEW.md section 7).
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type ClaimFlip, type ClaimReview, type PaperComparison, type PaperCompareSummary, type PaperEvaluateSummary, type PaperScanSummary, resolveRepo, type Store } from "../../engine/index.ts";
+import { type ClaimFlip, type ClaimReview, type PaperComparison, type PaperCompareSummary, type PaperEvaluateSummary, type PaperScanSummary, placePaperSnapshot, resolveRepo, type Store } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
@@ -20,8 +21,12 @@ const ACTION_USAGE = {
   scan: `tmb paper scan <paper> ${COMMON_USAGE}`,
   evaluate: `tmb paper evaluate <paper> ${COMMON_USAGE} [--since <folder>]`,
   compare: `tmb paper compare <paper> --base <commit> ${COMMON_USAGE} [--base-paper <path>]`,
+  snapshot: `tmb paper snapshot <paper> ${COMMON_USAGE}`,
 } as const;
 type PaperAction = keyof typeof ACTION_USAGE;
+
+/** A parsed call with the action typed, since snapshot runs the same tool as evaluate. */
+type PaperRequest = RecordRequest & { readonly action: PaperAction };
 
 const VERDICTS_FILE = "verdicts.json";
 const COMPARISON_FILE = "comparison.json";
@@ -89,9 +94,9 @@ function compareLines(summary: PaperCompareSummary, flips: readonly ClaimFlip[])
 
 export class PaperCommand extends RecordCommand {
   readonly name = "paper";
-  readonly summary = "Scan, evaluate or compare a research paper";
+  readonly summary = "Scan, evaluate, compare or snapshot a research paper";
   readonly listing = listed("Code");
-  override readonly actions = ["scan", "evaluate", "compare"] as const;
+  override readonly actions = ["scan", "evaluate", "compare", "snapshot"] as const;
   protected override readonly refusedExit = PAPER_REFUSED_EXIT;
 
   usage(): string {
@@ -103,28 +108,36 @@ export class PaperCommand extends RecordCommand {
                             Also test each claim against its data; lists the claims not accepted
   ${ACTION_USAGE.compare}
                             Evaluate it at --base and at --commit and list the claims that flipped
+  ${ACTION_USAGE.snapshot}
+                            Evaluate it and write its argument graph and verdicts beside it as
+                            <paper without extension>.review.json, for you to commit
   <paper> is the repo path of the paper's Markdown file. --commit defaults to the base branch's tip,
   --registry to claims.json beside the paper, --out to a folder under .tmb/paper-review/.
   Exit code: 0 when nothing blocks, 1 for findings, a claim not accepted or a flip for the worse
-  (from accepted, or from supported), 2 when the call is refused.
+  (from accepted, or from supported), 2 when the call is refused. snapshot exits 0 once it writes
+  the file, and 2 when the working tree's paper, registry or data differ from --commit.
 ${JSON_NOTE}`;
   }
 
-  protected parse(args: readonly string[]): RecordRequest {
+  protected parse(args: readonly string[]): PaperRequest {
     const [action, ...rest] = args;
     switch (action) {
       case "scan": {
         const { values, paper } = parseAction(action, rest, COMMON_OPTIONS);
-        return { operation: "paper_scan", input: { paper, ...commonInput(values) }, json: values.json === true, format: () => "" };
+        return { action, operation: "paper_scan", input: { paper, ...commonInput(values) }, json: values.json === true, format: () => "" };
       }
       case "evaluate": {
         const { values, paper } = parseAction(action, rest, { ...COMMON_OPTIONS, since: { type: "string" } });
-        return { operation: "paper_evaluate", input: { paper, ...commonInput(values), since: values.since }, json: values.json === true, format: () => "" };
+        return { action, operation: "paper_evaluate", input: { paper, ...commonInput(values), since: values.since }, json: values.json === true, format: () => "" };
       }
       case "compare": {
         const { values, paper } = parseAction(action, rest, { ...COMMON_OPTIONS, base: { type: "string" }, "base-paper": { type: "string" } });
         if (values.base === undefined) throw actionUsageError(action, "paper compare needs --base <commit>, the commit to compare from");
-        return { operation: "paper_compare", input: { paper, ...commonInput(values), base: values.base, base_paper: values["base-paper"] }, json: values.json === true, format: () => "" };
+        return { action, operation: "paper_compare", input: { paper, ...commonInput(values), base: values.base, base_paper: values["base-paper"] }, json: values.json === true, format: () => "" };
+      }
+      case "snapshot": {
+        const { values, paper } = parseAction(action, rest, COMMON_OPTIONS);
+        return { action, operation: "paper_evaluate", input: { paper, ...commonInput(values) }, json: values.json === true, format: () => "" };
       }
       default:
         throw this.actionError(action);
@@ -133,8 +146,15 @@ ${JSON_NOTE}`;
 
   /** The tool's summary, short or as JSON, and the exit code its findings, verdicts or flips give. */
   protected override report(store: Store, projectDir: string, request: RecordRequest, result: unknown): number {
-    const outFolder = (summary: { out: string }) => path.resolve(resolveRepo(store, projectDir, request.input.repo as string | undefined).dir, summary.out);
+    const repoDir = () => resolveRepo(store, projectDir, request.input.repo as string | undefined).dir;
+    const outFolder = (summary: { out: string }) => path.resolve(repoDir(), summary.out);
     const readJson = <T>(summary: { out: string }, file: string): T => JSON.parse(readFileSync(path.join(outFolder(summary), file), "utf8")) as T;
+    if ((request as PaperRequest).action === "snapshot") {
+      const summary = result as PaperEvaluateSummary;
+      const snapshot = placePaperSnapshot(repoDir(), summary);
+      this.context.output.out(request.json ? JSON.stringify({ ...summary, snapshot }, null, 2) : `Wrote ${snapshot} from ${summary.paper} at ${summary.commit.slice(0, 12)}; commit it beside the paper`);
+      return PAPER_CLEAN_EXIT;
+    }
     let lines: string[];
     let blocking: boolean;
     switch (request.operation) {

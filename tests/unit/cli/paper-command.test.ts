@@ -125,7 +125,7 @@ const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort(
 describe("a real run as the Human", () => {
   for (const [action, tool, extra, files] of [
     ["scan", "paper_scan", [], ["argument-graph.json", "findings.jsonl", "summary.json"]],
-    ["evaluate", "paper_evaluate", [], ["argument-graph.json", "findings.jsonl", "report.md", "summary.json", "verdicts.json"]],
+    ["evaluate", "paper_evaluate", [], ["argument-graph.json", "findings.jsonl", "report.md", "snapshot.json", "summary.json", "verdicts.json"]],
     ["compare", "paper_compare", ["--base", "main"], ["comparison.json", "comparison.md"]],
   ] as const) {
     test(`paper ${action} --json prints the tool's summary and writes the same files as ${tool}`, async () => {
@@ -193,18 +193,69 @@ describe("the exit code", () => {
   });
 });
 
+describe("paper snapshot", () => {
+  const SNAPSHOT = "papers/study/paper.review.json";
+  const DATA = "papers/study/data/rates.csv";
+
+  test("writes the evaluation's snapshot beside the paper in the working tree, commits nothing, and exits 0", async () => {
+    const head = git(project, "rev-parse", "HEAD").trim();
+    const result = await paper("snapshot", PAPER, "--json");
+    expect(result.err).toBe("");
+    expect(result.code).toBe(PAPER_CLEAN_EXIT);
+    const summary = JSON.parse(result.out) as { out: string; snapshot: string };
+    expect(summary.snapshot).toBe(SNAPSHOT);
+    expect(readFileSync(path.join(project, SNAPSHOT), "utf8")).toBe(readFileSync(path.join(project, summary.out, "snapshot.json"), "utf8"));
+    expect(git(project, "rev-parse", "HEAD").trim()).toBe(head);
+    expect(git(project, "status", "--porcelain")).toContain(`?? ${SNAPSHOT}`);
+  });
+
+  test("refuses with exit 2, naming the file, when the working tree's data differs from the commit's, and writes no snapshot", async () => {
+    writeFileSync(path.join(project, DATA), "model,rate\nopus,0.70\nhaiku,0.74\n");
+    const result = await paper("snapshot", PAPER);
+    expect(result.code).toBe(PAPER_REFUSED_EXIT);
+    expect(result.err).toContain(DATA);
+    expect(result.err).not.toContain(PAPER + ",");
+    expect(existsSync(path.join(project, SNAPSHOT))).toBe(false);
+  });
+
+  test("refuses when the working tree lacks an input", async () => {
+    rmSync(path.join(project, "papers/study/claims.json"));
+    const result = await paper("snapshot", PAPER);
+    expect(result.code).toBe(PAPER_REFUSED_EXIT);
+    expect(result.err).toContain("papers/study/claims.json");
+  });
+
+  test("a committed current snapshot passes; once the data moves on without it, scan and evaluate exit 1 on stale_snapshot", async () => {
+    expect((await paper("snapshot", PAPER)).code).toBe(PAPER_CLEAN_EXIT);
+    git(project, "add", SNAPSHOT);
+    git(project, "commit", "-q", "-m", "snapshot");
+    expect((await paper("evaluate", PAPER)).code).toBe(PAPER_CLEAN_EXIT);
+    commit({ [DATA]: "model,rate\nopus,0.71\nhaiku,0.75\n" }, "haiku rises");
+    for (const action of ["scan", "evaluate"]) {
+      const result = await paper(action, PAPER, "--json");
+      expect(result.code).toBe(PAPER_FINDINGS_EXIT);
+      expect((JSON.parse(result.out) as { types: Record<string, number> }).types).toEqual({ "structural.stale_snapshot": 1 });
+    }
+  });
+
+  test("takes no --since and no second paper", async () => {
+    expect((await commandLine("snapshot", PAPER, "--since", "x")).code).toBe(PAPER_REFUSED_EXIT);
+    expect((await commandLine("snapshot")).err).toContain("paper snapshot needs the repo path of a paper");
+  });
+});
+
 describe("the help", () => {
   test("tmb help lists the paper command under Code", () => {
     const runtime = new Runtime({ env: {}, stdout: { isTTY: false }, stderr: { isTTY: false }, cwd: () => project, main: "/src/main.ts" } as unknown as ProcessPorts);
     const help = new CommandTable(runtime).help.shortHelp(new Paint(false), false);
     const code = help.slice(help.indexOf("Code"), help.indexOf("Program"));
     expect(code).toContain("paper");
-    expect(code).toContain("Scan, evaluate or compare a research paper");
+    expect(code).toContain("Scan, evaluate, compare or snapshot a research paper");
   });
 
   test("tmb help paper names each action with its options and the exit codes", () => {
     const usage = new PaperCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).usage();
-    for (const line of ["tmb paper scan <paper>", "tmb paper evaluate <paper>", "--since <folder>", "tmb paper compare <paper> --base <commit>", "--base-paper <path>", "--json"]) expect(usage).toContain(line);
+    for (const line of ["tmb paper scan <paper>", "tmb paper evaluate <paper>", "--since <folder>", "tmb paper compare <paper> --base <commit>", "--base-paper <path>", "tmb paper snapshot <paper>", "--json"]) expect(usage).toContain(line);
     expect(usage).toContain("Exit code: 0");
   });
 });

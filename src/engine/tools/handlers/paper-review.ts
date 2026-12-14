@@ -3,13 +3,17 @@
 // never the working tree, runs the layers of src/engine/paper in the order section 2 sets, writes its files
 // to its out folder and returns the summary. No model is called, and the same commit and inputs write the
 // same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since, and
-// paper_compare evaluates two commits the same way and writes what changed between them.
+// paper_compare evaluates two commits the same way and writes what changed between them. paper_evaluate
+// also writes the review snapshot, and both tools report a committed snapshot whose inputs moved on.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ArgumentGraph,
+  buildSnapshot,
   canonical,
+  changedInputs,
   CLAIM_STATUSES,
   type ClaimChanges,
   type ClaimEvaluation,
@@ -36,6 +40,7 @@ import {
   type PaperEvaluateSummary,
   type PaperScanSummary,
   predicateOperands,
+  readSnapshot,
   type RegistryClaim,
   type RegistryCoverage,
   registryCoverage,
@@ -45,6 +50,8 @@ import {
   reviewStructure,
   type SentenceReview,
   serializeArgumentGraph,
+  serializeSnapshot,
+  snapshotPathOf,
   type Verdict,
 } from "../../paper/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
@@ -63,6 +70,7 @@ const FINDINGS_FILE = "findings.jsonl";
 const SUMMARY_FILE = "summary.json";
 const VERDICTS_FILE = "verdicts.json";
 const REPORT_FILE = "report.md";
+const SNAPSHOT_FILE = "snapshot.json";
 const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/<scan or evaluate>/";
 
 type PaperReviewTool = "scan" | "evaluate" | "compare";
@@ -134,10 +142,10 @@ function mechanicalOf(input: PaperReviewInput, read: Read): MechanicalFinding[] 
   return scan.mechanical.filter((finding) => (MECHANICAL_TYPES as readonly string[]).includes(finding.type));
 }
 
-function layered(structure: Structure, mechanical: readonly MechanicalFinding[], semantic: readonly StructuralFinding[], norms: NormCheck): LayeredFinding[] {
+function layered(structural: readonly StructuralFinding[], mechanical: readonly MechanicalFinding[], semantic: readonly StructuralFinding[], norms: NormCheck): LayeredFinding[] {
   const of = (layer: Layer) => (finding: StructuralFinding) => ({ layer, type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites });
   return [
-    ...structure.structural.map(of("structural")),
+    ...structural.map(of("structural")),
     ...mechanical.map((finding) => ({ layer: "structural" as const, type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites.map((site) => site.line) })),
     ...semantic.map(of("semantic")),
     ...norms.findings.map((finding) => ({ layer: "norm" as const, type: finding.norm, subject: finding.subject, detail: finding.detail, lines: finding.sites })),
@@ -191,7 +199,9 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
     skipped: all.skipped.filter((norm) => structural.has(norm.norm)),
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
-  const findings = layered(structure, mechanical, [], norms);
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...dataPaths(read.paper, structure.registry).values()]);
+  const stale = staleSnapshotFindings(input.dir, read, inputs, null);
+  const findings = layered([...structure.structural, ...stale], mechanical, [], norms);
   const items = judgmentItems(structure.structural, reviewSentences(structure.registry, structure.document));
   const summary = summaryOf("scan", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
@@ -246,6 +256,8 @@ type Evaluation = {
   items: JudgmentItem[];
   fingerprints: Record<string, string>;
   claims: ClaimReview[];
+  /** snapshot.json's text. */
+  snapshot: string;
 };
 
 /** paper_scan's work, then the semantic layer, propagation and the norms over verdicts; reads git only. */
@@ -262,7 +274,6 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
 
   const evaluation = evaluateClaims(structure, dataFiles);
   const norms = checkNorms(structure, evaluation);
-  const findings = layered(structure, mechanical, evaluation.findings, norms);
   const items = judgmentItems(structure.structural, evaluation.sentences);
 
   const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence);
@@ -286,12 +297,16 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
   });
-  return { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims };
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...paths.values()]);
+  const snapshot = serializeSnapshot(buildSnapshot({ paper: read.paper, registry: read.registry, inputs, graph: structure.graph, verdicts: evaluation.verdicts, claims }));
+  const stale = staleSnapshotFindings(input.dir, read, inputs, snapshot);
+  const findings = layered([...structure.structural, ...stale], mechanical, evaluation.findings, norms);
+  return { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims, snapshot };
 }
 
 /** evaluateAt's result as paper_evaluate writes it: its files, the report and the summary; writes nothing. */
 function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvaluateSummary> {
-  const { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims } = evaluateAt(input);
+  const { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims, snapshot } = evaluateAt(input);
   const since = input.since === undefined ? null : sinceOf(input.dir, input.since, read.paper);
   const changes = since === null ? null : { out: since.out, commit: since.commit, ...claimChanges(since.fingerprints, fingerprints) };
 
@@ -313,6 +328,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
     [SUMMARY_FILE, json(summary)],
     [VERDICTS_FILE, json({ commit: read.tree.commit, paper: read.paper, registryVersion: structure.registry.version, claims, evidence: evaluation.evidence })],
     [REPORT_FILE, report],
+    [SNAPSHOT_FILE, snapshot],
   ]);
   return { summary, files };
 }
@@ -338,9 +354,82 @@ function isPaperReviewOutFolder(out: string): boolean {
 function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): string {
   const out = outFolderIn(dir, result.summary.out, DEFAULT_OUT);
   mkdirSync(out, { recursive: true });
-  if (isPaperReviewOutFolder(out)) for (const file of [VERDICTS_FILE, REPORT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
+  if (isPaperReviewOutFolder(out)) for (const file of [VERDICTS_FILE, REPORT_FILE, SNAPSHOT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
   for (const [file, text] of result.files) writeFileSync(path.join(out, file), text);
   return out;
+}
+
+// --- the snapshot ------------------------------------------------------------------------------
+
+const GIT_TIMEOUT_MS = 60_000;
+
+function gitLines(dir: string, args: readonly string[], input: string | undefined, failure: string): string[] {
+  const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS });
+  if (result.error || result.status !== 0) throw new HandlerError("refused", failure);
+  return result.stdout.toString("utf8").split("\n");
+}
+
+/** The git blob hash of each of `paths` at `commit`, by path; a path that is not a file there is left out. */
+function blobHashesAt(dir: string, commit: string, paths: readonly string[]): Record<string, string> {
+  const wanted = [...new Set(paths)].filter((file) => !file.includes("\n"));
+  if (wanted.length === 0) return {};
+  const lines = gitLines(dir, ["cat-file", "--batch-check"], wanted.map((file) => `${commit}:${file}\n`).join(""), `git could not read the blob hashes at ${commit} in ${dir}`);
+  const hashes: Record<string, string> = {};
+  wanted.forEach((file, index) => {
+    const [hash, type] = (lines[index] ?? "").split(" ");
+    if (type === "blob" && hash !== undefined) hashes[file] = hash;
+  });
+  return hashes;
+}
+
+/** The git blob hash of each of `paths` as the working tree holds it, by path; a path that is not a file there is left out. */
+function workingTreeHashes(dir: string, paths: readonly string[]): Record<string, string> {
+  const present = paths.filter((file) => statSync(path.join(dir, file), { throwIfNoEntry: false })?.isFile() === true);
+  if (present.length === 0) return {};
+  const lines = gitLines(dir, ["hash-object", "--", ...present], undefined, `git could not hash the working tree's files in ${dir}`);
+  return Object.fromEntries(present.map((file, index) => [file, lines[index] ?? ""]));
+}
+
+/**
+ * One stale_snapshot finding when the commit holds the paper's snapshot and it is unreadable, of an unknown
+ * version, or recorded other inputs than `inputs`; with `built`, the snapshot this run writes, also when the
+ * inputs match but the claims or the graph differ. None when the commit holds no snapshot.
+ */
+function staleSnapshotFindings(dir: string, read: Read, inputs: Readonly<Record<string, string>>, built: string | null): StructuralFinding[] {
+  const file = snapshotPathOf(read.paper);
+  if (!read.tree.files.includes(file)) return [];
+  const stale = (detail: string): StructuralFinding[] => [{ type: "stale_snapshot", subject: file, detail: `${detail}; run \`tmb paper snapshot ${read.paper}\` and commit the file`, sites: [] }];
+  const text = readFilesAt(dir, read.tree.commit, [file]).get(file);
+  if (text === undefined) return stale(`the snapshot ${file} is not a file at ${read.tree.commit.slice(0, 8)}`);
+  const parsed = readSnapshot(text);
+  if (!parsed.ok) return stale(`the snapshot ${file} is unreadable: ${parsed.reason}`);
+  const changed = changedInputs(parsed.snapshot.inputs, inputs);
+  if (changed.length > 0) return stale(`the snapshot ${file} is stale: ${changed.join(", ")} changed since it was taken`);
+  if (built !== null && serializeSnapshot(parsed.snapshot) !== built) return stale(`the snapshot ${file} has the commit's inputs but other claims or another argument graph, as after a change in tmb's engine`);
+  return [];
+}
+
+/**
+ * Copies an evaluation's snapshot.json into the working tree beside the paper, as `<paper without
+ * extension>.review.json`, and returns that repo path; it never commits. Refused, writing nothing, when
+ * the working tree's paper, registry or a data file differs from the evaluated commit's, since the
+ * snapshot would be stale once committed.
+ */
+export function placePaperSnapshot(dir: string, summary: PaperEvaluateSummary): string {
+  const text = readFileSync(path.join(outFolderIn(dir, summary.out, DEFAULT_OUT), SNAPSHOT_FILE), "utf8");
+  const parsed = readSnapshot(text);
+  if (!parsed.ok) throw new HandlerError("refused", `the evaluation's ${SNAPSHOT_FILE} in ${summary.out} is unreadable: ${parsed.reason}`);
+  const files = Object.keys(parsed.snapshot.inputs);
+  const changed = changedInputs(parsed.snapshot.inputs, workingTreeHashes(dir, files));
+  if (changed.length > 0) {
+    throw new HandlerError(
+      "refused",
+      `the working tree's ${changed.join(", ")} differ from ${summary.commit.slice(0, 8)}, so the snapshot would be stale once committed: commit them and snapshot that commit, or restore them`,
+    );
+  }
+  const target = snapshotPathOf(summary.paper);
+  writeFileSync(path.join(dir, target), text);
+  return target;
 }
 
 // --- fingerprints ------------------------------------------------------------------------------

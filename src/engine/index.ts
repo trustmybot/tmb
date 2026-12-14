@@ -119,6 +119,7 @@ export { type AreaEdges, type CoveringTest, DEAD_CODE_CATEGORIES, type DeadCodeA
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, indexProject, openView, resolveRepo } from "./workspace/index.ts";
 export type { ClaimFlip, ClaimReview, PaperComparison, PaperCompareSummary, PaperEvaluateSummary, PaperScanSummary } from "./paper/index.ts";
+export { placePaperSnapshot } from "./tools/handlers/index.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
 export { endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, tasksToCleanUp } from "./tools/handlers/index.ts";

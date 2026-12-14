@@ -108,7 +108,7 @@ const outIn = (commit: string, tool: "scan" | "evaluate", paper = PAPER) => path
 const scanOut = (commit: string) => path.join(project, outIn(commit, "scan"));
 const outOf = (commit: string) => path.join(project, outIn(commit, "evaluate"));
 const read = (folder: string, file: string) => readFileSync(path.join(folder, file), "utf8");
-const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; lines: number[] });
+const rows = (folder: string) => read(folder, "findings.jsonl").trim().split("\n").map((line) => JSON.parse(line) as { layer: string; type: string; subject: string; detail: string; lines: number[] });
 const typesOf = (folder: string, layer: string) => rows(folder).filter((row) => row.layer === layer).map((row) => row.type);
 const verdictsOf = (folder: string) => (JSON.parse(read(folder, "verdicts.json")) as { claims: { id: string; status: string; fingerprint: string | null }[] }).claims;
 const filesIn = (folder: string) => Object.fromEntries(readdirSync(folder).sort().map((file) => [file, read(folder, file)]));
@@ -247,7 +247,7 @@ describe("paper_evaluate", () => {
   test("writes each claim's final verdict and the report, findings by layer, skipped and overridden norms and the counted judgment items", () => {
     const summary = paperEvaluate(store, PLANNER, { paper: PAPER, vocabulary: "docs/keys.md" }, context());
     const out = outOf(summary.commit);
-    expect(readdirSync(out).sort()).toEqual(["argument-graph.json", "findings.jsonl", "report.md", "summary.json", "verdicts.json"]);
+    expect(readdirSync(out).sort()).toEqual(["argument-graph.json", "findings.jsonl", "report.md", "snapshot.json", "summary.json", "verdicts.json"]);
     expect(verdictsOf(out).map(({ id, status }) => [id, status])).toEqual([
       ["c_acc", "supported_accepted"],
       ["c_low", "supported_not_accepted"],
@@ -721,5 +721,114 @@ describe("paper_compare", () => {
   test("refuses since, which only paper_evaluate takes", () => {
     expect(() => paperCompare(store, PLANNER, { paper: PAPER, base: "main", since: "x" }, context())).toThrow(HandlerError);
     expect(() => paperCompare(store, PLANNER, { paper: PAPER }, context())).toThrow(HandlerError);
+  });
+});
+
+describe("the review snapshot", () => {
+  const SNAPSHOT = "papers/study/paper.review.json";
+  const snapshotOf = (commit: string) => read(outOf(commit), "snapshot.json");
+  const entryLines = (text: string) => text.split("\n").map((line) => line.trim().replace(/,$/, ""));
+  /** The lines only `before` holds and those only `after` holds. */
+  const lineDiff = (before: string, after: string) => {
+    const was = entryLines(before);
+    const is = entryLines(after);
+    return { removed: was.filter((line) => !is.includes(line)), added: is.filter((line) => !was.includes(line)) };
+  };
+  /** A snapshot line's value: a list element, or an input's hash after its key. */
+  const valueOf = (line: string): unknown => JSON.parse(line.replace(/^"[^"]+": /, ""));
+  const staleOf = (folder: string) => rows(folder).filter((row) => row.type === "stale_snapshot");
+
+  test("paper_evaluate writes snapshot.json with the same bytes for the same inputs at another commit, and no commit, time or out path", () => {
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const second = paperEvaluate(store, PLANNER, { paper: PAPER, commit: commitFiles({ "docs/other.md": "# Other\n" }, "unrelated") }, context());
+    expect(second.commit).not.toBe(first.commit);
+    expect(snapshotOf(second.commit)).toBe(snapshotOf(first.commit));
+    const text = snapshotOf(first.commit);
+    expect(text).not.toContain(first.commit);
+    expect(text).not.toContain(".tmb");
+    expect(text).not.toContain(first.committedAt);
+    const snapshot = JSON.parse(text) as { version: number; paper: string; registry: string; inputs: Record<string, string>; claims: { id: string }[] };
+    expect(snapshot.version).toBe(1);
+    expect([snapshot.paper, snapshot.registry]).toEqual([PAPER, REGISTRY]);
+    expect(snapshot.inputs).toEqual({ [DATA]: git(project, "rev-parse", `HEAD:${DATA}`), [PAPER]: git(project, "rev-parse", `HEAD:${PAPER}`), [REGISTRY]: git(project, "rev-parse", `HEAD:${REGISTRY}`) });
+    expect(snapshot.claims.map((claim) => claim.id)).toEqual(["c_acc", "c_low", "c_rec", "c_ref"]);
+  });
+
+  test("puts one node, edge, claim and input on each line, so a changed verdict differs by whole lines", () => {
+    const before = snapshotOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    const after = snapshotOf(paperEvaluate(store, PLANNER, { paper: PAPER, commit: commitFiles({ [DATA]: "model,rate\nopus,0.73\nhaiku,0.74\n" }, "opus rises") }, context()).commit);
+    expect(entryLines(after).length).toBe(entryLines(before).length);
+    const { removed, added } = lineDiff(before, after);
+    for (const line of [...removed, ...added]) expect(() => valueOf(line)).not.toThrow();
+    const accOf = (lines: string[]) => lines.map((line) => valueOf(line) as { id?: string; finalVerdict?: string }).filter((entry) => entry.id === "c_acc" && entry.finalVerdict !== undefined);
+    expect(accOf(removed).map((claim) => claim.finalVerdict)).toEqual(["supported"]);
+    expect(accOf(added).map((claim) => claim.finalVerdict)).toEqual(["refuted"]);
+    expect(added).toContain(`"${DATA}": "${git(project, "rev-parse", `HEAD:${DATA}`)}"`);
+  });
+
+  test("a removed edge is one whole line gone", () => {
+    const before = snapshotOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    const without = CLAIMS.map(({ defeaters: _defeaters, ...entry }) => entry);
+    const after = snapshotOf(paperEvaluate(store, PLANNER, { paper: PAPER, commit: commitFiles({ [REGISTRY]: registryText(without) }, "no defeater on c_low") }, context()).commit);
+    const { removed, added } = lineDiff(before, after);
+    expect(removed).toContain(JSON.stringify({ from: "d1", kind: "attacks", to: "c_low" }));
+    expect(added.filter((line) => line.includes('"kind":"attacks"'))).toEqual([]);
+  });
+
+  test("a commit with no snapshot gets no stale_snapshot finding", () => {
+    expect(staleOf(scanOut(paperScan(store, PLANNER, { paper: PAPER }, context()).commit))).toEqual([]);
+    expect(staleOf(outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit))).toEqual([]);
+  });
+
+  test("a current snapshot gets none; one whose inputs changed gets one from paper_scan and paper_evaluate, naming the input", () => {
+    const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const current = commitFiles({ [SNAPSHOT]: snapshotOf(evaluated.commit) }, "snapshot");
+    expect(staleOf(scanOut(paperScan(store, PLANNER, { paper: PAPER, commit: current }, context()).commit))).toEqual([]);
+    expect(staleOf(outOf(paperEvaluate(store, PLANNER, { paper: PAPER, commit: current }, context()).commit))).toEqual([]);
+
+    const moved = commitFiles({ [DATA]: "model,rate\nopus,0.7134\nhaiku,0.76\n" }, "haiku rises");
+    const scanned = paperScan(store, PLANNER, { paper: PAPER, commit: moved }, context());
+    const evaluatedMoved = paperEvaluate(store, PLANNER, { paper: PAPER, commit: moved }, context());
+    for (const folder of [scanOut(scanned.commit), outOf(evaluatedMoved.commit)]) {
+      const stale = staleOf(folder);
+      expect(stale).toHaveLength(1);
+      expect(stale[0]!.layer).toBe("structural");
+      expect(stale[0]!.subject).toBe(SNAPSHOT);
+      expect(stale[0]!.detail).toContain(DATA);
+      expect(stale[0]!.detail).not.toContain(REGISTRY);
+    }
+    expect(scanned.types["structural.stale_snapshot"]).toBe(1);
+    expect(evaluatedMoved.findings.structural).toBeGreaterThan(0);
+  });
+
+  test("an unreadable snapshot or one of an unknown version is a finding", () => {
+    for (const [text, said] of [
+      ["not json", "unreadable"],
+      [`${JSON.stringify({ version: 2 })}\n`, "version 2 is unknown"],
+    ] as const) {
+      const commit = commitFiles({ [SNAPSHOT]: text }, "bad snapshot");
+      const stale = staleOf(scanOut(paperScan(store, PLANNER, { paper: PAPER, commit }, context()).commit));
+      expect(stale).toHaveLength(1);
+      expect(stale[0]!.detail).toContain(said);
+    }
+  });
+
+  test("paper_evaluate reports a snapshot whose inputs match but whose claims differ; paper_scan, which has no claims, does not", () => {
+    const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const tampered = snapshotOf(evaluated.commit).replace('"finalVerdict":"refuted"', '"finalVerdict":"supported"');
+    expect(tampered).not.toBe(snapshotOf(evaluated.commit));
+    const commit = commitFiles({ [SNAPSHOT]: tampered }, "an older engine's snapshot");
+    expect(staleOf(scanOut(paperScan(store, PLANNER, { paper: PAPER, commit }, context()).commit))).toEqual([]);
+    const stale = staleOf(outOf(paperEvaluate(store, PLANNER, { paper: PAPER, commit }, context()).commit));
+    expect(stale).toHaveLength(1);
+    expect(stale[0]!.detail).toContain("other claims or another argument graph");
+  });
+
+  test("the snapshot is not read by the paper's parser or counted as a data file", () => {
+    const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const commit = commitFiles({ [SNAPSHOT]: snapshotOf(evaluated.commit) }, "snapshot");
+    const again = paperEvaluate(store, PLANNER, { paper: PAPER, commit }, context());
+    expect(again.dataFiles).toEqual([DATA]);
+    expect(snapshotOf(again.commit)).toBe(snapshotOf(evaluated.commit));
   });
 });
