@@ -55,6 +55,7 @@ The summary's `coverage` gives each count with the ids it counts; never count th
 | `defeatersResponded`, `defeatersOpen` | Reasons a claim could be false that nothing checkable answers | Step 6 |
 | `comparisonsWithoutVaries`, `comparisonsWithoutFactors` (with `declared`), `terms` (with `declared`) | Comparisons whose design is undeclared, so a confound goes unchecked; defined terms whose data filter is checked | Ask the author for `norms.factors`, `varies` on each comparison, and a `terms` entry for each defined term the paper's numbers rest on |
 | `taggedOnSeveralSentences`, `noNumberCompared` (evaluation only) | A claim stated more than once; a claim none of whose written numbers was compared | Report the counts |
+| `superlativesWithoutOver` | A lowest or highest whose comparison set was typed by hand, so a group it fails in can stay pooled away | Ask the author whether the data holds groups the sentence speaks across; if so, add `over` |
 
 One thing the record cannot show: a query whose file is a table flattened from the released data. Name the script that made it and its commit.
 
@@ -85,7 +86,7 @@ Each finding names its layer, type, subject and lines. Fix it, or report it as a
 | `unknown_claim_tag`, `untagged_claim` | A tag names no registry claim, or a claim is tagged on no sentence | Correct the id, tag the sentence that states the claim, or drop the claim |
 | `unresolved_citation`, `uncited_reference`, `unused_caption`, `dangling_cross_reference` | A citation, reference, caption or cross-reference does not connect | Fix the paper's text |
 | `invalid_predicate` | The predicate's operator, operands or bounds are wrong | Correct it to what the sentence claims |
-| `threshold_without_reason` | A changes by at most predicate has no written reason | Ask the Human for the reason; never invent one |
+| `threshold_without_reason` | A changes by at most threshold or an equivalent within margin has no written reason | Ask the Human for the reason; never invent one |
 | `sentence_mismatch` | An unconfirmed sentence holds a negation word, lacks its claim's subject or puts another label first, or lacks one of the claim's `scopeWords` | Read the sentence against its claim. Wrong: the author fixes the sentence or the claim. Right, as when "not" belongs to another clause: tell the Human, whose confirmation settles it |
 | `word_operator_mismatch` | A claim word of a clause maps to an operator none of the claims tagged on that clause has | Read the word in its phrase. A false alarm when it is used in another sense, as "more effort" on a noun the claim is not about, or belongs to another clause's claim whose tag sits on the wrong clause. Otherwise make the sentence and the predicate say the same thing; ask the Human when it is unclear which is meant |
 | `number_mismatch` | A number written beside an operand's label is not that operand's value | Correct the number from the data; never change the query to fit the number |
@@ -97,6 +98,7 @@ Each finding names its layer, type, subject and lines. Fix it, or report it as a
 | `dead_data_key` | An evidence query names a file, CSV column (its `column` or a `where` key) or JSON `path` that does not exist at the commit, or the paper writes a path as code (with a key after `:` or `#`) that does not resolve | Commit the file, or correct the query or the paper's pointer to the real name; never rename data to fit the paper |
 | `reporting_standard.bibliography_self_entry`, `_duplicate_entry`, `_uncited_entry`, `_missing_field` | With `norms.bibliography`: a reference entry is the paper itself, lists a work twice, is never cited or lacks a required field | Fix the reference list: drop the self-entry or duplicate, cite or drop the entry, fill in the field from the source |
 | `missing_path`, `count_mismatch`, `retired_name` | A dead path, a wrong count or a retired name, as the doc review finds them | Correct the line |
+| `reporting_standard.absence_not_equivalence` | A tagged clause words no difference ("did not differ", "the same") while none of its claims is `equivalent_within` or `changes_by_at_most` | Register the interval's bounds and an `equivalent_within` with the Human's margin, or reword the sentence to what the test shows; never pick the margin yourself |
 | A norm's id, such as `reporting_standard.test_complete` | A rule of the venue, the reporting standard, the pre-registration, the project or the argument graph fails | Fix the sentence or the registry as the detail says. The reporting rules match text patterns; one that misfires goes to the Human as a false alarm |
 
 A finding listed as overridden by a norm of higher precedence needs no fix. A stale confirmation is one whose sentence changed: the sentence needs confirming again. Commit each fix the Human asked for, then go to Step 9.

@@ -71,6 +71,8 @@ export type RegistryCoverage = {
   unlabelledEvidence: CoverageCount;
   taggedOnNoSentence: CoverageCount;
   taggedOnSeveralSentences: CoverageCount;
+  /** lowest_of and highest_of claims with no over: a comparison set nobody derived from the data (section 10.3). */
+  superlativesWithoutOver: CoverageCount;
   /** `count` counts the tagged sentences; `ids` the claims they are tagged with. */
   sentencesVerified: CoverageCount;
   sentencesMismatched: CoverageCount;

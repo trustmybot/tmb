@@ -65,6 +65,7 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Evidence with no label", coverage.unlabelledEvidence),
     line("Claims tagged on no sentence", coverage.taggedOnNoSentence),
     line("Claims tagged on several sentences", coverage.taggedOnSeveralSentences),
+    line("Superlatives with no over, their groups not derived from the data", coverage.superlativesWithoutOver),
     line("Sentences verified", coverage.sentencesVerified),
     line("Sentences mismatched", coverage.sentencesMismatched),
     line("Sentences unverified", coverage.sentencesUnverified),

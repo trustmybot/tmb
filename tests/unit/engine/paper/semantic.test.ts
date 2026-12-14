@@ -192,6 +192,7 @@ describe("the word table by phrase and by clause", () => {
     ]);
     expect(evaluation.findings.filter((finding) => finding.type === "word_operator_mismatch")).toEqual([
       { type: "word_operator_mismatch", subject: "Opus cost 20% less than the rest.", detail: 'the sentence says "20% less", which the word table maps to within, changes_by_at_most, less_than or greater_than, but its claim pct is lowest_of', sites: [3] },
+      { type: "word_operator_mismatch", subject: "Sonnet had the lowest cost of all.", detail: 'the sentence says "all", which the word table maps to for_all, but its claim up is greater_than', sites: [4] },
       { type: "word_operator_mismatch", subject: "Sonnet had the lowest cost of all.", detail: 'the sentence says "lowest", which the word table maps to lowest_of, but its claim up is greater_than', sites: [4] },
     ]);
   });

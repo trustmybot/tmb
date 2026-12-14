@@ -7,7 +7,7 @@ import { authorYearCitations } from "./citations.ts";
 import { scanWrittenDates } from "./dates.ts";
 import { type InlineNumber, type NumberFormat, scanInline, splitClauses } from "./inline.ts";
 import { agreesAtWrittenPrecision, inWrittenUnits, roundedAt, writtenDecimals } from "./precision.ts";
-import type { Operator, Predicate } from "./predicate.ts";
+import { type Operator, type Predicate, statedOperators } from "./predicate.ts";
 
 /** The claim words a sentence may use, and the operator each one means. */
 export const WORD_OPERATORS: readonly { words: string; op: Operator }[] = [
@@ -27,34 +27,49 @@ export const WORD_OPERATORS: readonly { words: string; op: Operator }[] = [
   { words: "earlier", op: "before" },
   { words: "after", op: "after" },
   { words: "later", op: "after" },
+  { words: "all", op: "for_all" },
+  { words: "every", op: "for_all" },
+  { words: "each", op: "for_all" },
+  { words: "none", op: "for_all" },
 ];
 
 /** A relative change, such as "20% less", agrees with any operator that compares two values or bounds one. */
 const RELATIVE_CHANGE: readonly Operator[] = ["within", "changes_by_at_most", "less_than", "greater_than"];
 
+/** Wording of no difference needs an interval inside a margin (section 10.2): its own finding, absence_not_equivalence, not a word mismatch. */
+const NO_DIFFERENCE: readonly Operator[] = ["equivalent_within", "changes_by_at_most"];
+const NO_DIFFERENCE_PHRASES: readonly { phrase: string; source: string }[] = [
+  { phrase: "no difference", source: "no\\s+(?:significant\\s+)?differences?" },
+  { phrase: "did not differ", source: "(?:did|do|does)(?:\\s+not|n['’]t)\\s+differ" },
+  { phrase: "no effect", source: "no\\s+(?:significant\\s+)?effects?" },
+  { phrase: "no gain", source: "no\\s+gains?" },
+  ...["equivalent", "equally", "the same", "comparable", "as good as", "stopped"].map((phrase) => ({ phrase, source: phrase.replace(/ /g, "\\s+") })),
+];
+
 /**
  * The phrases the word table matches before its single words; the words inside a matched phrase are not
  * matched again alone. A bound such as "at most" agrees with every operator, since its number is checked
- * against the data instead; `ops` "any" says so.
+ * against the data instead; `ops` "any" says so. A phrase of no difference is marked `noDifference`.
  */
-export const PHRASE_OPERATORS: readonly { phrase: string; source: string; ops: readonly Operator[] | "any" }[] = [
+export const PHRASE_OPERATORS: readonly { phrase: string; source: string; ops: readonly Operator[] | "any"; noDifference?: true }[] = [
   ...["at most", "at least", "no more than", "no fewer than", "no less than", "up to"].map((phrase) => ({ phrase, source: phrase.replace(/ /g, "\\s+"), ops: "any" as const })),
   { phrase: "% less, more, lower, higher or fewer", source: "(?<!\\.)\\d+(?:\\.\\d+)?\\s*%\\s+(?:less|more|lower|higher|fewer)", ops: RELATIVE_CHANGE },
+  ...NO_DIFFERENCE_PHRASES.map(({ phrase, source }) => ({ phrase, source, ops: NO_DIFFERENCE, noDifference: true as const })),
 ];
 
 const wholeWords = (source: string) => new RegExp(`(?<![\\p{L}\\p{N}-])${source}(?![\\p{L}\\p{N}-])`, "giu");
-const PHRASE_PATTERNS = PHRASE_OPERATORS.map(({ source, ops }) => ({ ops, pattern: wholeWords(source) }));
+const PHRASE_PATTERNS = PHRASE_OPERATORS.map(({ source, ops, noDifference }) => ({ ops, noDifference: noDifference === true, pattern: wholeWords(source) }));
 const WORD_PATTERNS = WORD_OPERATORS.map(({ words, op }) => ({ words, op, pattern: wholeWords(words.replace(/ /g, "\\s+")) }));
 
 /** A claim word or phrase of a text as written, where it starts and ends, and the operators it agrees with. */
-export type ClaimWord = { word: string; start: number; end: number; ops: readonly Operator[] | "any" };
+export type ClaimWord = { word: string; start: number; end: number; ops: readonly Operator[] | "any"; noDifference: boolean };
 
 function phrasesIn(text: string): ClaimWord[] {
   const found: ClaimWord[] = [];
-  for (const { ops, pattern } of PHRASE_PATTERNS) {
+  for (const { ops, noDifference, pattern } of PHRASE_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const end = match.index + match[0].length;
-      if (!found.some((held) => held.start < end && match.index < held.end)) found.push({ word: match[0].replace(/\s+/g, " ").toLowerCase(), start: match.index, end, ops });
+      if (!found.some((held) => held.start < end && match.index < held.end)) found.push({ word: match[0].replace(/\s+/g, " ").toLowerCase(), start: match.index, end, ops, noDifference });
     }
   }
   return found;
@@ -70,7 +85,7 @@ export function withoutPhrases(text: string): string {
 /** The text's claim words: its phrases first, then the single words outside them, in written order. */
 export function claimWords(text: string): ClaimWord[] {
   const rest = withoutPhrases(text);
-  const singles = WORD_PATTERNS.flatMap(({ words, op, pattern }) => [...rest.matchAll(pattern)].map((match): ClaimWord => ({ word: words, start: match.index, end: match.index + match[0].length, ops: [op] })));
+  const singles = WORD_PATTERNS.flatMap(({ words, op, pattern }) => [...rest.matchAll(pattern)].map((match): ClaimWord => ({ word: words, start: match.index, end: match.index + match[0].length, ops: [op], noDifference: false })));
   return [...phrasesIn(text), ...singles].sort((a, b) => a.start - b.start);
 }
 
@@ -89,10 +104,10 @@ export type UnboundNumber = { text: string; claims: string[] };
 
 /** The claim words of a clause whose operators are none of its claims' operators, each word once. */
 export function wordMismatches(text: string, claims: readonly SentenceClaim[]): WordMismatch[] {
-  const operators = new Set(claims.map((claim) => claim.predicate.op));
+  const operators = new Set(claims.flatMap((claim) => statedOperators(claim.predicate)));
   const mismatches = new Map<string, WordMismatch>();
-  for (const { word, ops } of claimWords(text)) {
-    if (ops === "any" || ops.some((op) => operators.has(op)) || mismatches.has(word)) continue;
+  for (const { word, ops, noDifference } of claimWords(text)) {
+    if (ops === "any" || noDifference || ops.some((op) => operators.has(op)) || mismatches.has(word)) continue;
     mismatches.set(word, { word, ops, claims: [...claims] });
   }
   return [...mismatches.values()];

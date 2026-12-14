@@ -381,6 +381,7 @@ const FIXTURE_COVERAGE = {
   unlabelledEvidence: counted(),
   taggedOnNoSentence: counted(),
   taggedOnSeveralSentences: counted(),
+  superlativesWithoutOver: counted("c_low"),
   sentencesVerified: counted("c_acc", "c_low", "c_rec", "c_ref"),
   sentencesMismatched: counted(),
   sentencesUnverified: counted(),
@@ -426,6 +427,7 @@ describe("the registry's coverage and version", () => {
         "- Evidence with no label: 0 (none)",
         "- Claims tagged on no sentence: 0 (none)",
         "- Claims tagged on several sentences: 0 (none)",
+        "- Superlatives with no over, their groups not derived from the data: 1 (`c_low`)",
         "- Sentences verified: 4 (`c_acc`, `c_low`, `c_rec`, `c_ref`)",
         "- Sentences mismatched: 0 (none)",
         "- Sentences unverified: 0 (none)",
@@ -663,6 +665,20 @@ describe("since", () => {
     const second = paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context());
     expect(second.verdicts).toEqual(first.verdicts);
     expect(second.since).toMatchObject({ changed: ["c_acc", "c_low", "c_rec", "c_ref"], added: [], removed: [] });
+  });
+
+  test("a change to over or ties, or to an operand of for_all's inner predicate, changes the claim's fingerprint", () => {
+    const grouped = (predicate: Entry) => CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, predicate } : entry));
+    commitFiles({ [REGISTRY]: registryText(grouped({ op: "for_all", over: { column: "model" }, predicate: { op: "lowest_of", operands: ["opus", "haiku"] } })) }, "c_low for all");
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    commitFiles({ [REGISTRY]: registryText(grouped({ op: "for_all", over: { column: "model" }, predicate: { op: "lowest_of", operands: ["opus", "haiku"], ties: "allow" } })) }, "ties");
+    const tied = paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(first.commit, "evaluate") }, context());
+    expect(tied.since?.changed).toContain("c_low");
+    const registry = JSON.parse(registryText(grouped({ op: "for_all", over: { column: "model" }, predicate: { op: "lowest_of", operands: ["opus", "haiku"], ties: "allow" } }))) as { evidence: Entry[] };
+    registry.evidence = registry.evidence.map((entry) => (entry.id === "haiku" ? { ...entry, query: { ...(entry.query as Entry), aggregate: "max" } } : entry));
+    commitFiles({ [REGISTRY]: `${JSON.stringify(registry, null, 2)}\n` }, "haiku by max");
+    const queried = paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(tied.commit, "evaluate") }, context());
+    expect(queried.since?.changed).toContain("c_low");
   });
 
   test("refuses a folder with no verdicts and one outside the repo", () => {

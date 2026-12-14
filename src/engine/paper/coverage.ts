@@ -18,18 +18,28 @@ const counted = (ids: Iterable<string>): CoverageCount => {
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
+const asObject = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** The predicate that holds a claim's operands and bounds: for_all's inner predicate, else the claim's own. */
 function predicateOf(claim: RegistryEntry): Record<string, unknown> | null {
-  const predicate = claim.predicate;
-  return typeof predicate === "object" && predicate !== null && !Array.isArray(predicate) ? (predicate as Record<string, unknown>) : null;
+  const predicate = asObject(claim.predicate);
+  return predicate?.op === "for_all" ? asObject(predicate.predicate) : predicate;
 }
 
-/** The ids a claim's predicate names as operands, as written; none when it has no readable list. */
+/** The ids a claim's predicate names as operands, as written, for_all's from its inner predicate; none when it has no readable list. */
 export function predicateOperands(claim: RegistryEntry): string[] {
   const operands = predicateOf(claim)?.operands;
   return Array.isArray(operands) ? operands.filter((operand): operand is string => typeof operand === "string") : [];
 }
 
-const BOUND_FIELDS: Readonly<Record<string, readonly string[]>> = { within: ["lower", "upper"], changes_by_at_most: ["threshold"], equals: ["tolerance"] };
+const BOUND_FIELDS: Readonly<Record<string, readonly string[]>> = { within: ["lower", "upper"], changes_by_at_most: ["threshold"], equals: ["tolerance"], equivalent_within: ["margin"] };
+const SUPERLATIVES = new Set(["lowest_of", "highest_of"]);
+
+/** A lowest_of or highest_of whose comparison set is typed by hand, with no over to derive its groups from the data (section 10.3). */
+function superlativeWithoutOver(claim: RegistryEntry): boolean {
+  const predicate = asObject(claim.predicate);
+  return predicate !== null && typeof predicate.op === "string" && SUPERLATIVES.has(predicate.op) && predicate.over === undefined;
+}
 const COMPARED_OPERATORS = new Set(["equals", "less_than", "greater_than"]);
 
 function thresholdsOf(claim: RegistryEntry): ThresholdToConfirm[] {
@@ -100,6 +110,7 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     unlabelledEvidence: counted(registry.evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id)),
     taggedOnNoSentence: counted(claims.filter((claim) => !sentenceCounts.has(claim.id)).map((claim) => claim.id)),
     taggedOnSeveralSentences: counted(claims.filter((claim) => (sentenceCounts.get(claim.id) ?? 0) > 1).map((claim) => claim.id)),
+    superlativesWithoutOver: counted(claims.filter(superlativeWithoutOver).map((claim) => claim.id)),
     sentencesVerified: withStatus("verified"),
     sentencesMismatched: withStatus("mismatch"),
     sentencesUnverified: withStatus("unverified"),

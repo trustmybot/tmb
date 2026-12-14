@@ -6,6 +6,7 @@
 import { type ComparisonCheck, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
 import { type BibliographyCheck, checkBibliography } from "./bibliography.ts";
 import type { DocumentGraph, Sentence } from "./document.ts";
+import { absenceNotEquivalence } from "./equivalence.ts";
 import { compareText } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
 import { blank, proseOnly } from "./inline.ts";
@@ -316,6 +317,7 @@ export const NORMS: readonly Norm[] = [
   { id: "reporting_standard.bibliography_duplicate_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("duplicate_entry") },
   { id: "reporting_standard.bibliography_uncited_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("uncited_entry") },
   { id: "reporting_standard.bibliography_missing_field", source: "reporting_standard", kind: "obligation", settings: ["bibliography"], over: "structure", check: bibliographyNorm("missing_field") },
+  { id: "reporting_standard.absence_not_equivalence", source: "reporting_standard", kind: "prohibition", settings: [], over: "structure", check: ({ document, registry }) => ok(absenceNotEquivalence(document, registry)) },
   { id: "preregistration.hypotheses_reported", source: "preregistration", kind: "obligation", settings: ["hypotheses"], over: "structure", check: hypothesesReported },
   { id: "preregistration.deviations_stated", source: "preregistration", kind: "obligation", settings: ["deviations"], over: "structure", check: deviationsStated },
   { id: "project.internal_codes", source: "project", kind: "prohibition", settings: ["internal_codes"], over: "structure", check: internalCodes },

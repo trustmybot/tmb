@@ -23,12 +23,25 @@ A predicate is an operator over evidence ids:
 |---|---|---|
 | `equals` | Two | They are equal, at the precision the sentence writes them to; optional `tolerance`. Two dates: the same instant, or within `tolerance` whole days |
 | `less_than`, `greater_than` | Two | The first is below, or above, the second |
-| `lowest_of`, `highest_of` | Two or more, the subject first | The subject is strictly below, or above, every other |
+| `lowest_of`, `highest_of` | Two or more, the subject first; optional `ties` and `over` | The subject is strictly below, or above, every other; with `ties` `allow`, equal counts too (`fail`, the default, refuses it) |
 | `within` | One, with `lower` and `upper` | The value lies between the bounds |
 | `changes_by_at_most` | Two, with `threshold` and `reason` | They differ by no more than the threshold; two dates by no more than that many whole days |
 | `before`, `after` | Two dates | The first is earlier, or later, than the second |
+| `equivalent_within` | Two, the lower and the upper bound of a difference's interval, with `margin` and `reason` | Both bounds lie inside minus and plus the margin, edges included; else it is refuted |
+| `for_all` | None of its own: a `predicate` of any other operator, and `over` | The inner predicate holds in every group of `over` |
 
-Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
+`over` is an object with `column`, and optionally `file`, a CSV file (the subject's own file when left out), and `where`, column to value. Its groups are the distinct non-blank values of the column in the rows `where` selects. The predicate is decided once per group, each operand's query, and each query a derived operand rests on, narrowed to that group's value; it is supported only when it holds in every group, refuted naming each group where it fails, and untested naming each group where an operand has no rows or does not resolve. An operand that reads a JSON file or already filters the column leaves the claim untested. `lowest_of` and `highest_of` take `over` themselves; `for_all` needs it. A `lowest_of` or `highest_of` with no `over` is counted in the coverage under `superlativesWithoutOver`: a comparison set nobody derived from the data.
+
+```json
+{ "op": "lowest_of", "operands": ["latency-alpha", "latency-beta", "latency-gamma"],
+  "ties": "allow", "over": { "column": "workload" } }
+{ "op": "for_all", "over": { "column": "site", "file": "data/latency.csv", "where": { "run": "final" } },
+  "predicate": { "op": "less_than", "operands": ["latency-alpha", "latency-beta"] } }
+{ "op": "equivalent_within", "operands": ["diff-lower", "diff-upper"],
+  "margin": 0.1, "reason": "the Human, 2026-12-01: a difference under 0.1 s changes no user's choice" }
+```
+
+Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; `equivalent_within` whose lower bound is above its upper is untested; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
 
 The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts`, `release_tag_pattern`, `factors` and `bibliography`. A setting left out skips its rule, and the report lists it as skipped.
 
@@ -110,7 +123,8 @@ Each tagged sentence has a status. It is verified when its claim's `confirmed` h
 | Write the claim from the data and the plan, then tag the sentence | A registry copied from the prose agrees with the prose by construction | "Alpha is lowest" becomes lowest of over all the systems the data holds, not only the two the sentence names |
 | Give every stated value a `label`, the exact words the sentence writes in the number's clause | A written number is compared with the data only through a label | "12.4 ms for Alpha" checks 12.4 against `latency-alpha` because its label is "Alpha" |
 | Do not restate a number as bounds | `within` 12.4 and 12.4 passes while the data stands, whatever the sentence says | For a sentence that only states a value, bound it by what is known from outside the paper, such as a rate within 0 and 1 or a pre-registered limit, and let the label check the number |
-| Compare over the whole set the words claim | "Lowest", "every" and "no other" speak of all members | "Lowest of the five" names all five as operands, the subject first |
+| Compare over the whole set the words claim | "Lowest", "every" and "no other" speak of all members, and a value pooled over groups can hide a group where it fails | "Lowest of the five" names all five as operands, the subject first; "lowest at every site" adds `over` with the site column |
+| Word no difference only on an interval inside a margin | A difference not found is not shown absent (absence_not_equivalence) | "The doses did not differ" rests on `equivalent_within` over the interval's bounds, or on `changes_by_at_most` |
 | Write the scope the sentence gives, and filter the query by it | A number from the wrong run, metric or workload is the commonest wrong number | Scope "on the small workload" and `where` `workload: small` |
 | Make each research question's finding a sub-claim of the claim it serves, through `parents` | Verdicts only flow up edges that exist | The paper's main claim is untested when a finding under it is refuted |
 | Register each recommendation as a `recommendation`, and name it in the `parents` of each finding it rests on | The rule that no recommendation rests on a refuted or untested claim reads these edges | "Use Alpha for small workloads" rests on `alpha-fastest` |
@@ -126,4 +140,6 @@ Each tagged sentence has a status. It is verified when its claim's `confirmed` h
 - Every number of a tagged sentence must state a labelled operand of the claims of its clause, or be listed in one of their `unchecked` lists, else it is `unbound_number`. List a sample size or a year there with the reason it needs no check, written as the sentence writes it ("1,710", not "1710"). Citations, table, figure and section numbers are not counted.
 - A date beside a date operand's label (2026-03-04, March 4, March 4, 2026 or 4 March) is checked at the precision written; a written date is not a number of the sentence, and a date with no label in its clause is not checked.
 - An interval or a p value is evidence only when a committed CSV or JSON file holds it: the query reads it, and does not compute it. A ratio, a difference, a share or a sum of registered values is a `derive`.
+- A tagged clause that says "no difference", "did not differ", "no effect", "no gain", "equivalent", "equally", "the same", "comparable", "as good as" or "stopped", with no `equivalent_within` or `changes_by_at_most` claim tagged on it, is the norm finding `reporting_standard.absence_not_equivalence`. "No more than" stays a bound.
+- "All", "every", "each" and "none" map to `for_all`; they agree with a `for_all`, a predicate with `over`, and a `lowest_of` or `highest_of`.
 - A claim with no predicate is untested, so a recommendation needs one too: the condition it states, such as the cheaper setting costing less.

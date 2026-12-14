@@ -7,6 +7,7 @@ import type { DocumentGraph } from "./document.ts";
 import { type DataFiles, type EvidenceValue, type ResolvedEvidence, resolveEvidence, type UnresolvedEvidence } from "./evidence.ts";
 import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
+import { evaluateOverGroups } from "./groups.ts";
 import { evaluatePredicate, operandTypeError, type Predicate, readPredicate } from "./predicate.ts";
 import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
 import { asWritten, type BindingClause, checkNumbers, claimsByClause, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
@@ -143,6 +144,10 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     const comparisonDefect = uncheckable.get(node.id);
     if (comparisonDefect !== undefined) {
       verdicts.push({ id: node.id, verdict: "untested", reasons: [comparisonDefect] });
+      continue;
+    }
+    if (held.over !== undefined) {
+      verdicts.push({ id: node.id, ...evaluateOverGroups(held, registry.evidence, dataFiles, equalsPrecision.get(node.id) ?? null) });
       continue;
     }
     const resolved = held.operands.map((id) => evidenceById.get(id)!);
