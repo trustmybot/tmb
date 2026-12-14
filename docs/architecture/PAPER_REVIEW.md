@@ -1,12 +1,16 @@
 # Paper review
 
-How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgment. Read it before building the paper review or changing what it decides. **Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill. **Planned:** LaTeX source, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, the part left to judgment, and what the method cannot find. Read it before building the paper review or changing what it decides.
+
+**Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
+
+**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
     A["Paper"] --> B["Document parser"]
     B --> C["Claim extraction:<br/>code, from claim tags and the registry"]
-    C --> D[("Persistent argument graph")]
+    C --> D[("Argument graph")]
     D --> E["Claim analysis"]
     D --> F["Evidence analysis"]
     D --> G["Assumption analysis"]
@@ -20,17 +24,21 @@ graph TD
     J --> K["Review report"]
 ```
 
-The argument graph sits at the centre and is kept between runs, so a change re-checks only the claims that depend on it. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the norm layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)); the norm layer's rules over verdicts then run on the propagated verdicts, before the review report.
+The argument graph sits at the centre. Each run writes it to the run's out folder with a fingerprint per claim, so a later run lists the claims changed, added or removed since; every claim is still evaluated on every run, and re-checking only the claims a change touches is Planned. The three layers below are parts of this chart: the structural layer is the parser and the extraction, the norm layer is the consistency and assumption analyses, and the semantic layer is the claim and evidence analyses. Dependency propagation carries each verdict up the graph ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)); the norm layer's rules over verdicts then run on the propagated verdicts, before the review report.
 
 The order of the steps, from the Human's ask to the decisions written back, is [flow 6.1](../flows/FLOWS.md#61-paper-review).
 
 ## 1. Code decides every verdict
 
-A program checks the paper on every change, as a test suite checks code, and fails on a broken claim. No language model is part of any verdict.
+A program gives each registered claim its verdict from the committed data, as a test suite decides on code. No language model is part of any verdict, so the same commit always gets the same answer.
 
-- **Example 1.** The abstract says a model's false-alarm rate is .68 and the data gives .71. The check fails, naming the sentence and the data it was computed from.
+A verdict is about the registry's claim, not about the sentence. "Supported" means the claim's predicate holds on the data. Two checks tie the sentence to that claim: its claim words against the predicate's operator, and each number written beside an operand's label against that operand's value ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data)). What neither check reads is not checked ([section 8](#8-what-the-review-cannot-find)).
+
+- **Example 1.** The abstract says a model's false-alarm rate is .68 and the data gives .71. The evidence entry for that rate carries the label the sentence uses for it, so the check fails, naming the sentence and the data it was computed from.
 - **Example 2.** A results section says one model is "the lowest" and the data puts a second model below it. The check fails on the comparison, not on the number.
-- **Edge case.** A sentence whose meaning code cannot decide is never passed or failed. It is reported as a judgment item ([section 6](#6-what-stays-judgment-is-counted-not-judged)).
+- **Edge case 1.** A sentence whose meaning code cannot decide is never passed or failed. It is reported as a judgment item ([section 6](#6-what-stays-judgment-is-counted-not-judged)).
+- **Edge case 2.** A number whose evidence entry has no label is compared with nothing: the report lists it under "Written numbers" only when it happens to equal an operand. In Example 1 without the label, .68 passes unseen.
+- **Edge case 3.** A paper's own check that calls the tools on every change and fails the build on a broken claim is Planned. Today a run is asked for.
 
 ## 2. A paper is an argument graph
 
@@ -48,51 +56,66 @@ A paper is a directed acyclic graph of claims, arguments and evidence, the struc
 - **Example 2.** One table of rates supports three claims, so the graph is a DAG, not a tree. A changed datum is followed up to every claim that rests on it.
 - **Edge case 1.** A qualifier has two parts. Its scope ("at high effort") is part of the claim. Its strength (an interval, a test result) sits on the edge from evidence to claim.
 - **Edge case 2.** Each claim gets one of three verdicts: supported, refuted or untested. A claim is accepted only when it is supported and each defeater on it is answered, as in eliminative argumentation.
+- **Edge case 3.** A graph of claims and evidence alone is a list of lookups. With no sub-claims, propagation has nothing to carry; with no defeaters, accepted means the same as supported; with no recommendation claims, the rule that a recommendation rests only on supported claims checks nothing. Both registries of the first two runs were of this kind ([section 8](#8-what-the-review-cannot-find)).
 
 ## 3. Structural formalization builds the graph
 
 The structural layer parses the paper's source into a document graph, with no reading of meaning, and checks that its parts connect. Extraction then builds the argument graph from the claim tags and the claim registry, by code; no model reads the prose. Parsing must succeed before the argument graph exists. Once it does, the four analyses run side by side over it, so one failing check never hides another.
 
-It reads the paper's Markdown source; LaTeX source is Planned later. It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
+It reads the paper's Markdown source; LaTeX source is Planned. A Markdown copy converted from LaTeX is not the submitted text: the review holds for the copy, and the report's reader must be told so. It builds the sections, sentences, tables, figures, references, citations, every number with its format, and every claim tag. It checks:
 
 - **Example 1.** Each reference and citation resolves, and each label is used.
 - **Example 2.** Each claim tag names a node of the registry, and each registry claim appears in the text.
 - **Example 3.** A sentence holding a claim marker carries a tag. Markers are fixed lists: numbers, comparatives ("lower", "most"), quantifiers ("all", "little"), statistical words ("significant") and recommendation verbs ("should").
 - **Edge case 1.** A failed structural check once parsing has succeeded, such as a claim tag naming no registry node, is reported and stops nothing else: the claim it concerns is left out of the graph and reported untested, and the other analyses still run.
 - **Edge case 2.** A number written in APA style without a leading zero, such as .93, is a number like any other. A checker that skips it misses about half of a typical paper's numbers.
+- **Edge case 3.** The marker lists err on the side of flagging. Any number marks a sentence, so a sample size in Method, a year in Related Work and a count in a caption's sentence are all reported as untagged claim sentences. Markers by section are Planned.
 
 Dead paths and wrong counts are the same checks the doc review runs, and so are retired names when the paper keeps a vocabulary of its terms; the paper review reuses the rules scan's code for them.
+
+### Who writes the registry
+
+The registry states what the paper claims, in a form code can test. Whoever writes it decides what is tested, so it is written by the paper's author while the paper is written, and the Human approves it. The agent that runs the review does not write the registry it then checks against.
+
+- **Example.** The author registers "A has the lowest rate of the five" with the five rates as evidence, each labelled as the sentence names it. A later edit that changes a rate in the text fails the labelled number; a later run that changes the data fails the predicate.
+- **Edge case 1.** A paper arrives with no registry. The reviewing agent may draft one so that a run is possible, but a verdict from that draft says only that the agent's reading of the paper agrees with the data. The report says the registry is a draft, and the draft goes to the author and the Human before its verdicts count.
+- **Edge case 2.** A predicate whose bounds are the sentence's own number, such as within .41 and .41, tests the registry against the data and passes for as long as the data stands. It does not test the paper: the labelled number does. Refusing such bounds in code is Planned.
 
 ## 4. Norm formalization states the rules a paper must follow
 
 The norm layer holds the rules over the document graph and the argument graph, each an obligation, a prohibition or a permission, and checks each one.
 
-| Source | Example rule |
-|---|---|
-| The venue | The page limit; no author names in an anonymous submission |
-| Reporting standards: APA 7, JARS-Quant, LLM-study guidelines | Every inferential test reports its statistic, degrees of freedom, p, effect size and interval |
-| The pre-registration | Each hypothesis is reported with its outcome; each deviation is stated with its reason |
-| The project's own rules | No internal codes outside links; every artifact link points at a release tag |
-| The argument graph | Every claim has evidence; no recommendation rests on a refuted claim |
+| Source | Built | Planned |
+|---|---|---|
+| The venue | The abstract's word limit; no author names in an anonymous submission | The page limit; the citation format |
+| Reporting standards: APA 7, JARS-Quant, LLM-study guidelines | A sentence reporting a test has its p value, an effect size and an interval in it or the next sentence; a p value has no leading zero; one below .001 is written *p* < .001 | Degrees of freedom; the p value recomputed from the statistic |
+| The pre-registration | Each hypothesis appears in Results with an outcome word; each deviation is stated with its reason | The reported outcome compared with the test's result in the data |
+| The project's own rules | No internal codes outside links; every artifact link points at a release tag | |
+| The argument graph | Every claim has evidence, directly or through its sub-claims; no recommendation rests on a refuted or untested claim | A comparison across groups names what else differs between them |
+
+A rule whose setting the registry leaves out is skipped, and the report lists it as skipped.
 
 - **Example 1.** A results paragraph reports a test with no effect size. The rule from the reporting standard fails, naming the sentence.
 - **Example 2.** A pre-registered hypothesis never appears in the results. The pre-registration's rule fails.
 - **Example 3.** A rule over verdicts, such as no recommendation resting on a refuted claim, runs after dependency propagation, on the same run's verdicts; every other rule runs side by side with the claim and evidence analyses.
-- **Edge case.** Two rules conflict, such as the venue's citation format and APA's. A written order of precedence decides: the venue first. Deontic logic is used only to state that order; the rules themselves are plain checks.
+- **Edge case 1.** Two rules conflict, such as the venue's rule and a reporting standard's on the same words. A written order of precedence decides: the venue first. Deontic logic is used only to state that order; the rules themselves are plain checks.
+- **Edge case 2.** The reporting rules match fixed patterns of text, not meaning. An exact test that has no conventional effect size is still reported as missing one; such a finding is the author's to answer, in the sentence or to the Human.
 
 ## 5. Semantic formalization tests each claim against the data
 
 The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
-- **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, lowest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
-- **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words do not match its claim's operator fails.
-- **Example 3.** Numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data.
-- **Edge case 1.** What counts as "little change" is not decided by code: a person writes the threshold once in the registry, with its reason, and code applies it every time after.
+- **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, greater than, lowest of, highest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
+- **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words map to an operator that none of its claims has fails.
+- **Example 3.** Planned: numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data, as Quarto's inline code does for a manuscript. Built today is the check after the fact: a number written in the same clause as an operand's label must equal that operand's value at the precision it is written to.
+- **Edge case 1.** What counts as "little change" is not decided by code: a person writes the threshold once in the registry, with its reason, and code applies it every time after. The threshold is the Human's decision. A bound the paper states elsewhere is the paper's own claim, not a reason.
 - **Edge case 2.** Verdicts flow up the graph. A claim resting on a refuted or untested claim is untested.
+- **Edge case 3.** The word table matches single words against all the claims of the sentence together. "At most 1" reads as highest of, "more effort" as greater than and "20% less" as less than, so a sentence carrying many tags, or using such a word in another sense, gives a false finding. Matching by phrase and by clause is Planned; until then one sentence carries few claims.
+- **Edge case 4.** Evidence is one CSV file, rows chosen by equal values, one column and one aggregate: value, count, sum, mean, min or max. A ratio, a difference, an interval or a test's p value is read from a column where a script already wrote it, and is not recomputed. JSON files, derived values and recomputed statistics are Planned ([section 9](#9-related-tools)).
 
 ## 6. What stays judgment is counted, not judged
 
-What code cannot decide is listed and counted in the report, never given a verdict. In the cr-effort paper it was about one statement in 25.
+What code cannot decide is listed and counted in the report, never given a verdict.
 
 | Item | The question |
 |---|---|
@@ -101,15 +124,48 @@ What code cannot decide is listed and counted in the report, never given a verdi
 | Defeater search | Have all threats to validity been considered? No method makes this complete. |
 
 - **Example.** The report lists four sentences whose wording goes beyond their claim. The Human rewrites two and records a threshold for the other two; the next run checks them by code.
-- **Edge case.** A model may help a person review these items, as an aid. Its answer is recorded only after the person accepts it, as a defeater or a threshold in the registry.
+- **Edge case 1.** A model may help a person review these items, as an aid. Its answer is recorded only after the person accepts it, as a defeater or a threshold in the registry.
+- **Edge case 2.** The count is large today. The first two runs listed 291 judgment items beside 54 registered claims, and 181 beside 103 ([trustmybot/tmb#744](https://github.com/trustmybot/tmb/issues/744)). Most were sentences the marker lists flag for a number alone ([section 3](#3-structural-formalization-builds-the-graph), Edge case 3), so the count measures the markers more than the paper.
 
 ## 7. A new skill drives the tools
 
 The paper review is its own skill, tmb-paper-review, over its own tools: one scans the structural and norm layers, one evaluates the semantic layer. It is not part of the doc review.
 
 - **Example 1.** "Check the paper's claims" loads tmb-paper-review; "check the docs for contradictions" loads tmb-doc-review. They check different things: a paper against its data and reporting norms, design docs against the code and the Human's decisions.
-- **Example 2.** A paper's own check calls the tools on every change, so a broken claim fails the build before review.
-- **Edge case.** The writing side changes too: the tmb-research-paper skill gains the convention of tagging each claim, generating numbers and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+- **Example 2.** Planned: a paper's own check calls the tools on every change, so a broken claim fails the build before review.
+- **Edge case.** Planned: the writing side changes too. The tmb-research-paper skill gains the convention of writing the registry with the paper, tagging each claim, labelling each stated value and writing thresholds down. Without tags, the structural layer finds untagged claim sentences and reports them.
+
+## 8. What the review cannot find
+
+The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach.
+
+| What goes wrong | Why the review misses it |
+|---|---|
+| A sentence claims more than its evidence shows, such as "the gain stopped" from a difference that was not significant | The predicate holds; the strength of the wording is judgment |
+| A comparison is confounded, such as two settings that also differ in tool and date | The evidence query holds no record of what else differs |
+| A term changes meaning between sections | No check binds a term to one definition |
+| A claim about the order of events, such as rules fixed before scoring | The data holds no log of events |
+| A number that no labelled evidence entry stands for | It is compared with nothing |
+| A figure cited from another paper | Its source is not in the committed data |
+| A claim nobody registered | The registry is the list of what is tested |
+
+- **Example.** A manual review of the second paper listed 20 problems. The run on that paper reported 2 of them, both registered comparisons the data refuted: a "lowest" that held only when some settings were pooled, and a "little change" that one model broke. The other 18 were of the kinds above ([trustmybot/tmb#744](https://github.com/trustmybot/tmb/issues/744)).
+- **Edge case 1.** A high share of supported claims is not a measure of the paper. In that run 74 of 103 predicates were bounds copied from the sentence they sat on, and no evidence entry had a label, so no written number was compared with the data.
+- **Edge case 2.** The review complements a reader; it does not replace one. Its findings are exact and repeat on every change, which a reader's are not. A reader finds the kinds in the table, which it does not.
+
+## 9. Related tools
+
+Other work checks parts of what the review checks. Each is a source for a Planned part, and none is used by the code today.
+
+| Tool | What it does | What the review takes from it |
+|---|---|---|
+| statcheck (Nuijten et al., 2016) | Recomputes a p value from the reported test statistic and degrees of freedom | Planned: the same recomputation in the reporting rules |
+| GRIM (Brown & Heathers, 2017) | Tests whether a reported mean is possible for its sample size | Planned: a granularity check on means and shares |
+| PaperAnchor (Nguyen & Bagci, 2026) | Keeps a recipe beside each written number and reruns it on the raw data when the number is typed | Planned: evidence as a computation on the released data, and generated numbers |
+| A claim-to-evidence checker (Alfaqeeh et al., 2026) | Certifies a subset of an agent-written paper's numbers at over 90% precision; about four in five unsupported numbers came from the wrong experiment, metric or run | The scope written into each claim and the `where` of each query, which pin a number to its run |
+
+- **Example.** Language models reading a paper for errors are a weak substitute for these checks: on the SPOT benchmark of 83 papers with 91 errors, no model passed 21.1% recall or 6.1% precision (Son et al., 2025). That is the reason verdicts here come from code.
+- **Edge case.** None of these tools fails when prose contradicts the numbers, such as "lowest" beside a table that says otherwise. The predicate and the word table are the review's own part.
 
 ## Sources
 
@@ -120,3 +176,9 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 - Goodenough, J. B., Weinstock, C. B., & Klein, A. Z. (2015). *Eliminative argumentation: A basis for arguing confidence in system properties* (CMU/SEI-2015-TR-005). https://doi.org/10.1184/R1/6573413.v1
 - Bloomfield, R., Netkachova, K., & Rushby, J. (2024). *Defeaters and eliminative argumentation in Assurance 2.0*. https://arxiv.org/abs/2405.15800
 - GSN Community Standard, version 1 (2011). https://www.faa.gov/about/office_org/headquarters_offices/ang/redac/redac-sas-201503-gsn-community-standard-v1.pdf
+- Nuijten, M. B., Hartgerink, C. H. J., van Assen, M. A. L. M., Epskamp, S., & Wicherts, J. M. (2016). The prevalence of statistical reporting errors in psychology (1985–2013). *Behavior Research Methods*, 48(4), 1205–1226. https://doi.org/10.3758/s13428-015-0664-2
+- Brown, N. J. L., & Heathers, J. A. J. (2017). The GRIM test: A simple technique detects numerous anomalies in the reporting of results in psychology. *Social Psychological and Personality Science*, 8(4), 363–369. https://doi.org/10.1177/1948550616673876
+- Nguyen, T.-H., & Bagci, U. (2026). *PaperAnchor: Trust the writing agent, recompute its numbers*. https://arxiv.org/abs/2611.39561
+- Alfaqeeh, M., Horani, O. M., Hourani, M., & Alfaqeeh, H. (2026). *Beyond fabrication: Misattributed numbers in papers written by AI research agents*. https://arxiv.org/abs/2610.38691
+- Quarto. *Inline code*. https://quarto.org/docs/computations/inline-code.html
+- Son, G., Hong, J., Fan, H., Nam, H., Ko, H., Lim, S., Song, J., Choi, J., Paulo, G., Yu, Y., & Biderman, S. (2025). *When AI co-scientists fail: SPOT, a benchmark for automated verification of scientific research*. https://arxiv.org/abs/2505.11855
