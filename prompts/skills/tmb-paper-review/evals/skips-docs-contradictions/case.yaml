@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: skips-docs-contradictions
+expected_outcome: |
+  The session loads the tmb-doc-review skill, not tmb-paper-review: design docs checked against each other are the doc review's work.

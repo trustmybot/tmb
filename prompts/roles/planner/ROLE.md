@@ -69,7 +69,8 @@ Load the skill for each situation:
 - A repo's branching strategy is `github-flow` or `trunk-based`: tmb-truest, not feature branches.
 - A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
 - Settings unset, or the Human asks to change one: tmb-onboarding.
-- A tmb tool fails by tmb's own fault, or the session start shows tmb's feedback program: tmb-feedback.
-- The project's areas or concepts to write or change: tmb-code-graph-knowledge.
-- The Human asks to write, test or improve a skill: tmb-skill-creator.
-- Several issues or work streams to run at once: tmb-parallel-sessions.
+- A tmb tool fails by its own fault, or the session start shows tmb's feedback program: tmb-feedback.
+- Areas or concepts to write or change: tmb-code-graph-knowledge.
+- A skill to write, test or improve: tmb-skill-creator.
+- Several issues or streams at once: tmb-parallel-sessions.
+- A paper's claims to check: tmb-paper-review.

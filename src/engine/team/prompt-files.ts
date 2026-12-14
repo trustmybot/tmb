@@ -17,6 +17,8 @@ import docReview from "../../../prompts/skills/tmb-doc-review/SKILL.md" with { t
 import docs from "../../../prompts/skills/tmb-docs/SKILL.md" with { type: "text" };
 import feedback from "../../../prompts/skills/tmb-feedback/SKILL.md" with { type: "text" };
 import onboarding from "../../../prompts/skills/tmb-onboarding/SKILL.md" with { type: "text" };
+import paperReviewRegistry from "../../../prompts/skills/tmb-paper-review/references/registry.md" with { type: "text" };
+import paperReview from "../../../prompts/skills/tmb-paper-review/SKILL.md" with { type: "text" };
 import parallelSessions from "../../../prompts/skills/tmb-parallel-sessions/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
@@ -100,6 +102,7 @@ const SKILL_SOURCES: readonly FolderSource[] = [
       "references/models.md": docReviewModels,
     },
   },
+  { name: "tmb-paper-review", main: paperReview, references: { "references/registry.md": paperReviewRegistry } },
 ];
 
 /** The rule bodies, in file order. */

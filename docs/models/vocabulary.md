@@ -191,6 +191,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:task.waive | tmb task waive |  |
 | act:review.record | `review.record` |  |
 | act:checks.dry-run | `checks.dry-run` |  |
+| act:paper.review | `paper.review` |  |
 | act:code_graph.write |  | graph.write |
 | act:feedback.send | `feedback.send` |  |
 | act:skill.eval | `skill.eval` |  |
@@ -310,6 +311,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | skill:tmb-docs | tmb-docs |  |
 | skill:tmb-feedback | tmb-feedback |  |
 | skill:tmb-onboarding | tmb-onboarding |  |
+| skill:tmb-paper-review | paper review skill |  |
 | skill:tmb-parallel-sessions | tmb-parallel-sessions |  |
 | skill:tmb-planning | tmb-planning |  |
 | skill:tmb-programming | tmb-programming |  |
