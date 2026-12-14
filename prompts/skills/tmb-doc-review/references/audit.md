@@ -95,7 +95,7 @@ Start one agent per load, all at once, with this brief filled in:
 | 6 | Planned and built | The code built a Planned thing; something described as built that the code lacks (the scan already reports a mark on a closed issue) | None |
 | 7 | Docs vs code and the outside world | Names, parameters, refusal texts, defaults and counts against the code; a claim about another system against its own docs | None |
 | 8 | Prompts and situations | Per situation, one table: who acts, where, in which state, which tool, from which pages (role prompt, each skill, the flow page). Two rows giving different steps; a step a tool refuses; each "use X instead" followed both ways for a loop; two skills claiming one request | None |
-| 9 | Decisions | Each subject's newest decision against every claim on its keys | None |
+| 9 | Decisions | Each subject's decisions in force against every claim on its keys; a later decision that conflicts with an earlier one without saying it replaces it is a question, never settled by date | None |
 | 10 | Page rules | The rules the docs set for themselves, each page against them; a generated page against its generator | None |
 | 11 | Branches and gaps | Each decision table, flowchart and "when X" covers every case of its input; each refusal says what to do instead | Quint, when the branches form states |
 | 12 | Examples and scenarios | Each example against the rule it illustrates; each documented flow walked over time | Quint, when the walk is a sequence of states |

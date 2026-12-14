@@ -1,6 +1,6 @@
 ---
 name: tmb-doc-review
-description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
+description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -10,6 +10,8 @@ metadata:
 The design docs are where the Human and the planner agree, and code follows them, but nothing derives them: they drift from what the Human means, from the code and from themselves. This skill finds that drift. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it; a claim two agents judge is paid for twice.
 
 Most of that reading needs no model: tmb's scan finds the mechanical defects, and `task_close` runs it on each change. So pick the smallest scope that answers the question; only a full audit starts agents.
+
+This skill judges the written contract: whether it is accurate against the code, consistent with itself and the Human's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the Human's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises such a concern, report it with the lines it rests on and recommend a system review; never widen this review into one.
 
 ## Instructions
 
@@ -53,8 +55,8 @@ The review's brief carries the doc findings for its review range, so the reviewe
 
 Write down the commit you check (`git rev-parse HEAD`): each finding cites lines at that commit.
 
-#### Step 4: Check the toolchain
-Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
+#### Step 4: Check the toolchain, when a checker runs
+Only an audit, or a focused check where Step 6 picks a checker, needs it; a question the text lenses answer installs nothing. Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
 A missing one: install it into the tools folder as that page says, never into the project, then check again. When you cannot install it, say which checker is missing: a focused check stops; an audit goes on and marks its formal runs incomplete in the report.
 
 #### Step 5: Find the design docs and the decisions behind them
@@ -65,7 +67,7 @@ Read the docs folder and README too: a page that states rules is in scope whethe
 For each subject, find the decisions it rests on:
 Call MCP tool: `issue_search`
 Parameters: query (the subject in a few words)
-Wait for: the issues; read each with `issue_get`. The newest decision is in force and beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
+Wait for: the issues; read each with `issue_get`. A decision stays in force until a later decision says it replaces it, within the scope that one names; decisions on different scopes both stand. A later decision that conflicts with an earlier one without saying it replaces it is an unresolved conflict: a question for the Human (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
 
 ### Phase 5: A focused check
 
@@ -78,14 +80,14 @@ Model only a rule a reader could get wrong and a check could break, 1-5 rules pe
 | Many actors at once, or something that must happen eventually | TLA+ with TLC |
 | Who may do what, what belongs to what, what must never overlap | Alloy 6 |
 | A count, a list or a term two pages must state alike | No model: the text lenses (`references/audit.md`) |
-| A goal, a reason, a trade-off | No model: ask the Human |
+| A goal, a reason, a trade-off | No model: ask the Human, or recommend tmb-system-review when the question is whether the design meets the goal |
 
 #### Step 7: Write each model
 Read `references/models.md` for each checker's template. Work in a scratch folder outside the project. Each model holds one comment per rule citing its page, heading and decision; only the states and steps the docs describe; each rule as an invariant or assertion named for what it says, such as `doneIsFinal`. Model each page's version of a rule as its own predicate, so Step 9 can tell which pages disagree.
 A step the docs do not mention is a gap, not a guess.
 
 #### Step 8: Run the checkers
-Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only up to the bound you gave: name it.
+Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only within the model and up to the bound you gave: name both. It says nothing about performance or a requirement the docs never state.
 
 #### Step 9: Read each result
 | The result | Fault | Finding |
