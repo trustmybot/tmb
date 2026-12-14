@@ -446,8 +446,8 @@ const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(ca
 
 /**
  * Each registry claim's fingerprint, by id in id order: its entry, its tagged sentences, the registry
- * entries of its defeaters and of its operands' evidence, its operands' values, its sub-claims'
- * fingerprints and those of the registered claims its defeaters name in answeredBy. A claim reached
+ * entries of its defeaters and of its operands' evidence with the parts they derive from, its operands'
+ * values, its sub-claims' fingerprints and those of the registered claims its defeaters name in answeredBy. A claim reached
  * again on its own path stands as a cycle mark.
  */
 function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[]): Record<string, string> {
@@ -458,6 +458,17 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
   const subClaims = new Map<string, string[]>();
   for (const claim of registry.claims) for (const parent of claim.parents) subClaims.set(parent, [...(subClaims.get(parent) ?? []), claim.id]);
   const acyclic = new Map<string, string>();
+  const withParts = (operands: readonly string[]): string[] => {
+    const reached: string[] = [];
+    const pending = [...operands].reverse();
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if (reached.includes(next)) continue;
+      reached.push(next);
+      const derive = evidenceEntries.get(next)?.derive as { of?: unknown } | undefined;
+      if (Array.isArray(derive?.of)) pending.push(...derive.of.filter((part): part is string => typeof part === "string").reverse());
+    }
+    return reached;
+  };
 
   const fingerprint = (id: string, path: ReadonlySet<string>): { hash: string; cyclic: boolean } => {
     const known = acyclic.get(id);
@@ -472,7 +483,7 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
       entry: claim,
       sentences: document.sentences.filter((sentence) => sentence.claims.includes(id)).map((sentence) => sentence.text),
       defeaters: [claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater) ?? { id: defeater, missing: true }),
-      evidence: predicateOperands(claim).map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
+      evidence: withParts(predicateOperands(claim)).map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
       operands: predicateOperands(claim).map((operand) => ({ id: operand, ...(values.get(operand) ?? { unresolved: "no such evidence" }) })),
       subClaims: subs.map((sub) => ({ id: sub.id, fingerprint: sub.hash })),
       answeringClaims: answering.map((answer) => ({ id: answer.id, fingerprint: answer.hash })),

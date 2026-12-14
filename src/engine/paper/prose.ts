@@ -2,6 +2,7 @@
 // (PAPER_REVIEW.md section 5, Example 2) and its numbers against the operands' values (section 1,
 // Example 1). A number that states no operand is no defect, since sentences also carry sample sizes;
 // a number written next to an operand's label must state that operand.
+import { scanWrittenDates } from "./dates.ts";
 import { type InlineNumber, type NumberFormat, scanInline } from "./inline.ts";
 import { agreesAtWrittenPrecision, inWrittenUnits, roundedAt, writtenDecimals } from "./precision.ts";
 import type { Operator, Predicate } from "./predicate.ts";
@@ -20,14 +21,18 @@ export const WORD_OPERATORS: readonly { words: string; op: Operator }[] = [
   { words: "greater", op: "greater_than" },
   { words: "little change", op: "changes_by_at_most" },
   { words: "barely changed", op: "changes_by_at_most" },
+  { words: "before", op: "before" },
+  { words: "earlier", op: "before" },
+  { words: "after", op: "after" },
+  { words: "later", op: "after" },
 ];
 
 const WORD_PATTERNS = WORD_OPERATORS.map(({ words, op }) => ({ words, op, pattern: new RegExp(`(?<![\\p{L}\\p{N}-])${words.replace(/ /g, "\\s+")}(?![\\p{L}\\p{N}-])`, "iu") }));
 
 /** A claim of the sentence with its readable predicate. */
 export type SentenceClaim = { id: string; predicate: Predicate };
-/** An operand's value when its evidence resolved, and its label when the evidence entry gives one. */
-export type Operand = { value: number | null; label: string | null };
+/** An operand's value when its evidence resolved, a number or an ISO date, and its label when the evidence entry gives one. */
+export type Operand = { value: number | string | null; label: string | null };
 
 /** A number of a tagged sentence and the operands it states at its written precision. */
 export type NumberMatch = { line: number; text: string; format: NumberFormat; operands: string[] };
@@ -96,7 +101,7 @@ function clauseOf(number: InlineNumber, text: string, delimiters: readonly numbe
 }
 
 /** The operand label each number states: by written order in a "respectively" sentence, else from the number's own clause. */
-function numberLabels(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): Map<InlineNumber, LabelSpan> {
+export function numberLabels(text: string, numbers: readonly InlineNumber[], spans: readonly LabelSpan[]): Map<InlineNumber, LabelSpan> {
   const labels = new Map<InlineNumber, LabelSpan>();
   if (RESPECTIVELY.test(text)) {
     const ordered = [...spans].sort((a, b) => a.start - b.start);
@@ -128,17 +133,19 @@ export function checkNumbers(text: string, line: number, claims: readonly Senten
   const own = new Map<string, Operand>();
   for (const claim of claims) for (const id of claim.predicate.operands) own.set(id, operands.get(id) ?? { value: null, label: null });
   const spans = labelSpans(text, own);
-  const numbers = scanInline(text, true).numbers.filter((number) => !spans.some((span) => span.start <= number.offset && number.offset < span.end));
+  const dates = scanWrittenDates(text);
+  const inDate = (number: InlineNumber) => dates.some((date) => date.offset <= number.offset && number.offset < date.offset + date.text.length);
+  const numbers = scanInline(text, true).numbers.filter((number) => !inDate(number) && !spans.some((span) => span.start <= number.offset && number.offset < span.end));
   const matches: NumberMatch[] = [];
   const mismatches: NumberMismatch[] = [];
   const labels = numberLabels(text, numbers, spans);
   for (const number of numbers) {
-    const stated = [...own.entries()].filter(([, operand]) => operand.value !== null && agreesAtWrittenPrecision(number, operand.value)).map(([id]) => id);
+    const stated = [...own.entries()].filter(([, operand]) => typeof operand.value === "number" && agreesAtWrittenPrecision(number, operand.value)).map(([id]) => id);
     matches.push({ line, text: number.text, format: number.format, operands: stated.sort() });
     const labelled = labels.get(number);
     if (!labelled) continue;
     const value = own.get(labelled.operand)!.value;
-    if (value === null || stated.includes(labelled.operand)) continue;
+    if (typeof value !== "number" || stated.includes(labelled.operand)) continue;
     const concerned = claims.filter((claim) => claim.predicate.operands.includes(labelled.operand)).map((claim) => claim.id);
     mismatches.push({ text: number.text, format: number.format, operand: labelled.operand, label: labelled.label, value, claims: concerned });
   }

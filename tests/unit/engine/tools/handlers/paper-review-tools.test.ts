@@ -418,20 +418,77 @@ describe("the registry's coverage and version", () => {
     expect(rows(out).filter((row) => row.type === "invalid_registry")).toEqual([]);
   });
 
-  test("version 1 reads as today; any other version is a structural finding naming the versions read, and the version is null", () => {
+  test("versions 1 and 2 read as today; any other version is a structural finding naming the versions read, and the version is null", () => {
     const withVersion = (version: unknown) => `${JSON.stringify({ version, ...JSON.parse(registryText()) })}\n`;
-    commitFiles({ [REGISTRY]: withVersion(1) }, "version 1");
-    const one = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
-    expect(one.registryVersion).toBe(1);
-    expect(one.verdicts).toEqual({ supported_accepted: 1, supported_not_accepted: 1, refuted: 1, untested: 1 });
+    for (const version of [1, 2]) {
+      commitFiles({ [REGISTRY]: withVersion(version) }, `version ${version}`);
+      const read = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+      expect(read.registryVersion).toBe(version as never);
+      expect(read.verdicts).toEqual({ supported_accepted: 1, supported_not_accepted: 1, refuted: 1, untested: 1 });
+      expect(rows(outOf(read.commit)).filter((row) => row.type === "invalid_registry")).toEqual([]);
+    }
 
-    commitFiles({ [REGISTRY]: withVersion(2) }, "version 2");
+    commitFiles({ [REGISTRY]: withVersion(3) }, "version 3");
     const two = paperScan(store, PLANNER, { paper: PAPER }, context());
     expect(two.registryVersion).toBeNull();
     const invalid = rows(scanOut(two.commit)).filter((row) => row.type === "invalid_registry");
-    expect(invalid).toEqual([{ layer: "structural", type: "invalid_registry", subject: "version", detail: "version must be 1, the registry versions this tool reads, got 2", lines: [] } as never]);
+    expect(invalid).toEqual([{ layer: "structural", type: "invalid_registry", subject: "version", detail: "version must be 1 or 2, the registry versions this tool reads, got 3", lines: [] } as never]);
     const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     expect(JSON.parse(read(outOf(evaluated.commit), "verdicts.json")).registryVersion).toBeNull();
+  });
+});
+
+describe("evidence from a JSON file and derived entries", () => {
+  const RESULTS = "papers/study/out/results.json";
+  const JSON_PAPER = ["# Results", "", "Opus has the lowest cost. <!-- claim: c_cost -->", "Opus takes the larger share. <!-- claim: c_share -->", ""].join("\n");
+  const jsonRegistry = (path: string) =>
+    `${JSON.stringify({
+      version: 2,
+      claims: [
+        { id: "c_cost", kind: "finding", scope: "on the pilot", parents: [], evidence: ["cost_opus", "cost_haiku"], predicate: { op: "less_than", operands: ["cost_opus", "cost_haiku"] }, ...confirmedAs("Opus has the lowest cost.") },
+        { id: "c_share", kind: "finding", scope: "on the pilot", parents: [], evidence: ["share_opus"], predicate: { op: "greater_than", operands: ["share_opus", "half"] }, ...confirmedAs("Opus takes the larger share.") },
+      ],
+      evidence: [
+        { id: "cost_opus", query: { file: "out/results.json", path } },
+        { id: "cost_haiku", query: { file: "out/results.json", path: "by_model.haiku.cost" } },
+        { id: "share_opus", derive: { op: "share", of: ["cost_opus", "cost_haiku"] } },
+        { id: "half", query: { file: "data/rates.csv", where: { model: "opus" }, column: "rate", aggregate: "value" } },
+      ],
+      defeaters: [],
+    })}\n`;
+
+  test("a claim on a dotted path into a committed JSON file is evaluated at the commit, and the file is listed, hashed and fingerprinted", () => {
+    commitFiles({ [PAPER]: JSON_PAPER, [REGISTRY]: jsonRegistry("by_model.opus.cost"), [RESULTS]: JSON.stringify({ by_model: { opus: { cost: 3 }, haiku: { cost: 1 } } }) }, "json evidence");
+    const first = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(first.registryVersion).toBe(2);
+    expect(first.dataFiles).toEqual([DATA, RESULTS]);
+    const out = outOf(first.commit);
+    const verdicts = JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; verdict: string; fingerprint: string }[]; evidence: unknown[] };
+    expect(verdicts.claims.map(({ id, verdict }) => [id, verdict])).toEqual([
+      ["c_cost", "refuted"],
+      ["c_share", "supported"],
+    ]);
+    expect(verdicts.evidence).toContainEqual({ id: "share_opus", resolved: true, value: 0.75, rows: 2 });
+    const snapshot = JSON.parse(read(out, "snapshot.json")) as { inputs: Record<string, string> };
+    expect(snapshot.inputs[RESULTS]).toBe(git(project, "rev-parse", `HEAD:${RESULTS}`));
+
+    commitFiles({ [RESULTS]: JSON.stringify({ by_model: { opus: { cost: 1 }, haiku: { cost: 3 } } }) }, "json data changes");
+    const second = paperEvaluate(store, PLANNER, { paper: PAPER, since: path.relative(project, out) }, context());
+    expect(second.since?.changed).toEqual(["c_cost", "c_share"]);
+    expect(verdictsOf(outOf(second.commit)).map(({ id, status }) => [id, status])).toEqual([
+      ["c_cost", "supported_accepted"],
+      ["c_share", "refuted"],
+    ]);
+  });
+
+  test("a path that resolves to nothing leaves the claim untested with a reason naming the path", () => {
+    commitFiles({ [PAPER]: JSON_PAPER, [REGISTRY]: jsonRegistry("by_model.opus.price"), [RESULTS]: JSON.stringify({ by_model: { opus: { cost: 3 }, haiku: { cost: 1 } } }) }, "json evidence");
+    const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const claims = (JSON.parse(read(outOf(summary.commit), "verdicts.json")) as { claims: { id: string; verdict: string; chain: { reasons: string[] }[] }[] }).claims;
+    const cost = claims.find((claim) => claim.id === "c_cost")!;
+    expect(cost.verdict).toBe("untested");
+    expect(JSON.stringify(cost.chain)).toContain('the evidence cost_opus is unresolved: the path by_model.opus.price in out/results.json resolves to nothing: by_model.opus has no key \\"price\\"');
+    expect(claims.find((claim) => claim.id === "c_share")!.verdict).toBe("untested");
   });
 });
 

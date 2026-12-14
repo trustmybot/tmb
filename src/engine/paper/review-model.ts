@@ -126,7 +126,7 @@ export type ComparedSide = {
 export type Change<T> = { before: T; after: T };
 /** A registry entry field by name; null where the entry does not hold it. */
 export type FieldChange = { field: string } & Change<unknown>;
-export type OperandValue = { value: number } | { unresolved: string };
+export type OperandValue = { value: number | string } | { unresolved: string };
 /** Null on the side where the claim's predicate does not name the operand. */
 export type OperandChange = { id: string } & Change<OperandValue | null>;
 /** Null on the side where the defeater is not on the claim. */

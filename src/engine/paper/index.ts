@@ -7,12 +7,13 @@ export { comparePaperReviews, comparisonCounts, renderComparison } from "./compa
 export { predicateOperands, registryCoverage } from "./coverage.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
 export { type Caption, type ClaimTag, type Citation, type CrossReference, type DocumentGraph, type Figure, type PaperNumber, type ParseFailure, type ParseResult, parseDocument, type Reference, type Section, type Sentence, type SentenceKind, type Table } from "./document.ts";
-export { type Aggregate, AGGREGATES, type DataFiles, type EvidenceQuery, type EvidenceValue, resolveEvidence, type ResolvedEvidence, type UnresolvedEvidence } from "./evidence.ts";
+export { dateInstant, scanWrittenDates, type WrittenDate } from "./dates.ts";
+export { type Aggregate, AGGREGATES, type CsvQuery, type DataFiles, type Derivation, DERIVATIONS, type EvidenceQuery, type EvidenceScalar, type EvidenceValue, type JsonQuery, resolveEvidence, type ResolvedEvidence, type UnresolvedEvidence } from "./evidence.ts";
 export { type Defect, type Finding, FINDING_TYPES, type FindingType } from "./findings.ts";
 export { type ArgumentGraph, buildArgumentGraph, canonical, EDGE_KINDS, type EdgeKind, type GraphEdge, type GraphNode, NODE_KINDS, type NodeKind, serializeArgumentGraph, type UntestedClaim } from "./graph.ts";
 export { type CrossReferenceKind, type NumberFormat } from "./inline.ts";
 export { claimMarkers, COMPARATIVES, NEGATIONS, negationWords, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
-export { evaluatePredicate, OPERATOR_NAMES, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
+export { evaluatePredicate, OPERATOR_NAMES, operandTypeError, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
 export {
   type AnsweredDefeater,
   type ChainLink,

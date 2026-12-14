@@ -99,12 +99,22 @@ describe("validateRegistry", () => {
     }
   });
 
+  test("reads version 2 as version 2, with no defect, and the fields it adds read at version 1 too", () => {
+    const derived = { id: "share", derive: { op: "share", of: ["x", "y"] } };
+    for (const version of [1, 2] as const) {
+      const validation = validateRegistry({ version, claims: [claim("a")], evidence: [derived] });
+      expect(validation.defects).toEqual([]);
+      expect(validation.registry.version).toBe(version);
+      expect(validation.registry.evidence).toEqual([derived]);
+    }
+  });
+
   test("reports any other version as a registry defect naming the versions the tool reads, and still reads the claims", () => {
-    expect(REGISTRY_VERSIONS).toEqual([1]);
-    for (const version of [2, "1", 0, null, 1.5]) {
+    expect(REGISTRY_VERSIONS).toEqual([1, 2]);
+    for (const version of [3, "2", "1", 0, null, 1.5]) {
       const validation = validateRegistry({ version, claims: [claim("a")] });
       expect(validation.defects).toEqual([
-        { type: "invalid_registry", subject: "version", detail: `version must be 1, the registry versions this tool reads, got ${JSON.stringify(version)}`, sites: [], claims: [] },
+        { type: "invalid_registry", subject: "version", detail: `version must be 1 or 2, the registry versions this tool reads, got ${JSON.stringify(version)}`, sites: [], claims: [] },
       ]);
       expect(validation.registry.version).toBeNull();
       expect(validation.registry.claims.map((entry) => entry.id)).toEqual(["a"]);

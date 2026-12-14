@@ -7,12 +7,12 @@ How to write `claims.json` so that the review tests the paper, not the registry.
 
 `claims.json` is one JSON object with five lists and a `norms` object. Every entry has an `id` unique across the whole registry.
 
-Its top-level `version` names the registry format, the integer `1`. A registry without it reads as version 1; any other value is a structural finding that names the versions the tools read. `summary.json` and `verdicts.json` name the version read.
+Its top-level `version` names the registry format, the integer `1` or `2`. A registry without it reads as version 1; any other value is a structural finding that names the versions the tools read. Every field below reads at either version. `summary.json` and `verdicts.json` name the version read.
 
 | List | Entry |
 |---|---|
 | `claims` | `kind` (`finding` or `recommendation`), `scope` (the qualifier, such as "on the small workload"), `parents` (the claims it is a sub-claim of), `evidence` (ids), and a `predicate`; optional `argument`, `context` and `defeaters` (ids), `scopeWords` (words each of its tagged sentences must hold) and `confirmed` (a person's confirmations of its tagged sentences: `sentence`, the text as written, `by` and `on`, an ISO date, each non-blank) |
-| `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, sum, mean, min or max); and a `label`, the words the paper writes beside the value |
+| `evidence` | A `query` over a CSV file: `file`, `where` (column to value), `column`, `aggregate` (value, count, count_distinct, sum, mean, min or max); or a `query` over a JSON file: `file` and `path`, dotted keys to one number or ISO date, a list position written as a whole number (`runs.0.recall`); or a `derive` in place of a query: `op` (ratio, difference, share or sum) and `of` (evidence ids, in order; ratio and difference take two, share is the first over the sum of all). And a `label`, the words the paper writes beside the value. A value is a number or an ISO date (YYYY-MM-DD, or a date-time compared by instant, UTC when it names no zone); min and max take dates, count_distinct counts the column's distinct non-blank values |
 | `arguments` | The method and the test behind a claim |
 | `context` | Assumptions and cited backing |
 | `defeaters` | A reason a claim could be false. It is answered by `answeredBy`, the id of a registered claim that is accepted in the run (supported, with every defeater on it and beneath it answered and every sentence verified), or by a `decision`: `by` (who accepted it), `on` (an ISO date such as 2026-12-13) and `text` (why), each non-blank. An `answer` with text alone is a response: the report shows it, and the defeater stays open |
@@ -21,11 +21,14 @@ A predicate is an operator over evidence ids:
 
 | `op` | Operands | Holds when |
 |---|---|---|
-| `equals` | Two | They are equal, at the precision the sentence writes them to; optional `tolerance` |
+| `equals` | Two | They are equal, at the precision the sentence writes them to; optional `tolerance`. Two dates: the same instant, or within `tolerance` whole days |
 | `less_than`, `greater_than` | Two | The first is below, or above, the second |
 | `lowest_of`, `highest_of` | Two or more, the subject first | The subject is strictly below, or above, every other |
 | `within` | One, with `lower` and `upper` | The value lies between the bounds |
-| `changes_by_at_most` | Two, with `threshold` and `reason` | They differ by no more than the threshold |
+| `changes_by_at_most` | Two, with `threshold` and `reason` | They differ by no more than the threshold; two dates by no more than that many whole days |
+| `before`, `after` | Two dates | The first is earlier, or later, than the second |
+
+Dates go only to `before`, `after`, `equals` and `changes_by_at_most`; a predicate mixing a date with a number is untested with the reason. An entry whose JSON path resolves to nothing, or a derivation over an unresolved or non-numeric part, a zero divisor or a cycle, is unresolved, and its claims untested.
 
 The `norms` object holds the settings the norm rules check against: `venue` (`abstract_word_limit`, `anonymous`, `author_names`), `hypotheses` (id and label), `deviations` (id, text and reason), `internal_codes` (regular expressions), `artifact_hosts` and `release_tag_pattern`. A setting left out skips its rule, and the report lists it as skipped.
 
@@ -91,6 +94,6 @@ Each tagged sentence has a status. It is verified when its claim's `confirmed` h
 
 - A label is matched as written, whole words, in the number's own clause; a clause ends at a comma, semicolon, colon or bracket. A number followed by "for", "of", "in", "on", "at", "by" or "with" and then a label takes that label. In a "respectively" sentence the numbers take the labels in order.
 - One evidence entry has one label. Where two sentences name the same value by different words, write a second evidence entry with the same query and the other label.
-- A number with no label in its clause is not checked. Sample sizes and dates are left so on purpose.
-- An interval, a p value or a ratio is evidence only when a committed CSV holds it in a column: the query reads it, and does not compute it.
+- A number with no label in its clause is not checked. Sample sizes are left so on purpose. A date beside a date operand's label (2026-03-04, March 4, March 4, 2026 or 4 March) is checked at the precision written; a date with no label in its clause is not.
+- An interval or a p value is evidence only when a committed CSV or JSON file holds it: the query reads it, and does not compute it. A ratio, a difference, a share or a sum of registered values is a `derive`.
 - A claim with no predicate is untested, so a recommendation needs one too: the condition it states, such as the cheaper setting costing less.

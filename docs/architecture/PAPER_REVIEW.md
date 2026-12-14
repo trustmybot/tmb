@@ -2,9 +2,9 @@
 
 How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, the part left to judgment, and what the method cannot find. Read it before building the paper review or changing what it decides.
 
-**Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
+**Built:** the structural, norm and semantic layers, evidence from CSV and JSON files, derived evidence and dates ([section 10.8](#108-dates-and-their-order-are-evidence) and [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase)), registry format version 2, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
-**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, the checks on the paper's reasoning of section 10, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+**Planned:** everything marked Planned below. In short: LaTeX source, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, the other checks on the paper's reasoning of section 10, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
@@ -107,13 +107,13 @@ A rule whose setting the registry leaves out is skipped, and the report lists it
 
 The semantic layer gives each claim a meaning, a predicate over its evidence, and evaluates it on the committed data. The data is finite, so evaluation decides every predicate and no theorem prover is needed.
 
-- **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, greater than, lowest of, highest of, within, changes by at most), its operands as evidence queries, its scope, and any threshold.
+- **Example 1.** A claim is written in the registry in a small fixed claim language: an operator (equals, less than, greater than, lowest of, highest of, within, changes by at most, before, after), its operands as evidence entries, its scope, and any threshold.
 - **Example 2.** A fixed table maps claim words to operators: "lowest" to lowest of, "little change" to changes by at most a threshold. A sentence whose words map to an operator that none of its claims has fails.
 - **Example 3.** Planned: numbers in claim sentences are generated from the evidence, so the prose cannot drift from the data, as Quarto's inline code does for a manuscript. Built today is the check after the fact: a number written in the same clause as an operand's label must equal that operand's value at the precision it is written to.
 - **Edge case 1.** What counts as "little change" is not decided by code: a person writes the threshold once in the registry, with its reason, and code applies it every time after. The threshold is the Human's decision. A bound the paper states elsewhere is the paper's own claim, not a reason.
 - **Edge case 2.** Verdicts flow up the graph. A claim resting on a refuted or untested claim is untested. This holds when the claim's own predicate fails too: it is reported untested, and the first link of its reason chain holds both its own refuting reasons and the sub-claims that fail. A claim that rests on itself through its sub-claims is untested.
 - **Edge case 3.** The word table matches single words against all the claims of the sentence together. "At most 1" reads as highest of, "more effort" as greater than and "20% less" as less than, so a sentence carrying many tags, or using such a word in another sense, gives a false finding. Matching by phrase and by clause is Planned; until then one sentence carries few claims.
-- **Edge case 4.** Evidence is one CSV file, rows chosen by equal values, one column and one aggregate: value, count, sum, mean, min or max. A ratio, a difference, an interval or a test's p value is read from a column where a script already wrote it, and is not recomputed. JSON files, derived values and recomputed statistics are Planned ([section 9](#9-related-tools)).
+- **Edge case 4.** Evidence is a query or a derivation. A query reads one CSV file, rows chosen by equal values, one column and one aggregate (value, count, count_distinct, sum, mean, min or max), or one JSON file and a dotted path to one value. A derivation is a ratio, a difference, a share or a sum of other evidence entries. A value is a number or an ISO date ([section 10.8](#108-dates-and-their-order-are-evidence)). An interval or a test's p value is read where a script already wrote it, and is not recomputed; recomputed statistics are Planned ([section 9](#9-related-tools)).
 
 ## 6. What stays judgment is counted, not judged
 
@@ -164,13 +164,13 @@ The review answers one question: does each registered predicate hold on the comm
 
 ## 9. Related tools
 
-Other work checks parts of what the review checks. Each is a source for a Planned part, and none is used by the code today.
+Other work checks parts of what the review checks. Each is a source for a part of the review, and none is used by the code.
 
 | Tool | What it does | What the review takes from it |
 |---|---|---|
 | statcheck (Nuijten et al., 2016) | Recomputes a p value from the reported test statistic and degrees of freedom | Planned: the same recomputation in the reporting rules |
 | GRIM (Brown & Heathers, 2017) | Tests whether a reported mean is possible for its sample size | Planned: a granularity check on means and shares |
-| PaperAnchor (Nguyen & Bagci, 2026) | Keeps a recipe beside each written number and reruns it on the raw data when the number is typed | Planned: evidence as a computation on the released data, and generated numbers |
+| PaperAnchor (Nguyen & Bagci, 2026) | Keeps a recipe beside each written number and reruns it on the raw data when the number is typed | Built: evidence read from the released CSV and JSON files and derived from other evidence. Planned: generated numbers |
 | A claim-to-evidence checker (Alfaqeeh et al., 2026) | Certifies a subset of an agent-written paper's numbers at over 90% precision; about four in five unsupported numbers came from the wrong experiment, metric or run | The scope written into each claim and the `where` of each query, which pin a number to its run |
 
 - **Example.** Language models reading a paper for errors are a weak substitute for these checks: on the SPOT benchmark of 83 papers with 91 errors, no model passed 21.1% recall or 6.1% precision (Son et al., 2025). That is the reason verdicts here come from code.
@@ -178,7 +178,7 @@ Other work checks parts of what the review checks. Each is a source for a Planne
 
 ## 10. Planned: checks on the paper's reasoning
 
-Everything in this section is Planned. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2; a version 1 registry still reads, and its missing declarations are counted, not failed.
+Everything in this section is Planned except [10.8](#108-dates-and-their-order-are-evidence) and the evidence half of [10.11](#1011-evidence-reads-the-released-data-and-words-match-by-phrase), which are Built. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2, which the tools read today; a version 1 registry, or one with no version, still reads, the fields added so far read at either version, and its missing declarations are counted, not failed.
 
 A check that needs a declaration cannot run without it, so the coverage record ([section 7](#7-a-new-skill-drives-the-tools), Edge case 4) counts each missing one, with the claims it leaves unchecked. A thin registry is then visible in the report instead of passing quietly.
 
@@ -235,7 +235,7 @@ The dead-path check of the doc review, taken one level down. When a sentence or 
 
 ### 10.8 Dates and their order are evidence
 
-Evidence gains dates. A query's value may be an ISO date; `count_distinct` joins the aggregates; `before` and `after` join the operators, and `changes_by_at_most` on two dates counts days. A written date beside an operand's label is compared with the operand, as a written number is. The word table maps "before", "after", "earlier" and "later" to the two operators.
+Built. Evidence gains dates. A query's value may be an ISO date (YYYY-MM-DD) or date-time, compared by instant; a date-time with no zone, like a date alone, is read in UTC. `count_distinct` joins the aggregates and counts the distinct non-blank values of its column; `min` and `max` take dates too. `before` and `after` join the operators and take two dates; `changes_by_at_most` on two dates counts whole days, and `equals` compares the instant, or whole days within its `tolerance`. A predicate mixing a date with a number, or a date under an operator that takes numbers, leaves its claim untested with the reason. A written date beside an operand's label in the operand's clause, ISO or an English month name and day with or without a year, is compared with a date operand at the precision written, as a written number is; one that differs is a `number_mismatch`. The word table maps "before" and "earlier" to `before`, "after" and "later" to `after`.
 
 - **Example.** "The scoring rules were fixed before any scoring" is `before` over the latest rule's date and the earliest scoring date in the project's change log; a rule dated after the first scoring refutes it.
 - **Edge case.** A claim about order with no dated record in the committed data stays untested and is listed as a judgment item: code never infers an order from prose.
@@ -258,8 +258,8 @@ From artifact review and badging (ACM, 2020). `norms.artifacts` lists each artif
 
 Two parts of the existing layers change so that the checks above run on the data as released and without false alarms.
 
-- **Evidence.** A query may read a JSON file by a dotted path as well as a CSV file, and an evidence entry may be derived from others: a ratio, a difference, a share or a sum. A table flattened for the run is then no longer needed ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 4).
-- **Words.** The word table matches phrases before single words ("at most", "at least", "no more than", "% less") and compares a word only with the claims tagged on its own clause ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 3).
+- **Evidence.** Built. A query may read a JSON file by a dotted path (keys, and list positions as whole numbers) to one number or ISO date, as well as a CSV file; a path that resolves to nothing, to null or to a list or an object leaves the evidence unresolved with a reason naming the path. An evidence entry may be derived from others with `derive`: `op` (ratio, difference, share or sum) over `of`, evidence ids in order, share being the first over the sum of all; a derivation over an unresolved or non-numeric part, a division by zero or a cycle of derivations is unresolved with the reason. The snapshot's input hashes, the fingerprints and the list of data files read cover JSON files as they do CSV files, and a claim's fingerprint covers the entries its derived operands rest on. A table flattened for the run is then no longer needed ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 4).
+- **Words.** Planned. The word table matches phrases before single words ("at most", "at least", "no more than", "% less") and compares a word only with the claims tagged on its own clause ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 3).
 
 ### 10.12 How the checks stay general
 

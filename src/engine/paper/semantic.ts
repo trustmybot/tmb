@@ -1,11 +1,12 @@
 // The semantic layer in one call (PAPER_REVIEW.md sections 1 and 5): the structural layer's result and
 // the paper's data files in; each claim's verdict, the verdicts propagated up the argument graph and
 // every semantic finding out, with each tagged sentence's status (section 8). Code computes every verdict from the committed data; no model is called.
+import { checkDates } from "./date-prose.ts";
 import type { DocumentGraph } from "./document.ts";
 import { type DataFiles, type EvidenceValue, type ResolvedEvidence, resolveEvidence, type UnresolvedEvidence } from "./evidence.ts";
 import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
-import { evaluatePredicate, type Predicate, readPredicate } from "./predicate.ts";
+import { evaluatePredicate, operandTypeError, type Predicate, readPredicate } from "./predicate.ts";
 import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
 import { asWritten, checkNumbers, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
 import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
@@ -84,6 +85,10 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${asWritten(mismatch.value, mismatch)} at that precision`;
       defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [sentence.line], mismatch.claims);
     }
+    for (const mismatch of checkDates(sentence.text, claims, operands)) {
+      const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${mismatch.asWritten} at that precision`;
+      defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [sentence.line], mismatch.claims);
+    }
   }
 
   const sentences = reviewSentences(registry, document);
@@ -109,6 +114,11 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       continue;
     }
     const values = resolved.map((value) => (value as ResolvedEvidence).value);
+    const typeError = operandTypeError(held, values);
+    if (typeError !== null) {
+      verdicts.push({ id: node.id, verdict: "untested", reasons: [typeError] });
+      continue;
+    }
     const { holds, detail } = evaluatePredicate(held, values, equalsPrecision.get(node.id) ?? null);
     verdicts.push({ id: node.id, verdict: holds ? "supported" : "refuted", reasons: [detail] });
   }

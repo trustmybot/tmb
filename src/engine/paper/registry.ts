@@ -14,7 +14,7 @@ export type RegistryKind = (typeof REGISTRY_KINDS)[number];
 export const CLAIM_KINDS = ["finding", "recommendation"] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 /** The registry formats this tool reads; a registry that names none is read as the first. */
-export const REGISTRY_VERSIONS = [1] as const;
+export const REGISTRY_VERSIONS = [1, 2] as const;
 export type RegistryVersion = (typeof REGISTRY_VERSIONS)[number];
 
 export type RegistryEntry = { id: string; [field: string]: unknown };

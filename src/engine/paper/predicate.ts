@@ -1,6 +1,9 @@
 // The claim language (PAPER_REVIEW.md section 5): a claim's predicate is an operator over evidence
 // operands, with the bounds its operator needs. The data is finite, so evaluating a predicate on the
 // evidence values decides it. A threshold is written once by a person with its reason; code applies it.
+// An operand is a number or an ISO date (section 10.8); a date counts days where a number counts units.
+import { dateInstant, wholeDaysBetween } from "./dates.ts";
+import type { EvidenceScalar } from "./evidence.ts";
 import { roundedAt, withoutFloatNoise } from "./precision.ts";
 
 export const OPERATORS = {
@@ -11,6 +14,8 @@ export const OPERATORS = {
   highest_of: { minOperands: 2, maxOperands: Infinity },
   within: { minOperands: 1, maxOperands: 1 },
   changes_by_at_most: { minOperands: 2, maxOperands: 2 },
+  before: { minOperands: 2, maxOperands: 2 },
+  after: { minOperands: 2, maxOperands: 2 },
 } as const;
 export type Operator = keyof typeof OPERATORS;
 export const OPERATOR_NAMES = Object.keys(OPERATORS) as Operator[];
@@ -71,11 +76,62 @@ export function readPredicate(value: unknown, evidenceIds: ReadonlySet<string>):
   return { ok: true, predicate };
 }
 
+/** The operators that take dates: before and after take only dates; equals and changes_by_at_most take two of one kind. */
+const DATE_OPERATORS: ReadonlySet<Operator> = new Set(["before", "after", "equals", "changes_by_at_most"]);
+const ONLY_DATES: ReadonlySet<Operator> = new Set(["before", "after"]);
+
+/** Why the predicate cannot be decided on these values, a date where it takes a number or the reverse; null when it can. */
+export function operandTypeError(predicate: Predicate, values: readonly EvidenceScalar[]): string | null {
+  const named = predicate.operands.map((id, index) => ({ id, value: values[index]! }));
+  const shown = ({ id, value }: { id: string; value: EvidenceScalar }) => `${id} = ${value}`;
+  const date = named.find(({ value }) => typeof value === "string");
+  const number = named.find(({ value }) => typeof value === "number");
+  if (ONLY_DATES.has(predicate.op)) return number ? `${predicate.op} compares two dates, but ${shown(number)} is a number` : null;
+  if (!date) return null;
+  if (!DATE_OPERATORS.has(predicate.op)) return `${predicate.op} compares numbers, but ${shown(date)} is a date: before, after, equals and changes_by_at_most take dates`;
+  return number ? `${predicate.op} mixes the date ${shown(date)} with the number ${shown(number)}` : null;
+}
+
 /**
  * Whether the predicate holds on its operands' values, with why. `precision` is the decimal places an
  * equals with no tolerance compares at, the precision its sentence is written to; null compares exactly.
+ * Dates are compared by instant, and a tolerance or a threshold on dates counts whole days; call
+ * operandTypeError first, since a predicate mixing dates and numbers has no answer.
  */
-export function evaluatePredicate(predicate: Predicate, values: readonly number[], precision: number | null): { holds: boolean; detail: string } {
+export function evaluatePredicate(predicate: Predicate, values: readonly EvidenceScalar[], precision: number | null): { holds: boolean; detail: string } {
+  if (values.some((value) => typeof value === "string")) return evaluateOnDates(predicate, values as readonly string[]);
+  return evaluateOnNumbers(predicate, values as readonly number[], precision);
+}
+
+function evaluateOnDates(predicate: Predicate, values: readonly string[]): { holds: boolean; detail: string } {
+  const [first, second] = [values[0]!, values[1]!];
+  const [at, bt] = [dateInstant(first)!, dateInstant(second)!];
+  const [a, b] = predicate.operands;
+  const days = wholeDaysBetween(at, bt);
+  switch (predicate.op) {
+    case "before":
+    case "after": {
+      const holds = predicate.op === "before" ? at < bt : at > bt;
+      return { holds, detail: `${a} = ${first} is ${holds ? "" : "not "}${predicate.op} ${b} = ${second}` };
+    }
+    case "equals": {
+      if (predicate.tolerance !== undefined) {
+        const holds = days <= predicate.tolerance;
+        return { holds, detail: `${a} = ${first} and ${b} = ${second} are ${days} whole days apart, ${holds ? "within" : "beyond"} the tolerance ${predicate.tolerance}` };
+      }
+      const holds = at === bt;
+      return { holds, detail: `${a} = ${first} and ${b} = ${second} are ${holds ? "" : "not "}the same instant` };
+    }
+    case "changes_by_at_most": {
+      const holds = days <= predicate.threshold!;
+      return { holds, detail: `${a} = ${first} to ${b} = ${second} changes by ${days} whole days, ${holds ? "at most" : "more than"} the threshold ${predicate.threshold}` };
+    }
+    default:
+      throw new Error(`${predicate.op} does not take dates: check operandTypeError first`);
+  }
+}
+
+function evaluateOnNumbers(predicate: Predicate, values: readonly number[], precision: number | null): { holds: boolean; detail: string } {
   const [first, second] = [values[0]!, values[1]!];
   const [a, b] = predicate.operands;
   switch (predicate.op) {
@@ -112,5 +168,8 @@ export function evaluatePredicate(predicate: Predicate, values: readonly number[
       const holds = change <= predicate.threshold!;
       return { holds, detail: `${a} = ${first} to ${b} = ${second} changes by ${change}, ${holds ? "at most" : "more than"} the threshold ${predicate.threshold}` };
     }
+    case "before":
+    case "after":
+      throw new Error(`${predicate.op} takes dates: check operandTypeError first`);
   }
 }

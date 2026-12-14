@@ -594,3 +594,78 @@ describe("evaluateClaims", () => {
     expect(imports.filter((specifier) => !specifier.startsWith("./"))).toEqual([]);
   });
 });
+
+describe("dates as evidence", () => {
+  const LOG = ["event,on", "rule,2026-03-01", "rule,2026-03-04", "score,2026-03-05T08:00:00Z", "score,2026-03-12", "pilot,2026-02-20"].join("\n");
+  const DATED = new Map([...DATA, ["data/log.csv", LOG]]);
+  const dated = (id: string, event: string, aggregate: string, label?: string) => ({ id, ...(label ? { label } : {}), query: { file: "data/log.csv", where: { event }, column: "on", aggregate } });
+  const DATED_EVIDENCE = [...EVIDENCE, dated("last_rule", "rule", "max", "the last rule"), dated("first_score", "score", "min", "the first scoring"), dated("last_score", "score", "max", "the last scoring"), dated("pilot", "pilot", "value", "the pilot")];
+  const evaluateDated = (claims: Claim[]) => evaluate(claims, { evidence: DATED_EVIDENCE }, DATED);
+
+  test("before and after decide two dates by instant", () => {
+    const evaluation = evaluateDated([
+      { id: "fixed", fields: predicate("before", ["last_rule", "first_score"]) },
+      { id: "late", fields: predicate("after", ["last_rule", "first_score"]) },
+      { id: "ended", fields: predicate("after", ["last_score", "first_score"]) },
+    ]);
+    expect(evaluation.findings).toEqual([]);
+    expect(verdictOf(evaluation, "fixed")).toEqual({ id: "fixed", verdict: "supported", reasons: ["last_rule = 2026-03-04 is before first_score = 2026-03-05T08:00:00Z"] });
+    expect(verdictOf(evaluation, "late")).toMatchObject({ verdict: "refuted", reasons: ["last_rule = 2026-03-04 is not after first_score = 2026-03-05T08:00:00Z"] });
+    expect(verdictOf(evaluation, "ended")).toMatchObject({ verdict: "supported" });
+  });
+
+  test("changes_by_at_most on two dates counts whole days, and equals compares the instant", () => {
+    const evaluation = evaluateDated([
+      { id: "week", fields: predicate("changes_by_at_most", ["first_score", "last_score"], { threshold: 6, reason: "the Human: scoring took at most a week" }) },
+      { id: "days", fields: predicate("changes_by_at_most", ["first_score", "last_score"], { threshold: 5, reason: "the Human: five days" }) },
+      { id: "near", fields: predicate("equals", ["last_rule", "first_score"], { tolerance: 1 }) },
+    ]);
+    expect(verdictOf(evaluation, "week")).toMatchObject({ verdict: "supported", reasons: ["first_score = 2026-03-05T08:00:00Z to last_score = 2026-03-12 changes by 6 whole days, at most the threshold 6"] });
+    expect(verdictOf(evaluation, "days")).toMatchObject({ verdict: "refuted" });
+    expect(verdictOf(evaluation, "near")).toMatchObject({ verdict: "supported", reasons: ["last_rule = 2026-03-04 and first_score = 2026-03-05T08:00:00Z are 1 whole days apart, within the tolerance 1"] });
+  });
+
+  test("equals on the same date written two ways holds", () => {
+    const log = "event,on\nrule,2026-03-04\ncopy,2026-03-04T00:00:00+00:00\n";
+    const data = new Map([...DATA, ["data/log.csv", log]]);
+    const evaluation = evaluate([{ id: "same", fields: predicate("equals", ["a", "b"]) }], { evidence: [dated("a", "rule", "value"), dated("b", "copy", "value")] }, data);
+    expect(verdictOf(evaluation, "same")).toMatchObject({ verdict: "supported", reasons: ["a = 2026-03-04 and b = 2026-03-04T00:00:00+00:00 are the same instant"] });
+  });
+
+  test("a predicate mixing a date with a number, or a date under a number operator, leaves the claim untested with the reason", () => {
+    const evaluation = evaluateDated([
+      { id: "mixed", fields: predicate("before", ["last_rule", "opus"]) },
+      { id: "mixed_change", fields: predicate("changes_by_at_most", ["last_rule", "opus"], { threshold: 1, reason: "the Human" }) },
+      { id: "numbers", fields: predicate("less_than", ["last_rule", "first_score"]) },
+    ]);
+    expect(verdictOf(evaluation, "mixed")).toEqual({ id: "mixed", verdict: "untested", reasons: ["before compares two dates, but opus = 0.7134 is a number"] });
+    expect(verdictOf(evaluation, "mixed_change")).toMatchObject({ verdict: "untested", reasons: ["changes_by_at_most mixes the date last_rule = 2026-03-04 with the number opus = 0.7134"] });
+    expect(verdictOf(evaluation, "numbers")).toMatchObject({ verdict: "untested", reasons: [expect.stringContaining("less_than compares numbers, but last_rule = 2026-03-04 is a date")] });
+  });
+
+  test("a written date beside a label that differs from its operand at the written precision is a finding; one that agrees is not", () => {
+    const fixed = predicate("before", ["last_rule", "first_score"]);
+    const evaluation = evaluateDated([
+      { id: "iso", text: "The last rule was fixed on 2026-03-02, before the first scoring.", fields: fixed },
+      { id: "named", text: "The last rule came on March 4, before the first scoring on 5 March 2026.", fields: fixed },
+      { id: "year", text: "The last rule came on March 4, 2025, before the first scoring.", fields: fixed },
+    ]);
+    expect(findingsOf(evaluation)).toEqual([
+      { type: "number_mismatch", subject: "2026-03-02 for last_rule", sites: [3] },
+      { type: "number_mismatch", subject: "March 4, 2025 for last_rule", sites: [5] },
+    ]);
+    expect(evaluation.findings[0]!.detail).toBe('the sentence writes 2026-03-02 next to "the last rule", but last_rule is 2026-03-04, written 2026-03-04 at that precision');
+    expect(evaluation.findings[1]!.detail).toContain("written March 4, 2026 at that precision");
+    expect(evaluation.numbers.filter((match) => match.line === 4)).toEqual([]);
+  });
+
+  test("the word table maps before, earlier, after and later to the date operators", () => {
+    const evaluation = evaluateDated([
+      { id: "a", text: "The last rule came earlier than the first scoring.", fields: predicate("after", ["last_rule", "first_score"]) },
+      { id: "b", text: "The last scoring came later than the first scoring.", fields: predicate("after", ["last_score", "first_score"]) },
+      { id: "c", text: "The pilot ran before the last rule.", fields: predicate("before", ["pilot", "last_rule"]) },
+    ]);
+    expect(findingsOf(evaluation)).toEqual([{ type: "word_operator_mismatch", subject: "The last rule came earlier than the first scoring.", sites: [3] }]);
+    expect(evaluation.findings[0]!.detail).toContain('says "earlier", which the word table maps to before');
+  });
+});
