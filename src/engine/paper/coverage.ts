@@ -1,12 +1,14 @@
 // The registry's coverage of the paper (PAPER_REVIEW.md section 7): counts, each with the ids it counts,
 // of what the registry leaves thin, such as claims with no defeater, evidence with no label and the
 // bounds a person typed in. Read from the registry and the structural result alone, so the scan has it
-// too; only the claims with no written number compared need the data. It never changes a verdict.
+// too; only the claims with no written number compared need the data. It never changes a verdict. It
+// also counts the tagged sentences by status and the stale confirmations (section 8).
 import type { DocumentGraph } from "./document.ts";
 import { compareText } from "./findings.ts";
 import type { NumberMatch } from "./prose.ts";
 import { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
 import type { CoverageCount, RegistryCoverage, ThresholdToConfirm } from "./review-model.ts";
+import { reviewSentences, type SentenceStatus } from "./sentences.ts";
 
 const counted = (ids: Iterable<string>): CoverageCount => {
   const sorted = [...new Set(ids)].sort(compareText);
@@ -81,6 +83,11 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     }
   }
   const bounds = claims.flatMap(thresholdsOf).sort((a, b) => compareText(a.claim, b.claim));
+  const sentences = reviewSentences(registry, document);
+  const withStatus = (status: SentenceStatus) => {
+    const held = sentences.sentences.filter((sentence) => sentence.status === status);
+    return { ...counted(held.map((sentence) => sentence.claim)), count: held.length };
+  };
   const coverage: RegistryCoverage = {
     claimsByKind: Object.fromEntries(CLAIM_KINDS.map((kind) => [kind, counted(claims.filter((claim) => claim.kind === kind).map((claim) => claim.id))])) as Record<ClaimKind, CoverageCount>,
     withSubClaims: counted(claims.filter((claim) => parents.has(claim.id)).map((claim) => claim.id)),
@@ -90,6 +97,10 @@ export function registryCoverage(registry: ClaimRegistry, document: DocumentGrap
     unlabelledEvidence: counted(registry.evidence.filter((entry) => typeof entry.label !== "string" || entry.label.trim() === "").map((entry) => entry.id)),
     taggedOnNoSentence: counted(claims.filter((claim) => !sentenceCounts.has(claim.id)).map((claim) => claim.id)),
     taggedOnSeveralSentences: counted(claims.filter((claim) => (sentenceCounts.get(claim.id) ?? 0) > 1).map((claim) => claim.id)),
+    sentencesVerified: withStatus("verified"),
+    sentencesMismatched: withStatus("mismatch"),
+    sentencesUnverified: withStatus("unverified"),
+    staleConfirmations: { ...counted(sentences.stale.map((confirmation) => confirmation.claim)), count: sentences.stale.length },
     thresholdsToConfirm: { ...counted(bounds.map((bound) => bound.claim)), count: bounds.length, bounds },
   };
   if (numbers === undefined) return coverage;

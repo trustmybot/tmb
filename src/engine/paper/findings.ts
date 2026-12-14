@@ -17,6 +17,7 @@ export const FINDING_TYPES = [
   "threshold_without_reason",
   "word_operator_mismatch",
   "number_mismatch",
+  "sentence_mismatch",
 ] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 

@@ -1,6 +1,6 @@
 // The review report (PAPER_REVIEW.md section 2's chart, and section 6): Markdown, so it renders on
 // GitHub. A header with the commit, the paper and the counts; the registry's coverage; each claim's final verdict, its reason
-// chain and the written numbers that matched its operands; the findings by layer; the skipped norms and
+// chain, its tagged sentences with their statuses and the written numbers that matched its operands; the findings by layer; the skipped norms and
 // the overridden findings; and the judgment items, listed and counted, never judged. Same input, same bytes.
 import type { SkippedNorm } from "./norms.ts";
 import { type ClaimReview, type ClaimStatus, type CoverageCount, type JudgmentItem, type LayeredFinding, LAYERS, type OverriddenFinding, type PaperEvaluateSummary } from "./review-model.ts";
@@ -65,6 +65,10 @@ function coverageSection(summary: PaperEvaluateSummary): string[] {
     line("Evidence with no label", coverage.unlabelledEvidence),
     line("Claims tagged on no sentence", coverage.taggedOnNoSentence),
     line("Claims tagged on several sentences", coverage.taggedOnSeveralSentences),
+    line("Sentences verified", coverage.sentencesVerified),
+    line("Sentences mismatched", coverage.sentencesMismatched),
+    line("Sentences unverified", coverage.sentencesUnverified),
+    line("Stale confirmations", coverage.staleConfirmations),
   );
   if (coverage.noNumberCompared !== undefined) out.push(line("Claims with no written number compared", coverage.noNumberCompared));
   out.push(`- Thresholds to confirm: ${coverage.thresholdsToConfirm.count}`);
@@ -91,6 +95,18 @@ function claimSection(claim: ClaimReview): string[] {
       ];
       out.push(`- ${defeater.id}: answered ${answers.join("; and ")}`);
     }
+  }
+  out.push("", "Sentences:", "");
+  if (claim.sentences.length === 0) out.push("- none tagged");
+  for (const sentence of claim.sentences) out.push(`- Line ${sentence.line} (${sentence.status}): ${sentence.text.replace(/\s*\n\s*/g, " ")}; ${sentence.reason}`);
+  const beneath = claim.sentencesNotVerified.filter((sentence) => sentence.claim !== claim.id);
+  if (beneath.length > 0) {
+    out.push("", "Sentences not verified beneath it:", "");
+    for (const sentence of beneath) out.push(`- Line ${sentence.line} on ${sentence.claim} (${sentence.status}): ${sentence.reason}`);
+  }
+  if (claim.staleConfirmations.length > 0) {
+    out.push("", "Stale confirmations:", "");
+    for (const confirmation of claim.staleConfirmations) out.push(`- by ${confirmation.by} on ${confirmation.on}, of a sentence no longer tagged: ${confirmation.sentence.replace(/\s*\n\s*/g, " ")}`);
   }
   out.push("");
   if (claim.numbers.length === 0) out.push("Written numbers: none matched an operand.");
@@ -128,9 +144,9 @@ function normSection(skipped: readonly SkippedNorm[], overridden: readonly Overr
 }
 
 function judgmentSection(items: readonly JudgmentItem[]): string[] {
-  const out = ["", `## Judgment items (${items.length})`, "", "Untagged sentences holding a claim marker: counted, not judged.", ""];
+  const out = ["", `## Judgment items (${items.length})`, "", "Untagged sentences holding a claim marker, and tagged sentences a person must confirm: counted, not judged.", ""];
   if (items.length === 0) out.push("None.");
-  for (const item of items) out.push(`- Line ${item.line}: ${item.text}`);
+  for (const item of items) out.push(item.kind === "unverified_sentence" ? `- Line ${item.line}, to confirm: ${item.text} (${item.detail})` : `- Line ${item.line}: ${item.text}`);
   return out;
 }
 

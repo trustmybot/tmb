@@ -10,15 +10,30 @@ export { type Aggregate, AGGREGATES, type DataFiles, type EvidenceQuery, type Ev
 export { type Defect, type Finding, FINDING_TYPES, type FindingType } from "./findings.ts";
 export { type ArgumentGraph, buildArgumentGraph, canonical, EDGE_KINDS, type EdgeKind, type GraphEdge, type GraphNode, NODE_KINDS, type NodeKind, serializeArgumentGraph, type UntestedClaim } from "./graph.ts";
 export { type CrossReferenceKind, type NumberFormat } from "./inline.ts";
-export { claimMarkers, COMPARATIVES, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
+export { claimMarkers, COMPARATIVES, NEGATIONS, negationWords, NUMBER_MARKER, QUANTIFIERS, RECOMMENDATION_VERBS, STATISTICAL_WORDS } from "./markers.ts";
 export { evaluatePredicate, OPERATOR_NAMES, type Operator, OPERATORS, type Predicate, readPredicate } from "./predicate.ts";
-export { type AnsweredDefeater, type ChainLink, type ClaimVerdict, DEFEATER_STATES, type DefeaterState, type DefeaterStatus, propagateVerdicts, type PropagatedVerdict, type UnansweredDefeater, type Verdict, VERDICTS } from "./propagation.ts";
+export {
+  type AnsweredDefeater,
+  type ChainLink,
+  type ClaimVerdict,
+  DEFEATER_STATES,
+  type DefeaterState,
+  type DefeaterStatus,
+  propagateVerdicts,
+  type PropagatedVerdict,
+  type SentenceNotVerified,
+  type SentenceStatusOf,
+  type UnansweredDefeater,
+  type Verdict,
+  VERDICTS,
+} from "./propagation.ts";
 export { checkNorms, type Norm, type NormCheck, type NormEvaluation, type NormFinding, NORM_KINDS, NORM_PRECEDENCE, NORM_SOURCES, type NormKind, NORMS, type NormSource, type NormStructure, OUTCOME_WORDS, type OverriddenNormFinding, type SkippedNorm } from "./norms.ts";
 export { type NumberMatch, WORD_OPERATORS } from "./prose.ts";
-export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, validateRegistry } from "./registry.ts";
+export { CLAIM_KINDS, type ClaimKind, type ClaimRegistry, CONFIRMATION_FIELDS, type DefeaterDecision, type RegistryClaim, type RegistryEntry, type RegistryKind, REGISTRY_KINDS, type RegistryValidation, type RegistryVersion, REGISTRY_VERSIONS, type SentenceConfirmation, validateRegistry } from "./registry.ts";
 export { EFFECT_SIZES, INTERVALS, SMALLEST_EXACT_P, TEST_STATISTICS } from "./reporting.ts";
 export { reviewStructure, type StructuralReview } from "./review.ts";
 export { type Deviation, type Hypothesis, NORM_SETTINGS, type NormSetting, type NormSettings } from "./settings.ts";
 export { type ClaimEvaluation, evaluateClaims, type StructuralResult } from "./semantic.ts";
+export { MISMATCH_HEURISTICS, type MismatchHeuristic, reviewSentences, SENTENCE_STATUSES, type SentenceMismatch, type SentenceReview, type SentenceStatus, type StaleConfirmation, type TaggedSentence } from "./sentences.ts";
 export { renderReport, type ReportInput, STATUS_WORDS } from "./report.ts";
-export { CLAIM_STATUSES, type ClaimChanges, type ClaimReview, type ClaimStatus, type CoverageCount, type JudgmentItem, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type RegistryCoverage, type SinceChanges, type ThresholdToConfirm } from "./review-model.ts";
+export { CLAIM_STATUSES, type ClaimChanges, type ClaimReview, type ClaimStatus, type CoverageCount, JUDGMENT_KINDS, type JudgmentItem, type JudgmentKind, type Layer, type LayeredFinding, LAYERS, MECHANICAL_TYPES, type OverriddenFinding, type PaperEvaluateSummary, type PaperScanSummary, type RegistryCoverage, type SinceChanges, type ThresholdToConfirm } from "./review-model.ts";

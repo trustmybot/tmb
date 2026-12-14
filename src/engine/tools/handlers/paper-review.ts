@@ -34,7 +34,9 @@ import {
   type RegistryCoverage,
   registryCoverage,
   renderReport,
+  reviewSentences,
   reviewStructure,
+  type SentenceReview,
   serializeArgumentGraph,
   type Verdict,
 } from "../../paper/index.ts";
@@ -135,11 +137,15 @@ function layered(structure: Structure, mechanical: readonly MechanicalFinding[],
   ];
 }
 
-function judgmentItems(structural: readonly StructuralFinding[]): JudgmentItem[] {
-  return structural
+/** The untagged sentences holding a claim marker, and the tagged sentences a person must confirm. */
+function judgmentItems(structural: readonly StructuralFinding[], sentences: SentenceReview): JudgmentItem[] {
+  const untagged = structural
     .filter((finding) => finding.type === "untagged_claim_sentence")
-    .flatMap((finding) => finding.sites.map((line) => ({ line, text: finding.subject, detail: finding.detail })))
-    .sort((a, b) => a.line - b.line || compareText(a.text, b.text));
+    .flatMap((finding) => finding.sites.map((line): JudgmentItem => ({ kind: "untagged_claim_sentence", line, text: finding.subject, detail: finding.detail })));
+  const unverified = sentences.sentences
+    .filter((sentence) => sentence.status === "unverified")
+    .map((sentence): JudgmentItem => ({ kind: "unverified_sentence", line: sentence.line, text: sentence.text, detail: `a person must confirm it states the claim ${sentence.claim}, in that claim's confirmed list` }));
+  return [...untagged, ...unverified].sort((a, b) => a.line - b.line || compareText(a.text, b.text) || compareText(a.detail, b.detail));
 }
 
 function overriddenOf(norms: NormCheck): OverriddenFinding[] {
@@ -179,7 +185,8 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
   const findings = layered(structure, mechanical, [], norms);
-  const summary = summaryOf("scan", input, read, structure, findings, norms, judgmentItems(structure.structural).length, registryCoverage(structure.registry, structure.document));
+  const items = judgmentItems(structure.structural, reviewSentences(structure.registry, structure.document));
+  const summary = summaryOf("scan", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
     [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(structure.graph)],
     [FINDINGS_FILE, jsonl(findings)],
@@ -238,7 +245,7 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
   const evaluation = evaluateClaims(structure, dataFiles);
   const norms = checkNorms(structure, evaluation);
   const findings = layered(structure, mechanical, evaluation.findings, norms);
-  const items = judgmentItems(structure.structural);
+  const items = judgmentItems(structure.structural, evaluation.sentences);
 
   const fingerprints = claimFingerprints(structure.document, structure.registry, evaluation.evidence);
   const entries = new Map(structure.registry.claims.map((claim) => [claim.id, claim]));
@@ -255,6 +262,9 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
       chain: verdict.chain,
       unansweredDefeaters: verdict.unansweredDefeaters,
       answeredDefeaters: verdict.answeredDefeaters,
+      sentences: evaluation.sentences.sentences.filter((sentence) => sentence.claim === verdict.id).map(({ line, text, status, reason }) => ({ line, text, status, reason })),
+      sentencesNotVerified: verdict.sentencesNotVerified,
+      staleConfirmations: evaluation.sentences.stale.filter((confirmation) => confirmation.claim === verdict.id).map(({ sentence, by, on }) => ({ sentence, by, on })),
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
   });

@@ -41,9 +41,21 @@ export function wordMismatches(text: string, claims: readonly SentenceClaim[]): 
   return WORD_PATTERNS.filter(({ op, pattern }) => !operators.has(op) && pattern.test(text)).map(({ words, op }) => ({ word: words, op, claims: [...claims] }));
 }
 
-type LabelSpan = { operand: string; label: string; start: number; end: number };
+/** The first word of the sentence the word table maps to `op`, with where it starts; null when it has none. */
+export function claimWordFor(text: string, op: Operator): { word: string; at: number } | null {
+  let first: { word: string; at: number } | null = null;
+  for (const { words, op: mapped, pattern } of WORD_PATTERNS) {
+    if (mapped !== op) continue;
+    const match = pattern.exec(text);
+    if (match && (first === null || match.index < first.at)) first = { word: words, at: match.index };
+  }
+  return first;
+}
 
-function labelSpans(text: string, operands: ReadonlyMap<string, Operand>): LabelSpan[] {
+/** Where an operand's label is written as whole words, case ignored; a label inside a longer label does not count. */
+export type LabelSpan = { operand: string; label: string; start: number; end: number };
+
+export function labelSpans(text: string, operands: ReadonlyMap<string, Operand>): LabelSpan[] {
   const spans: LabelSpan[] = [];
   const lower = text.toLowerCase();
   for (const [operand, { label }] of operands) {

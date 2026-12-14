@@ -1,7 +1,9 @@
 // The claim registry: a JSON data file beside the paper listing its claims, evidence, arguments,
 // context and defeaters, each an object with an id unique across the registry. A claim names its
 // kind, scope, parent claims and evidence, and optionally its argument, context and defeaters. A
-// defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`.
+// defeater may name the claim that answers it in `answeredBy` and carry a recorded `decision`. A claim
+// may list the people's confirmations of its tagged sentences in `confirmed`, and in `scopeWords` the
+// words each of its sentences must hold.
 // Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
 // holds the norm layer's settings, and its `version` the registry format it is written in.
 import { Defects, type Defect } from "./findings.ts";
@@ -24,7 +26,12 @@ export type RegistryClaim = RegistryEntry & {
   argument?: string;
   context?: string[];
   defeaters?: string[];
+  confirmed?: SentenceConfirmation[];
+  scopeWords?: string[];
 };
+/** A person's confirmation that a sentence, as written, states the claim: the sentence, who and on which ISO date. */
+export type SentenceConfirmation = { sentence: string; by: string; on: string };
+export const CONFIRMATION_FIELDS = ["sentence", "by", "on"] as const;
 /** Who accepted a defeater, on which ISO date, and why. */
 export type DefeaterDecision = { by: string; on: string; text: string };
 export const DECISION_FIELDS = ["by", "on", "text"] as const;
@@ -68,6 +75,19 @@ function claimShapeError(entry: Record<string, unknown>): string | null {
     const required = field === "parents" || field === "evidence";
     if (value === undefined && !required) continue;
     if (list ? !isIdList(value) : typeof value !== "string" || value === "") return `${field} must be ${list ? "a list of ids" : "an id"}, got ${JSON.stringify(value)}`;
+  }
+  if (entry.scopeWords !== undefined && !(Array.isArray(entry.scopeWords) && entry.scopeWords.every(isText))) return `scopeWords must be a list of non-blank words, got ${JSON.stringify(entry.scopeWords)}`;
+  return entry.confirmed === undefined ? null : confirmedShapeError(entry.confirmed);
+}
+
+function confirmedShapeError(confirmed: unknown): string | null {
+  const shape = `a list of objects with ${CONFIRMATION_FIELDS.join(", ")}, each non-blank text`;
+  if (!Array.isArray(confirmed)) return `confirmed must be ${shape}, got ${JSON.stringify(confirmed)}`;
+  for (const [position, confirmation] of confirmed.entries()) {
+    if (!isObject(confirmation)) return `confirmed[${position}] must be an object with ${CONFIRMATION_FIELDS.join(", ")}, got ${JSON.stringify(confirmation)}`;
+    const missing = CONFIRMATION_FIELDS.filter((field) => !isText(confirmation[field]));
+    if (missing.length > 0) return `confirmed[${position}] needs ${CONFIRMATION_FIELDS.join(", ")}, each non-blank text; ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing or blank`;
+    if (!isIsoDate(confirmation.on as string)) return `confirmed[${position}].on must be an ISO date such as 2026-12-13, got ${JSON.stringify(confirmation.on)}`;
   }
   return null;
 }

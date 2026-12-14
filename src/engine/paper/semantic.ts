@@ -1,6 +1,6 @@
 // The semantic layer in one call (PAPER_REVIEW.md sections 1 and 5): the structural layer's result and
 // the paper's data files in; each claim's verdict, the verdicts propagated up the argument graph and
-// every semantic finding out. Code computes every verdict from the committed data; no model is called.
+// every semantic finding out, with each tagged sentence's status (section 8). Code computes every verdict from the committed data; no model is called.
 import type { DocumentGraph } from "./document.ts";
 import { type DataFiles, type EvidenceValue, type ResolvedEvidence, resolveEvidence, type UnresolvedEvidence } from "./evidence.ts";
 import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
@@ -9,12 +9,14 @@ import { evaluatePredicate, type Predicate, readPredicate } from "./predicate.ts
 import { type ClaimVerdict, type DefeaterStatus, finalVerdicts, propagateVerdicts, type PropagatedVerdict, type Verdict } from "./propagation.ts";
 import { asWritten, checkNumbers, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
 import { type ClaimRegistry, defeaterDecision, type RegistryEntry, referencedIds } from "./registry.ts";
+import { reviewSentences, type SentenceReview } from "./sentences.ts";
 
 export type ClaimEvaluation = {
   evidence: EvidenceValue[];
   verdicts: ClaimVerdict[];
   propagation: PropagatedVerdict[];
   numbers: NumberMatch[];
+  sentences: SentenceReview;
   findings: Finding[];
 };
 
@@ -84,6 +86,15 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     }
   }
 
+  const sentences = reviewSentences(registry, document);
+  for (const sentence of sentences.sentences) {
+    for (const mismatch of sentence.mismatches) {
+      defects.add("sentence_mismatch", sentence.claim, `${mismatch.heuristic}: the sentence on line ${sentence.line}, tagged with the claim ${sentence.claim}, ${mismatch.reason}`, [sentence.line], [sentence.claim]);
+    }
+  }
+  const sentencesByClaim = new Map<string, SentenceReview["sentences"]>();
+  for (const sentence of sentences.sentences) sentencesByClaim.set(sentence.claim, [...(sentencesByClaim.get(sentence.claim) ?? []), sentence]);
+
   const verdicts: ClaimVerdict[] = [];
   for (const node of graphClaims) {
     const held = predicates.get(node.id)!;
@@ -124,8 +135,9 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
   return {
     evidence,
     verdicts,
-    propagation: propagateVerdicts(verdicts, subClaims, defeaters),
+    propagation: propagateVerdicts(verdicts, subClaims, defeaters, sentencesByClaim),
     numbers: numbers.sort((a, b) => a.line - b.line || compareText(a.text, b.text) || compareText(a.operands.join(), b.operands.join())),
+    sentences,
     findings: defects.all().map(findingOf),
   };
 }

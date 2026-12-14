@@ -1,9 +1,9 @@
 // The shapes the paper review writes: its findings by layer, each claim's final verdict with its
 // reason chain, the judgment items and the summaries paper_scan and paper_evaluate return.
 import type { NormSource } from "./norms.ts";
-import type { AnsweredDefeater, ChainLink, UnansweredDefeater, Verdict } from "./propagation.ts";
+import type { AnsweredDefeater, ChainLink, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
-import type { ClaimKind, RegistryVersion } from "./registry.ts";
+import type { ClaimKind, RegistryVersion, SentenceConfirmation } from "./registry.ts";
 
 export const LAYERS = ["structural", "semantic", "norm"] as const;
 export type Layer = (typeof LAYERS)[number];
@@ -16,8 +16,13 @@ export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 
 /** A finding of any layer as the review writes it: its type (a norm's id in the norm layer) and the paper's lines. */
 export type LayeredFinding = { layer: Layer; type: string; subject: string; detail: string; lines: number[] };
-/** An untagged sentence holding a claim marker: listed and counted, never judged (section 6). */
-export type JudgmentItem = { line: number; text: string; detail: string };
+export const JUDGMENT_KINDS = ["untagged_claim_sentence", "unverified_sentence"] as const;
+export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
+/**
+ * A sentence a person must judge, listed and counted, never judged by code: an untagged sentence holding a
+ * claim marker (section 6), or a tagged sentence no person has confirmed and no heuristic flags (section 8).
+ */
+export type JudgmentItem = { kind: JudgmentKind; line: number; text: string; detail: string };
 export type OverriddenFinding = { norm: string; source: NormSource; subject: string; detail: string; lines: number[]; overriddenBy: string };
 
 export type ClaimReview = {
@@ -30,6 +35,12 @@ export type ClaimReview = {
   chain: ChainLink[];
   unansweredDefeaters: UnansweredDefeater[];
   answeredDefeaters: AnsweredDefeater[];
+  /** The claim's own tagged sentences, each with its status and why. */
+  sentences: SentenceStatusOf[];
+  /** The sentences, on the claim or beneath it, that keep it from being accepted. */
+  sentencesNotVerified: SentenceNotVerified[];
+  /** The claim's confirmations that match none of its tagged sentences. */
+  staleConfirmations: SentenceConfirmation[];
   numbers: NumberMatch[];
 };
 
@@ -57,6 +68,12 @@ export type RegistryCoverage = {
   unlabelledEvidence: CoverageCount;
   taggedOnNoSentence: CoverageCount;
   taggedOnSeveralSentences: CoverageCount;
+  /** `count` counts the tagged sentences; `ids` the claims they are tagged with. */
+  sentencesVerified: CoverageCount;
+  sentencesMismatched: CoverageCount;
+  sentencesUnverified: CoverageCount;
+  /** `count` counts the confirmations matching no tagged sentence; `ids` the claims holding them. */
+  staleConfirmations: CoverageCount;
   noNumberCompared?: CoverageCount;
   /** `count` counts the bounds; `ids` the claims holding them. */
   thresholdsToConfirm: CoverageCount & { bounds: ThresholdToConfirm[] };

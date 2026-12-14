@@ -19,10 +19,13 @@ const EVIDENCE: Entry[] = [rate("opus_low", "opus", "low"), rate("opus", "opus",
 
 type Claim = { id: string; text?: string; fields?: Record<string, unknown> };
 
+const confirmedAs = (sentence: string) => [{ sentence, by: "the Human", on: "2026-12-13" }];
+
+/** Each claim's sentence is confirmed, so it is verified, unless the claim's fields give their own confirmed list. */
 function paper(claims: Claim[], extra: Entry = {}): { markdown: string; registry: { claims: Entry[]; evidence: Entry[] } } {
   const markdown = ["# Results", "", ...claims.map((claim) => `${claim.text ?? "It holds."} <!-- claim: ${claim.id} -->`)].join("\n");
   const registry = {
-    claims: claims.map((claim) => ({ id: claim.id, kind: "finding", scope: "at high effort", parents: [], evidence: [], ...claim.fields })),
+    claims: claims.map((claim) => ({ id: claim.id, kind: "finding", scope: "at high effort", parents: [], evidence: [], confirmed: confirmedAs(claim.text ?? "It holds."), ...claim.fields })),
     evidence: EVIDENCE,
     ...extra,
   };
@@ -260,6 +263,7 @@ describe("dependency propagation", () => {
       ],
       unansweredDefeaters: [],
       answeredDefeaters: [],
+      sentencesNotVerified: [],
     });
     expect(evaluation.propagation.map(({ id, verdict, accepted }) => `${id}:${verdict}:${accepted}`)).toEqual(["leaf:refuted:false", "mid:untested:false", "side:supported:true", "top:untested:false"]);
   });
@@ -425,6 +429,7 @@ describe("dependency propagation", () => {
         ["b", ["a"]],
       ]),
       new Map([["b", [{ id: "blinding", state: "open" as const, reason: "the defeater blinding has no answer", response: null }]]]),
+      new Map(),
     );
     expect(propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
       { id: "a", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", state: "open", reason: "the defeater blinding has no answer", response: null }] },
