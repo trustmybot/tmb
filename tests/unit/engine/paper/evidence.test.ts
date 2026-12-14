@@ -34,6 +34,14 @@ describe("resolveEvidence", () => {
     expect(resolve("e", { where: { model: "gpt" } })).toMatchObject({ resolved: false, reason: expect.stringContaining("0 match") });
   });
 
+  test("takes the minimum and maximum over a million matching rows", () => {
+    const rates = ["model,rate", ...Array.from({ length: 1_000_000 }, (_, row) => `opus,${(row * 7919) % 1_000_003}`), ""].join("\n");
+    const data = new Map([["data/big.csv", rates]]);
+    const big = (aggregate: string) => resolveEvidence([{ id: "e", query: { file: "data/big.csv", where: { model: "opus" }, column: "rate", aggregate } }], data)[0];
+    expect(big("min")).toEqual({ id: "e", resolved: true, value: 0, rows: 1_000_000 });
+    expect(big("max")).toEqual({ id: "e", resolved: true, value: 1_000_002, rows: 1_000_000 });
+  });
+
   test("counts, sums, averages and takes the minimum and maximum of the matching rows", () => {
     const opus = { where: { model: "opus" } };
     expect(resolve("e", { ...opus, aggregate: "count", column: undefined })).toEqual({ id: "e", resolved: true, value: 2, rows: 2 });

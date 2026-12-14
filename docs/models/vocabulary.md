@@ -310,8 +310,8 @@ The docs task that renames a thing adds the old name to the retired column in th
 | skill:tmb-docs | tmb-docs |  |
 | skill:tmb-feedback | tmb-feedback |  |
 | skill:tmb-onboarding | tmb-onboarding |  |
-| skill:tmb-parallel-sessions | tmb-parallel-sessions |  |
 | skill:tmb-paper-review | paper review skill |  |
+| skill:tmb-parallel-sessions | tmb-parallel-sessions |  |
 | skill:tmb-planning | tmb-planning |  |
 | skill:tmb-programming | tmb-programming |  |
 | skill:tmb-recovery | tmb-recovery |  |

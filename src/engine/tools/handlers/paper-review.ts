@@ -266,15 +266,28 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
   return { summary, files };
 }
 
+/** Whether `out` holds an earlier paper review's run: its summary.json parses and carries the judgment item count every paper review summary has. */
+function isPaperReviewOutFolder(out: string): boolean {
+  const file = path.join(out, SUMMARY_FILE);
+  if (!existsSync(file)) return false;
+  try {
+    const summary: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return typeof summary === "object" && summary !== null && typeof (summary as { judgmentItems?: unknown }).judgmentItems === "number";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Writes a run's files into its out folder, resolved from `dir`. The files of the other tool's run
- * are removed first, so the folder holds only this run's; a folder that is the repo itself, resolves
- * outside it or lies in its git folder is refused before anything is touched.
+ * Writes a run's files into its out folder, resolved from `dir`. When the folder holds an earlier
+ * paper review's run, the files of the other tool's run are removed first, so the folder holds only
+ * this run's; any other folder keeps its files. A folder that is the repo itself, resolves outside it
+ * or lies in its git folder is refused before anything is touched.
  */
 function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummary>): string {
   const out = outFolderIn(dir, result.summary.out, DEFAULT_OUT);
   mkdirSync(out, { recursive: true });
-  for (const file of [VERDICTS_FILE, REPORT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
+  if (isPaperReviewOutFolder(out)) for (const file of [VERDICTS_FILE, REPORT_FILE]) if (!result.files.has(file)) rmSync(path.join(out, file), { force: true });
   for (const [file, text] of result.files) writeFileSync(path.join(out, file), text);
   return out;
 }

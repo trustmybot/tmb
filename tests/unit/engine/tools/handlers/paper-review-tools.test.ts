@@ -199,6 +199,24 @@ describe("paper_scan", () => {
     expect(typesOf(outOf(summary.commit), "norm")).toEqual(["preregistration.hypotheses_reported", "project.internal_codes"]);
   });
 
+  test("keeps the verdicts.json and report.md of an out folder no paper review wrote", () => {
+    const docs = path.join(project, "docs");
+    mkdirSync(docs, { recursive: true });
+    writeFileSync(path.join(docs, "report.md"), "# Our own report\n");
+    writeFileSync(path.join(docs, "verdicts.json"), "{}\n");
+    paperScan(store, PLANNER, { paper: PAPER, out: "docs" }, context());
+    expect(read(docs, "report.md")).toBe("# Our own report\n");
+    expect(read(docs, "verdicts.json")).toBe("{}\n");
+  });
+
+  test("clears the verdicts.json and report.md an earlier paper_evaluate left in its out folder", () => {
+    paperEvaluate(store, PLANNER, { paper: PAPER, out: "review-out" }, context());
+    const out = path.join(project, "review-out");
+    expect(existsSync(path.join(out, "report.md"))).toBe(true);
+    paperScan(store, PLANNER, { paper: PAPER, out: "review-out" }, context());
+    expect(readdirSync(out).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
+  });
+
   test("leaves out the claims of a tag naming no registry claim, and keeps the other analyses running", () => {
     commitFiles({ [PAPER]: `${PAPER_TEXT}Opus is fast. <!-- claim: c_none -->\n` });
     const summary = paperScan(store, PLANNER, { paper: PAPER }, context());

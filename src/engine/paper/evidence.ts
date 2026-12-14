@@ -51,9 +51,9 @@ function aggregated(aggregate: Aggregate, values: number[]): number {
     case "mean":
       return values.reduce((total, value) => total + value, 0) / values.length;
     case "min":
-      return Math.min(...values);
+      return values.reduce((least, value) => Math.min(least, value), Infinity);
     case "max":
-      return Math.max(...values);
+      return values.reduce((most, value) => Math.max(most, value), -Infinity);
   }
 }
 
