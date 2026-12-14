@@ -1,7 +1,7 @@
 // The shapes the paper review writes: its findings by layer, each claim's final verdict with its
 // reason chain, the judgment items and the summaries paper_scan and paper_evaluate return.
 import type { NormSource } from "./norms.ts";
-import type { ChainLink, Verdict } from "./propagation.ts";
+import type { ChainLink, UnansweredDefeater, Verdict } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
 
 export const LAYERS = ["structural", "semantic", "norm"] as const;
@@ -27,7 +27,7 @@ export type ClaimReview = {
   /** Null for a claim the registry does not hold, such as a tag naming no registry claim. */
   fingerprint: string | null;
   chain: ChainLink[];
-  unansweredDefeaters: { id: string; reason: string }[];
+  unansweredDefeaters: UnansweredDefeater[];
   numbers: NumberMatch[];
 };
 

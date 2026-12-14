@@ -258,6 +258,13 @@ describe("paper_evaluate", () => {
     expect(report).toContain("- Line 10: Most runs were short.");
   });
 
+  test("a claim whose sub-claim has an unanswered defeater is supported but not accepted, and the report names the sub-claim", () => {
+    commitFiles({ [REGISTRY]: registryText(CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, parents: ["c_acc"] } : entry))) }, "c_low under c_acc");
+    const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    expect(verdictsOf(out).find((held) => held.id === "c_acc")!.status).toBe("supported_not_accepted");
+    expect(read(out, "report.md")).toMatch(/### c_acc: supported but not accepted\n[^#]*Unanswered defeaters:\n\n- d1 on c_low: the defeater d1 has no answer\n/);
+  });
+
   test("writes a fingerprint per claim in the argument graph and the verdicts", () => {
     const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     const out = outOf(summary.commit);

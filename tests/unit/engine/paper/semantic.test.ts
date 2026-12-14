@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ClaimEvaluation, evaluateClaims, reviewStructure, type StructuralReview } from "../../../../src/engine/paper/index.ts";
+import { type ClaimEvaluation, evaluateClaims, propagateVerdicts, reviewStructure, type StructuralReview } from "../../../../src/engine/paper/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -295,9 +295,62 @@ describe("dependency propagation", () => {
     );
     expect(evaluation.propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
       { id: "by_data", verdict: "supported", accepted: true, unansweredDefeaters: [] },
-      { id: "by_missing", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "rerun", reason: "the defeater rerun is answered by the evidence absent, which is unresolved: the data file data/gone.csv is missing" }] },
+      { id: "by_missing", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "rerun", claim: "by_missing", reason: "the defeater rerun is answered by the evidence absent, which is unresolved: the data file data/gone.csv is missing" }] },
       { id: "closed", verdict: "supported", accepted: true, unansweredDefeaters: [] },
-      { id: "open", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "blinding", reason: "the defeater blinding has no answer" }] },
+      { id: "open", verdict: "supported", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "open", reason: "the defeater blinding has no answer" }] },
+    ]);
+  });
+
+  test("an unanswered defeater beneath a claim at any depth blocks its acceptance and names the claim it sits on", () => {
+    const supported = predicate("less_than", ["opus", "sonnet"]);
+    const evaluation = evaluate(
+      [
+        { id: "top", fields: { defeaters: ["labels"], ...supported } },
+        { id: "mid", fields: { parents: ["top"], ...supported } },
+        { id: "leaf", fields: { parents: ["mid"], defeaters: ["blinding"], ...supported } },
+        { id: "calm", fields: supported },
+        { id: "calm_leaf", fields: { parents: ["calm"], defeaters: ["labels"], ...supported } },
+      ],
+      { defeaters: [{ id: "blinding" }, { id: "labels", answer: "two raters agreed on every label" }] },
+    );
+    const blinding = { id: "blinding", claim: "leaf", reason: "the defeater blinding has no answer" };
+    expect(evaluation.propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
+      { id: "calm", verdict: "supported", accepted: true, unansweredDefeaters: [] },
+      { id: "calm_leaf", verdict: "supported", accepted: true, unansweredDefeaters: [] },
+      { id: "leaf", verdict: "supported", accepted: false, unansweredDefeaters: [blinding] },
+      { id: "mid", verdict: "supported", accepted: false, unansweredDefeaters: [blinding] },
+      { id: "top", verdict: "supported", accepted: false, unansweredDefeaters: [blinding] },
+    ]);
+  });
+
+  test("a claim whose own predicate fails and whose sub-claim fails is untested, its own refuting reasons first in its chain", () => {
+    const evaluation = evaluate([
+      { id: "top", fields: predicate("less_than", ["sonnet", "opus"]) },
+      { id: "sub", fields: { parents: ["top"], ...predicate("less_than", ["haiku", "opus"]) } },
+    ]);
+    const top = evaluation.propagation.find((verdict) => verdict.id === "top")!;
+    expect(top.verdict).toBe("untested");
+    expect(top.chain).toEqual([
+      { claim: "top", verdict: "untested", reasons: ["sonnet = 0.8 is not less than opus = 0.7134", "the sub-claim sub is refuted"] },
+      { claim: "sub", verdict: "refuted", reasons: ["haiku = 0.74 is not less than opus = 0.7134"] },
+    ]);
+  });
+
+  test("a claim resting on itself through its sub-claims stays untested, and its defeaters are gathered without looping", () => {
+    const propagation = propagateVerdicts(
+      [
+        { id: "a", verdict: "supported", reasons: [] },
+        { id: "b", verdict: "supported", reasons: [] },
+      ],
+      new Map([
+        ["a", ["b"]],
+        ["b", ["a"]],
+      ]),
+      new Map([["b", [{ id: "blinding", answered: false, reason: null }]]]),
+    );
+    expect(propagation.map(({ id, verdict, accepted, unansweredDefeaters }) => ({ id, verdict, accepted, unansweredDefeaters }))).toEqual([
+      { id: "a", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", reason: "the defeater blinding is unanswered" }] },
+      { id: "b", verdict: "untested", accepted: false, unansweredDefeaters: [{ id: "blinding", claim: "b", reason: "the defeater blinding is unanswered" }] },
     ]);
   });
 });

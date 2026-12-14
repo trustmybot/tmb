@@ -1,6 +1,7 @@
 // Dependency propagation (PAPER_REVIEW.md section 2, Edge case 2, and section 5, Edge case 2): once
 // every claim has its own verdict, verdicts flow up the argument graph. A claim resting on a refuted or
-// untested sub-claim is untested; a supported claim is accepted only when each defeater on it is answered.
+// untested sub-claim is untested; a supported claim is accepted only when each defeater on it and on every
+// claim beneath it is answered.
 import { compareText } from "./findings.ts";
 
 export const VERDICTS = ["supported", "refuted", "untested"] as const;
@@ -12,7 +13,9 @@ export type ClaimVerdict = { id: string; verdict: Verdict; reasons: string[] };
 export type DefeaterStatus = { id: string; answered: boolean; reason: string | null };
 /** One claim on the chain from a claim down to the claims its verdict comes from. */
 export type ChainLink = { claim: string; verdict: Verdict; reasons: string[] };
-export type PropagatedVerdict = { id: string; verdict: Verdict; accepted: boolean; chain: ChainLink[]; unansweredDefeaters: { id: string; reason: string }[] };
+/** An unanswered defeater, with the claim it sits on: the claim itself or one beneath it. */
+export type UnansweredDefeater = { id: string; claim: string; reason: string };
+export type PropagatedVerdict = { id: string; verdict: Verdict; accepted: boolean; chain: ChainLink[]; unansweredDefeaters: UnansweredDefeater[] };
 
 /**
  * Each claim's final verdict, in id order. `subClaims` maps a claim to the claims whose parents name it;
@@ -41,7 +44,8 @@ export function propagateVerdicts(verdicts: readonly ClaimVerdict[], subClaims: 
         .filter((sub) => sub.verdict !== "supported");
       if (failing.length === 0) result = { verdict: base.verdict, chain: [{ claim: id, verdict: base.verdict, reasons: base.reasons }] };
       else {
-        const chain: ChainLink[] = [{ claim: id, verdict: "untested", reasons: failing.map((sub) => `the sub-claim ${sub.sub} is ${sub.verdict}`) }];
+        const ownFailure = base.verdict === "refuted" ? base.reasons : [];
+        const chain: ChainLink[] = [{ claim: id, verdict: "untested", reasons: [...ownFailure, ...failing.map((sub) => `the sub-claim ${sub.sub} is ${sub.verdict}`)] }];
         for (const sub of failing) for (const link of sub.chain) if (!chain.some((held) => held.claim === link.claim)) chain.push(link);
         result = { verdict: "untested", chain };
       }
@@ -51,12 +55,28 @@ export function propagateVerdicts(verdicts: readonly ClaimVerdict[], subClaims: 
     return result;
   };
 
+  const claimAndBeneath = (id: string): string[] => {
+    const reached = new Set([id]);
+    const pending = [id];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      for (const sub of subClaims.get(next) ?? []) {
+        if (reached.has(sub)) continue;
+        reached.add(sub);
+        pending.push(sub);
+      }
+    }
+    return [...reached];
+  };
+
   return [...own.keys()].sort(compareText).map((id) => {
     const { verdict, chain } = finalOf(id);
-    const unansweredDefeaters = (defeaters.get(id) ?? [])
-      .filter((defeater) => !defeater.answered)
-      .map((defeater) => ({ id: defeater.id, reason: defeater.reason ?? `the defeater ${defeater.id} is unanswered` }))
-      .sort((a, b) => compareText(a.id, b.id));
+    const unansweredDefeaters = claimAndBeneath(id)
+      .flatMap((claim) =>
+        (defeaters.get(claim) ?? [])
+          .filter((defeater) => !defeater.answered)
+          .map((defeater) => ({ id: defeater.id, claim, reason: defeater.reason ?? `the defeater ${defeater.id} is unanswered` })),
+      )
+      .sort((a, b) => compareText(a.claim, b.claim) || compareText(a.id, b.id));
     return { id, verdict, accepted: verdict === "supported" && unansweredDefeaters.length === 0, chain, unansweredDefeaters };
   });
 }

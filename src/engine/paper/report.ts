@@ -54,7 +54,7 @@ function claimSection(claim: ClaimReview): string[] {
   for (const link of claim.chain) out.push(`- ${link.claim} (${link.verdict}): ${link.reasons.join("; ")}`);
   if (claim.unansweredDefeaters.length > 0) {
     out.push("", "Unanswered defeaters:", "");
-    for (const defeater of claim.unansweredDefeaters) out.push(`- ${defeater.id}: ${defeater.reason}`);
+    for (const defeater of claim.unansweredDefeaters) out.push(`- ${defeater.id}${defeater.claim === claim.id ? "" : ` on ${defeater.claim}`}: ${defeater.reason}`);
   }
   out.push("");
   if (claim.numbers.length === 0) out.push("Written numbers: none matched an operand.");
