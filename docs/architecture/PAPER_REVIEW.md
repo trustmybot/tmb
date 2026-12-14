@@ -1,6 +1,6 @@
 # Paper review
 
-How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgment. Read it before building the paper review or changing what it decides. All of it is **Planned**.
+How tmb checks a research paper's logic with code: the paper as an argument graph, the three layers that check it, and the small part left to judgment. Read it before building the paper review or changing what it decides. **Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill. **Planned:** LaTeX source, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
