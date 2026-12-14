@@ -45,7 +45,7 @@ CRITICAL: a review is independent only when it ran in a fresh, separate context 
 #### Step 3: Read the goal in the Human's words
 Call MCP tool: `issue_get`
 Parameters: id (the issue the design serves)
-Wait for: the Human's original words, the notes and the decisions; the newest decision is in force.
+Wait for: the Human's original words, the notes and the decisions; an earlier decision stays in force unless a later one says it replaces it, and a conflict goes to the Human.
 Write the goal as the Human stated it, and the cost and quality criteria they named. A criterion nobody stated is an open question, not an assumption.
 
 #### Step 4: Map the design as built
