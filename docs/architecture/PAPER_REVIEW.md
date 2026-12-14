@@ -4,7 +4,7 @@ How tmb checks a research paper's logic with code: the paper as an argument grap
 
 **Built:** the structural, norm and semantic layers, dependency propagation, the two tools that run them at one commit (one scans, one evaluates), the review report, the per-claim fingerprints that list the claims changed since an earlier run, and the tmb-paper-review skill.
 
-**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
+**Planned:** everything marked Planned below. In short: LaTeX source, evidence from JSON and derived values, recomputed statistics, numbers generated from the evidence, the word table by phrase and clause, a registry checked for bounds copied from the prose, the checks on the paper's reasoning of section 10, a paper's own check calling the tools on every change, and skipping the work for claims that have not changed.
 
 ```mermaid
 graph TD
@@ -144,7 +144,7 @@ The paper review is its own skill, tmb-paper-review, over its own tools: one sca
 
 ## 8. What the review cannot find
 
-The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach.
+The review answers one question: does each registered predicate hold on the committed data, and do the tagged sentences' words and labelled numbers agree with it? A paper can pass and still be wrong in ways that question does not reach. Checks for several of these rows are Planned ([section 10](#10-planned-checks-on-the-papers-reasoning)).
 
 | What goes wrong | Why the review misses it |
 |---|---|
@@ -176,6 +176,100 @@ Other work checks parts of what the review checks. Each is a source for a Planne
 - **Example.** Language models reading a paper for errors are a weak substitute for these checks: on the SPOT benchmark of 83 papers with 91 errors, no model passed 21.1% recall or 6.1% precision (Son et al., 2025). That is the reason verdicts here come from code.
 - **Edge case.** None of these tools fails when prose contradicts the numbers, such as "lowest" beside a table that says otherwise. The predicate and the word table are the review's own part.
 
+## 10. Planned: checks on the paper's reasoning
+
+Everything in this section is Planned. Each check below is a general rule from a named outside standard, turns one row of [section 8](#8-what-the-review-cannot-find)'s table into a finding, and reads a declaration the registry makes once. They come with registry format `version` 2; a version 1 registry still reads, and its missing declarations are counted, not failed.
+
+A check that needs a declaration cannot run without it, so the coverage record ([section 7](#7-a-new-skill-drives-the-tools), Edge case 4) counts each missing one, with the claims it leaves unchecked. A thin registry is then visible in the report instead of passing quietly.
+
+### 10.1 A comparison differs only in the factor it names
+
+From the standard account of confounding in internal validity (Shadish et al., 2002). The registry declares the study's design once in `norms.factors`: a data file, the column that names a condition and the columns that are its factors, such as model, tool and date. A claim that compares conditions names in `varies` the factors it is about. Code reads the factor values of the claim's operands from the data and reports, as the norm finding `uncontrolled_comparison`, every factor that differs between them and is not in `varies`.
+
+- **Example.** A claim that one dose beat another names `varies: ["dose"]`. Its two conditions also ran in different clinics, so the finding names clinic.
+- **Edge case 1.** The finding is not a verdict: the comparison may still be sound. It is answered like a defeater, by a claim that bounds the other factor's effect or by a recorded decision, and it blocks acceptance until then.
+- **Edge case 2.** A comparison claim with no `varies`, or a registry with no `norms.factors`, is counted in the coverage as a comparison whose design is undeclared.
+
+### 10.2 No-difference wording needs an interval inside a margin
+
+From equivalence testing (Lakens, 2017) and the rule that absence of evidence is not evidence of absence (Altman & Bland, 1995). A new operator, `equivalent_within`, takes the lower and upper bound of a difference's interval as operands and a `margin` with its `reason`; it holds when the whole interval lies inside the margin. The word table maps phrases of no difference ("no more than", "the same", "no gain", "stopped", "as good as") to `equivalent_within` and `changes_by_at_most`. A sentence holding such a phrase whose claims have neither operator gets the norm finding `absence_not_equivalence`.
+
+- **Example.** "The two doses worked equally well" rests on a test with *p* = .40 and an interval from −.05 to .19. With a margin of .10 the claim is refuted; with no margin it is the finding.
+- **Edge case.** The margin is a threshold like any other: a person writes it with its reason, and the coverage lists it among the thresholds to confirm.
+
+### 10.3 A superlative or a universal claim covers every group the data holds
+
+From the scope rule of [section 2](#2-a-paper-is-an-argument-graph): a claim's scope is part of the claim. `lowest_of`, `highest_of` and a new operator, `for_all`, take `over`: a data file, a filter and the column that names the groups. Code builds the comparison set from the data, so the registry cannot leave a group out or pool several into one. `for_all` evaluates one predicate per group and, when refuted, names the groups that fail. The word table maps universal words ("all", "every", "each", "none", an unqualified plural subject such as "the models") to `for_all`.
+
+- **Example.** "Alpha was lowest" over the column of systems is refuted when a sixth system the sentence never names is lower.
+- **Edge case 1.** A tie follows a written policy in the predicate, `ties`: `fail` by default, or `allow`.
+- **Edge case 2.** A superlative whose operands are typed by hand, without `over`, is counted in the coverage as a comparison set nobody derived from the data.
+
+### 10.4 A defined term fixes the data filter of its numbers
+
+From construct validity: one operational definition per construct (Shadish et al., 2002). The registry's `terms` list gives each defined term its words and the filter that defines it on a data file. Evidence whose label holds the term, or whose labelled number sits in a clause holding it, must filter that file by at least the term's filter; otherwise the semantic finding `term_filter_mismatch` names the term, the sentence and both filters.
+
+- **Example.** "Dropout" is defined as leaving before week 4. A count labelled as dropouts whose query also counts people excluded by the investigators gets the finding.
+- **Edge case.** A paper that means a wider sense on purpose registers a second term with its own words. A registry with no `terms` is counted in the coverage.
+
+### 10.5 A label of pre-registered or exploratory matches the plan
+
+From pre-registration reporting (Nosek et al., 2018; Appelbaum et al., 2018). `norms.analyses` lists each analysis with its label and whether the plan held it. A sentence naming a planned analysis as exploratory, or an unplanned one as pre-registered or confirmatory, gets the norm finding `analysis_label_mismatch`; so does an analysis the plan held that no sentence names.
+
+- **Example.** The plan lists a recall test; the paper calls every test of that question exploratory. The finding names the sentence and the plan's entry.
+- **Edge case.** Calling a planned analysis exploratory is the conservative error, and it is still reported: the reader is told a wrong thing about the plan.
+
+### 10.6 The bibliography is consistent with the paper
+
+From citation practice in APA 7. `norms.bibliography` names the bibliography file and the paper's own identifiers (a DOI, an arXiv id). Structural findings: an entry that carries one of the paper's own identifiers and is cited as another work; two entries with one identifier; a cited key with no entry; an entry never cited.
+
+- **Example.** A paper cites its earlier version as "a preprint" through an entry whose arXiv id is its own.
+- **Edge case.** Whether a cited figure is quoted rightly from another paper stays out of reach: its source is not in the committed data.
+
+### 10.7 A data pointer's file and key exist
+
+The dead-path check of the doc review, taken one level down. When a sentence or a caption names a committed data file in a code span and, with it, a dotted key path or a column, code resolves the key in the JSON file or the column in the CSV file at the commit. A `<name>` segment matches any one key. A key that resolves nowhere is the structural finding `dead_data_key`.
+
+- **Example.** A table's source note points at `results.json` and `by_group.<group>.cost`; the file keeps cost at the top level, so the finding names the pointer.
+- **Edge case.** A code span that is not a path into a named file is left alone.
+
+### 10.8 Dates and their order are evidence
+
+Evidence gains dates. A query's value may be an ISO date; `count_distinct` joins the aggregates; `before` and `after` join the operators, and `changes_by_at_most` on two dates counts days. A written date beside an operand's label is compared with the operand, as a written number is. The word table maps "before", "after", "earlier" and "later" to the two operators.
+
+- **Example.** "The scoring rules were fixed before any scoring" is `before` over the latest rule's date and the earliest scoring date in the project's change log; a rule dated after the first scoring refutes it.
+- **Edge case.** A claim about order with no dated record in the committed data stays untested and is listed as a judgment item: code never infers an order from prose.
+
+### 10.9 Every number in a tagged sentence is bound
+
+From PaperAnchor's rule that each written number has a recipe (Nguyen & Bagci, 2026). In a tagged sentence, each number must equal a labelled operand of one of the sentence's claims, or be listed in the claim's `unchecked` with the reason it needs no check, such as a year. Any other number is the semantic finding `unbound_number`. An evidence entry without a `label` on a claim with a tagged sentence becomes a registry defect.
+
+- **Example.** A sentence gives two p values and its claim has evidence for one. The second is reported, and the author either registers what it measures or moves it to its own sentence.
+- **Edge case.** A count stated before a list ("three reasons") is checked against the list's length by the doc review's count check, not here.
+
+### 10.10 An availability word matches the artifact's access
+
+From artifact review and badging (ACM, 2020). `norms.artifacts` lists each artifact with its label and its access: public, on request or private. A sentence holding an availability word ("public", "open", "released", "available") and an artifact's label, where the artifact is not public, gets the norm finding `availability_mismatch`. The existing rule that every artifact link names a release tag gains a second part: when the tag is in the paper's repo, the paper's source at the tag must equal its source at the reviewed commit, or the finding `source_differs_from_release` names the tag.
+
+- **Example.** "A public dataset of reviews" where the transcripts are private gets the finding, naming the transcripts.
+- **Edge case.** A tag in another repo cannot be read at the commit; the rule is listed as skipped for it.
+
+### 10.11 Evidence reads the released data, and words match by phrase
+
+Two parts of the existing layers change so that the checks above run on the data as released and without false alarms.
+
+- **Evidence.** A query may read a JSON file by a dotted path as well as a CSV file, and an evidence entry may be derived from others: a ratio, a difference, a share or a sum. A table flattened for the run is then no longer needed ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 4).
+- **Words.** The word table matches phrases before single words ("at most", "at least", "no more than", "% less") and compares a word only with the claims tagged on its own clause ([section 5](#5-semantic-formalization-tests-each-claim-against-the-data), Edge case 3).
+
+### 10.12 How the checks stay general
+
+A check built to catch one paper's known faults would pass that paper's test and little else. Four rules guard against it.
+
+- **A rule has an outside source.** Each check above states a standard that exists apart from any paper reviewed. A fault that fits no general rule gets no check.
+- **Fixtures are made up.** Each check's tests use invented papers and data. No reviewed paper's text, data or review notes are in the repo.
+- **A held-out paper.** A paper that no check was written against is reviewed beside the first, and recall and false alarms are tracked on both.
+- **Judgment stays marked.** What code cannot decide by a general rule, such as an ambiguous referent, is raised by the reviewing agent as a defeater with `raisedBy: "agent"`. The report lists agent-raised defeaters apart from the findings of code, so a reader always knows which results repeat on every run and which are one model's reading.
+
 ## Sources
 
 - Toulmin, S. (1958). *The uses of argument*. Cambridge University Press.
@@ -191,3 +285,9 @@ Other work checks parts of what the review checks. Each is a source for a Planne
 - Alfaqeeh, M., Horani, O. M., Hourani, M., & Alfaqeeh, H. (2026). *Beyond fabrication: Misattributed numbers in papers written by AI research agents*. https://arxiv.org/abs/2610.38691
 - Quarto. *Inline code*. https://quarto.org/docs/computations/inline-code.html
 - Son, G., Hong, J., Fan, H., Nam, H., Ko, H., Lim, S., Song, J., Choi, J., Paulo, G., Yu, Y., & Biderman, S. (2025). *When AI co-scientists fail: SPOT, a benchmark for automated verification of scientific research*. https://arxiv.org/abs/2505.11855
+- Shadish, W. R., Cook, T. D., & Campbell, D. T. (2002). *Experimental and quasi-experimental designs for generalized causal inference*. Houghton Mifflin.
+- Lakens, D. (2017). Equivalence tests: A practical primer for t tests, correlations, and meta-analyses. *Social Psychological and Personality Science*, 8(4), 355–362. https://doi.org/10.1177/1948550617697177
+- Altman, D. G., & Bland, J. M. (1995). Absence of evidence is not evidence of absence. *BMJ*, 311(7003), 485. https://doi.org/10.1136/bmj.311.7003.485
+- Nosek, B. A., Ebersole, C. R., DeHaven, A. C., & Mellor, D. T. (2018). The preregistration revolution. *Proceedings of the National Academy of Sciences*, 115(11), 2600–2606. https://doi.org/10.1073/pnas.1708274114
+- Appelbaum, M., Cooper, H., Kline, R. B., Mayo-Wilson, E., Nezu, A. M., & Rao, S. M. (2018). Journal article reporting standards for quantitative research in psychology: The APA Publications and Communications Board task force report. *American Psychologist*, 73(1), 3–25. https://doi.org/10.1037/amp0000191
+- Association for Computing Machinery. (2020). *Artifact review and badging*, version 1.1. https://www.acm.org/publications/policies/artifact-review-and-badging-current
