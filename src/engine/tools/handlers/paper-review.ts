@@ -55,7 +55,7 @@ import {
   type Verdict,
 } from "../../paper/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { type CommitTree, type Finding as MechanicalFinding, outFolderIn, readCommitTree, readFilesAt, type RulesRecord, scanRules, type ToolCatalog } from "../../rules/index.ts";
+import { type CommitTree, type Finding as MechanicalFinding, outFolderIn, readCommitTree, readFilesAt, repoFileIn, type RulesRecord, scanRules, type ToolCatalog } from "../../rules/index.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -428,7 +428,15 @@ export function placePaperSnapshot(dir: string, summary: PaperEvaluateSummary): 
     );
   }
   const target = snapshotPathOf(summary.paper);
-  writeFileSync(path.join(dir, target), text);
+  const file = repoFileIn(dir, target);
+  if (existsSync(file)) {
+    if (!statSync(file).isFile()) throw new HandlerError("refused", `${target} is not a file: move it away, then run again`);
+    const present = readSnapshot(readFileSync(file, "utf8"));
+    if (!present.ok) {
+      throw new HandlerError("refused", `${target} is there and is not a review snapshot, as ${present.reason}, so it is not overwritten: move it away, then run again`);
+    }
+  }
+  writeFileSync(file, text);
   return target;
 }
 

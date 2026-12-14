@@ -2,7 +2,7 @@
 // writes the tool's out folder files and with --json prints its summary; it exits 0 on a clean run, 1 on
 // findings, a claim not accepted or a flip for the worse, and 2 on a refusal or a call it does not take.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PAPER_CLEAN_EXIT, PAPER_FINDINGS_EXIT, PAPER_REFUSED_EXIT, PaperCommand } from "../../../src/cli/commands/index.ts";
@@ -236,6 +236,64 @@ describe("paper snapshot", () => {
       expect(result.code).toBe(PAPER_FINDINGS_EXIT);
       expect((JSON.parse(result.out) as { types: Record<string, number> }).types).toEqual({ "structural.stale_snapshot": 1 });
     }
+  });
+
+  describe("the snapshot path", () => {
+    let outside: string;
+    beforeEach(() => {
+      outside = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-paper-outside-")));
+    });
+    afterEach(() => rmSync(outside, { recursive: true, force: true }));
+
+    test("refuses with exit 2 a symlink to a file outside the repo, naming the path, and leaves that file unchanged", async () => {
+      const target = path.join(outside, "outside.txt");
+      writeFileSync(target, "keep me\n");
+      symlinkSync(target, path.join(project, SNAPSHOT));
+      const result = await paper("snapshot", PAPER);
+      expect(result.code).toBe(PAPER_REFUSED_EXIT);
+      expect(result.err).toContain(SNAPSHOT);
+      expect(readFileSync(target, "utf8")).toBe("keep me\n");
+    });
+
+    test("refuses a symlink to a file inside the repo, and a dangling one, writing nothing through them", async () => {
+      writeFileSync(path.join(project, "papers/study/other.txt"), "keep me\n");
+      symlinkSync("other.txt", path.join(project, SNAPSHOT));
+      expect((await paper("snapshot", PAPER)).code).toBe(PAPER_REFUSED_EXIT);
+      expect(readFileSync(path.join(project, "papers/study/other.txt"), "utf8")).toBe("keep me\n");
+      rmSync(path.join(project, SNAPSHOT));
+      symlinkSync(path.join(outside, "missing.txt"), path.join(project, SNAPSHOT));
+      expect((await paper("snapshot", PAPER)).code).toBe(PAPER_REFUSED_EXIT);
+      expect(existsSync(path.join(outside, "missing.txt"))).toBe(false);
+    });
+
+    test("refuses when the paper's folder is a symlink leaving the repo", async () => {
+      renameSync(path.join(project, "papers/study"), path.join(outside, "study"));
+      symlinkSync(path.join(outside, "study"), path.join(project, "papers/study"));
+      const result = await paper("snapshot", PAPER);
+      expect(result.code).toBe(PAPER_REFUSED_EXIT);
+      expect(result.err).toContain(`${SNAPSHOT} resolves outside the repo`);
+      expect(existsSync(path.join(outside, "study/paper.review.json"))).toBe(false);
+    });
+
+    test("refuses with exit 2 a regular file there that is not a snapshot, naming it, and leaves it unchanged", async () => {
+      writeFileSync(path.join(project, SNAPSHOT), "my notes\n");
+      const result = await paper("snapshot", PAPER);
+      expect(result.code).toBe(PAPER_REFUSED_EXIT);
+      expect(result.err).toContain(SNAPSHOT);
+      expect(readFileSync(path.join(project, SNAPSHOT), "utf8")).toBe("my notes\n");
+    });
+
+    test("replaces an existing snapshot of a known version", async () => {
+      const first = await paper("snapshot", PAPER, "--json");
+      expect(first.code).toBe(PAPER_CLEAN_EXIT);
+      const written = readFileSync(path.join(project, SNAPSHOT), "utf8");
+      const older = JSON.parse(written) as { inputs: Record<string, string> };
+      older.inputs[DATA] = "0".repeat(40);
+      writeFileSync(path.join(project, SNAPSHOT), `${JSON.stringify(older)}\n`);
+      const second = await paper("snapshot", PAPER);
+      expect(second.code).toBe(PAPER_CLEAN_EXIT);
+      expect(readFileSync(path.join(project, SNAPSHOT), "utf8")).toBe(written);
+    });
   });
 
   test("takes no --since and no second paper", async () => {
