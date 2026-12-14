@@ -24,8 +24,9 @@ Wait for: the new issue's id. A required field you cannot answer stays empty: th
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
-Wait for: its text and decisions. The newest decision is the one in force and beats the issue's first text.
+Wait for: its text and decisions. A decision stays in force until a later one says it replaces it, within the scope it names; a later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
 When the goal is vague, untestable or past what the Human asked, pin it down with the Human before you go on.
+For each outcome the goal requires, note on the issue an observable example, the evidence that will show it and who produces it. On uncertain work, name the assumption most likely to sink the design and make the first task the cheapest experiment that could disprove it; expand only once that run gives meaningful evidence.
 
 #### Step 2: Reuse or build
 Decide whether something maintained already does the work.
@@ -75,13 +76,13 @@ When the task adds a module, a file or a folder, say in the intent which existin
 
 | `task_start` field | What goes in it |
 |---|---|
-| `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. |
+| `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. The first line is one short sentence that stands alone: it is the task's title. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
-| `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: the Human's words quoted, or the decision on the issue. A criterion with no source is an assumption: move it there or ask the Human. |
+| `criteria` | 2 to 5 testable statements. Each ends with its source in brackets: the Human's words quoted, or the decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the Human. |
 | `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
 | `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, and the type check or lint where the project has one. Prefer the project's own scripts. |
 
-Split the task when it would pass 8 files, 8 checks, 5 criteria or about 5,000 characters of intent, so one worker run finishes it; each part's intent names the parts beside it. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
+Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal.
 
 #### Step 6: Dry-run the checks
 Call MCP tool: `check_dry_run`
@@ -126,7 +127,8 @@ Call MCP tool: `feature_brief`
 Parameters: feature
 Wait for: the `feature=<name>` line
 Start the reviewer with that line at the head of its prompt. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
-On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. A misfit is one task per finding, like a fail.
+On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
+Then confirm product acceptance: each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence already recorded; run only the product check it lacks. An unmet outcome goes to the Human before the pull request, as what is unmet and why.
 
 #### Step 13: Open the pull request
 One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code:
