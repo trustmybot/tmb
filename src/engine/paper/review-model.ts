@@ -18,15 +18,17 @@ export const CLAIM_STATUSES = ["supported_accepted", "supported_not_accepted", "
 export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 
 /** A finding of any layer as the review writes it: its type (a norm's id in the norm layer) and the paper's lines. */
-export type LayeredFinding = { layer: Layer; type: string; subject: string; detail: string; lines: number[] };
+/** `files`, set for a LaTeX paper that reads other files, names the file of each of `lines`. */
+export type LayeredFinding = { layer: Layer; type: string; subject: string; detail: string; lines: number[]; files?: string[] };
 export const JUDGMENT_KINDS = ["untagged_claim_sentence", "unverified_sentence"] as const;
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 /**
  * A sentence a person must judge, listed and counted, never judged by code: an untagged sentence holding a
  * claim marker (section 6), or a tagged sentence no person has confirmed and no heuristic flags (section 8).
  */
-export type JudgmentItem = { kind: JudgmentKind; line: number; text: string; detail: string };
-export type OverriddenFinding = { norm: string; source: NormSource; subject: string; detail: string; lines: number[]; overriddenBy: string };
+/** `file`, set when a LaTeX paper's included file holds the line, names that file. */
+export type JudgmentItem = { kind: JudgmentKind; line: number; file?: string; text: string; detail: string };
+export type OverriddenFinding = { norm: string; source: NormSource; subject: string; detail: string; lines: number[]; files?: string[]; overriddenBy: string };
 
 export type ClaimReview = {
   id: string;

@@ -973,3 +973,136 @@ describe("the comparison and term checks read their data at the commit", () => {
     expect(paperEvaluate(store, PLANNER, { paper: PAPER, since: outIn(second.commit, "evaluate") }, context()).since).toMatchObject({ changed: ["c_acc", "c_low", "c_rec", "c_ref"] });
   });
 });
+
+describe("a LaTeX paper", () => {
+  const TEX = "papers/study/paper.tex";
+  const TEX_TEXT = [
+    "\\title{A study of rates}",
+    "",
+    "\\section{Results}",
+    "",
+    "Opus has the lowest false-alarm rate, .71 for Opus. % claim: c_low",
+    "Opus stays within its band. % claim: c_acc",
+    "Haiku is lower than Opus, .75 for Haiku. % claim: c_ref",
+    "Teams should pick Opus. % claim: c_rec",
+    "H1 was supported.",
+    "Most runs were short.",
+    "The ratio held, see \\href{notes.md}{the notes}.",
+    "",
+    "The three models:",
+    "\\begin{itemize}",
+    "\\item Opus",
+    "\\item Haiku",
+    "\\end{itemize}",
+  ].join("\n");
+  const notMechanical = (folder: string) => rows(folder).filter((row) => !["retired_name", "missing_path", "count_mismatch"].includes(row.type));
+  const texOut = (commit: string, tool: "scan" | "evaluate") => path.join(project, ".tmb", "paper-review", commit, "papers/study/paper", tool);
+
+  test("paper_scan and paper_evaluate give the same verdicts and findings as on the Markdown paper with the same sentences, tags and registry", () => {
+    commitFiles({ [TEX]: TEX_TEXT });
+    const markdown = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const latex = paperEvaluate(store, PLANNER, { paper: TEX }, context());
+    const markdownOut = outOf(markdown.commit);
+    const latexOut = texOut(latex.commit, "evaluate");
+    expect(verdictsOf(latexOut).map(({ id, status, fingerprint }) => [id, status, fingerprint])).toEqual(verdictsOf(markdownOut).map(({ id, status, fingerprint }) => [id, status, fingerprint]));
+    expect(notMechanical(latexOut)).toEqual(notMechanical(markdownOut));
+    expect(latex.verdicts).toEqual(markdown.verdicts);
+    expect(latex.claims).toEqual(markdown.claims);
+
+    const markdownScan = paperScan(store, PLANNER, { paper: PAPER }, context());
+    const latexScan = paperScan(store, PLANNER, { paper: TEX }, context());
+    expect(notMechanical(texOut(latexScan.commit, "scan"))).toEqual(notMechanical(scanOut(markdownScan.commit)));
+    expect(latexScan.coverage).toEqual(markdownScan.coverage);
+  });
+
+  test("a paper split over \\input files is read whole at the commit, and each finding names the file and line of its sentence", () => {
+    const first = commitFiles({
+      [TEX]: ["\\section{Results}", "\\input{sections/results}", "Teams should pick Opus. % claim: c_rec", "Most runs were short."].join("\n"),
+      "papers/study/sections/results.tex": ["Opus has the lowest false-alarm rate, .71 for Opus. % claim: c_low", "Opus stays within its band. % claim: c_acc", "", "Haiku is lower than Opus, .75 for Haiku. % claim: c_ref", "\\input{more}"].join("\n"),
+      "papers/study/more.tex": "Few runs failed, 12 of them.\nSee `papers/study/gone.md` for the runs.\n",
+    });
+    writeFileSync(path.join(project, "papers/study/more.tex"), "Nothing here.\n");
+    const summary = paperEvaluate(store, PLANNER, { paper: TEX, commit: first }, context());
+    const out = texOut(summary.commit, "evaluate");
+    expect(summary.claims.registered).toBe(4);
+    expect(verdictsOf(out).map(({ id, status }) => [id, status])).toEqual([
+      ["c_acc", "supported_accepted"],
+      ["c_low", "supported_not_accepted"],
+      ["c_rec", "untested"],
+      ["c_ref", "refuted"],
+    ]);
+    const mismatch = rows(out).find((row) => row.type === "number_mismatch") as { lines: number[]; files?: string[] };
+    expect(mismatch).toMatchObject({ lines: [4], files: ["papers/study/sections/results.tex"] });
+    const untagged = rows(out).filter((row) => row.type === "untagged_claim_sentence") as { subject: string; lines: number[]; files?: string[] }[];
+    expect(untagged.map(({ subject, lines, files }) => [subject, lines, files])).toEqual([
+      ["Few runs failed, 12 of them.", [1], ["papers/study/more.tex"]],
+      ["Most runs were short.", [4], undefined],
+    ]);
+    expect(rows(out).find((row) => row.type === "missing_path")).toMatchObject({ subject: "papers/study/gone.md", lines: [2], files: ["papers/study/more.tex"] });
+    const claims = (JSON.parse(read(out, "verdicts.json")) as { claims: { id: string; sentences: { line: number; file?: string }[] }[] }).claims;
+    expect(claims.find((claim) => claim.id === "c_ref")!.sentences.map(({ line, file }) => [line, file])).toEqual([[4, "papers/study/sections/results.tex"]]);
+    expect(claims.find((claim) => claim.id === "c_rec")!.sentences.map(({ line, file }) => [line, file])).toEqual([[3, undefined]]);
+    const report = read(out, "report.md");
+    expect(report).toContain("- Line papers/study/sections/results.tex:4 (");
+    expect(report).toContain("- Line papers/study/more.tex:1: Few runs failed, 12 of them.");
+    expect(report).toContain("- Line 4: Most runs were short.");
+    expect(report).toContain("| missing_path | papers/study/gone.md |  | papers/study/more.tex:2 |");
+  });
+
+  test("a missing or cyclic include is a structural finding at the line of its \\input", () => {
+    commitFiles({
+      [TEX]: ["\\section{Results}", "Opus has the lowest false-alarm rate, .71 for Opus. % claim: c_low", "\\input{sections/gone}", "\\include{loop}"].join("\n"),
+      "papers/study/loop.tex": "Opus stays within its band. % claim: c_acc\n\\input{loop}\n",
+    });
+    const summary = paperScan(store, PLANNER, { paper: TEX }, context());
+    const includes = rows(texOut(summary.commit, "scan")).filter((row) => row.type === "latex_include") as { subject: string; detail: string; lines: number[]; files?: string[] }[];
+    expect(includes.map(({ subject, lines, files }) => [subject, lines, files])).toEqual([
+      ["papers/study/loop.tex", [2], ["papers/study/loop.tex"]],
+      ["papers/study/sections/gone.tex", [3], undefined],
+    ]);
+    expect(includes[0]!.detail).toContain("papers/study/loop.tex → papers/study/loop.tex");
+    expect(includes[1]!.detail).toContain("not a file at the commit");
+  });
+
+  test("the snapshot's inputs, the fingerprints and the stale-snapshot check cover every included .tex file and the .bib file", () => {
+    const files = {
+      [TEX]: ["\\section{Results}", "\\input{sections/results}", "Teams should pick Opus \\citep{smith}. % claim: c_rec", "\\bibliography{refs}"].join("\n"),
+      "papers/study/sections/results.tex": "Opus has the lowest false-alarm rate, .71 for Opus. % claim: c_low\nOpus stays within its band. % claim: c_acc\nHaiku is lower than Opus, .75 for Haiku. % claim: c_ref\n",
+      "papers/study/refs.bib": "@article{smith,\n  title = {A paper},\n}\n",
+    };
+    const first = commitFiles(files);
+    const before = paperEvaluate(store, PLANNER, { paper: TEX, commit: first }, context());
+    const snapshot = JSON.parse(read(texOut(before.commit, "evaluate"), "snapshot.json")) as { inputs: Record<string, string> };
+    expect(Object.keys(snapshot.inputs)).toEqual([REGISTRY, DATA, "papers/study/paper.tex", "papers/study/refs.bib", "papers/study/sections/results.tex"]);
+    expect(rows(texOut(before.commit, "evaluate")).map((row) => row.type)).not.toContain("unresolved_citation");
+    commitFiles({ "papers/study/paper.review.json": read(texOut(before.commit, "evaluate"), "snapshot.json") }, "snapshot");
+
+    commitFiles({ "papers/study/sections/results.tex": files["papers/study/sections/results.tex"].replace("within its band", "inside its band") }, "edit the include");
+    const after = paperEvaluate(store, PLANNER, { paper: TEX, since: path.relative(project, texOut(before.commit, "evaluate")) }, context());
+    expect(after.since!.changed).toEqual(["c_acc"]);
+    const stale = rows(texOut(after.commit, "evaluate")).find((row) => row.type === "stale_snapshot")!;
+    expect(stale.detail).toContain("papers/study/sections/results.tex changed since it was taken");
+
+    commitFiles({ "papers/study/refs.bib": "@article{smith,\n  title = {Another paper},\n}\n" }, "edit the bib");
+    const bib = paperScan(store, PLANNER, { paper: TEX }, context());
+    expect(rows(texOut(bib.commit, "scan")).find((row) => row.type === "stale_snapshot")!.detail).toContain("papers/study/refs.bib");
+  });
+
+  test("an unresolved \\ref or \\cite is the finding the Markdown reader gives, and an unknown construct is latex_unread", () => {
+    commitFiles({
+      [TEX]: [
+        "\\section{Results}",
+        "Opus has the lowest false-alarm rate, .71 for Opus, see Table~\\ref{tab:none} and \\cite{nobody}. % claim: c_low",
+        "\\begin{widget}Opus stays within its band 99.\\end{widget}",
+        "\\addbibresource{refs.bib}",
+      ].join("\n"),
+      "papers/study/refs.bib": "@book{somebody, title={X}}\n",
+    });
+    const summary = paperScan(store, PLANNER, { paper: TEX }, context());
+    const found = rows(texOut(summary.commit, "scan"));
+    expect(found.find((row) => row.type === "dangling_cross_reference")).toMatchObject({ subject: "tab:none", lines: [2] });
+    expect(found.find((row) => row.type === "unresolved_citation")).toMatchObject({ subject: "nobody", lines: [2] });
+    expect(found.find((row) => row.type === "latex_unread")).toMatchObject({ subject: "\\begin{widget}", lines: [3] });
+    expect(summary.claims.leftOut).toContain("c_low");
+  });
+});

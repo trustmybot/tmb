@@ -23,7 +23,11 @@ export const STATUS_WORDS: Record<ClaimStatus, string> = {
 
 /** Text for one cell of a Markdown table: one line, its pipes escaped. */
 const cell = (text: string) => text.replace(/\s*\n\s*/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
-const lines = (numbers: readonly number[]) => (numbers.length === 0 ? "-" : numbers.join(", "));
+/** A line of the paper, or `file:line` when a LaTeX paper's included file holds it. */
+const at = (site: { line: number; file?: string }) => (site.file === undefined ? String(site.line) : `${site.file}:${site.line}`);
+/** Lines of the paper; `files`, when given, names the file of each, and those other than `paper` are written `file:line`. */
+const lines = (sites: { lines: readonly number[]; files?: readonly string[] }, paper: string) =>
+  sites.lines.length === 0 ? "-" : sites.lines.map((line, index) => at({ line, file: sites.files?.[index] === paper ? undefined : sites.files?.[index] })).join(", ");
 const listed = (items: readonly string[]) => (items.length === 0 ? "none" : items.map((item) => `\`${item}\``).join(", "));
 
 function header(summary: PaperEvaluateSummary): string[] {
@@ -104,11 +108,11 @@ function claimSection(claim: ClaimReview): string[] {
   }
   out.push("", "Sentences:", "");
   if (claim.sentences.length === 0) out.push("- none tagged");
-  for (const sentence of claim.sentences) out.push(`- Line ${sentence.line} (${sentence.status}): ${sentence.text.replace(/\s*\n\s*/g, " ")}; ${sentence.reason}`);
+  for (const sentence of claim.sentences) out.push(`- Line ${at(sentence)} (${sentence.status}): ${sentence.text.replace(/\s*\n\s*/g, " ")}; ${sentence.reason}`);
   const beneath = claim.sentencesNotVerified.filter((sentence) => sentence.claim !== claim.id);
   if (beneath.length > 0) {
     out.push("", "Sentences not verified beneath it:", "");
-    for (const sentence of beneath) out.push(`- Line ${sentence.line} on ${sentence.claim} (${sentence.status}): ${sentence.reason}`);
+    for (const sentence of beneath) out.push(`- Line ${at(sentence)} on ${sentence.claim} (${sentence.status}): ${sentence.reason}`);
   }
   if (claim.staleConfirmations.length > 0) {
     out.push("", "Stale confirmations:", "");
@@ -118,12 +122,12 @@ function claimSection(claim: ClaimReview): string[] {
   if (claim.numbers.length === 0) out.push("Written numbers: none matched an operand.");
   else {
     out.push("Written numbers:", "");
-    for (const match of claim.numbers) out.push(`- Line ${match.line}: ${match.text} matched ${match.operands.join(", ")}`);
+    for (const match of claim.numbers) out.push(`- Line ${at(match)}: ${match.text} matched ${match.operands.join(", ")}`);
   }
   return out;
 }
 
-function findingSection(findings: readonly LayeredFinding[]): string[] {
+function findingSection(findings: readonly LayeredFinding[], paper: string): string[] {
   const out = ["", "## Findings"];
   for (const layer of LAYERS) {
     // An untagged claim sentence is a judgment item: it is listed there, not judged here.
@@ -134,25 +138,25 @@ function findingSection(findings: readonly LayeredFinding[]): string[] {
       continue;
     }
     out.push("| Type | Subject | Detail | Line |", "|---|---|---|---|");
-    for (const finding of held) out.push(`| ${cell(finding.type)} | ${cell(finding.subject)} | ${cell(finding.detail)} | ${lines(finding.lines)} |`);
+    for (const finding of held) out.push(`| ${cell(finding.type)} | ${cell(finding.subject)} | ${cell(finding.detail)} | ${lines(finding, paper)} |`);
   }
   return out;
 }
 
-function normSection(skipped: readonly SkippedNorm[], overridden: readonly OverriddenFinding[]): string[] {
+function normSection(skipped: readonly SkippedNorm[], overridden: readonly OverriddenFinding[], paper: string): string[] {
   const out = ["", "## Norms skipped", ""];
   if (skipped.length === 0) out.push("None.");
   for (const norm of skipped) out.push(`- ${norm.norm} (${norm.source}, ${norm.kind}): ${norm.reason}`);
   out.push("", "## Findings overridden", "");
   if (overridden.length === 0) out.push("None.");
-  for (const finding of overridden) out.push(`- ${finding.norm} on "${finding.subject}" (line ${lines(finding.lines)}), overridden by ${finding.overriddenBy}: ${finding.detail}`);
+  for (const finding of overridden) out.push(`- ${finding.norm} on "${finding.subject}" (line ${lines(finding, paper)}), overridden by ${finding.overriddenBy}: ${finding.detail}`);
   return out;
 }
 
 function judgmentSection(items: readonly JudgmentItem[]): string[] {
   const out = ["", `## Judgment items (${items.length})`, "", "Untagged sentences holding a claim marker, and tagged sentences a person must confirm: counted, not judged.", ""];
   if (items.length === 0) out.push("None.");
-  for (const item of items) out.push(item.kind === "unverified_sentence" ? `- Line ${item.line}, to confirm: ${item.text} (${item.detail})` : `- Line ${item.line}: ${item.text}`);
+  for (const item of items) out.push(item.kind === "unverified_sentence" ? `- Line ${at(item)}, to confirm: ${item.text} (${item.detail})` : `- Line ${at(item)}: ${item.text}`);
   return out;
 }
 
@@ -160,5 +164,5 @@ export function renderReport(input: ReportInput): string {
   const claims = ["", "## Claims"];
   if (input.claims.length === 0) claims.push("", "None.");
   for (const claim of input.claims) claims.push(...claimSection(claim));
-  return `${[...header(input.summary), ...sinceSection(input.summary), ...coverageSection(input.summary), ...claims, ...findingSection(input.findings), ...normSection(input.skipped, input.overridden), ...judgmentSection(input.judgment)].join("\n")}\n`;
+  return `${[...header(input.summary), ...sinceSection(input.summary), ...coverageSection(input.summary), ...claims, ...findingSection(input.findings, input.summary.paper), ...normSection(input.skipped, input.overridden, input.summary.paper), ...judgmentSection(input.judgment)].join("\n")}\n`;
 }

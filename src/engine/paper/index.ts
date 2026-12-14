@@ -1,5 +1,5 @@
 // The paper review's structural, semantic and norm layers and its report (docs/architecture/PAPER_REVIEW.md):
-// pure functions over a paper's Markdown, its claim registry's parsed JSON and its data files' text,
+// pure functions over a paper's Markdown or LaTeX, its claim registry's parsed JSON and its data files' text,
 // with no file or git reads. The paper_scan, paper_evaluate and paper_compare tools in tools/handlers/paper-review.ts
 // read those at one commit and write what these return.
 export { structuralDefects } from "./checks.ts";
@@ -7,7 +7,29 @@ export { comparePaperReviews, comparisonCounts, renderComparison } from "./compa
 export { checkComparisons, comparedOperands, type ComparisonCheck, type ComparisonDefect, COMPARISON_OPERATORS, type ComparisonReview, type FactorDifference, uncontrolledFactorId } from "./comparisons.ts";
 export { predicateOperands, registryCoverage } from "./coverage.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";
-export { type Caption, type ClaimTag, type Citation, type CrossReference, type DocumentGraph, type Figure, type PaperNumber, type ParseFailure, type ParseResult, parseDocument, type Reference, type Section, type Sentence, type SentenceKind, type Table } from "./document.ts";
+export {
+  type Caption,
+  type ClaimTag,
+  type Citation,
+  type CrossReference,
+  type DocumentGraph,
+  type Figure,
+  type LatexInclude,
+  type LatexSource,
+  type LatexUnread,
+  type PaperNumber,
+  type ParseFailure,
+  type ParseResult,
+  parseDocument,
+  type Reference,
+  type Section,
+  type Sentence,
+  type SentenceKind,
+  type SourceFile,
+  type Table,
+} from "./document.ts";
+export { parseLatex, sourceLineOf, withSourceFiles } from "./latex.ts";
+export { type LatexFileReader } from "./latex-source.ts";
 export { dateInstant, scanWrittenDates, type WrittenDate } from "./dates.ts";
 export { type Aggregate, AGGREGATES, type CsvQuery, type DataFiles, type Derivation, DERIVATIONS, type EvidenceQuery, type EvidenceScalar, type EvidenceValue, type JsonQuery, resolveEvidence, type ResolvedEvidence, type UnresolvedEvidence } from "./evidence.ts";
 export { type Defect, type Finding, FINDING_TYPES, type FindingType } from "./findings.ts";

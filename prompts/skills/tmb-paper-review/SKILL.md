@@ -22,9 +22,9 @@ A review is read-only by default: it writes only its out folders. Commit a draft
 ### Phase 1: Before the first run
 
 #### Step 1: Find the paper, its registry and its data
-The tools read one commit through git, never the working tree, so each file must be committed: the paper's Markdown source; its claim registry, `claims.json` beside the paper unless the Human names another path; the CSV data its evidence queries read, named relative to the paper. Each sentence that states a claim ends with its tag, an HTML comment naming the claim's id, as in `<!-- claim: alpha-fastest -->`; several ids are comma-separated. When a file is not committed, name the files and ask the Human; never commit them to make the run possible.
+The tools read one commit through git, never the working tree, so each file must be committed: the paper's source, Markdown or LaTeX (`.tex`) with every file it includes with `\input` or `\include` and the `.bib` file it cites from; its claim registry, `claims.json` beside the paper unless the Human names another path; the CSV data its evidence queries read, named relative to the paper. Each sentence that states a claim ends with its tag, a comment naming the claim's id: in Markdown an HTML comment, as in `<!-- claim: alpha-fastest -->`; in LaTeX a line comment, as in `% claim: alpha-fastest`, at the end of the sentence or alone on the line after it. Several ids are comma-separated. When a file is not committed, name the files and ask the Human; never commit them to make the run possible.
 
-A paper in LaTeX: stop and tell the Human; only Markdown is read for now. Review a Markdown copy converted from the LaTeX only when the Human asks, and say in the report that the copy was reviewed, with the commit of the LaTeX it was made from.
+A paper in LaTeX: pass its main `.tex` file as the paper; never review a Markdown copy converted from it, which is not the submitted text. The LaTeX reader does not compile the paper: a construct it has no rule for, such as an unknown environment or a paper-defined macro with arguments, is kept out of the sentences and reported as `latex_unread`.
 
 #### Step 2: Settle whose registry it is
 The registry decides what is tested, so it is the author's, written with the paper and approved by the Human. Its format, its rules and an example: [references/registry.md](references/registry.md).
@@ -85,6 +85,8 @@ Each finding names its layer, type, subject and lines. Fix it, or report it as a
 | `invalid_registry`, `duplicate_id`, `unknown_id`, `claim_cycle` | The registry is malformed, names an id it lacks, or its claims are each other's parents | Correct the entry the detail names |
 | `unknown_claim_tag`, `untagged_claim` | A tag names no registry claim, or a claim is tagged on no sentence | Correct the id, tag the sentence that states the claim, or drop the claim |
 | `unresolved_citation`, `uncited_reference`, `unused_caption`, `dangling_cross_reference` | A citation, reference, caption or cross-reference does not connect | Fix the paper's text |
+| `latex_include` | A LaTeX `\input`, `\include` or `.bib` file is missing at the commit, or an include loops back on itself | Commit the file or correct its path; break the loop |
+| `latex_unread` | The LaTeX reader has no rule for an environment or macro, so its content is in no sentence and nothing in it is checked | When it holds a claim, tell the Human the claim is unchecked there; rewrite it in plain text, or expand the macro, when the author agrees |
 | `invalid_predicate` | The predicate's operator, operands or bounds are wrong | Correct it to what the sentence claims |
 | `threshold_without_reason` | A changes by at most threshold or an equivalent within margin has no written reason | Ask the Human for the reason; never invent one |
 | `sentence_mismatch` | An unconfirmed sentence holds a negation word, lacks its claim's subject or puts another label first, or lacks one of the claim's `scopeWords` | Read the sentence against its claim. Wrong: the author fixes the sentence or the claim. Right, as when "not" belongs to another clause: tell the Human, whose confirmation settles it |
@@ -159,7 +161,7 @@ Solution: commit the CSV, or correct the query's file.
 
 Error: `the paper <path> does not parse at line <n>: <reason>`
 Cause: a malformed claim tag or other source the parser cannot read.
-Solution: fix that line, such as `<!-- claim: id -->` with no empty id, commit and run again.
+Solution: fix that line, such as `<!-- claim: id -->` or `% claim: id` with no empty id, commit and run again.
 
 Error: `the base side, <commit>, cannot be read: <what is missing>`
 Cause: `paper_compare`'s base has no such commit, or no paper or registry there.

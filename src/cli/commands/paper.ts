@@ -111,11 +111,13 @@ export class PaperCommand extends RecordCommand {
   ${ACTION_USAGE.snapshot}
                             Evaluate it and write its argument graph and verdicts beside it as
                             <paper without extension>.review.json, for you to commit
-  <paper> is the repo path of the paper's Markdown file. --commit defaults to the base branch's tip,
+  <paper> is the repo path of the paper: LaTeX when it ends in .tex, read with its \\input and
+  \\include files and .bib files, else Markdown. --commit defaults to the base branch's tip,
   --registry to claims.json beside the paper, --out to a folder under .tmb/paper-review/.
   Exit code: 0 when nothing blocks, 1 for findings, a claim not accepted or a flip for the worse
   (from accepted, or from supported), 2 when the call is refused. snapshot exits 0 once it writes
-  the file, and 2 when the working tree's paper, registry or data differ from --commit.
+  the file, and 2 when the working tree's paper, its included files, registry or data differ
+  from --commit.
 ${JSON_NOTE}`;
   }
 

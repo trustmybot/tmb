@@ -10,6 +10,8 @@ export const FINDING_TYPES = [
   "uncited_reference",
   "unused_caption",
   "dangling_cross_reference",
+  "latex_include",
+  "latex_unread",
   "unknown_claim_tag",
   "untagged_claim",
   "untagged_claim_sentence",

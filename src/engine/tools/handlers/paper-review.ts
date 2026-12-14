@@ -1,5 +1,6 @@
 // paper_scan, paper_evaluate and paper_compare: the paper review's tools (docs/architecture/PAPER_REVIEW.md
-// sections 1, 2 and 7). Each reads the paper, its claim registry and its data at one commit through git,
+// sections 1, 2 and 7). Each reads the paper (Markdown, or LaTeX with its includes and .bib files when it
+// ends in .tex), its claim registry and its data at one commit through git,
 // never the working tree, runs the layers of src/engine/paper in the order section 2 sets, writes its files
 // to its out folder and returns the summary. No model is called, and the same commit and inputs write the
 // same bytes. Each claim gets a fingerprint, so a later run can list the claims that changed since, and
@@ -29,6 +30,8 @@ import {
   type DocumentGraph,
   type EvidenceValue,
   evaluateClaims,
+  parseLatex,
+  type ParseResult,
   type Finding as StructuralFinding,
   type JudgmentItem,
   type Layer,
@@ -57,6 +60,7 @@ import {
   snapshotPathOf,
   type TermMatch,
   type Verdict,
+  withSourceFiles,
 } from "../../paper/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type CommitTree, type Finding as MechanicalFinding, outFolderIn, readCommitTree, readFilesAt, repoFileIn, type RulesRecord, scanRules, type ToolCatalog } from "../../rules/index.ts";
@@ -89,7 +93,7 @@ type PaperReviewInput = {
   dir: string;
   /** The commit, branch or tag to read. */
   commit: string;
-  /** The paper's Markdown file, its repo path. */
+  /** The paper's Markdown or LaTeX (.tex) file, its repo path. */
   paper: string;
   /** The registry's repo path; left out, claims.json in the paper's folder. */
   registry?: string;
@@ -113,7 +117,10 @@ const repoPath = (file: string) => path.posix.normalize(file.replace(/^\.\//, ""
 const jsonl = (rows: readonly unknown[]) => rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length > 0 ? "\n" : "");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-type Read = { tree: CommitTree; paper: string; registry: string; markdown: string; registryJson: { ok: true; value: unknown } | { ok: false; reason: string } };
+/** `source` is the Markdown text, or the LaTeX paper already parsed; `files` the repo paths of the paper's own files read, the paper first. */
+type Read = { tree: CommitTree; paper: string; registry: string; source: string | ParseResult; files: string[]; registryJson: { ok: true; value: unknown } | { ok: false; reason: string } };
+
+const isLatex = (paper: string) => path.posix.extname(paper).toLowerCase() === ".tex";
 
 function readAtCommit(input: PaperReviewInput): Read {
   const tree = readCommitTree(input.dir, input.commit);
@@ -121,38 +128,52 @@ function readAtCommit(input: PaperReviewInput): Read {
   const registry = repoPath(input.registry ?? path.posix.join(path.posix.dirname(paper), "claims.json"));
   const texts = readFilesAt(input.dir, tree.commit, [paper, registry]);
   const at = tree.commit.slice(0, 8);
-  const markdown = texts.get(paper);
-  if (markdown === undefined) throw new HandlerError("not_found", `no paper ${paper} at ${at}: give the repo path of a committed Markdown file`);
+  const text = texts.get(paper);
+  if (text === undefined) throw new HandlerError("not_found", `no paper ${paper} at ${at}: give the repo path of a committed Markdown or LaTeX (.tex) file`);
   const registryText = texts.get(registry);
   if (registryText === undefined) throw new HandlerError("not_found", `no registry ${registry} at ${at}: commit the claim registry, or name it with registry`);
+  let source: string | ParseResult = text;
+  let files = [paper];
+  if (isLatex(paper)) {
+    const parsed = parseLatex(paper, (file) => (file === paper ? text : readFilesAt(input.dir, tree.commit, [file]).get(file)));
+    source = parsed;
+    if (parsed.ok) files = parsed.document.latex?.read ?? files;
+  }
   try {
-    return { tree, paper, registry, markdown, registryJson: { ok: true, value: JSON.parse(registryText) } };
+    return { tree, paper, registry, source, files, registryJson: { ok: true, value: JSON.parse(registryText) } };
   } catch (error) {
-    return { tree, paper, registry, markdown, registryJson: { ok: false, reason: (error as Error).message } };
+    return { tree, paper, registry, source, files, registryJson: { ok: false, reason: (error as Error).message } };
   }
 }
 
 type Structure = { document: DocumentGraph; registry: ClaimRegistry; graph: ArgumentGraph; structural: StructuralFinding[] };
 
 function structureOf(read: Read): Structure {
-  const review = reviewStructure(read.markdown, read.registryJson.ok ? read.registryJson.value : {});
+  const review = reviewStructure(read.source, read.registryJson.ok ? read.registryJson.value : {});
   if (!review.ok) throw new HandlerError("refused", `the paper ${read.paper} does not parse at line ${review.error.line}: ${review.error.reason}`);
   const unparsed: StructuralFinding[] = read.registryJson.ok ? [] : [{ type: "invalid_registry", subject: "registry", detail: `the registry ${read.registry} is not valid JSON: ${read.registryJson.reason}`, sites: [] }];
   return { document: review.document, registry: review.registry, graph: review.graph, structural: [...unparsed, ...review.findings] };
 }
 
 function mechanicalOf(input: PaperReviewInput, read: Read): MechanicalFinding[] {
-  const scan = scanRules({ dir: input.dir, commit: read.tree.commit, paths: [read.paper], vocabulary: input.vocabulary, tools: NO_TOOLS, record: NO_RECORD });
+  const pages = read.files.filter((file) => file === read.paper || isLatex(file));
+  const scan = scanRules({ dir: input.dir, commit: read.tree.commit, paths: pages, vocabulary: input.vocabulary, tools: NO_TOOLS, record: NO_RECORD });
   return scan.mechanical.filter((finding) => (MECHANICAL_TYPES as readonly string[]).includes(finding.type));
 }
 
-function layered(structural: readonly StructuralFinding[], mechanical: readonly MechanicalFinding[], semantic: readonly StructuralFinding[], norms: NormCheck): LayeredFinding[] {
+/** The findings by layer, each line of the paper's document graph written as its file's line; the rules scan's sites already name their file. */
+function layered(read: Read, structure: Structure, structural: readonly StructuralFinding[], mechanical: readonly MechanicalFinding[], semantic: readonly StructuralFinding[], norms: NormCheck): LayeredFinding[] {
   const of = (layer: Layer) => (finding: StructuralFinding) => ({ layer, type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites });
+  const located = (findings: LayeredFinding[]) => withSourceFiles(findings, structure.document, read.paper);
+  const mechanicalOne = (finding: MechanicalFinding): LayeredFinding => {
+    const files = finding.sites.map((site) => site.page);
+    return { layer: "structural", type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites.map((site) => site.line), ...(files.some((file) => file !== read.paper) ? { files } : {}) };
+  };
   return [
-    ...structural.map(of("structural")),
-    ...mechanical.map((finding) => ({ layer: "structural" as const, type: finding.type, subject: finding.subject, detail: finding.detail, lines: finding.sites.map((site) => site.line) })),
-    ...semantic.map(of("semantic")),
-    ...norms.findings.map((finding) => ({ layer: "norm" as const, type: finding.norm, subject: finding.subject, detail: finding.detail, lines: finding.sites })),
+    ...located(structural.map(of("structural"))),
+    ...mechanical.map(mechanicalOne),
+    ...located(semantic.map(of("semantic"))),
+    ...located(norms.findings.map((finding) => ({ layer: "norm" as const, type: finding.norm, subject: finding.subject, detail: finding.detail, lines: finding.sites }))),
   ];
 }
 
@@ -203,13 +224,14 @@ function scanPaper(input: PaperReviewInput): PaperReviewResult<PaperScanSummary>
     skipped: all.skipped.filter((norm) => structural.has(norm.norm)),
     overridden: all.overridden.filter((finding) => structural.has(finding.norm)),
   };
-  const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...dataPaths(read.paper, structure.registry).values()]);
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...dataPaths(read.paper, structure.registry).values()]);
   const stale = staleSnapshotFindings(input.dir, read, inputs, null);
-  const findings = layered([...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, [], norms);
+  const located = <T>(value: T) => withSourceFiles(value, structure.document, read.paper);
+  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, [], norms);
   const items = judgmentItems(structure.structural, reviewSentences(structure.registry, structure.document));
   const summary = summaryOf("scan", input, read, structure, findings, norms, items.length, registryCoverage(structure.registry, structure.document));
   const files = new Map([
-    [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(structure.graph)],
+    [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(located(structure.graph))],
     [FINDINGS_FILE, jsonl(findings)],
     [SUMMARY_FILE, json(summary)],
   ]);
@@ -326,11 +348,12 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
   });
-  const inputs = blobHashesAt(input.dir, read.tree.commit, [read.paper, read.registry, ...paths.values()]);
+  const inputs = blobHashesAt(input.dir, read.tree.commit, [...read.files, read.registry, ...paths.values()]);
   const snapshot = serializeSnapshot(buildSnapshot({ paper: read.paper, registry: read.registry, inputs, graph: structure.graph, verdicts: evaluation.verdicts, claims }));
   const stale = staleSnapshotFindings(input.dir, read, inputs, snapshot);
-  const findings = layered([...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, evaluation.findings, norms);
-  return { read, structure, paths, evaluation, norms, findings, items, fingerprints, claims, snapshot };
+  const findings = layered(read, structure, [...structure.structural, ...deadDataKeysAt(input.dir, read, structure), ...stale], mechanical, evaluation.findings, norms);
+  const located = <T>(value: T) => withSourceFiles(value, structure.document, read.paper);
+  return { read, structure, paths, evaluation, norms, findings, items: located(items), fingerprints, claims: located(claims), snapshot };
 }
 
 /** evaluateAt's result as paper_evaluate writes it: its files, the report and the summary; writes nothing. */
@@ -350,9 +373,9 @@ function evaluatePaper(input: PaperEvaluateInput): PaperReviewResult<PaperEvalua
     nodes: structure.graph.nodes.map((node) => (node.kind === "claim" ? { ...node, fingerprint: fingerprints[node.id] ?? null } : node)),
     untested: structure.graph.untested.map((claim) => ({ ...claim, fingerprint: fingerprints[claim.id] ?? null })),
   };
-  const report = renderReport({ summary, claims, findings, skipped: norms.skipped, overridden: overriddenOf(norms), judgment: items });
+  const report = renderReport({ summary, claims, findings, skipped: norms.skipped, overridden: withSourceFiles(overriddenOf(norms), structure.document, read.paper), judgment: items });
   const files = new Map([
-    [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(graph)],
+    [ARGUMENT_GRAPH_FILE, serializeArgumentGraph(withSourceFiles(graph, structure.document, read.paper))],
     [FINDINGS_FILE, jsonl(findings)],
     [SUMMARY_FILE, json(summary)],
     [VERDICTS_FILE, json({ commit: read.tree.commit, paper: read.paper, registryVersion: structure.registry.version, claims, evidence: evaluation.evidence })],
@@ -441,7 +464,7 @@ function staleSnapshotFindings(dir: string, read: Read, inputs: Readonly<Record<
 /**
  * Copies an evaluation's snapshot.json into the working tree beside the paper, as `<paper without
  * extension>.review.json`, and returns that repo path; it never commits. Refused, writing nothing, when
- * the working tree's paper, registry or a data file differs from the evaluated commit's, since the
+ * the working tree's paper, a file it includes, the registry or a data file differs from the evaluated commit's, since the
  * snapshot would be stale once committed.
  */
 export function placePaperSnapshot(dir: string, summary: PaperEvaluateSummary): string {
@@ -585,7 +608,7 @@ const COMMON_PROPERTIES = {
     pattern: NOT_BLANK,
   },
   commit: { type: "string", description: "The commit, branch or tag to read; default the base branch's tip.", pattern: NOT_BLANK },
-  paper: { type: "string", description: "Repo path of the paper's Markdown file, read at commit.", pattern: NOT_BLANK },
+  paper: { type: "string", description: "Repo path of the paper, read at commit: LaTeX when it ends in .tex, with its \\input and \\include files and .bib files, else Markdown.", pattern: NOT_BLANK },
   registry: { type: "string", description: "Repo path of the claim registry, read at commit; default claims.json in the paper's folder.", pattern: NOT_BLANK },
   vocabulary: {
     type: "string",

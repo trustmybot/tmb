@@ -359,7 +359,7 @@ const DEFINITIONS = {
   paper_scan: {
     permission: "paper.review",
     description:
-      "Scan a research paper's Markdown and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
+      "Scan a research paper's Markdown or LaTeX (.tex, with its includes and .bib files) and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
     inputSchema: paperReview.paperScanSchema,
     run: paperReview.paperScan,
     annotations: { readOnlyHint: false, openWorldHint: false },

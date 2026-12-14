@@ -3,7 +3,8 @@
 // spaces, never cut, so an offset still maps to its source line.
 
 export type NumberFormat = "integer" | "decimal" | "apa_decimal" | "percentage" | "money";
-export type CrossReferenceKind = "table" | "figure" | "section";
+/** What a cross-reference names; "label" is a LaTeX \ref to a label no \label defines, its target the label. */
+export type CrossReferenceKind = "table" | "figure" | "section" | "equation" | "label";
 
 export type InlineCitation = { offset: number; text: string; numbers: number[] };
 export type InlineCrossReference = { offset: number; text: string; kind: CrossReferenceKind; target: string };
