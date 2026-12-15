@@ -254,7 +254,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     const link = s.linkIssues(b, "blocked_by", a, PLANNER);
     const detail = issueGet(s, HUMAN, { id: b });
     expect(detail.issue).toMatchObject({ id: b, priority: null, type: null, labels: [], assignees: [], blocked: true, links: [{ id: link, issueId: b, kind: "blocked_by", targetId: a }] });
-    expect(Object.keys(detail).sort()).toEqual(["comments", "issue", "newestDecision"]);
+    expect(Object.keys(detail).sort()).toEqual(["comments", "intent", "issue", "newestDecision"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
     expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });

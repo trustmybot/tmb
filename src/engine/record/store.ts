@@ -36,6 +36,7 @@ import {
   IssueRepository,
   type IssuePage,
   type IssueState,
+  type IssueMilestone,
   type IssueSummary,
   type NewComment,
   type NewIssue,
@@ -190,6 +191,7 @@ export class Store {
   createIssue(actor: Actor, issue: NewIssue): string { return this.issues.createIssue(actor, issue); }
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void { this.issues.updateIssue(actor, id, changes); }
   getIssue(id: string): Issue | null { return this.issues.getIssue(id); }
+  milestoneOf(issueId: string): IssueMilestone | null { return this.issues.milestoneOf(issueId); }
   listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
   pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage { return this.issues.pageIssues(filter); }
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }

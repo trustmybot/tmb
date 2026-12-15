@@ -54,6 +54,8 @@ export type Issue = IssueFacts & {
 };
 
 /** An issue as a list shows it: the body cut to a snippet. */
+/** A milestone as an issue names it: its title and its description, "" when it has none. */
+export type IssueMilestone = { title: string; description: string };
 export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
 export type IssueOrder = "id" | "priority";
@@ -323,6 +325,13 @@ export class IssueRepository {
   getIssue(id: string): Issue | null {
     const row = this.log.db.query(`SELECT ${ISSUE_COLUMNS} FROM ${ISSUES_FROM} WHERE issues.id = ?`).get(id) as IssueRow | null;
     return row ? toIssue(row, this.linked([row.id])) : null;
+  }
+
+  /** The milestone an issue names, with its description, or null when it names none or does not exist. */
+  milestoneOf(issueId: string): IssueMilestone | null {
+    return this.log.db
+      .query("SELECT milestones.title AS title, milestones.description AS description FROM issues JOIN milestones ON milestones.id = issues.milestone_id WHERE issues.id = ?")
+      .get(issueId) as IssueMilestone | null;
   }
 
   /** The issues in the state given, or all, oldest first, or by priority when `order` says so. */

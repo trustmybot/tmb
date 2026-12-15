@@ -11,6 +11,7 @@ import {
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
+  type IssueMilestone,
   ISSUE_PRIORITIES,
   type IssueLinkKind,
   type IssueOrder,
@@ -251,12 +252,22 @@ export function resolveIssueRef(store: Store, named: string): string {
   return matches[0]!.id;
 }
 
+function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
+  return milestone === null ? null : { title: milestone.title, description: milestone.description === "" ? null : milestone.description };
+}
+
 /** Why the list refuses these labels, one line each; empty when it takes them. */
 function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): string[] {
   return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
 }
 
-export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null };
+/** A parent issue above the one asked for, with the newest decision on it. */
+export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; newestDecision: Comment | null };
+/** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
+export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
+export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null; intent: IssueIntent };
+/** How many parent levels issue_get follows above an issue. */
+export const INTENT_PARENT_DEPTH = 10;
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
@@ -345,7 +356,23 @@ export class IssueService {
     const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
     const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
-    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id) };
+    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id), intent: this.intentAbove(issue) };
+  }
+
+  /** Follows the live parent links upward by issue id, each issue once and at most INTENT_PARENT_DEPTH levels; reads only. */
+  private intentAbove(issue: Issue): IssueIntent {
+    const parents: IssueIntentParent[] = [];
+    const seen = new Set([issue.id]);
+    let current: Issue | null = issue;
+    while (current !== null && parents.length < INTENT_PARENT_DEPTH) {
+      const child: Issue = current;
+      const link = child.links.find((live) => live.issueId === child.id && live.kind === "parent");
+      current = link === undefined || seen.has(link.targetId) ? null : this.store.getIssue(link.targetId);
+      if (current === null) break;
+      seen.add(current.id);
+      parents.push({ id: current.id, ref: current.ref, title: current.title, state: current.state, newestDecision: this.store.newestDecision(current.id) });
+    }
+    return { milestone: intentMilestone(this.store.milestoneOf(issue.id)), parents };
   }
 
   /**

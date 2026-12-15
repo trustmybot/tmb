@@ -45,6 +45,7 @@ export {
   type IssueLink,
   type IssueOrder,
   type IssueState,
+  type IssueMilestone,
   type IssueSummary,
   type IssuePage,
   issueRefOf,
