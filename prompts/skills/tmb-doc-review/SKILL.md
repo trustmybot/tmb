@@ -57,6 +57,7 @@ Write down the commit you check (`git rev-parse HEAD`): each finding cites lines
 
 #### Step 4: Check the toolchain, when a checker runs
 Only an audit, or a focused check where Step 6 picks a checker, needs it; a question the text lenses answer installs nothing. Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
+Look before you install: a checker is missing only when neither PATH nor the tools folder holds it. The tools folder is `$MODEL_TOOLS`, by default `$HOME/.cache/model-tools`; an earlier install may have put a JDK under its `jdk/`, Quint at `node_modules/.bin/quint` and Apalache under `~/.quint`.
 A missing one: install it into the tools folder as that page says, never into the project, then check again. When you cannot install it, say which checker is missing: a focused check stops; an audit goes on and marks its formal runs incomplete in the report.
 
 #### Step 5: Find the design docs and the decisions behind them
@@ -82,12 +83,15 @@ Model only a rule a reader could get wrong and a check could break, 1-5 rules pe
 | A count, a list or a term two pages must state alike | No model: the text lenses (`references/audit.md`) |
 | A goal, a reason, a trade-off | No model: ask the Human, or recommend tmb-system-review when the question is whether the design meets the goal |
 
+A rule in one of the three checker rows gets its model and its run even when reading already shows it broken: the checker's trace is the evidence the issue and the Human act on, and it finds the breaks reading misses.
+
 #### Step 7: Write each model
 Read `references/models.md` for each checker's template. Work in a scratch folder outside the project. Each model holds one comment per rule citing its page, heading and decision; only the states and steps the docs describe; each rule as an invariant or assertion named for what it says, such as `doneIsFinal`. Model each page's version of a rule as its own predicate, so Step 9 can tell which pages disagree.
 A step the docs do not mention is a gap, not a guess.
 
 #### Step 8: Run the checkers
 Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only within the model and up to the bound you gave: name both. It says nothing about performance or a requirement the docs never state.
+Your answer to the Human, whether the rules hold or break, names in that message the command you ran and its bound: the steps, samples or scope.
 
 #### Step 9: Read each result
 | The result | Fault | Finding |
@@ -128,8 +132,8 @@ Re-read each item's lines at the checked commit, drop one that does not hold wit
 
 #### Step 14: Sort and record the findings
 Sort each finding: a **fix** has one reading the code or a decision already proves (a Planned mark on built code, a retired name, a broken count); a **question** has two defensible readings.
-Report-only: write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
-Otherwise, for each question:
+Report-only, which only the Human's ask for a report makes a run: write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
+Otherwise, a focused check included, record each question before you ask it:
 Call MCP tool: `issue_create`
 Parameters: title (what the docs disagree on, in the Human's terms), type `bug`, body (the story, the quoted lines with their pages, the model and its command if any)
 Wait for: the issue's id.
@@ -137,7 +141,7 @@ The fixes go in one issue, as a list.
 Write each story as Given / When / Then in the docs' own words, never the checker's syntax: "Given a task in review. When the Human abandons it. Then it is abandoned; but the permissions page gives abandon to the planner alone."
 
 #### Step 15: Ask the Human
-Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
+Ask only about an issue Step 14 recorded. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the Human's answer, quoted, and the date)
 Wait for: the decision recorded. The fix is then a docs task: tmb-planning, then tmb-docs.
