@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
-import type { TaskCloseResult } from "../../src/engine/index.ts";
+import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
@@ -75,7 +75,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(readyAgain).toMatchObject({ url: null, tip: fixed, localMerge: ready.localMerge });
 
       // 5. Until the Human merges, it stays ready; after, it is merged and the session start says so.
-      const list = async () => (await callAnswer(client, "feature_list", {})).find((f: { name: string }) => f.name === "feat/greet");
+      const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/greet");
       expect(await list()).toMatchObject({ state: "approved" });
       humanMerges(ready.localMerge!);
       expect(sessionStart(project)).toContain("feat/greet: the base branch main holds the work of its tip");
@@ -172,7 +172,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       expect(await callAnswer(client, "feature_pr", { feature: "feat/squash", title: "Squash" })).toMatchObject({ url: null });
 
       // The Human squashes the branch into one commit on main: the tip is not on main, its work is.
-      const list = async () => (await callAnswer(client, "feature_list", {})).find((f: { name: string }) => f.name === "feat/squash");
+      const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/squash");
       expect(await list()).toMatchObject({ state: "approved" });
       git(project, "merge", "--squash", "feat/squash");
       git(project, "commit", "-q", "-m", "squash feat/squash");
@@ -188,7 +188,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       human(["feature", "waive", "feat/part", "--reason", "The Human read it"], project);
       await callAnswer(client, "feature_pr", { feature: "feat/part", title: "Part" });
       commitFile(project, "src/c.ts", "export const c = 4;\n", "a different c on main");
-      expect((await callAnswer(client, "feature_list", {})).find((f: { name: string }) => f.name === "feat/part")).toMatchObject({ state: "approved" });
+      expect((await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/part")).toMatchObject({ state: "approved" });
     } finally {
       await client.close();
     }
@@ -213,7 +213,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       git(project, "merge", "--squash", "feat/limit");
       git(project, "commit", "-q", "-m", "squash feat/limit");
       commitFile(project, "src/greet.ts", "export const greet = () => 'hello';\n", "greet differently");
-      const list = async () => (await callAnswer(client, "feature_list", {})).find((f: { name: string }) => f.name === "feat/limit");
+      const list = async () => (await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/limit");
       expect(await list()).toMatchObject({ state: "approved" });
 
       // The Human ends it with the reason saying where the work went; the branch is kept.

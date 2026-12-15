@@ -8,6 +8,7 @@ import type { ToolCatalog } from "../../rules/index.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
+import * as featureOrder from "./feature-order.ts";
 import * as feedback from "./feedback.ts";
 import { callCodeGraphTool, codeGraphInputFields, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
 import { HandlerError } from "../errors.ts";
@@ -176,9 +177,9 @@ const DEFINITIONS = {
   feature_list: {
     permission: "record.read",
     description:
-      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start.",
+      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start. With order, the open branches' integration order, readiness and next safe branch, read only.",
     inputSchema: featureInputs.featureListSchema,
-    run: feature.featureList,
+    run: featureOrder.featureListOrOrder,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   feature_brief: {

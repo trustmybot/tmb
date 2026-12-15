@@ -11,6 +11,7 @@ export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd,
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
 export * from "./features.ts";
+export * from "./feature-order.ts";
 export * from "./feature-branches.ts";
 export * from "./feature-inputs.ts";
 export { replacedTip } from "./feature-branch-push.ts";

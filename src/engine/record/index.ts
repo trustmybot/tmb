@@ -4,6 +4,7 @@ export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, 
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
 export { type FeatureDependency, featureDependencies, OPEN_FEATURE_STATES } from "./feature-dependencies.ts";
+export { type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,
   type FeedbackReport,
