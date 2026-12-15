@@ -223,6 +223,26 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     expect(featureLine("feat/blocked")).toContain("blocked: none;");
   });
 
+  test("a branch waiting on another through a blocked_by link names it with the stage and the link; an unset stage says uncertain (IP-13)", () => {
+    const upstream = store.createIssue(HUMAN, { title: "Upstream" });
+    const downstream = store.createIssue(HUMAN, { title: "Downstream" });
+    const other = store.createIssue(HUMAN, { title: "Other" });
+    store.linkIssues(downstream, "blocked_by", upstream, HUMAN, "integration");
+    store.linkIssues(downstream, "blocked_by", other, HUMAN);
+    const waiting = feature("feat/waiting");
+    store.appendTask(HUMAN, { issueId: downstream, title: "t", state: "in_progress", featureId: waiting });
+    store.appendTask(HUMAN, { issueId: upstream, title: "u", state: "in_progress", featureId: feature("feat/x") });
+    store.appendTask(HUMAN, { issueId: other, title: "o", state: "in_progress", featureId: feature("feat/y") });
+    expect(featureLine("feat/waiting")).toContain(
+      `; waits on feat/x for integration (issue ${downstream} blocked by ${upstream}), waits on feat/y, uncertain stage (issue ${downstream} blocked by ${other}); feature_brief shows its next step`,
+    );
+    expect(featureLine("feat/x")).not.toContain("waits on");
+
+    store.updateIssue(HUMAN, upstream, { state: "closed" });
+    store.updateIssue(HUMAN, other, { state: "closed" });
+    expect(featureLine("feat/waiting")).not.toContain("waits on");
+  });
+
   test("never names a merged, closed or abandoned feature branch, and lists approved and pr_open ones", () => {
     const issueId = store.createIssue(HUMAN, { title: "Work" });
     for (const state of ["open", "approved", "pr_open", "merged", "closed", "abandoned"]) {

@@ -1,6 +1,6 @@
 // The input schemas and result types of the feature branch review operations, and summaryOf,
 // which turns a recorded review into the summary a result shows.
-import type { Actor, Review } from "../../record/index.ts";
+import type { Actor, FeatureDependency, Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
 import { type LocalMerge, PR_OPEN, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
@@ -70,6 +70,12 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
+  /**
+   * The open feature branches of the same repo and base branch it waits on, derived from issue links on
+   * each read and never stored: one per blocked_by link, with its issues and stage (IP-13). An uncertain
+   * stage is not leave to merge.
+   */
+  dependsOn: FeatureDependency[];
   /** What this review judges: from..to, the tip, less what merges of the base branch brought in. */
   reviewRange: FeatureReviewRange;
   /**

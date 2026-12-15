@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
-import type { Feature, Review, Store } from "../../record/index.ts";
+import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
@@ -209,6 +209,7 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     coveredBy,
     prUrl: feature.prUrl,
     reviewLine: reviewLine(feature.name),
+    dependsOn: featureDependencies(store, feature),
   };
 }
 

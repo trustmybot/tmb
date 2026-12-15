@@ -69,6 +69,14 @@ export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
 /** How an issue links to another (trustmybot/tmb#402): the other is its parent, blocks it, or is the issue it duplicates. */
 export const ISSUE_LINK_KINDS = ["parent", "blocked_by", "duplicate_of"] as const;
 export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];
+/**
+ * What a blocked_by link blocks in the blocked issue (IP-13): starting its work, accepting it, or
+ * merging it. A blocked_by link with none set is of uncertain stage, which never permits a merge.
+ */
+export const ISSUE_LINK_STAGES = ["implementation", "validation", "integration"] as const;
+export type IssueLinkStage = (typeof ISSUE_LINK_STAGES)[number];
+/** How a blocked_by link with no stage set reads. */
+export const UNCERTAIN_STAGE = "uncertain";
 /** A design document is current, or retired and kept (trustmybot/tmb#302). */
 export const DOC_STATES = ["current", "retired"] as const;
 export type DocState = (typeof DOC_STATES)[number];

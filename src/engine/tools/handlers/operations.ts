@@ -11,6 +11,8 @@ import {
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
+  ISSUE_LINK_STAGES,
+  type IssueLinkStage,
   type IssueMilestone,
   ISSUE_PRIORITIES,
   type IssueLinkKind,
@@ -87,14 +89,21 @@ function noneIfBlank(text: string | undefined): string | null {
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
 /** How a field that names an issue describes itself: by its id or its reference. */
 const ISSUE_NAMED = "Issue id or owner/repo#N.";
-const LINKS_ITEM = {
+const UNLINKS_ITEM = {
   type: "object",
   properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
   required: ["kind", "target"],
   additionalProperties: false,
 } as const;
+const LINKS_ITEM = {
+  ...UNLINKS_ITEM,
+  properties: {
+    ...UNLINKS_ITEM.properties,
+    stage: { type: "string", description: "blocked_by only: what the target blocks; left out, uncertain.", enum: ISSUE_LINK_STAGES },
+  },
+} as const;
 
-type IssueLinkInput = { kind: IssueLinkKind; target: string };
+type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
 type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
@@ -180,7 +189,7 @@ export const issueUpdateSchema: InputSchema = {
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
     assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
-    unlink: { type: "array", description: "To remove.", items: LINKS_ITEM },
+    unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
   },
   required: ["id"],
   additionalProperties: false,
@@ -415,12 +424,20 @@ export class IssueService {
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
-    const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
+    const misstaged = links.filter((link) => link.stage !== undefined && link.kind !== "blocked_by");
+    if (misstaged.length > 0) {
+      throw new HandlerError(
+        "invalid_input",
+        `a stage is set on a blocked_by link only, got one on ${misstaged.map((link) => `a ${link.kind} link to ${link.target}`).join(", ")}; leave stage out of it. Nothing was written.`,
+      );
+    }
+    const isLive = (link: IssueLinkInput) =>
+      current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [...FIELDS.filter((field) => changes[field] !== undefined), ...(linksChanged ? (["links"] as const) : [])];
     if (changed.length === 0) return { issue: current, changed };
     const writeLinks = () => {
-      for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor);
+      for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {

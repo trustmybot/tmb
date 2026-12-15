@@ -49,7 +49,7 @@ import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
-import type { ExtensionKind, IssueLinkKind } from "./values.ts";
+import type { ExtensionKind, IssueLinkKind, IssueLinkStage } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -195,7 +195,7 @@ export class Store {
   parentsOf(issueId: string, depth: number): Issue[] { return this.issues.parentsOf(issueId, depth); }
   listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
   pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage { return this.issues.pageIssues(filter); }
-  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }
+  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor, stage?: IssueLinkStage): string { return this.issues.linkIssues(issueId, kind, targetId, actor, stage); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
   publishComment(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishComment(actor, id, published); }

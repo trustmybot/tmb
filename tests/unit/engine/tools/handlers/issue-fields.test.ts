@@ -192,6 +192,40 @@ describe("links", () => {
   });
 });
 
+describe("a blocked_by link's stage (IP-13)", () => {
+  test("link sets it, issue_get shows it, a new stage on the live link is a change, and none set reads uncertain", async () => {
+    const blocker = issueCreate(store, HUMAN, { title: "blocker" });
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    const parent = issueCreate(store, HUMAN, { title: "parent" });
+    const issue = issueCreate(store, HUMAN, { title: "issue" });
+    await update({ id: issue.id, link: [{ kind: "blocked_by", target: blocker.id, stage: "validation" }, { kind: "blocked_by", target: other.id }, { kind: "parent", target: parent.id }] });
+    const stages = () => issueGet(store, HUMAN, { id: issue.id }).issue.links.map((link) => [link.kind, link.targetId, link.stage]);
+    expect(stages()).toEqual([
+      ["blocked_by", blocker.id, "validation"],
+      ["blocked_by", other.id, "uncertain"],
+      ["parent", parent.id, null],
+    ]);
+    expect((await update({ id: issue.id, link: [{ kind: "blocked_by", target: blocker.id, stage: "validation" }] })).changed).toEqual([]);
+    expect((await update({ id: issue.id, link: [{ kind: "blocked_by", target: blocker.id }] })).changed).toEqual([]);
+    expect((await update({ id: issue.id, link: [{ kind: "blocked_by", target: blocker.id, stage: "integration" }] })).changed).toEqual(["links"]);
+    expect(stages()[0]).toEqual(["blocked_by", blocker.id, "integration"]);
+  });
+
+  test("a stage on a parent or duplicate_of link, off the list, or on an unlink is refused, and nothing of that call is written", async () => {
+    const one = issueCreate(store, HUMAN, { title: "one" });
+    const two = issueCreate(store, HUMAN, { title: "two" });
+    const parent = await refused(update({ id: one.id, title: "renamed", link: [{ kind: "parent", target: two.id, stage: "integration" }] }));
+    expect(parent.code).toBe("invalid_input");
+    expect(parent.message).toContain("a stage is set on a blocked_by link only");
+    expect((await refused(update({ id: one.id, link: [{ kind: "duplicate_of", target: two.id, stage: "validation" }] }))).code).toBe("invalid_input");
+    expect((await refused(update({ id: one.id, link: [{ kind: "blocked_by", target: two.id, stage: "deploy" }] }))).code).toBe("invalid_input");
+    await update({ id: one.id, link: [{ kind: "blocked_by", target: two.id }] });
+    expect((await refused(update({ id: one.id, unlink: [{ kind: "blocked_by", target: two.id, stage: "validation" }] }))).code).toBe("invalid_input");
+    expect(issueGet(store, HUMAN, { id: one.id }).issue).toMatchObject({ title: "one" });
+    expect(issueGet(store, HUMAN, { id: one.id }).issue.links.map((link) => [link.kind, link.stage])).toEqual([["blocked_by", "uncertain"]]);
+  });
+});
+
 describe("a mirrored issue", () => {
   test("a change to its priority, type, labels or assignees is refused, even mixed with a title, and the record is unchanged", async () => {
     const id = mirroredIssue(["bug"]);

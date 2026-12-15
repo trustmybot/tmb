@@ -102,6 +102,16 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it (trustmybot/tmb#402).
 
+### `issue_links.stage` — what a blocked_by link blocks
+
+| Value | Source | Meaning |
+|---|---|---|
+| `implementation` | tmb | The target blocks starting the work on the issue |
+| `validation` | tmb | The target blocks accepting the issue's work |
+| `integration` | tmb | The target blocks merging the issue's work |
+
+Owned by the code (`src/engine/record/values.ts`). The store checks it, and refuses it on a link that is not blocked_by. NULL, on a link the syncer mirrors and on every link from before version 38, reads as uncertain, which never permits a merge (IP-13).
+
 ### `comments.kind` — narrative kind in issue comments
 
 | Value | Source | Meaning |

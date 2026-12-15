@@ -1,8 +1,9 @@
 // The open work in the record a new session is told: open issues, open tasks and tasks in review,
 // so the session resumes from the record rather than from any earlier conversation, and the extensions
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
-// branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3).
-import { APPROVED, DONE, type Feature, IN_PROGRESS, OPEN, type Store, clip, othersAssignees } from "../record/index.ts";
+// branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
+// and to the open feature branches it waits on, derived from issue links (IP-13).
+import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
 import { needsAttention } from "./needs-attention.ts";
 
@@ -43,7 +44,6 @@ function openTasks(store: Store, max: number): string {
   return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
 }
 
-const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
 const COUNTED_TASK_STATES: readonly [state: string, label: string][] = [[DONE, "done"], [IN_PROGRESS, "in progress"], ["failed", "failed"], ["in_review", "in review"]];
 
 /** The feature branches not yet merged, closed or abandoned, oldest first, each traced to its goal and review state; empty when none is. */
@@ -62,8 +62,15 @@ function featureLine(store: Store, feature: Feature, tipOf: FeatureTipOf | undef
   const counts = COUNTED_TASK_STATES.map(([state, label]) => `${tasks.filter((task) => task.state === state).length} ${label}`).join(", ");
   const tip = tipOf?.(feature) ?? tasks.filter((task) => task.state === DONE && task.commitSha !== null).at(-1)?.commitSha ?? null;
   const blocked = issues.filter((issue) => issue.state === OPEN && issue.blocked).map((issue) => `${issue.id} ${issue.title}`);
-  const parts = [`issues: ${served}`, `tasks: ${counts}`, tipReview(store, feature, tip), `blocked: ${blocked.length === 0 ? "none" : blocked.join(", ")}`, "feature_brief shows its next step"];
+  const waits = featureDependencies(store, feature).map(waitLine);
+  const parts = [`issues: ${served}`, `tasks: ${counts}`, tipReview(store, feature, tip), `blocked: ${blocked.length === 0 ? "none" : blocked.join(", ")}`, ...(waits.length === 0 ? [] : [waits.join(", ")]), "feature_brief shows its next step"];
   return `- ${feature.name} (repo ${feature.repo ?? "project folder"}): ${parts.join("; ")}`;
+}
+
+/** A dependency as the planner reads it; an uncertain stage says so, and never reads as leave to merge. */
+function waitLine(dependency: FeatureDependency): string {
+  const stage = dependency.stage === UNCERTAIN_STAGE ? ", uncertain stage" : ` for ${dependency.stage}`;
+  return `waits on ${dependency.feature}${stage} (issue ${dependency.issueId} blocked by ${dependency.blockedById})`;
 }
 
 /** The nearest parent's title and newest decision, the goal issue_get's intent names first; "none" when it has no parent. */

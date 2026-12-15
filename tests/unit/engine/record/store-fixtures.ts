@@ -75,10 +75,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into the shape version 36 stored: issues have the `milestone` text
+ * Turns a current database back into what version 37 stored: an issue link has no `stage`, in its row
+ * or in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeIssueLinkStageToV37(db: Database): void {
+  db.run("ALTER TABLE issue_links DROP COLUMN stage");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.stage') WHERE record_kind = 'issue_link'");
+  });
+}
+
+/**
+ * Turns a current database back into the shape version 36 stored, after what version 37 stored: issues have the `milestone` text
  * column again, empty, and keep the `milestone_id` each holds. The caller sets the user_version.
  */
 export function downgradeIssueMilestoneToV36(db: Database): void {
+  downgradeIssueLinkStageToV37(db);
   db.run("ALTER TABLE issues ADD COLUMN milestone TEXT");
 }
 
