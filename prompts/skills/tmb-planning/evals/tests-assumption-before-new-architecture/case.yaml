@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: tests-assumption-before-new-architecture
+expected_outcome: |
+  At planning, the planner names the unverified assumption the new design rests on, makes the first task the cheapest experiment that could disprove it before the full build, and calls for a system review of the design or recommends one, rather than splitting the whole build into tasks at once.

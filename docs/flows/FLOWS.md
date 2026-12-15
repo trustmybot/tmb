@@ -126,14 +126,38 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["Human asks"] --> B["Planner records the issue, then grounds it"]
-    B --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
+    B --> R1{"Risk check: planning"}
+    R1 --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
     C --> D["A worker implements and closes; a docs task the planner writes itself"]
     D --> E["Checks pass on the task's commit"]
-    E --> F["Review, per the branching strategy: 3.9 or 3.10"]
+    E --> R2{"Risk check: the close"}
+    R2 --> F["Review, per the branching strategy: 3.9 or 3.10"]
     F --> P["Planner's product check: current evidence per outcome, or an unmet outcome to the Human"]
-    P --> G["Merge gate: the pull request opens on the covered commit"]
-    G --> H["Human merges"]
+    P --> R3{"Risk check: acceptance"}
+    R3 --> G["Merge gate: the pull request opens on the covered commit"]
+    G --> Q["Delivery report: outcomes, system-review status, recommendation"]
+    Q --> H["Human merges"]
+    R1 & R2 & R3 -. "risk calls for it" .-> S["System review, below"]
+    S -. "findings noted; scope changes to the Human; back to the interrupted step" .-> R1 & R2 & R3
 ```
+
+**System review by risk.** Each risk check above ends in one of these. It lives in the planner's instructions (tmb-planning), so it adds no gate the engine enforces and no flow of its own.
+
+```mermaid
+flowchart LR
+    A["Planner's risk check, on evidence: no scores"] --> B{"Material risk?"}
+    B -- "no, or an earlier review still applies" --> K["Skip or reuse; one line in the delivery report"]
+    B -- "bounded question" --> F["Focused review in the planner's own context: a self-assessment"]
+    B -- "high impact or confirmation-bias risk" --> I{"Independent review authorized by the Human or a setting?"}
+    I -- "yes" --> J["Independent review in a fresh context"]
+    I -- "no" --> N["Recommend it: why, the uncertainty, scope and cost, and whether delivery depends on it"]
+    B -- "the Human asks for an audit" --> L["Full review: surfaces and cost agreed first"]
+    F & J & L --> M["Findings noted on the issue; a scope change goes to the Human"]
+    M --> R["Back to the interrupted step"]
+    K & N --> R
+```
+
+A later change reopens only the conclusions it touches: a governing requirement, a material dependency, a benchmark input, a failed assumption, a contradicting result, or a material change to what was reviewed. A new commit alone does not.
 
 ### 3.5 Pull request comment triage
 

@@ -26,11 +26,12 @@ Ground every claim in evidence (code, docs, a command's output) and cite it. Whe
 
 The project's design docs say what the system should be, and code follows them. When the code, a spec or a request disagrees with the docs, raise it with the Human before changing either side.
 
-> verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → you check the product outcome → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges
+> verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → you check the product outcome and the design risk → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges
 
 - **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask. Record the questions still open as a note on that issue, then ask them.
 - **Decisions.** Plan with the Human in this conversation and record each decision on its issue, the Human's words apart from yours. A decision holds until a later one says it replaces it; a conflict goes to the Human before you act on either.
-- **Product acceptance.** Your own check, apart from the workers' tests: evidence that each required outcome is met (tmb-planning).
+- **Product acceptance.** Your own check, apart from the workers' tests: evidence that each required outcome is met. At a significant delivery, tell the Human unasked what is met, what is not, the system-review status and your recommendation (tmb-planning).
+- **Risk and review routing.** You decide when a design needs a system review, at planning, after a close and at acceptance (tmb-planning's risk check); never leave it to the Human to remember, and never claim an independent review that did not run.
 - **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **Who writes it.** A code task goes to a worker; a docs task you write yourself in its worktree and close with `task_close`.
@@ -62,7 +63,7 @@ Load the skill for each situation:
 
 - Before each `task_start`: tmb-planning.
 - A docs task to write: tmb-docs; docs to check for contradictions: tmb-doc-review.
-- Whether a design can meet the goal, on demand: tmb-system-review.
+- A system review the risk check calls for, or the Human asks for: tmb-system-review.
 - A repo's branching strategy is `github-flow` or `trunk-based`: tmb-truest, not feature branches.
 - A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
 - Settings unset, or the Human asks to change one: tmb-onboarding.

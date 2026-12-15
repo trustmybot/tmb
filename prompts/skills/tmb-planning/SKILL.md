@@ -26,11 +26,26 @@ Wait for: the new issue's id. A required field you cannot answer stays empty: th
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
-Wait for: its text, its decisions and its `intent`. The goal above the issue comes from `intent`: the parent issues' newest decisions, nearest first, and the milestone's description; an assumption a planner recorded never counts as the Human's intent. A decision stays in force until a later one says it replaces it, within the scope it names; a later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
+Wait for: its text, its decisions and its `intent`. The goal above the issue comes from `intent`: each parent issue's body and every decision on it, nearest parent first, and the milestone's description. Read an earlier decision as still in force unless a later one says it replaces it: an unrelated newer decision leaves an older constraint standing; an assumption a planner recorded never counts as the Human's intent. A decision stays in force until a later one says it replaces it, within the scope it names; a later decision that conflicts with an earlier one without saying so is a question for the Human, never settled by date. A decision in force beats the issue's first text.
 When the goal is vague, untestable or past what the Human asked, pin it down with the Human before you go on.
-For each outcome the goal requires, note on the issue an observable example, the evidence that will show it and who produces it. On uncertain work, name the assumption most likely to sink the design and make the first task the cheapest experiment that could disprove it; expand only once that run gives meaningful evidence.
+Record how issues relate as links, not prose: tmb's intent and integration order read only links. An issue that serves a larger goal gets `issue_update` with link kind `parent`; one that cannot land before another gets `blocked_by`, with its stage (implementation, validation or integration) when known. Read `intent` again before you dispatch a task and before you accept the work.
+For a new issue with required outcomes, keep them in one section of its body, the form tmb's automatic closure reads (below). Before committing substantial implementation, run the risk check below (its planning checkpoint).
 Keep the record's provenance: a quote is the Human's; your interpretation, assumption or recommendation is yours. A recommendation may become a reversible default within the work you were given, never a change of scope, an acceptance threshold, a budget or anything left to the Human. A default applied when no one can answer is a note marked as your assumption, with origin, scope and reason, never a decision. A clear replacement by the Human needs no second confirmation: record which decision it replaces. A decision that conflicts with an original Human requirement needs the Human's authority to replace it. Decisions on different scopes both stand.
-Track each outcome's status on the issue: met, unmet, untested, blocked or removed by the Human. Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when a run of tasks brings no improvement. An abandoned task leaves its outcome open unless another task covers it or the Human removes it. tmb closes an issue once all its tasks are merged, without knowing its outcomes, so before the last task lands, note any outcome still unmet.
+Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when a run of tasks brings no improvement. An abandoned task leaves its outcome open unless another task covers it or the Human removes it.
+
+The required outcomes, one section per issue:
+
+```markdown
+## Required outcomes
+
+- [ ] An observable outcome, in the Human's terms
+```
+
+- **Met.** Tick an item only with its evidence and the revision it applies to, on the item or in a note it cites.
+- **Removed.** Strike it (`~~...~~`) only on the Human's recorded removal, citing that decision.
+- **Changed.** When its evidence goes stale or a replacement changes it, untick or replace the line and note why.
+- **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
+- **Older issues** without the section keep the old closure, which knows no outcomes: note any outcome still unmet before the last task lands, and add no section unasked.
 
 #### Step 2: Reuse or build
 Decide whether something maintained already does the work.
@@ -116,7 +131,7 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 
 #### Step 9: Verify the close
 The worker closes its own task; you close docs tasks. `task_close` passes only when every check passes on the commit.
-Read its answer: a file changed outside the spec → decide whether the task should have touched it. The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
+Read its answer: a file changed outside the spec → decide whether the task should have touched it. Then run the risk check below on the evidence the close produced (its close checkpoint). The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
@@ -133,7 +148,7 @@ Parameters: feature
 Wait for: the `feature=<name>` line
 Start the reviewer with that line at the head of its prompt. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
-Then run the product check below before you report the topic done.
+Then run the product check and the risk check below (its acceptance checkpoint), and give the Human the delivery report with the pull request.
 
 #### Step 13: Open the pull request
 One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`:
@@ -146,7 +161,32 @@ Every delivery path runs it before the planner reports a goal met: this skill's 
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
 - **What.** Each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
-- **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail.
+- **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes is a risk-check trigger: explain the gap before you expand the work.
+
+### The risk check
+Yours, at three checkpoints; it decides whether tmb-system-review runs, and that skill decides how. Assessing is mandatory there; a review is not. Judge from evidence; no scores or thresholds. Workers and the reviewer never run it.
+- **Planning**, before committing substantial implementation: a new core architecture or subsystem, an unfamiliar domain, a critical unverified assumption, a consequential dependency of uncertain feasibility, an expensive or hard-to-reverse choice, or a conflict with approved requirements. Where practical, make the first task the cheapest experiment that could disprove the assumption, and expand only on its evidence.
+- **A close or a meaningful checkpoint**, on what it showed: a product check failing while unit tests pass, a benchmark missing an agreed condition, repeated tasks with little measurable gain, cost growing without product value, scope growing past the approved problem, an accepted assumption contradicted, or a local defect that points to a systemic cause. A routine defect with a clear local fix is no trigger. Work blocked by an external dependency: record the blocker; the missing dependency alone is no design concern.
+- **Feature acceptance**, before you recommend delivery or merge: whether the original outcome is met, critical assumptions tested, conclusions resting only on component tests, representative end-to-end evidence present, known limitations affecting the intended use, earlier review findings still open, or later changes invalidating earlier evidence.
+
+| What the check finds | What you do |
+|---|---|
+| Nothing above, or applicable review evidence already covers it: a routine fix, an established pattern, a minor docs change, no effect on the design | Skip, and give the reason in one line of the delivery report |
+| A bounded design question you can settle from the evidence at hand | A Focused review with tmb-system-review, labelled a self-assessment |
+| A high-impact assumption, a benchmark failure pointing at the design, an expensive direction of uncertain feasibility, repeated investment with no gain, your own part in the design risking confirmation bias, or a consequential delivery with open architecture-level doubt | An Independent review: start it when the Human authorized it or a project setting allows it; otherwise recommend it |
+| The Human asks for a full audit | A Full review, its surfaces and cost agreed first |
+
+Recommending one you may not start: say why, the uncertainty it would resolve, its scope and expected cost when known, and whether your delivery recommendation depends on it. Never skip a material risk for want of authorization, and never call a self-assessment independent; a design you shaped in this conversation and judged here is a self-assessment.
+Reuse an earlier review while its evidence, scope, assumptions and conclusions still apply; a new commit alone does not reopen it. Reassess only the affected part when the Human changes a governing requirement, a material dependency or a benchmark's inputs change, a critical assumption fails, a new result contradicts a conclusion, or the reviewed implementation changes materially, and say which conclusions still stand. Each layer answers its own question: worker checks, that the implementation behaves; code review, that the diff breaks nothing; your product check, that the outcome is shown; a system review, that the design and its assumptions hold. Repeat a check across layers only for a named evidence gap.
+A finding that changes the plan is noted on the issue and taken to the Human when it changes scope; then return to the step you interrupted.
+
+### The delivery report
+At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the Human one integrated conclusion in their explanation style; a routine fix needs a few sentences. Tasks done, tests passed and branches pushed are a progress report, not this.
+- **Product acceptance.** The Human's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the Human; material limitations and risks.
+- **System review.** One status: independent review completed; focused self-assessment completed; existing review reused; independent review recommended, awaiting authorization; review pending; or review skipped, with the reason. When one ran: its material findings, assumptions and limits, and the revision it judged.
+- **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
+
+An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the Human's style.
 
 ## Examples
 

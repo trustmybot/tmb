@@ -9,7 +9,7 @@ metadata:
 
 A design can be accurate, consistent and well built, and still not solve the problem the Human has. Doc review asks whether the written contract is true; code review asks whether a change breaks what works. This skill asks the question neither owns: given the Human's goal, does this design, as built, reach it, under which assumptions, and at what cost. It is requirements validation and empirical validation, never text consistency.
 
-It runs on demand, never on every task. Routine fixes and well-understood extensions skip it.
+The planner decides when it runs: at the risk check of tmb-planning (planning, a close or checkpoint, feature acceptance), or when the Human asks. This skill decides how. It never runs on every task, commit or pull request; routine fixes and well-understood extensions skip it.
 
 ## Instructions
 
@@ -54,7 +54,7 @@ Parameters: objective (the design's behaviour in plain words), anchors (the symb
 Wait for: the files, symbols and tests that carry it. Read the design docs it names with `doc`.
 
 #### Step 5: Reuse recorded evidence first
-Check runs, close attempts (`task_history`) and benchmark outputs already recorded count when their revision, inputs and environment still match what you judge. Rerun only what is missing, stale or challenged, and say which you reused and which you reran.
+Check runs, close attempts (`task_history`), benchmark outputs and earlier system reviews already recorded count when their revision, inputs, environment and assumptions still match what you judge. A new commit alone does not reopen an earlier review: reassess only the conclusions a changed requirement, dependency, input, assumption or implementation touches, and keep the rest. Rerun only what is missing, stale or challenged, and say which you reused and which you reran.
 
 ### Phase 3: Review
 
@@ -92,7 +92,7 @@ A clean result is allowed: say what you tested and why nothing material turned u
 ### Phase 4: Report
 
 #### Step 9: Tell the Human, outcome first
-Open with the verdict: whether the design meets the goal, at what cost, and under which assumptions. Then the findings, most consequential first, then what you did not test. Label the mode: a Focused review is a self-assessment; an Independent one names the fresh context that ran it.
+Open with the verdict: whether the design meets the goal, at what cost, and under which assumptions. Then the findings, most consequential first, then what you did not test, and the revision or evidence you judged. Label the mode: a Focused review is a self-assessment; an Independent one names the fresh context that ran it. The planner carries this status and the material findings into tmb-planning's delivery report, then returns to the step the review interrupted.
 
 #### Step 10: Record what changes scope
 Call MCP tool: `issue_note`
