@@ -402,6 +402,6 @@ class SessionStart {
   }
 }
 
-/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules every role gets. */
-export const plannerRole = withRules(PLANNER_FILE.body);
-export const reviewerRole = withRules(REVIEWER_FILE.body);
+/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules that apply to it. */
+export const plannerRole = withRules(PLANNER_FILE.body, PLANNER_FILE.name);
+export const reviewerRole = withRules(REVIEWER_FILE.body, REVIEWER_FILE.name);

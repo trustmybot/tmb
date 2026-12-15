@@ -68,7 +68,7 @@ export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, t
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
-export { LOADED_FILES, parseRoleFolder, RULES, RULES_HEADING, withRules } from "./team/index.ts";
+export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { type CodeGraphToolName, OPERATIONS, runTool, toolsOutOfReach, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";

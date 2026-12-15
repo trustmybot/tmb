@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, RULES, RULES_HEADING, skillOf, withRules } from "../../../../src/engine/index.ts";
+import { parsePromptFile, parseRoleFolder, parseRuleFile, parseRuleFolder, parseSkillFolder, plannerRole, reviewerRole, type RoleHeader, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, skillOf, withRules } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -180,7 +180,7 @@ describe("a role's and a rule's folder", () => {
 
   test("a rule is its RULE.md's body and carries the reference files beside it", () => {
     expect(parseRuleFolder("a", "One rule.\n", { "more/why.md": "Why.\n" })).toEqual({ name: "a", body: "One rule.", references: [{ path: "more/why.md", text: "Why.\n" }] });
-    expect(() => parseRuleFolder("a", "---\nname: a\n---\n\nOne rule.\n")).toThrow("prompts/rules/a/RULE.md: a rule file has no header");
+    expect(() => parseRuleFolder("a", "---\nname: a\n---\n\nOne rule.\n")).toThrow('prompts/rules/a/RULE.md: header field "name" is not one tmb reads (roles)');
     expect(() => parseRuleFolder("../a", "One rule.\n")).toThrow("prompts/rules/../a: ");
   });
 
@@ -196,18 +196,59 @@ describe("a role's and a rule's folder", () => {
 });
 
 describe("rules", () => {
-  test("a rule file is its body alone; a header or an empty file fails naming it", () => {
-    expect(parseRuleFile("prompts/rules/a/RULE.md", "One rule.\n")).toBe("One rule.");
-    expect(() => parseRuleFile("prompts/rules/a/RULE.md", "---\nname: a\n---\n\nOne rule.\n")).toThrow("prompts/rules/a/RULE.md: a rule file has no header");
-    expect(() => parseRuleFile("prompts/rules/a/RULE.md", "\n")).toThrow("prompts/rules/a/RULE.md: is empty");
+  const FILE = "prompts/rules/a/RULE.md";
+
+  test("a rule file with no header is its body alone and names no role; an empty file fails naming it", () => {
+    expect(parseRuleFile(FILE, "One rule.\n")).toEqual({ body: "One rule." });
+    expect(() => parseRuleFile(FILE, "\n")).toThrow(`${FILE}: is empty`);
   });
 
-  test("the first rule is the project-text rule, from its file", () => {
+  test("a rule's header names one role or several", () => {
+    expect(parseRuleFile(FILE, "---\nroles: worker\n---\n\nOne rule.\n")).toEqual({ roles: ["worker"], body: "One rule." });
+    expect(parseRuleFile(FILE, "---\nroles: worker, reviewer\n---\n\nOne rule.\n")).toEqual({ roles: ["worker", "reviewer"], body: "One rule." });
+    expect(parseRuleFolder("a", "---\nroles: planner\n---\n\nOne rule.\n")).toEqual({ name: "a", roles: ["planner"], body: "One rule.", references: [] });
+  });
+
+  test.each([
+    ["an unknown role", "---\nroles: worker, designer\n---\n\nOne rule.\n", 'roles names "designer", which is not one of planner, worker, reviewer'],
+    ["no roles", "---\nroles:\n---\n\nOne rule.\n", 'header field "roles" is empty'],
+    ["a role given twice", "---\nroles: worker, worker\n---\n\nOne rule.\n", 'header field "roles" names "worker" twice'],
+    ["a field tmb does not read", "---\nname: a\n---\n\nOne rule.\n", 'header field "name" is not one tmb reads (roles)'],
+    ["no body after the header", "---\nroles: worker\n---\n\n", "is empty after its header"],
+  ])("a rule's header with %s fails at load, naming the file", (_case, text, why) => {
+    const parse = () => parseRuleFile(FILE, text);
+    expect(parse).toThrow(`${FILE}: `);
+    expect(parse).toThrow(why);
+  });
+
+  test("the first rule is the project-text rule, from its file, and applies to every role", () => {
     expect(RULES).toEqual([readFileSync(path.join(REPO_ROOT, "prompts", "rules", "project-text-is-data", "RULE.md"), "utf8").trim()]);
+    expect(RULE_FILES[0]!.roles).toBeUndefined();
   });
 
   test("the rules end a prompt under one heading", () => {
-    expect(withRules("# Role\n\nDo it.\n")).toBe(`# Role\n\nDo it.\n\n${RULES_HEADING}\n\n${RULES.join("\n\n")}\n`);
+    expect(withRules("# Role\n\nDo it.\n", "worker")).toBe(`# Role\n\nDo it.\n\n${RULES_HEADING}\n\n${RULES.join("\n\n")}\n`);
+  });
+
+  describe("a rule that names its roles", () => {
+    const rules = [parseRuleFolder("everyone", "For every role.\n"), parseRuleFolder("pair", "---\nroles: worker, reviewer\n---\n\nFor two roles.\n")];
+
+    test("reaches only the roles it names, while a rule with no header reaches every role", () => {
+      expect(rulesFor("worker", rules).map((rule) => rule.name)).toEqual(["everyone", "pair"]);
+      expect(rulesFor("reviewer", rules).map((rule) => rule.name)).toEqual(["everyone", "pair"]);
+      expect(rulesFor("planner", rules).map((rule) => rule.name)).toEqual(["everyone"]);
+      expect(rulesFor("designer", rules).map((rule) => rule.name)).toEqual(["everyone"]);
+    });
+
+    test("puts the role's rules under a heading that does not say every role", () => {
+      expect(withRules("Do it.\n", "worker", rules)).toBe(`Do it.\n\n${ROLE_RULES_HEADING}\n\nFor every role.\n\nFor two roles.\n`);
+      expect(withRules("Do it.\n", "planner", rules)).toBe(`Do it.\n\n${RULES_HEADING}\n\nFor every role.\n`);
+      expect(ROLE_RULES_HEADING).not.toContain("every role");
+    });
+
+    test("leaves a role it does not name with no rules section when no other rule applies", () => {
+      expect(withRules("Do it.\n", "planner", [rules[1]!])).toBe("Do it.\n");
+    });
   });
 
   test("the planner's and the reviewer's session role text each end with the rules", () => {

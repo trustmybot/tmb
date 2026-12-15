@@ -29,7 +29,7 @@ Delete a line only when its check really holds; otherwise strengthen the check f
 
 ### 2. Place it
 
-Settle where it goes with the flowchart in `docs/prompt-engineering/PROMPT_FILES.md`: one role on every run is that role's `prompts/roles/<name>/ROLE.md`, every role on every run is a `prompts/rules/<name>/RULE.md`, one situation is a `prompts/skills/<name>/SKILL.md`. A new file is for a different reader or a different moment, never for a different topic alone.
+Settle where it goes with the flowchart in `docs/prompt-engineering/PROMPT_FILES.md`: one role on every run is that role's `prompts/roles/<name>/ROLE.md`, more than one role on every run is a `prompts/rules/<name>/RULE.md`, one situation is a `prompts/skills/<name>/SKILL.md`. A new file is for a different reader or a different moment, never for a different topic alone.
 
 ### 3. Write a role
 
@@ -58,7 +58,7 @@ A subagent role starts with a header, one `field: value` per line, every field r
 
 The planner's header holds its name only: the Human's session sets the rest.
 
-A role and the rules together stay within 8,000 characters. When a new every-run line must go in and the file is full, cut a line before you add one.
+A role is measured with the rules that apply to it. The planner stays within 8,000 characters: it reaches its session as one session-start hook's text, within the session-text budget, because only that hook reaches the planner alone; the reviewer's role is held to the same when a session runs it. A subagent role (worker, reviewer) stays within 200 lines and 40,000 characters, Anthropic's limits for an always-loaded instruction file. When a new every-run line must go in and the file is full, cut a line before you add one.
 
 ### 4. Write a skill
 
@@ -102,7 +102,7 @@ Give the reason behind a step instead of shouting it: a model that knows why han
 
 A step that reads or changes tmb's state goes through one of tmb's tools: step 5 pairs the skill with them.
 
-**Size.** Past about 200 lines the skill does too much: move what the boundary test flags into code, then move every-run judgment to the role, and split only when neither is enough. The hard limit is 500 lines. A table only one step reads is a reference file beside `SKILL.md`, one level down, that the step names. A check that must never vary is a tool or a bundled script, not prose. The main file is named `SKILL.md` exactly, and a skill's folder holds no `README.md`.
+**Size.** A skill's `SKILL.md` is at most 500 lines. When it outgrows that, move what the boundary test flags into code, then move every-run judgment to the role, and split only when neither is enough. A table only one step reads is a reference file beside `SKILL.md`, one level down, that the step names. A check that must never vary is a tool or a bundled script, not prose. The main file is named `SKILL.md` exactly, and a skill's folder holds no `README.md`.
 
 **Loading.** The loader in `src/engine/team/prompt-files.ts` lists each skill. A new skill folder needs a code task that registers it, or the prompt-file lint fails. A role preloads a skill by naming it in its header's `skills`.
 
@@ -150,7 +150,15 @@ When the dry-run check did not exist yet, point 4 above applied: it was filed an
 
 ### 6. Write a rule
 
-A rule is one short standing instruction every role needs on every run, with no steps and no header. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need stays in those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
+A rule is one short standing instruction more than one role needs on every run, with no steps. With no header it reaches every role; a header such as
+
+```
+---
+roles: worker, reviewer
+---
+```
+
+names the roles it reaches, among `planner`, `worker` and `reviewer`, and each other role's prompt leaves it out. A header naming another role fails when the prompts load. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need is a rule that names those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
 
 ### 7. Word every line
 
@@ -225,7 +233,7 @@ A skill made in a tmb project, by a user or for one, keeps its cases in its own 
 Steps: the boundary test keeps the judgment (which failures the worker fixes, which go to the Human) and leaves "close refuses on a failing check" to `task_close`. The flowchart places it in a skill. The description: "Finds why a task's checks failed at close and who fixes them. Use when the user says 'the checks keep failing' or 'why won't it close?', or a close is refused on a check. Covers reading the failing check's output and deciding whether the worker or the Human fixes it. Do NOT use for a conflict at close (use tmb-recovery instead)." Steps name `task_history` and `task_start`. Cases: two load, two skip, one function. A code task registers the folder.
 Result: one pull request with the skill, its cases and the self-score; the Human approves the case wording.
 
-**A role over budget.** `bun test tests/lint` fails: "every role, with the rules, is at most 8000 characters".
+**A role over budget.** `bun test tests/lint` fails: "the planner's and the session reviewer's text, with their rules, are at most 8000 characters", or "every subagent role, with its rules, is at most 200 lines and 40000 characters".
 Steps: find the lines the role acts on only in one situation and move them to the skill for that situation, leaving a one-line pointer; delete the lines a check already enforces.
 Result: the lint passes and the role reads as identity, loop, boundaries and pointers.
 
@@ -246,7 +254,7 @@ Result: the skip case passes, and every load case still passes.
 | A skill tells the agent to run `tmb`, `tmb-rc` or `tmb-dev`, or to read tmb's database files | It reaches tmb past its tools | Replace the step with the tool that does it; none → step 5, point 4 |
 | A reader cannot tell whether a step's name is a tool or a command | The step names it without Call MCP tool or Run | ``Call MCP tool: `name` `` for a tmb tool, Run `whole command` for a shell command (step 5, point 5) |
 | Lint: "every skill's SKILL.md is at most 500 lines" | The skill does too much | Step 4's size order: code, then the role, then split |
-| Lint: "all rule files together are under 200 lines" | A rule holds what only some roles need, or steps | Move it to those roles or to a skill |
+| Lint: "all rule files together are under 200 lines" | A rule holds what one role needs, or steps | Move it to that role or to a skill, or name in its header only the roles that need it |
 | Lint: "every file in prompts/roles/, prompts/skills/ and prompts/rules/ is one the loader loads" | A new skill or reference file the loader does not list | A code task registers it in the loader |
 | tmb refuses a role header, naming the file | A missing or unknown field, a capability tmb lacks, or a skill tmb does not ship | Fix the field from step 3's table |
 | Lint: a file "names Claude Code" | A host name in `prompts/` | Say it in tmb's words; host detail belongs in the adapter |

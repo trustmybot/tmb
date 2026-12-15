@@ -40,7 +40,7 @@ describe("subagent roles", () => {
       expect(entry.description).not.toContain("\n");
       const file = parseRoleFolder(entry.name, readFileSync(path.join(ROOT, "prompts", "roles", entry.name, "ROLE.md"), "utf8"), { subagent: true });
       expect(entry.description).toBe(file.description!);
-      expect(entry.prompt).toBe(withRules(file.body));
+      expect(entry.prompt).toBe(withRules(file.body, entry.name));
       expect(entry.prompt).toStartWith(file.body.trimEnd());
       expect(entry.prompt).toContain(`\n\n${RULES_HEADING}\n\n`);
     }
@@ -48,7 +48,7 @@ describe("subagent roles", () => {
 
   test("a role the project created ends with the rules too", () => {
     const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
-    expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n'));
+    expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n', "designer"));
   });
 
   test("what each role may do, its skills, model, effort, turns and cache time come from its header", () => {

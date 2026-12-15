@@ -3,7 +3,7 @@
 // prompts/rules/<name>/RULE.md) and any reference files beside it. Each file is imported as text, so the
 // compiled binary carries it, and is parsed by prompt-headers.ts (a role's folder here, since it checks the
 // skills this module loads). This module gives the rest of the engine the parsed roles and skills and the
-// rules every role gets at its start. Everything else asks this module.
+// rules each role gets at its start. Everything else asks this module.
 import plannerFile from "../../../prompts/roles/planner/ROLE.md" with { type: "text" };
 import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: "text" };
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
@@ -29,11 +29,13 @@ import skillCreatorTemplates from "../../../prompts/skills/tmb-skill-creator/ref
 import skillCreator from "../../../prompts/skills/tmb-skill-creator/SKILL.md" with { type: "text" };
 import systemReview from "../../../prompts/skills/tmb-system-review/SKILL.md" with { type: "text" };
 import truest from "../../../prompts/skills/tmb-truest/SKILL.md" with { type: "text" };
-import type { RoleFile, SkillFile } from "./prompt-types.ts";
+import type { RoleFile, RuleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
 
-/** The heading the rules sit under at the end of every role's prompt. */
+/** The heading the rules sit under at the end of a role's prompt when each of them applies to every role. */
 export const RULES_HEADING = "## Rules for every role";
+/** The heading instead when a rule there names the roles it applies to. */
+export const ROLE_RULES_HEADING = "## Rules for this role";
 
 /**
  * A role from its folder: ROLE.md, parsed, and the reference files beside it. A subagent role's header has
@@ -53,9 +55,10 @@ export function parseRoleFolder(
   return { ...naming, ...header, references: referencesOf("roles", name, references) };
 }
 
-/** The rules under their heading, as they end every role's prompt. */
-export function rulesSection(rules: readonly string[]): string {
-  return `${RULES_HEADING}\n\n${rules.join("\n\n")}\n`;
+/** The rules under their heading, as they end a role's prompt. */
+function rulesSection(rules: readonly RuleFile[]): string {
+  const heading = rules.some((rule) => rule.roles !== undefined) ? ROLE_RULES_HEADING : RULES_HEADING;
+  return `${heading}\n\n${rules.map((rule) => rule.body).join("\n\n")}\n`;
 }
 
 /** A prompt's folder as imported: its name, its main file's text and its reference files by their paths inside the folder. */
@@ -106,12 +109,21 @@ const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-paper-review", main: paperReview, references: {} },
 ];
 
-/** The rule bodies, in file order. */
-export const RULES: readonly string[] = RULE_SOURCES.map((source) => parseRuleFolder(source.name, source.main, source.references).body);
+/** The rules, in file order. */
+export const RULE_FILES: readonly RuleFile[] = RULE_SOURCES.map((source) => parseRuleFolder(source.name, source.main, source.references));
 
-/** The prompt with every rule appended under its heading: how every role gets the rules at its start. */
-export function withRules(prompt: string): string {
-  return `${prompt.trimEnd()}\n\n${rulesSection(RULES)}`;
+/** Every rule's body, in file order. */
+export const RULES: readonly string[] = RULE_FILES.map((rule) => rule.body);
+
+/** The rules that apply to a role: those naming it, and those naming no role. A role the project created gets only the latter. */
+export function rulesFor(role: string, rules: readonly RuleFile[] = RULE_FILES): RuleFile[] {
+  return rules.filter((rule) => rule.roles === undefined || (rule.roles as readonly string[]).includes(role));
+}
+
+/** The prompt with the rules that apply to `role` appended under their heading: how each role gets its rules at its start. */
+export function withRules(prompt: string, role: string, rules: readonly RuleFile[] = RULE_FILES): string {
+  const applying = rulesFor(role, rules);
+  return applying.length === 0 ? `${prompt.trimEnd()}\n` : `${prompt.trimEnd()}\n\n${rulesSection(applying)}`;
 }
 
 const roleOf = (source: FolderSource, subagent: boolean) => parseRoleFolder(source.name, source.main, { subagent }, source.references);

@@ -17,7 +17,7 @@ export type SubagentRole = {
   name: string;
   /** When the host should start this role, in one line. */
   description: string;
-  /** The role's prompt, ending with the rules every role gets, naming the running program in its commands. */
+  /** The role's prompt, ending with the rules that apply to it, naming the running program in its commands. */
   prompt: string;
   capabilities: readonly Capability[];
   /** The host starts the role in a worktree of its own, which tmb adopts as the task's. */
@@ -50,7 +50,7 @@ function shippedRole(file: RoleFile, extra: { ownWorktree?: boolean } = {}): Sub
     description: file.description!,
     // Read when the role is written and when its written file is compared, so both name the running program.
     get prompt() {
-      return namingProgram(withRules(file.body));
+      return namingProgram(withRules(file.body, file.name));
     },
     capabilities: header.tools,
     ...extra,
@@ -67,14 +67,14 @@ export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE,
 
 /**
  * A role the project created, as its agent file is written: the prompt the planner wrote, then the
- * one line every tmb role carries, so its tool calls name it, then the rules every role gets. It keeps every host tool: a role file
+ * one line every tmb role carries, so its tool calls name it, then the rules that apply to every role. It keeps every host tool: a role file
  * takes away only what the role must never use.
  */
 export function createdSubagentRole(role: ProjectRole): SubagentRole {
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${role.prompt.trimEnd()}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`),
+    prompt: withRules(`${role.prompt.trimEnd()}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }
