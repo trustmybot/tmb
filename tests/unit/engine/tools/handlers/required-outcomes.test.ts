@@ -35,4 +35,14 @@ describe("requiredOutcomes", () => {
   test("a section with no task list has no outcomes", () => {
     expect(requiredOutcomes("## Required outcomes\n\nSee below.")).toEqual({ unmet: [], met: [], removed: [] });
   });
+
+  test("a section shown only inside a fenced code block is no section", () => {
+    expect(requiredOutcomes("Example:\n\n```md\n## Required outcomes\n- [ ] a\n```")).toBeNull();
+    expect(requiredOutcomes("~~~text\n## Required outcomes\n- [ ] a\n~~~")).toBeNull();
+  });
+
+  test("a fenced example inside a real section adds no outcome", () => {
+    const body = ["## Required outcomes", "", "- [ ] real one", "", "````md", "```", "- [ ] example", "```", "- [x] still example", "````", "- [x] real two"].join("\n");
+    expect(requiredOutcomes(body)).toEqual({ unmet: ["real one"], met: ["real two"], removed: [] });
+  });
 });

@@ -7,7 +7,7 @@ import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureDir, featureTip, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -373,13 +373,13 @@ class SessionStart {
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
       const head = frozen === "" ? "" : `${frozen}\n\n`;
-      const tipOf = (feature: Feature): string | null => {
+      const tipOf = memoisedTipOf(opened.store, (feature: Feature): string | null => {
         try {
           return featureTip(featureDir(opened.store, projectDir, feature), feature);
         } catch {
           return null;
         }
-      };
+      });
       return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];

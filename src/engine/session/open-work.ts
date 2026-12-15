@@ -5,15 +5,16 @@
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
-import { needsAttention } from "./needs-attention.ts";
+import { type FeatureTipOf, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
-/** The commit a feature branch is at now, or null when it cannot be read; with none, the newest done task's commit stands for it. */
-export type FeatureTipOf = (feature: Feature) => string | null;
+export type { FeatureTipOf };
 
-export function openWork(store: Store, max: number, tipOf?: FeatureTipOf): string {
+/** `tipOf` reads a feature branch's commit; with none, or when it cannot be read, the newest done task's commit stands for it. Each tip is read once per call. */
+export function openWork(store: Store, max: number, branchTipOf?: FeatureTipOf): string {
+  const tipOf = memoisedTipOf(store, branchTipOf);
   return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
 }
 
@@ -47,7 +48,7 @@ function openTasks(store: Store, max: number): string {
 const COUNTED_TASK_STATES: readonly [state: string, label: string][] = [[DONE, "done"], [IN_PROGRESS, "in progress"], ["failed", "failed"], ["in_review", "in review"]];
 
 /** The feature branches not yet merged, closed or abandoned, oldest first, each traced to its goal and review state; empty when none is. */
-function openFeatures(store: Store, max: number, tipOf: FeatureTipOf | undefined): string {
+function openFeatures(store: Store, max: number, tipOf: FeatureTipOf): string {
   const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (open.length === 0) return "";
   const lines = open.slice(0, max).map((feature) => featureLine(store, feature, tipOf));
@@ -55,12 +56,12 @@ function openFeatures(store: Store, max: number, tipOf: FeatureTipOf | undefined
   return `\n\nOpen feature branches, oldest first:\n\n${lines.join("\n")}`;
 }
 
-function featureLine(store: Store, feature: Feature, tipOf: FeatureTipOf | undefined): string {
+function featureLine(store: Store, feature: Feature, tipOf: FeatureTipOf): string {
   const tasks = store.listFeatureTasks(feature.id);
   const issues = [...new Set(tasks.map((task) => task.issueId))].flatMap((id) => store.getIssue(id) ?? []);
   const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${issue.title} (goal: ${goalAbove(store, issue.id)})`).join(", ");
   const counts = COUNTED_TASK_STATES.map(([state, label]) => `${tasks.filter((task) => task.state === state).length} ${label}`).join(", ");
-  const tip = tipOf?.(feature) ?? tasks.filter((task) => task.state === DONE && task.commitSha !== null).at(-1)?.commitSha ?? null;
+  const tip = tipOf(feature);
   const blocked = issues.filter((issue) => issue.state === OPEN && issue.blocked).map((issue) => `${issue.id} ${issue.title}`);
   const waits = featureDependencies(store, feature).map(waitLine);
   const parts = [`issues: ${served}`, `tasks: ${counts}`, tipReview(store, feature, tip), `blocked: ${blocked.length === 0 ? "none" : blocked.join(", ")}`, ...(waits.length === 0 ? [] : [waits.join(", ")]), "feature_brief shows its next step"];

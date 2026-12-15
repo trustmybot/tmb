@@ -8,7 +8,18 @@
 import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
-type FeatureTipOf = (feature: Feature) => string | null;
+export type FeatureTipOf = (feature: Feature) => string | null;
+
+/** A feature branch's tip, read once per feature: the branch itself through `tipOf`, else its newest done task's commit. */
+export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf): FeatureTipOf {
+  const tips = new Map<string, string | null>();
+  return (feature) => {
+    if (!tips.has(feature.id)) {
+      tips.set(feature.id, tipOf?.(feature) ?? store.listFeatureTasks(feature.id).filter((task) => task.state === "done" && task.commitSha !== null).at(-1)?.commitSha ?? null);
+    }
+    return tips.get(feature.id) ?? null;
+  };
+}
 
 export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet"] as const;
 export type ExceptionCause = (typeof EXCEPTION_CAUSES)[number];
@@ -43,7 +54,7 @@ const DESCRIBED: Record<ExceptionCause, string> = {
 
 /** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
 export function pendingExceptions(store: Store, tipOf?: FeatureTipOf): PendingException[] {
-  const found = [...failedTasks(store), ...featureReviews(store, tipOf), ...unmetOutcomes(store)];
+  const found = [...failedTasks(store), ...featureReviews(store, memoisedTipOf(store, tipOf)), ...unmetOutcomes(store)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
   return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
 }
@@ -70,21 +81,16 @@ function failedTasks(store: Store): PendingException[] {
 }
 
 /** Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver at the tip clears both. */
-function featureReviews(store: Store, tipOf: FeatureTipOf | undefined): PendingException[] {
+function featureReviews(store: Store, tipOf: FeatureTipOf): PendingException[] {
   const waived = new Set(store.listWaivers().flatMap((waiver) => (waiver.featureId === null ? [] : [`${waiver.featureId}\u0000${waiver.commitSha}`])));
   return OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).flatMap((feature) => {
-    const tip = featureTip(store, feature, tipOf);
+    const tip = tipOf(feature);
     if (tip === null || waived.has(`${feature.id}\u0000${tip}`)) return [];
     const reviews = store.listFeatureReviews(feature.id);
     const atTip = reviews.filter((review) => review.commitSha === tip).at(-1);
     if (atTip !== undefined) return atTip.verdict === "pass" ? [] : [entry(feature.id, feature.name, "review_failed", tip)];
     return reviews.some((review) => review.verdict === "pass") ? [entry(feature.id, feature.name, "review_stale", tip)] : [];
   });
-}
-
-/** The commit a feature branch is at, read as open work reads it: the branch itself, else its newest done task's commit. */
-function featureTip(store: Store, feature: Feature, tipOf: FeatureTipOf | undefined): string | null {
-  return tipOf?.(feature) ?? store.listFeatureTasks(feature.id).filter((task) => task.state === "done" && task.commitSha !== null).at(-1)?.commitSha ?? null;
 }
 
 /** Each open issue whose work is merged but whose required outcomes are not all met, at the issue's newest event. */

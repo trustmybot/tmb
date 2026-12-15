@@ -56,9 +56,9 @@ export type Issue = IssueFacts & {
   updatedAt: string;
 };
 
-/** An issue as a list shows it: the body cut to a snippet. */
 /** A milestone as an issue names it: its title and its description, "" when it has none. */
 export type IssueMilestone = { title: string; description: string };
+/** An issue as a list shows it: the body cut to a snippet. */
 export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
 export type IssueOrder = "id" | "priority";

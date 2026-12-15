@@ -272,3 +272,16 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     );
   });
 });
+
+describe("openWork reads each feature branch's tip once", () => {
+  test("a counting tipOf is called at most once per feature across one build", () => {
+    store.createFeature(HUMAN, { name: "feat/one", baseBranch: "main", baseCommit: "0".repeat(40) });
+    const calls = new Map<string, number>();
+    openWork(store, OPEN_WORK_MAX, (feature) => {
+      calls.set(feature.id, (calls.get(feature.id) ?? 0) + 1);
+      return "abc";
+    });
+    expect(calls.size).toBeGreaterThan(0);
+    for (const count of calls.values()) expect(count).toBe(1);
+  });
+});
