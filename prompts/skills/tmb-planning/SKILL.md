@@ -14,6 +14,8 @@ The worker and the reviewer judge the work from the spec alone, not from this co
 ### Phase 1: Before the task
 
 #### Step 1: Read the goal
+At resume, before you act on an open feature branch the session start lists, tell the Human from the record what it is for, what is verified, what is blocked and the next action: `feature_brief` gives its review state and next step, `issue_get` the goal above each issue it serves. Never answer from memory of an earlier conversation.
+
 When the goal has no issue yet, record it first:
 Call MCP tool: `issue_form_list`
 Parameters: none
