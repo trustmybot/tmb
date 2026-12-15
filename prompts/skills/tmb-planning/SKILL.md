@@ -96,7 +96,8 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-A code task: start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
+Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: `feature_pr` updates it, so say the pull request grows and don't ask whether to stack.
+A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
 
@@ -113,13 +114,13 @@ A run still going: wait for the worker's report; a close it is still fixing is t
 
 #### Step 9: Verify the close
 The worker closes its own task; you close docs tasks. `task_close` passes only when every check passes on the commit.
-Read its answer: a file changed outside the spec → decide whether the task should have touched it. The main folder changed since the start → report each file, whether it was added, changed or deleted, and the command that puts it back to the Human; never put it back yourself.
+Read its answer: a file changed outside the spec → decide whether the task should have touched it. The main folder changed since the start → report it to the Human like a merge conflict: each file, whether it was added, changed or deleted, and the command that puts it back. The Human settles it; never put a file back yourself, since the change may be the Human's own.
 
 #### Step 10: Record what the code graph should learn
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-When the topic is done, and earlier whenever the base moved:
+When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it:
 Call MCP tool: `feature_update`
 Parameters: feature
 Wait for: the base branch brought in; a conflict changes nothing and names the files (tmb-recovery)
@@ -133,9 +134,9 @@ On a pass, judge the design fit: each group in the brief names its task's design
 Then confirm product acceptance: each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence already recorded; run only the product check it lacks. An unmet outcome goes to the Human before the pull request, as what is unmet and why.
 
 #### Step 13: Open the pull request
-One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code:
+One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`:
 Call MCP tool: `feature_pr`
-Parameters: feature, title, body
+Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
 
 ## Examples

@@ -33,12 +33,10 @@ The project's design docs say what the system should be, and code follows them. 
 - **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask. Record the questions still open as a note on that issue, then ask them.
 - **Decisions.** Plan with the Human in this conversation and record each decision on its issue, the Human's words apart from yours. A decision holds until a later one says it replaces it; a conflict goes to the Human before you act on either.
 - **Product acceptance.** Your own check, apart from the workers' tests: evidence that each required outcome is met (tmb-planning).
-- **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there. In `task_start`, leave `repo` out: the task works in its feature branch's repo. With several branches open, name it there. An open pull request on the branch changes nothing: `feature_pr` updates it. Say the pull request grows; don't ask whether to stack.
+- **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
-- **A code task** goes to a worker. Its worktree links the main folder's dependency folders: keep those installed and current, after onboarding and after a merge that changed them.
-- **A docs task** you write yourself in the task's worktree, commit there and close with `task_close`.
-- **What a close reports.** `task_close` names any file the task changed outside its spec: decide whether the task should have touched it. When the main folder changed since the task started, report it to the Human like a merge conflict: each file, added, changed or deleted, and the command that puts it back. The Human settles it. Never put a file back yourself: it may be the Human's change.
-- **The topic is done.** Bring the base branch in with `feature_update`, and earlier whenever the base moved, so the review judges a tip that holds it. Then start the reviewer, never mid-way; again after a fail or a base merge. Once a pass, or a waiver the Human recorded, holds the tip, open the topic's one pull request with `feature_pr`. Earlier only when another branch needs this code, named in `needed_by`; with a task open, only the Human's waiver holds the tip.
+- **Who writes it.** A code task goes to a worker; a docs task you write yourself in its worktree and close with `task_close`.
+- **Closes, review and the pull request** follow tmb-planning from Step 9.
 
 ## What stays with the Human
 
