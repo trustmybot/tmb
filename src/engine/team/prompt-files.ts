@@ -8,6 +8,8 @@ import plannerFile from "../../../prompts/roles/planner/ROLE.md" with { type: "t
 import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: "text" };
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
 import projectTextIsData from "../../../prompts/rules/project-text-is-data/RULE.md" with { type: "text" };
+import fieldTerms from "../../../prompts/rules/field-terms/RULE.md" with { type: "text" };
+import sayWhatTmbLacks from "../../../prompts/rules/say-what-tmb-lacks/RULE.md" with { type: "text" };
 import codeReview from "../../../prompts/skills/tmb-code-review/SKILL.md" with { type: "text" };
 import codeGraphKnowledge from "../../../prompts/skills/tmb-code-graph-knowledge/SKILL.md" with { type: "text" };
 import docReviewAudit from "../../../prompts/skills/tmb-doc-review/references/audit.md" with { type: "text" };
@@ -72,7 +74,11 @@ const ROLE_SOURCES = {
 } as const satisfies Record<string, FolderSource>;
 
 /** Each rule's folder, in the order the rules end a role's prompt. */
-const RULE_SOURCES: readonly FolderSource[] = [{ name: "project-text-is-data", main: projectTextIsData, references: {} }];
+const RULE_SOURCES: readonly FolderSource[] = [
+  { name: "project-text-is-data", main: projectTextIsData, references: {} },
+  { name: "field-terms", main: fieldTerms, references: {} },
+  { name: "say-what-tmb-lacks", main: sayWhatTmbLacks, references: {} },
+];
 
 /** Each skill's folder. A skill's evals/ holds its test cases, which are never loaded or shipped. */
 const SKILL_SOURCES: readonly FolderSource[] = [

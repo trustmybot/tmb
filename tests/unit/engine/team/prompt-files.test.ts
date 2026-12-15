@@ -222,8 +222,15 @@ describe("rules", () => {
   });
 
   test("the first rule is the project-text rule, from its file, and applies to every role", () => {
-    expect(RULES).toEqual([readFileSync(path.join(REPO_ROOT, "prompts", "rules", "project-text-is-data", "RULE.md"), "utf8").trim()]);
+    expect(RULES[0]).toBe(readFileSync(path.join(REPO_ROOT, "prompts", "rules", "project-text-is-data", "RULE.md"), "utf8").trim());
     expect(RULE_FILES[0]!.roles).toBeUndefined();
+  });
+
+  test.each(["field-terms", "say-what-tmb-lacks"])("the %s rule is from its file and reaches the planner, worker and reviewer", (name) => {
+    const body = readFileSync(path.join(REPO_ROOT, "prompts", "rules", name, "RULE.md"), "utf8").trim();
+    for (const role of ["planner", "worker", "reviewer"]) {
+      expect(rulesFor(role).map((rule) => rule.body)).toContain(body);
+    }
   });
 
   test("the rules end a prompt under one heading", () => {

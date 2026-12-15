@@ -1,0 +1,1 @@
+Name each thing by the term its field already uses (graph databases, statistics, the language's and host's docs), in specs, docs, issues and reports: a reader then needs no glossary, and a search finds outside sources. For example: precision and recall for a score; a flaky test. When the field has no term for it, say so and define your own where it first appears.
