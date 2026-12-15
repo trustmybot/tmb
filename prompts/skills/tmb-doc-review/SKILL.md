@@ -132,8 +132,9 @@ Re-read each item's lines at the checked commit, drop one that does not hold wit
 
 #### Step 14: Sort and record the findings
 Sort each finding: a **fix** has one reading the code or a decision already proves (a Planned mark on built code, a retired name, a broken count); a **question** has two defensible readings.
-Report-only, which only the Human's ask for a report makes a run: write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
-Otherwise, a focused check included, record each question before you ask it:
+Report-only (defined at the top of this skill): write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
+A focused check records only what it proved broken: a contradiction or dead end that a checker's trace or the quoted lines show. When every rule it modelled holds, it records nothing: it names what the page leaves undecided as questions in its answer, and records one only on the Human's yes.
+Otherwise, for each question, record it before you ask it:
 Call MCP tool: `issue_create`
 Parameters: title (what the docs disagree on, in the Human's terms), type `bug`, body (the story, the quoted lines with their pages, the model and its command if any)
 Wait for: the issue's id.
