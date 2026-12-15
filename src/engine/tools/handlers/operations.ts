@@ -11,9 +11,14 @@ import {
   type Issue,
   type IssueChanges,
   ISSUE_LINK_KINDS,
+  ISSUE_LINK_STAGES,
+  type IssueLinkStage,
+  type IssueMilestone,
   ISSUE_PRIORITIES,
   type IssueLinkKind,
   type IssueOrder,
+  type IssueProgress,
+  issueProgress,
   type IssueState,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
@@ -86,14 +91,21 @@ function noneIfBlank(text: string | undefined): string | null {
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
 /** How a field that names an issue describes itself: by its id or its reference. */
 const ISSUE_NAMED = "Issue id or owner/repo#N.";
-const LINKS_ITEM = {
+const UNLINKS_ITEM = {
   type: "object",
   properties: { kind: { type: "string", enum: ISSUE_LINK_KINDS }, target: { type: "string", pattern: ISSUE_REF } },
   required: ["kind", "target"],
   additionalProperties: false,
 } as const;
+const LINKS_ITEM = {
+  ...UNLINKS_ITEM,
+  properties: {
+    ...UNLINKS_ITEM.properties,
+    stage: { type: "string", description: "blocked_by only: what the target blocks; left out, uncertain.", enum: ISSUE_LINK_STAGES },
+  },
+} as const;
 
-type IssueLinkInput = { kind: IssueLinkKind; target: string };
+type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
 type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
@@ -179,7 +191,7 @@ export const issueUpdateSchema: InputSchema = {
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
     assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
-    unlink: { type: "array", description: "To remove.", items: LINKS_ITEM },
+    unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
   },
   required: ["id"],
   additionalProperties: false,
@@ -251,12 +263,24 @@ export function resolveIssueRef(store: Store, named: string): string {
   return matches[0]!.id;
 }
 
+function intentMilestone(milestone: IssueMilestone | null): IssueIntent["milestone"] {
+  return milestone === null ? null : { title: milestone.title, description: milestone.description === "" ? null : milestone.description };
+}
+
 /** Why the list refuses these labels, one line each; empty when it takes them. */
 function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: readonly string[]): string[] {
   return checkIssueLabels(list, { labels, hasType: true, hasPriority: true, fromRemote }).refusals;
 }
 
-export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null };
+/** A parent issue above the one asked for, with the newest decision on it. */
+/** A parent's body and every decision on it, oldest first: an earlier decision holds until a later one says it replaces it, so the newest alone is not the decision in force. */
+export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; decisions: Comment[]; newestDecision: Comment | null };
+/** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
+export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
+/** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
+export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress };
+/** How many parent levels issue_get follows above an issue. */
+export const INTENT_PARENT_DEPTH = 10;
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
@@ -345,7 +369,23 @@ export class IssueService {
     const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
     const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
-    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id) };
+    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id), intent: this.intentAbove(issue), progress: issueProgress(this.store, id)! };
+  }
+
+  /** The goal above an issue: its milestone, and its parents nearest first, each once and at most INTENT_PARENT_DEPTH levels; reads only. */
+  private intentAbove(issue: Issue): IssueIntent {
+    const parents = this.store
+      .parentsOf(issue.id, INTENT_PARENT_DEPTH)
+      .map((parent): IssueIntentParent => ({
+        id: parent.id,
+        ref: parent.ref,
+        title: parent.title,
+        state: parent.state,
+        body: parent.body,
+        decisions: this.store.listComments(parent.id).filter((comment) => comment.kind === "decision"),
+        newestDecision: this.store.newestDecision(parent.id),
+      }));
+    return { milestone: intentMilestone(this.store.milestoneOf(issue.id)), parents };
   }
 
   /**
@@ -396,12 +436,20 @@ export class IssueService {
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
-    const isLive = (link: IssueLinkInput) => current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target);
+    const misstaged = links.filter((link) => link.stage !== undefined && link.kind !== "blocked_by");
+    if (misstaged.length > 0) {
+      throw new HandlerError(
+        "invalid_input",
+        `a stage is set on a blocked_by link only, got one on ${misstaged.map((link) => `a ${link.kind} link to ${link.target}`).join(", ")}; leave stage out of it. Nothing was written.`,
+      );
+    }
+    const isLive = (link: IssueLinkInput) =>
+      current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [...FIELDS.filter((field) => changes[field] !== undefined), ...(linksChanged ? (["links"] as const) : [])];
     if (changed.length === 0) return { issue: current, changed };
     const writeLinks = () => {
-      for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor);
+      for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {

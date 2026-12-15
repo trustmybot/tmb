@@ -250,7 +250,27 @@ function caseFolders(evalsDir: string): string[] {
   return found;
 }
 
-/** Renames tmb's tools in a prompt.md's settings block to the plugin's names; returns the plugin names it uses. */
+/** The built-in tools `claude plugin eval` withholds from a case unless --allow-tools grants them; the others need no grant. */
+const GATED_BUILT_IN_TOOLS = ["Bash", "Write", "Edit", "WebFetch"] as const;
+
+/** The gated built-in tools a prompt.md's settings block lists in allowed_tools. */
+function gatedToolsNamed(block: string): string[] {
+  let settings: unknown;
+  try {
+    settings = Bun.YAML.parse(block);
+  } catch {
+    return [];
+  }
+  if (typeof settings !== "object" || settings === null) return [];
+  const allowed = (settings as Record<string, unknown>).allowed_tools;
+  if (!Array.isArray(allowed)) return [];
+  return GATED_BUILT_IN_TOOLS.filter((tool) => allowed.includes(tool));
+}
+
+/**
+ * Renames tmb's tools in a prompt.md's settings block to the plugin's names; returns the tools the
+ * case needs granted: the plugin names it uses and the gated built-in tools it allows.
+ */
 function translatePrompt(file: string): string[] {
   const text = readFileSync(file, "utf8");
   const match = /^(---\r?\n)([\s\S]*?)(\r?\n---)/u.exec(text);
@@ -264,7 +284,7 @@ function translatePrompt(file: string): string[] {
     return renamed;
   });
   writeFileSync(file, `${match[1]}${block}${match[3]}${text.slice(match[0].length)}`);
-  return [...tools];
+  return [...tools, ...gatedToolsNamed(block)];
 }
 
 /** Points a case's case.yaml at tmb's scaffold, which then runs the case's own one; writes the case.yaml when there is none. */
@@ -282,7 +302,7 @@ function useScaffold(caseDir: string, write: (ownScript: string | null) => strin
   writeFileSync(file, Bun.YAML.stringify(caseYaml, null, 2));
 }
 
-/** One arm's plugin: tmb's server, the cases translated, and the skill when `withSkill`; returns the tmb tools its cases name. */
+/** One arm's plugin: tmb's server, the cases translated, and the skill when `withSkill`; returns the tools its cases need granted. */
 function buildPlugin(dir: string, skillDir: string, withSkill: boolean, server: { command: string; args: string[] }, scaffold: (own: string | null) => string): string[] {
   mkdirSync(path.join(dir, path.dirname(SKILL_EVAL.pluginManifest)), { recursive: true });
   writeFileSync(path.join(dir, SKILL_EVAL.pluginManifest), `${JSON.stringify({ name: SKILL_EVAL.pluginName, version: "0.0.0", description: "A throwaway plugin tmb's skill_eval builds" }, null, 2)}\n`);

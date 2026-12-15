@@ -8,6 +8,7 @@ import type { ToolCatalog } from "../../rules/index.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
+import * as featureOrder from "./feature-order.ts";
 import * as feedback from "./feedback.ts";
 import { callCodeGraphTool, codeGraphInputFields, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
 import { HandlerError } from "../errors.ts";
@@ -32,6 +33,7 @@ import * as truest from "./truest.ts";
 import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
 import * as rulesScan from "./rules-scan.ts";
+import * as paperReview from "./paper-review.ts";
 import * as issueForms from "./issue-forms.ts";
 
 /**
@@ -99,7 +101,7 @@ const DEFINITIONS = {
   issue_get: {
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions; the newest decision is in force. Use it before working on it.",
+      "Read an issue with its notes and decisions, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -116,7 +118,7 @@ const DEFINITIONS = {
   issue_note: {
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue: a decision when you and the Human settle how to do something; the newest is in force.",
+      "Add a note or decision to an issue: a decision when you and the Human settle how to do something. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -175,9 +177,9 @@ const DEFINITIONS = {
   feature_list: {
     permission: "record.read",
     description:
-      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start.",
+      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start. With order, the open branches' integration order, readiness on the record's evidence and next candidate, read only.",
     inputSchema: featureInputs.featureListSchema,
-    run: feature.featureList,
+    run: featureOrder.featureListOrOrder,
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   feature_brief: {
@@ -353,6 +355,22 @@ const DEFINITIONS = {
       "Merge a rules_scan out folder's mechanical.jsonl and every findings/*.jsonl ({id, check, kind: fix|question, sites: [{page, line}], keys, text}) into items.jsonl: findings sharing a page and line are one item keeping every id, site and text. Refuses a malformed row, naming file and line. Returns the counts and whether every id is in one item.",
     inputSchema: rulesScan.rulesMergeSchema,
     run: rulesScan.rulesMerge,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  paper_scan: {
+    permission: "checks.dry-run",
+    description:
+      "Scan a research paper's Markdown and its claim registry at one commit, through git: the structural layer (references, captions, claim tags, untagged claim sentences, the argument graph), the norms over it, and missing paths, wrong counts and retired names. Writes argument-graph.json, findings.jsonl and summary.json to its out folder; no model is called. Returns the summary.",
+    inputSchema: paperReview.paperScanSchema,
+    run: paperReview.paperScan,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  paper_evaluate: {
+    permission: "checks.dry-run",
+    description:
+      "paper_scan's work, then each claim tested against the data files its registry's evidence queries name, verdicts propagated up the argument graph and the norms over verdicts. Also writes verdicts.json and report.md, each claim with its final verdict, reason chain and per-claim fingerprint; since: an earlier out folder, to list the claims changed since. Returns the summary.",
+    inputSchema: paperReview.paperEvaluateSchema,
+    run: paperReview.paperEvaluate,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   settings_answer: {

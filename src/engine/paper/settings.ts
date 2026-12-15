@@ -1,0 +1,111 @@
+// The norm settings (PAPER_REVIEW.md section 4): the claim registry's `norms` object, read into the
+// values the norm layer checks the paper against. A setting left out is null, so the norms that need
+// it are skipped; a malformed one, such as a bad regular expression, is a registry defect.
+import type { Defects } from "./findings.ts";
+
+export const NORM_SETTINGS = ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names", "hypotheses", "deviations", "internal_codes", "artifact_hosts", "release_tag_pattern"] as const;
+export type NormSetting = (typeof NORM_SETTINGS)[number];
+
+export type Hypothesis = { id: string; label: string };
+export type Deviation = { id: string; text: string; reason: string };
+
+/** Each setting's value, null when the registry leaves it out or gives it malformed; `invalid` names the malformed ones. */
+export type NormSettings = {
+  abstractWordLimit: number | null;
+  anonymous: boolean | null;
+  authorNames: string[] | null;
+  hypotheses: Hypothesis[] | null;
+  deviations: Deviation[] | null;
+  internalCodes: string[] | null;
+  artifactHosts: string[] | null;
+  releaseTagPattern: string | null;
+  invalid: NormSetting[];
+};
+
+export function emptyNormSettings(): NormSettings {
+  return { abstractWordLimit: null, anonymous: null, authorNames: null, hypotheses: null, deviations: null, internalCodes: null, artifactHosts: null, releaseTagPattern: null, invalid: [] };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isText);
+}
+
+function isRecordList<Field extends string>(value: unknown, fields: readonly Field[]): value is Record<Field, string>[] {
+  return Array.isArray(value) && value.every((entry) => isObject(entry) && fields.every((field) => isText(entry[field])));
+}
+
+/** Why `pattern` is no valid regular expression, or null when it is one. */
+export function patternError(pattern: string): string | null {
+  try {
+    new RegExp(pattern);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** Reads the registry's `norms` object, adding a registry defect for each malformed setting. */
+export function readNormSettings(json: unknown, defects: Defects): NormSettings {
+  const settings = emptyNormSettings();
+  if (json === undefined) return settings;
+  const invalid = (setting: NormSetting, detail: string) => {
+    settings.invalid.push(setting);
+    defects.add("invalid_registry", `norms.${setting}`, `the norm setting ${setting} ${detail}`);
+  };
+  if (!isObject(json)) {
+    defects.add("invalid_registry", "norms", `norms must be an object of norm settings, got ${JSON.stringify(json)}`);
+    settings.invalid.push(...NORM_SETTINGS);
+    return settings;
+  }
+  const venue = json.venue;
+  if (venue !== undefined && !isObject(venue)) {
+    for (const setting of ["venue.abstract_word_limit", "venue.anonymous", "venue.author_names"] as const) invalid(setting, `must sit in a venue object, got ${JSON.stringify(venue)}`);
+  } else if (venue !== undefined) {
+    const limit = venue.abstract_word_limit;
+    if (limit !== undefined) {
+      if (Number.isInteger(limit) && (limit as number) > 0) settings.abstractWordLimit = limit as number;
+      else invalid("venue.abstract_word_limit", `must be a positive whole number of words, got ${JSON.stringify(limit)}`);
+    }
+    if (venue.anonymous !== undefined) {
+      if (typeof venue.anonymous === "boolean") settings.anonymous = venue.anonymous;
+      else invalid("venue.anonymous", `must be true or false, got ${JSON.stringify(venue.anonymous)}`);
+    }
+    if (venue.author_names !== undefined) {
+      if (isTextList(venue.author_names)) settings.authorNames = venue.author_names;
+      else invalid("venue.author_names", `must be a list of names, got ${JSON.stringify(venue.author_names)}`);
+    }
+  }
+  if (json.hypotheses !== undefined) {
+    if (isRecordList(json.hypotheses, ["id", "label"])) settings.hypotheses = json.hypotheses.map(({ id, label }) => ({ id, label }));
+    else invalid("hypotheses", `must be a list of objects with a non-empty id and label, got ${JSON.stringify(json.hypotheses)}`);
+  }
+  if (json.deviations !== undefined) {
+    if (isRecordList(json.deviations, ["id", "text", "reason"])) settings.deviations = json.deviations.map(({ id, text, reason }) => ({ id, text, reason }));
+    else invalid("deviations", `must be a list of objects with a non-empty id, text and reason, got ${JSON.stringify(json.deviations)}`);
+  }
+  if (json.internal_codes !== undefined) {
+    if (!isTextList(json.internal_codes)) invalid("internal_codes", `must be a list of regular expressions, got ${JSON.stringify(json.internal_codes)}`);
+    else {
+      const errors = json.internal_codes.map((pattern) => ({ pattern, error: patternError(pattern) })).filter((held) => held.error !== null);
+      if (errors.length === 0) settings.internalCodes = json.internal_codes;
+      else invalid("internal_codes", `holds a bad regular expression: ${errors.map(({ pattern, error }) => `${JSON.stringify(pattern)} (${error})`).join("; ")}`);
+    }
+  }
+  if (json.artifact_hosts !== undefined) {
+    if (isTextList(json.artifact_hosts)) settings.artifactHosts = json.artifact_hosts;
+    else invalid("artifact_hosts", `must be a list of hosts, such as github.com/owner/repo, got ${JSON.stringify(json.artifact_hosts)}`);
+  }
+  const tag = json.release_tag_pattern;
+  if (tag !== undefined) {
+    const error = isText(tag) ? patternError(tag) : "it is not text";
+    if (error === null) settings.releaseTagPattern = tag as string;
+    else invalid("release_tag_pattern", `must be a regular expression, but ${JSON.stringify(tag)} is not: ${error}`);
+  }
+  return settings;
+}

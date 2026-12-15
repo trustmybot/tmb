@@ -200,7 +200,7 @@ Once the project is set up:
 
 When no one can answer during a run, such as in CI, a scheduled job or an agent test, start it with `TMB_UNATTENDED=1` set, for example `TMB_UNATTENDED=1 claude -p "<prompt>"`. Only the value `1` turns this on. The rules are in [ENGINE.md](../architecture/ENGINE.md).
 
-- **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
+- **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it on the issue as a note marked as its own assumption, with origin, scope and reason, never as your decision, and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
 - **The branching strategy is set only where none is.** With none set, the planner applies the preset it recommends; one already set is never changed ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)).
 - **The unattended mode itself is not stored,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 
@@ -299,6 +299,18 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 
 The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_send` is refused unless it carries your yes to that draft. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
+## How the planner explains
+
+| Command | Does |
+|---|---|
+| `tmb explain adaptive`, `plain` or `technical` | Sets how the planner explains technical work to you. |
+| `tmb explain` | Shows the style, and whether it is the default. |
+
+- **`adaptive` is the default.** The planner matches your own wording. `plain` leads with the outcome in everyday words and defines any term it needs on first use. `technical` uses the field's precise terms with no glossing.
+- **It changes only the planner's replies to you.** Docs, specs, issues, decisions and the planner's messages to workers and the reviewer keep precise field terms in every style, and a worker's or the reviewer's prompt never carries it.
+- **The setting is yours, not the project's.** It is kept once per machine for each channel's program, beside the feedback program's setting ([CONFIG.md](../architecture/CONFIG.md#kept-per-machine-not-in-the-record)).
+- Any other value exits with code 2 and names the allowed ones.
+
 ## Evaluate a skill
 
 The planner evaluates a skill you or it wrote with two tools, both its alone (`skill.eval`). `skill_eval` checks the skill's folder against the [Agent Skills specification](https://agentskills.io/specification) and starts a run of the cases in its `evals/` folder, each once with the skill and once without it, in a throwaway copy of your base branch with tmb set up; it returns a run id at once. `skill_eval_report` reads the run: still running, done with each case's score in both arms and the difference, or failed with the error. The report stays on your machine under `.tmb/skill-evals/`. Only Claude Code is covered so far; on another host both tools refuse. How it works: [SKILLS_EVAL.md](../prompt-engineering/SKILLS_EVAL.md).
@@ -313,6 +325,15 @@ The doc-review audit reads the docs, prompts and skills for claims that disagree
 | `rules_merge` | Joins the findings in a `rules_scan` out folder, its inputs, both optional, `repo` (the repo's workspace name, needed only in a workspace of several repos) and `out`, by default the base branch tip's. It reads `mechanical.jsonl`, each finding becoming one with the id `mech:<type>:<subject>`, and every `findings/*.jsonl` the audit's judgment agents wrote, one row `{id, check, kind, sites, keys, text}` per finding, `kind` being `fix` or `question` and each site `{page, line}`. It refuses a row missing a field, naming its file and line, an id two rows share, and an `out` that is the repo itself, resolves outside it or lies in its git folder. It writes `items.jsonl`, where findings sharing a site, the same page and line, are one item keeping every finding whole, and `merge-summary.json`, which it also returns: the findings in, the items out, how many merged, and `everyIdOnce`, true when every id is in exactly one item. The same folder writes the same bytes |
 
 The vocabulary is a committed markdown table headed `| key | aliases | retired |`, one key per row, its aliases and retired names separated by commas. Each maps to its key, case-insensitively and as whole words, so the pages that name one thing differently share one table. The vocabulary file is left out of the pages scanned.
+
+## Review a paper's claims
+
+A research paper's claims are checked against its committed data by two tools, both the planner's alone (`checks.dry-run`), neither writing outside its out folder and neither calling a model. How the review decides: [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md).
+
+| Tool | Does |
+|---|---|
+| `paper_scan` | Reads the paper at one commit through git, never the working tree. Its input `paper`, the Markdown file's repo path, is required; the rest are optional: `repo` (the repo's workspace name, needed only in a workspace of several repos), `commit` (by default the base branch's tip), `registry` (the claim registry, by default `claims.json` in the paper's folder), `vocabulary` (as `rules_scan`'s) and `out`. It runs the structural layer, the norms over the document and the argument graph, and the rules scan's missing paths, wrong counts and, with a vocabulary, retired names on the paper's lines. It writes to `out`, by default `.tmb/paper-review/<the commit's first 8 characters>/`: `argument-graph.json`, `findings.jsonl`, one finding per row with its layer, type, subject, detail and lines, and `summary.json`, which it also returns. A paper or registry missing at the commit is refused by its path; a registry that does not parse is a finding. It refuses an `out` that is the repo itself, resolves outside it or lies in its git folder, and the same input writes the same bytes |
+| `paper_evaluate` | Takes `paper_scan`'s inputs and `since`, the out folder of an earlier `paper_evaluate`. It does `paper_scan`'s work, then tests each claim on the data files its registry's evidence queries name, read at the commit relative to the paper, propagates the verdicts up the argument graph and runs the norms over verdicts. Beside `paper_scan`'s files it writes `verdicts.json`, each claim's final verdict, reason chain, matched numbers and fingerprint, a SHA-256 of its registry entry, tagged sentences, operand values and sub-claims' fingerprints, and `report.md`: the counts, each claim's verdict (supported and accepted, supported but not accepted, refuted or untested) with its reason chain and the written numbers that matched its operands, the findings by layer, the skipped norms, the overridden findings, and the judgment items, each untagged sentence with a claim marker, listed and counted. With `since`, the summary and the report list the claims whose fingerprint changed, were added or were removed; every claim is still evaluated. A data file missing at the commit is refused by its path |
 
 ## The record from the command line
 
@@ -331,6 +352,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb feature list` | List the feature branches, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. An `approved` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
 | `tmb task list [--state in_progress\|in_review\|approved\|failed\|done\|abandoned\|all]` | List the tasks in progress, or those in review, the approved ones (waiting for the Human's local merge in a repo with no remote), the failed ones, the done ones, each with the commit it closed at, the abandoned ones, or all |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |
+| `tmb feature order` | Show the open feature branches in the order to integrate them, one block per repo and base branch: each line gives the position, the name and `ready`, or `not ready` with each reason (not reviewed at its tip, review failed, stale review on an older commit, the base moved since the review, a branch it waits on, an unverified prerequisite, a cycle). The next candidate is marked `->`, and a closing line says that remote checks and branch protection are not read, so GitHub's own mergeability still decides. It only reads: it fetches nothing, refreshes no pull request, queues and merges nothing and writes nothing to the record. The planner reads the same order with `feature_list` and `order: true` ([Feature branch integration order](../architecture/ISSUES.md)). |
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
 | `tmb task waive <id> --reason <text>` | Waive the review of a task on its own branch (GitHub Flow, trunk-based) at its commit. The Human only, on a terminal: it asks you to type yes. |
@@ -452,6 +474,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
 | `rules_` | `rules_scan`, `rules_merge` |
+| `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |

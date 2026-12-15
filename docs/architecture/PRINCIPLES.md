@@ -30,7 +30,7 @@ The planner looks at every idea from these angles and raises only the ones that 
 | Reuse | Does a maintained package or an existing part already do it? |
 | Who is affected | Which users, data or other parts change with it? |
 | Risk | What can break, and can the change be undone? |
-| Generality | Does it solve the general case, or special-case one input? (trustmybot/tmb#306) |
+| Generality | Does it solve the general case, or special-case one input? (trustmybot/tmb#306) Proportionate: each edge case it handles has a reason, such as a reproduced defect, a stated requirement, data loss or a security exposure; an unsupported input is refused clearly. |
 | Done | How will we know it works? |
 | Priority | Why now, and before what? |
 
@@ -41,7 +41,9 @@ The planner looks at every idea from these angles and raises only the ones that 
 
 **Decisions are recorded, and a conflict goes to the Human.** Every choice on an issue is recorded as a decision. Later checks are judged against the record, not against what someone remembers.
 
-- **Example.** A new decision says "default to dark" and an earlier one says "default to Auto". The planner asks the Human; the answer is the decision in force.
+A decision stays in force until a later one says it replaces it, within the scope it names; decisions on different scopes both stand. A later decision that conflicts with an earlier one without saying so is a question for the Human: date order settles nothing. The record keeps the Human's own words apart from the planner's interpretations and assumptions.
+
+- **Example.** A new decision says "default to dark" and an earlier one says "default to Auto". The planner asks the Human; the answer is recorded as the decision in force, naming the one it replaces.
 
 **A confirmed architecture change reaches both ends.** It is written into the project's high-level design (its docs or wiki, where it has one), and the code graph picks up the code that follows ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
@@ -73,11 +75,12 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 | Role | Owns | Example |
 |---|---|---|
 | Human | Intent | "Default to dark." |
-| Planner | The environment, the spec and the architecture | Judges whether the change fits the whole system. It does not re-run checks or re-read the diff. |
+| Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark, on every delivery path and after a waived review. An intermediate pull request claims no goal met. It does not re-run the workers' tests or re-read the diff. It also judges design risk at planning, after a close and at acceptance, and starts or recommends a system review only when the risk calls for one. |
 | Worker | Functionality | Before closing, confirms every criterion has a change behind it, every file changed outside the spec is named in its report, and the tests pass. |
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 
 - **Edge case.** The spec contradicts itself or a fact is missing. The worker stops and reports. It does not guess.
+- **System review is a fifth question, not a fifth gate.** Whether the design and its assumptions can reach the goal belongs to no role above; the planner routes it to the tmb-system-review skill by risk, reuses a review that still applies, and labels a review it ran in its own context a self-assessment.
 - **Why planner and reviewer both.** The planner knows the whole picture but reads a line for what it was meant to do. The reviewer did not write the change, so it catches the local bug the planner would explain away.
 
 ## 5. Code enforces, prompts judge

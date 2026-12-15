@@ -166,8 +166,8 @@ describe("every page shows its data", () => {
     await show("#/issues?state=closed", SEED.closedIssueTitle);
   });
 
-  test("one issue: body, notes, the decision in force, tasks and feature branch", async () => {
-    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Decision in force", SEED.taskTitle, SEED.featureName, "0 / 1");
+  test("one issue: body, notes, the newest decision, tasks and feature branch", async () => {
+    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, SEED.featureName, "0 / 1");
   });
 
   test("one mirrored issue: the remote's author, address and opened time, and its comment's", async () => {

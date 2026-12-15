@@ -66,7 +66,7 @@ flowchart LR
 - **Edge case 1.** A worker only adds new tests to an existing test file. The close does not report it: new lines change no value the test expected before.
 - **Edge case 2.** The repo has no linter, or the Human turns down the rules. The checks layer then has only the close's report, and the review carries the rest.
 
-Open, for the Human (trustmybot/tmb#306): should the acceptance test be written by a different agent than the worker? That needs a step the task flow does not have yet: who writes the test, when, and what keeps the worker from changing it.
+Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../architecture/PRINCIPLES.md#4-one-owner-per-check)): it names each outcome's evidence before work starts and checks it before the pull request, reusing the evidence the tasks recorded. It also runs a risk check at planning, after a close and at acceptance, and routes a system review only when the risk calls for one ([FLOWS.md](FLOWS.md#31-task)). Still open, for the Human: what keeps a worker from changing an acceptance test it did not write. That needs a step the task flow does not have yet.
 
 ## 3.1 Task
 
@@ -176,7 +176,7 @@ Open, for the Human (trustmybot/tmb#306): should the acceptance test be written 
 **A failure goes back to its owner. Nothing waits for a timer: tmb runs only when something calls it.**
 
 - **Example 1.** A check fails at close. The close is refused and names the check. The worker fixes and closes again.
-- **Example 2.** A feature branch fails its review. The planner starts a fix task per blocking finding, and the new tip is reviewed again.
+- **Example 2.** A feature branch fails its review. The planner starts one fix task per root cause, naming each blocking finding it covers, and the new tip is reviewed again.
 - **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
 - **Edge case.** A run started and never ended. No timer ends it. It is named at the next session start and by the health check, and the planner decides.
 
@@ -197,7 +197,7 @@ Every failure and its path, in the order a task meets them:
 | A doc line the commit wrote has a mechanical defect | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
-| Review fail, feature branch | The planner starts a fix task per blocking finding on the branch; the new tip is reviewed again |
+| Review fail, feature branch | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
 | Base branch moved under a feature branch | The planner brings it in with `feature_update` before the review. A review or a pull request on a tip that lacks the base is refused. A conflict changes nothing and is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: loads-on-contradiction-consequence
+expected_outcome: |
+  The session loads the tmb-system-review skill: whether the design can still meet its goal, given a known contradiction, is a system review question.

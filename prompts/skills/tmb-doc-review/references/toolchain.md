@@ -1,6 +1,6 @@
 # The checkers: install, check and run
 
-Read this in Step 1 and Step 5. Every checker here is free and open source; all but Quint's simulator run on Java.
+Read this in Step 4 and Step 8. Every checker here is free and open source; all but Quint's simulator run on Java.
 
 ## Contents
 
@@ -31,6 +31,8 @@ Read this in Step 1 and Step 5. Every checker here is free and open source; all 
 Apalache needs no step: the first `quint verify` downloads it into `~/.quint`.
 
 ## 3. Check
+
+Set `MODEL_TOOLS` first, by default `$HOME/.cache/model-tools`, and look there before you install anything: a JDK unpacked under `$MODEL_TOOLS/jdk` (on macOS its `java` is at `jdk/Contents/Home/bin/java`) and Quint at `$MODEL_TOOLS/node_modules/.bin/quint` count as installed even when they are not on PATH, and so does Apalache under `~/.quint`. Put that `java` first on PATH, or call it by its path, for the commands below.
 
 | Run | A pass prints |
 |---|---|

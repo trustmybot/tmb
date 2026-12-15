@@ -17,8 +17,8 @@ flowchart LR
 |---|---|---|---|
 | Human | The developer | Intent | Sets the goal and the branching strategy, waives a review, and merges. |
 | Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the Human. It does everything except coding, is the only agent that talks to the Human, and owns the plan, the spec and the design call. |
-| Worker | A subagent the host starts | Functionality | Codes. |
-| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. Its verdict, or a Human waiver, is the only thing the gates accept. |
+| Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
+| Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. Its verdict, or a Human waiver, is the only thing the gates accept. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
 
 ## Why three roles
 
@@ -50,10 +50,12 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | The planner | Rule |
 |---|---|
 | **Plans and routes** | Records the goal as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
-| **Judges, re-checks nothing** | After the review passes it judges only whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no check again and reviews no diff again. |
+| **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
 | **Asks for the pull request** | Reads the verdict from the record, never from reply text, and asks the engine to push and open the pull request. It never pushes or opens one by hand. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and writes, redraws and removes the project's areas without asking the Human. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
+| **Owns product acceptance** | For each outcome an issue requires, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the Human. It runs the product check on every delivery path, a feature branch, one branch per task or a waived review, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the Human, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the Human unasked: outcomes met and open, the system-review status and an explicit recommendation. |
+| **Routes system review by risk** | Assesses design risk at three checkpoints, planning, a close or checkpoint, and feature acceptance, on every delivery path, and decides whether the tmb-system-review skill runs: skipped for routine work or when an earlier review still applies, Focused (a self-assessment) for a bounded question, Independent (a fresh context) only with the Human's authorization or a project setting, and otherwise recommended with its reason and cost. It reuses a review whose evidence and assumptions still hold and reassesses only what a change touches. Workers and the reviewer never run it. |
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
 | **Takes the Human's steps only when asked** | It changes a branching strategy already set only when the Human asked for it, never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal), and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-takes-the-humans-steps-only-when-asked)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
@@ -149,7 +151,7 @@ A parallel session is one session with the work it took. The host starts session
 | tmb gives | Rule |
 |---|---|
 | **The record as the handoff** | A session resumes from the record and needs nothing from another conversation. The planner records a goal as an issue at once, and each decision on its issue, so every session sees them. |
-| **The open work at session start** | Whichever session started it: open issues with their newest decision, tasks in progress with their issue, feature branch, worktree and the host session that started each, tasks on their own branch in review, and pull requests that ended since the last session. |
+| **The open work at session start** | Whichever session started it: open issues with their newest decision (shown for orientation; the decisions in force are read together with `issue_get`), tasks in progress with their issue, feature branch, worktree and the host session that started each, tasks on their own branch in review, and pull requests that ended since the last session. |
 | **A check of the feature branches first** | The planner's prompt has it add to an open feature branch rather than cut a second one for the same work. Feature names are unique in the record. |
 | **Shared files named at task start** | When a file in the new task's spec is also in another open task's spec, the task still starts and the answer names those tasks. It is information, never a refusal. Only tasks in the same repo are compared. |
 | **No lock, and no lost merge** | Each task has its own branch and worktree, so two tasks may change the same file. A fast-forward merge is refused when the feature branch moved under it: the engine rebases the later task and runs its checks again first. So git settles the overlap, and a clash holds back only the later task's close. |
@@ -157,6 +159,8 @@ A parallel session is one session with the work it took. The host starts session
 | **A report of the main folder at close** | The close lists what changed there since the task started. With several sessions that can be another session's edit or the Human's own, so tmb puts nothing back and the planner raises the list to the Human. |
 | **A health check that finds what stalled** | An open code task no agent run is on, a run that never ended, and a worktree the host's files do not wire. The planner's session start names the count in one line. |
 | **One gate for all** | The gates and the review judge commits, not sessions. |
+
+**Routine events only update the record; exceptions are derived from it and named once each.** A task closing or checks passing sends no message. The planner's open work gains a "Needs attention" section, read from the record at each session start with no store and no background process of its own: one line per affected work, cause and evidence revision (the commit or event the condition rests on), with the tool that resolves it. The causes are a failed task, a failed review at a feature branch's tip, a passing review the tip has moved past with no waiver, and an issue whose work is merged while a required outcome is unmet. A run that never ended is not one, since the record marks a stalled run by its missing end alone, with no age, and the health check above already counts it. The same cause on a new revision stands in place of the old, a restart reads the same entries, and an entry is gone once its condition stops holding. The section is omitted when empty and never shown to workers or reviewers. Wake-ups the host induces, such as its notifications that a background task ended, are the host's: tmb does not count them as tmb calls.
 
 ### The planner's split
 

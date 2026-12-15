@@ -19,7 +19,7 @@ Wait for: the task id and the brief's `task_id=<id>` line. Start the worker with
 
 ### Step 2: The worker closes it
 The worker calls `task_close` itself.
-Wait for: the task waits in review at its commit; nothing is merged or pushed.
+Wait for: the task waits in review at its commit; nothing is merged or pushed. Run tmb-planning's risk check on what the close showed (its close checkpoint).
 
 ### Step 3: Start the reviewer
 Start the reviewer with the `review_task=<id>` line at the head of its prompt: `task_close` returns it, and `task_brief` with the task's id shows it again.
@@ -31,7 +31,7 @@ On a pass, judge the design fit against the task's `doc` in `task_brief` before 
 The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
 
 ### Step 5: On a pass, open the pull request
-On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked.
+On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open.
 Call MCP tool: `task_pr`
 Parameters: id (from Step 1), title, body
 Wait for: the pull request's link, which you give the Human. The Human merges it. With no remote: the local merge command instead, which you give the Human to run.

@@ -189,6 +189,25 @@ describe("start", () => {
     }
   });
 
+  test("grants in --allow-tools each gated built-in tool any case allows, beside tmb's, and no ungated one", async () => {
+    write(path.join(skillDir, "evals", "case-a", "prompt.md"), "---\nallowed_tools: [Skill, Read, Bash, Glob, Grep, mcp__tmb__issue_list]\n---\n\nRun it.\n");
+    write(path.join(skillDir, "evals", "case-b", "prompt.md"), "---\nallowed_tools:\n  - Write\n  - Edit\n  - Agent\n  - WebFetch\n  - Bash\n---\n\nWrite it.\n");
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    for (const arm of ["with-skill", "without-skill"]) {
+      const args = argsOf(runId, arm);
+      expect(args[args.indexOf("--allow-tools") + 1]).toBe(["Bash", "Edit", "WebFetch", "Write", PLUGIN_TOOL("issue_list")].join(","));
+    }
+  });
+
+  test("grants no built-in tool when no case allows a gated one", async () => {
+    write(path.join(skillDir, "evals", "case-a", "prompt.md"), "---\nallowed_tools: [Skill, Read, Glob]\n---\n\nRead it.\n");
+    write(path.join(skillDir, "evals", "case-b", "prompt.md"), "---\nmax_turns: 4\n---\n\nRead it.\n");
+    const { runId } = await evaluator.start({ projectDir: project, skillDir });
+    await settled(runId);
+    expect(argsOf(runId, "with-skill")).not.toContain("--allow-tools");
+  });
+
   test("starts the eval without the server's TMB_UNATTENDED or CLAUDE_PROJECT_DIR", async () => {
     process.env.TMB_UNATTENDED = "1";
     process.env.CLAUDE_PROJECT_DIR = project;

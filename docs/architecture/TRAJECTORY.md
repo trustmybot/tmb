@@ -203,7 +203,7 @@ flowchart TD
 | Record | Holds |
 |---|---|
 | Issue | A goal, its state, its milestone, its priority, type, labels and assignees, the repo it belongs to, and its links to other issues |
-| Comment | Notes and decisions on an issue. The newest decision is the one in force; one that conflicts with an earlier decision is confirmed by the Human first |
+| Comment | Notes and decisions on an issue. A decision stays in force until a later one says it replaces it, within its scope; one that conflicts with an earlier decision without saying so is settled by the Human, never by date |
 | Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
 | Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
@@ -442,7 +442,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 37` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 38` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -591,6 +591,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `kind` | TEXT | NOT NULL | `parent`, `blocked_by` or `duplicate_of` |
 | `target_id` | TEXT | NOT NULL | FK → `issues.id`. UNIQUE with `issue_id` and `kind` |
 | `removed_at` | TEXT | nullable | A removed link keeps its row |
+| `stage` | TEXT | nullable | `implementation`, `validation` or `integration`, set on a blocked_by link only (IP-13). NULL reads as uncertain; a link the syncer mirrors, and every link from before version 38, has none. Adding a removed link again sets it anew |
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** Issue B is blocked by issue A. While A is open, the planner is shown B as blocked.

@@ -52,7 +52,12 @@ export const featureUpdateSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export const featureListSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
+export const featureListSchema: InputSchema = {
+  type: "object",
+  properties: { order: { type: "boolean", description: "True for the integration order of the open branches instead." } },
+  required: [],
+  additionalProperties: false,
+};
 
 export const featureDropSchema: InputSchema = {
   type: "object",

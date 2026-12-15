@@ -1,6 +1,6 @@
 ---
 name: tmb-doc-review
-description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
+description: Reviews the project's docs, prompts and skills for retired names, dead paths, wrong counts, contradictions, gaps and drift from the code and the Human's decisions, at the smallest size that fits - the lines one task changed, one rule with model checkers (Quint, TLA+, Alloy 6), or every page when the Human asks for an audit. Use when task_close is refused with "the doc review finds defects", or when the user says "check the docs for contradictions", "audit the docs", "are the docs consistent", "the docs have drifted", "model the lifecycle" or "verify the design". Covers fixing a refused close, the key vocabulary, the rules_scan and rules_merge tools, model checking, a report-only run and asking the Human. Do NOT use for whether a design meets the goal, its feasibility, alternatives or cost (use tmb-system-review instead), for writing or fixing a doc (use tmb-docs instead) or for a close refused on a check, a conflict or a review of code (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -10,6 +10,8 @@ metadata:
 The design docs are where the Human and the planner agree, and code follows them, but nothing derives them: they drift from what the Human means, from the code and from themselves. This skill finds that drift. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it; a claim two agents judge is paid for twice.
 
 Most of that reading needs no model: tmb's scan finds the mechanical defects, and `task_close` runs it on each change. So pick the smallest scope that answers the question; only a full audit starts agents.
+
+This skill judges the written contract: whether it is accurate against the code, consistent with itself and the Human's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the Human's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises such a concern, report it with the lines it rests on and recommend a system review; never widen this review into one.
 
 ## Instructions
 
@@ -53,9 +55,10 @@ The review's brief carries the doc findings for its review range, so the reviewe
 
 Write down the commit you check (`git rev-parse HEAD`): each finding cites lines at that commit.
 
-#### Step 4: Check the toolchain
-Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
-A missing one: install it into the tools folder as that page says, never into the project, then check again. When you cannot install it, say which checker is missing: a focused check stops; an audit goes on and marks its formal runs incomplete in the report.
+#### Step 4: Check the toolchain, when a checker runs
+Only an audit, or a focused check where Step 6 picks a checker, needs it; a question the text lenses answer installs nothing. Read `references/toolchain.md` and run its "Check" commands. A pass prints a version for Java, Quint, Apalache, TLC and Alloy.
+Look before you install: a checker is missing only when neither PATH nor the tools folder holds it. The tools folder is `$MODEL_TOOLS`, by default `$HOME/.cache/model-tools`; an earlier install may have put a JDK under its `jdk/` and Quint at `node_modules/.bin/quint`. Apalache lives apart from it, under `~/.quint`.
+A missing one: install it into the tools folder as that page says, never into the project, then check again. When you cannot install it, say which checker is missing: a focused check stops its formal runs but still reports what reading found, each finding marked as not confirmed by a checker; an audit goes on and marks its formal runs incomplete in the report.
 
 #### Step 5: Find the design docs and the decisions behind them
 Call MCP tool: `doc`
@@ -65,7 +68,7 @@ Read the docs folder and README too: a page that states rules is in scope whethe
 For each subject, find the decisions it rests on:
 Call MCP tool: `issue_search`
 Parameters: query (the subject in a few words)
-Wait for: the issues; read each with `issue_get`. The newest decision is in force and beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
+Wait for: the issues; read each with `issue_get`. A decision stays in force until a later decision says it replaces it, within the scope that one names; decisions on different scopes both stand. A later decision that conflicts with an earlier one without saying it replaces it is an unresolved conflict: a question for the Human (Step 14), never settled by date. A decision in force beats an older doc line. Checking an older commit: count only the decisions made on or before its date.
 
 ### Phase 5: A focused check
 
@@ -78,14 +81,17 @@ Model only a rule a reader could get wrong and a check could break, 1-5 rules pe
 | Many actors at once, or something that must happen eventually | TLA+ with TLC |
 | Who may do what, what belongs to what, what must never overlap | Alloy 6 |
 | A count, a list or a term two pages must state alike | No model: the text lenses (`references/audit.md`) |
-| A goal, a reason, a trade-off | No model: ask the Human |
+| A goal, a reason, a trade-off | No model: ask the Human, or recommend tmb-system-review when the question is whether the design meets the goal |
+
+A rule in one of the three checker rows gets its model and its run even when reading already shows it broken, unless its checker cannot be installed (Step 4): the checker's trace is the evidence the issue and the Human act on, and it finds the breaks reading misses.
 
 #### Step 7: Write each model
 Read `references/models.md` for each checker's template. Work in a scratch folder outside the project. Each model holds one comment per rule citing its page, heading and decision; only the states and steps the docs describe; each rule as an invariant or assertion named for what it says, such as `doneIsFinal`. Model each page's version of a rule as its own predicate, so Step 9 can tell which pages disagree.
 A step the docs do not mention is a gap, not a guess.
 
 #### Step 8: Run the checkers
-Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only up to the bound you gave: name it.
+Run the commands in `references/toolchain.md`, "Run". A parse or type error is your model's fault: fix it and run again. A pass holds only within the model and up to the bound you gave: name both. It says nothing about performance or a requirement the docs never state.
+Your answer to the Human, whether the rules hold or break, names in that message the command you ran and its bound: the steps, samples or scope.
 
 #### Step 9: Read each result
 | The result | Fault | Finding |
@@ -100,7 +106,7 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 
 ### Phase 6: A full audit
 
-Only on the Human's ask. Before you start, tell the Human how many agents the audit will start (Step 11) and wait for their go.
+Only on the Human's ask. An audit that will record findings, or one the Human did not clearly ask for: before you start, tell the Human how many agents it will start (Step 11) and wait for their go. A report-only audit, or one whose request already asks for the audit and its report, does not stop to ask: it states the agent count in its report.
 You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the loads and the report.
 
 #### Step 10: Write the key vocabulary and scan
@@ -126,8 +132,10 @@ Re-read each item's lines at the checked commit, drop one that does not hold wit
 
 #### Step 14: Sort and record the findings
 Sort each finding: a **fix** has one reading the code or a decision already proves (a Planned mark on built code, a retired name, a broken count); a **question** has two defensible readings.
-Report-only: write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
-Otherwise, for each question:
+Report-only (defined at the top of this skill): write the report file from the template in `references/audit.md`, section 7, with each fix, each question with its options, and the coverage counts. Stop there.
+When not report-only, record before you ask:
+- An audit records each question as its own issue.
+- A focused check records each contradiction or dead end it proved, with a checker's trace or the quoted lines; a gap or undecided point found in the same run goes in that issue. When every rule it modelled holds, it records nothing: it names what the page leaves undecided as questions in its answer, and records them only on the Human's yes.
 Call MCP tool: `issue_create`
 Parameters: title (what the docs disagree on, in the Human's terms), type `bug`, body (the story, the quoted lines with their pages, the model and its command if any)
 Wait for: the issue's id.
@@ -135,7 +143,7 @@ The fixes go in one issue, as a list.
 Write each story as Given / When / Then in the docs' own words, never the checker's syntax: "Given a task in review. When the Human abandons it. Then it is abandoned; but the permissions page gives abandon to the planner alone."
 
 #### Step 15: Ask the Human
-Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
+Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
 Call MCP tool: `issue_note`
 Parameters: issue_id, kind `decision`, body (the Human's answer, quoted, and the date)
 Wait for: the decision recorded. The fix is then a docs task: tmb-planning, then tmb-docs.
@@ -162,8 +170,8 @@ Result: one issue, one decision, then a docs task for the page that loses.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
-Actions: you tell the Human the audit starts four agents and they agree; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 mechanical findings; four agents judge four loads; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
-Result: a report file with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
+Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 mechanical findings; four agents judge four loads; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
+Result: a report file stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
 
 Example 3: a refused close
 User says: "The close says the doc review finds defects."

@@ -100,6 +100,66 @@ describe("closeIssuesIfDone", () => {
     expect(lifecycleActor({ kind: "human" })).toEqual(LIFECYCLE);
   });
 
+  describe("an issue with a required-outcomes section", () => {
+    function merged(body: string): string {
+      const id = store.createIssue(PLANNER, { title: "outcomes", body });
+      closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
+      return id;
+    }
+
+    test("an unmet outcome keeps it open, and the line says how many are unmet", async () => {
+      const one = merged("## Required outcomes\n- [ ] the export works\n- [x] the import works");
+      const two = merged("## Required outcomes\n- [ ] a\n- [ ] b");
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [one, two]);
+      expect(store.getIssue(one)!.state).toBe("open");
+      expect(store.getIssue(two)!.state).toBe("open");
+      expect(lines).toEqual([
+        `issue ${one}: its work is merged but 1 required outcome is unmet, so it stays open`,
+        `issue ${two}: its work is merged but 2 required outcomes are unmet, so it stays open`,
+      ]);
+    });
+
+    test("all met, or unmet but struck out, closes it as without the section", async () => {
+      const met = merged("## Required outcomes\n- [x] a\n- [X] b");
+      const struck = merged("## Required outcomes\n- [x] a\n- [ ] ~~b~~");
+      const none = merged("No section here.\n- [ ] not an outcome");
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [met, struck, none]);
+      for (const id of [met, struck, none]) expect(store.getIssue(id)!.state).toBe("closed");
+      expect(lines).toEqual([met, struck, none].map((id) => `issue ${id}: its work is all on the base branch, so it is closed`));
+    });
+
+    test("an unticked item in a second section keeps it open, on the local and the mirrored path", async () => {
+      const body = "## Required outcomes\n- [x] the import works\n\n## Notes\n\n## Required outcomes\n- [ ] the export works";
+      const local = merged(body);
+      const remoteId = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body, state: "open", remote: "github.com/o/r", remote_id: "I3", remote_url: "https://github.com/o/r/issues/3", remote_updated_at: "2026-01-01T00:00:00Z" });
+      closeBy(task(remoteId, "in_progress", { reviewMode: "truest" }), "merged");
+      let remoteCalls = 0;
+      const writer: RemoteIssueWriter = async () => {
+        remoteCalls += 1;
+        throw new Error("the remote must not be written");
+      };
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [local, remoteId], writer);
+      expect(remoteCalls).toBe(0);
+      expect(store.getIssue(local)!.state).toBe("open");
+      expect(store.getIssue(remoteId)!.state).toBe("open");
+      expect(lines).toEqual([local, remoteId].map((id) => `issue ${id}: its work is merged but 1 required outcome is unmet, so it stays open`));
+    });
+
+    test("a mirrored issue with an unmet outcome is not closed on the remote", async () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "## Required outcomes\n- [ ] still to do", state: "open", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2", remote_updated_at: "2026-01-01T00:00:00Z" });
+      closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
+      let remoteCalls = 0;
+      const writer: RemoteIssueWriter = async () => {
+        remoteCalls += 1;
+        throw new Error("the remote must not be written");
+      };
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [id], writer);
+      expect(remoteCalls).toBe(0);
+      expect(store.getIssue(id)!.state).toBe("open");
+      expect(lines).toEqual([`issue ${id}: its work is merged but 1 required outcome is unmet, so it stays open`]);
+    });
+  });
+
   describe("a mirrored issue", () => {
     function mirrored(): string {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: "2026-01-01T00:00:00Z" });

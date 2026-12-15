@@ -2,7 +2,7 @@
 export { endHostReviewerRun, endTaskRuns, ensureHostReviewerRun, FINISHED, isReviewerHost, NO_VERDICT, openRunsOf, type RunStart, type RunStop, startRunAfter, startTaskRun, STOPPED, verdictRunOf, type VerdictTarget } from "./host-runs.ts";
 export { isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./role-models.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./roles.ts";
-export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, RULES, RULES_HEADING, withRules } from "./prompt-files.ts";
+export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./prompt-files.ts";
 export { type Skill, SKILLS, skillOf } from "./skills.ts";
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";

@@ -2,7 +2,7 @@
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
-import { type DocState, ISSUE_LINK_KINDS, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, ValueError, assertOneOf } from "./values.ts";
+import { type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -16,8 +16,11 @@ export type IssueState = "open" | "closed";
 /** A note and a decision are local; a comment is mirrored from the remote. */
 export type CommentKind = "note" | "decision" | "comment";
 
-/** A live link between two issues (trustmybot/tmb#402): `issueId` is the issue it is on, `targetId` the one it points at. */
-export type IssueLink = { id: string; issueId: string; kind: IssueLinkKind; targetId: string; createdBy: Actor; createdAt: string };
+/**
+ * A live link between two issues (trustmybot/tmb#402): `issueId` is the issue it is on, `targetId` the one it points at.
+ * `stage` is what a blocked_by link blocks, or uncertain when none is set (IP-13); null on every other kind.
+ */
+export type IssueLink = { id: string; issueId: string; kind: IssueLinkKind; targetId: string; stage: IssueLinkStage | typeof UNCERTAIN_STAGE | null; createdBy: Actor; createdAt: string };
 
 /** What the record reads of an issue beyond its title and state (trustmybot/tmb#402). */
 type IssueFacts = {
@@ -53,6 +56,8 @@ export type Issue = IssueFacts & {
   updatedAt: string;
 };
 
+/** A milestone as an issue names it: its title and its description, "" when it has none. */
+export type IssueMilestone = { title: string; description: string };
 /** An issue as a list shows it: the body cut to a snippet. */
 export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
@@ -140,7 +145,7 @@ type IssueRow = {
   updated_at: string;
 };
 type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees" | "remote_url">;
-type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; created_by: string; created_at: string };
+type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
 type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
@@ -218,7 +223,8 @@ function toMatchQuery(query: string): string | null {
 }
 
 function toLink(row: LinkRow): IssueLink {
-  return { id: row.id, issueId: row.issue_id, kind: row.kind, targetId: row.target_id, createdBy: actorOf(row.created_by), createdAt: row.created_at };
+  const stage = row.kind === "blocked_by" ? (row.stage ?? UNCERTAIN_STAGE) : null;
+  return { id: row.id, issueId: row.issue_id, kind: row.kind, targetId: row.target_id, stage, createdBy: actorOf(row.created_by), createdAt: row.created_at };
 }
 
 /** An issue's links and whether it is blocked, by its id. */
@@ -325,6 +331,29 @@ export class IssueRepository {
     return row ? toIssue(row, this.linked([row.id])) : null;
   }
 
+  /** The issues above one by its live parent links, nearest first: each issue once, at most `depth` levels; empty when it has none. */
+  parentsOf(issueId: string, depth: number): Issue[] {
+    const parents: Issue[] = [];
+    const seen = new Set([issueId]);
+    let current = this.getIssue(issueId);
+    while (current !== null && parents.length < depth) {
+      const childId = current.id;
+      const link = current.links.find((live) => live.issueId === childId && live.kind === "parent");
+      current = link === undefined || seen.has(link.targetId) ? null : this.getIssue(link.targetId);
+      if (current === null) break;
+      seen.add(current.id);
+      parents.push(current);
+    }
+    return parents;
+  }
+
+  /** The milestone an issue names, with its description, or null when it names none or does not exist. */
+  milestoneOf(issueId: string): IssueMilestone | null {
+    return this.log.db
+      .query("SELECT milestones.title AS title, milestones.description AS description FROM issues JOIN milestones ON milestones.id = issues.milestone_id WHERE issues.id = ?")
+      .get(issueId) as IssueMilestone | null;
+  }
+
   /** The issues in the state given, or all, oldest first, or by priority when `order` says so. */
   listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] {
     const where = filter.state === undefined ? "" : "WHERE issues.state = ?";
@@ -346,11 +375,16 @@ export class IssueRepository {
 
   /**
    * Links `issueId` to `targetId` (trustmybot/tmb#402). A link that is live already is kept as it is,
-   * and one removed before is brought back. Refused for a link to itself, an issue the record does not
-   * hold, and a blocked_by whose target is blocked by this issue already.
+   * but takes `stage` when one is given, and one removed before is brought back with `stage`, or none.
+   * Refused for a link to itself, an issue the record does not hold, a blocked_by whose target is
+   * blocked by this issue already, and a stage on a link that is not blocked_by (IP-13).
    */
-  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string {
+  linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor, stage?: IssueLinkStage): string {
     assertOneOf("an issue link's kind", ISSUE_LINK_KINDS, kind);
+    if (stage !== undefined) {
+      assertOneOf("a blocked_by link's stage", ISSUE_LINK_STAGES, stage);
+      if (kind !== "blocked_by") throw new ValueError(`a stage is set on a blocked_by link only, got stage ${stage} on a ${kind} link from ${issueId} to ${targetId}`);
+    }
     return this.log.transaction(() => {
       if (issueId === targetId) throw new ValueError(`an issue cannot link to itself: ${issueId}`);
       for (const id of [issueId, targetId]) {
@@ -359,11 +393,12 @@ export class IssueRepository {
       if (kind === "blocked_by" && this.liveLink(targetId, "blocked_by", issueId) !== null) {
         throw new ValueError(`issue ${targetId} is blocked by issue ${issueId} already, so ${issueId} cannot be blocked by it: two issues never block each other`);
       }
-      const row = this.log.db.query("SELECT id, removed_at FROM issue_links WHERE issue_id = ? AND kind = ? AND target_id = ?").get(issueId, kind, targetId) as
-        | { id: string; removed_at: string | null }
+      const row = this.log.db.query("SELECT id, removed_at, stage FROM issue_links WHERE issue_id = ? AND kind = ? AND target_id = ?").get(issueId, kind, targetId) as
+        | { id: string; removed_at: string | null; stage: IssueLinkStage | null }
         | null;
-      if (row === null) return this.log.create(actor, "issue_link", { issue_id: issueId, kind, target_id: targetId });
-      if (row.removed_at !== null) this.log.update(actor, "issue_link", row.id, { removed_at: null });
+      if (row === null) return this.log.create(actor, "issue_link", { issue_id: issueId, kind, target_id: targetId, ...(stage === undefined ? {} : { stage }) });
+      if (row.removed_at !== null) this.log.update(actor, "issue_link", row.id, { removed_at: null, stage: stage ?? null });
+      else if (stage !== undefined && stage !== row.stage) this.log.update(actor, "issue_link", row.id, { stage });
       return row.id;
     });
   }
@@ -421,7 +456,7 @@ export class IssueRepository {
     const list = JSON.stringify(ids);
     const rows = this.log.db
       .query(
-        `SELECT id, issue_id, kind, target_id, created_by, created_at FROM issue_links
+        `SELECT id, issue_id, kind, target_id, stage, created_by, created_at FROM issue_links
           WHERE removed_at IS NULL AND (issue_id IN (SELECT value FROM json_each(?1)) OR target_id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
       )
       .all(list) as LinkRow[];
@@ -464,7 +499,7 @@ export class IssueRepository {
     return rows.map(toComment);
   }
 
-  /** The decision in force on an issue: its newest one. */
+  /** The newest decision on an issue, or null when it has none. */
   newestDecision(issueId: string): Comment | null {
     const row = this.log.db
       .query("SELECT * FROM comments WHERE issue_id = ? AND kind = 'decision' ORDER BY id DESC LIMIT 1")

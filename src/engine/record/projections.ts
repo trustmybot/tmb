@@ -94,10 +94,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     mirroredLists: { priority: ISSUE_PRIORITIES },
   },
   // A link from one issue to another (trustmybot/tmb#402): removing it sets removed_at, and adding it again clears it.
+  // A blocked_by link's stage (IP-13) is checked by the store, as NULL means uncertain.
   issue_link: {
     table: "issue_links",
-    columns: ["issue_id", "kind", "target_id"],
-    updatable: ["removed_at"],
+    columns: ["issue_id", "kind", "target_id", "stage"],
+    updatable: ["removed_at", "stage"],
     hasUpdatedAt: false,
     searchable: false,
     lists: { kind: ISSUE_LINK_KINDS },

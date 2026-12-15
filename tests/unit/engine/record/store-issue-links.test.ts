@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 37 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 38 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: null, milestone_id: milestone === null ? null : levelOne.id }));
@@ -138,7 +138,7 @@ describe("issue links (trustmybot/tmb#402)", () => {
     const a = s.createIssue(PLANNER, { title: "A" });
     const id = s.linkIssues(b, "parent", a, PLANNER);
     expect(s.linkIssues(b, "parent", a, PLANNER)).toBe(id);
-    const link = { id, issueId: b, kind: "parent" as const, targetId: a, createdBy: PLANNER, createdAt: expect.any(String) };
+    const link = { id, issueId: b, kind: "parent" as const, targetId: a, stage: null, createdBy: PLANNER, createdAt: expect.any(String) };
     expect(s.getIssue(b)!.links).toEqual([link]);
     expect(s.getIssue(a)!.links).toEqual([link]);
     s.unlinkIssues(b, "parent", a, HUMAN);
@@ -254,7 +254,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     const link = s.linkIssues(b, "blocked_by", a, PLANNER);
     const detail = issueGet(s, HUMAN, { id: b });
     expect(detail.issue).toMatchObject({ id: b, priority: null, type: null, labels: [], assignees: [], blocked: true, links: [{ id: link, issueId: b, kind: "blocked_by", targetId: a }] });
-    expect(Object.keys(detail).sort()).toEqual(["comments", "issue", "newestDecision"]);
+    expect(Object.keys(detail).sort()).toEqual(["comments", "intent", "issue", "newestDecision", "progress"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
     expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });

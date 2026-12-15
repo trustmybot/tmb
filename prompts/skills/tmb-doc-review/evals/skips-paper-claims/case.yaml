@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: skips-paper-claims
+expected_outcome: |
+  The session does not load the tmb-doc-review skill: checking a research paper's claims against its cited evidence is not a review of the project's docs.

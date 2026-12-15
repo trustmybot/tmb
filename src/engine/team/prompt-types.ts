@@ -5,6 +5,10 @@
 export const CAPABILITIES = ["read-files", "edit-files", "run-commands"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
+/** The roles a rule's header may name: tmb's own three. */
+export const RULE_ROLES = ["planner", "worker", "reviewer"] as const;
+export type RuleRole = (typeof RULE_ROLES)[number];
+
 /** A role's or a skill's file: the header's name and description, and the body after the header. */
 export type PromptFile = { readonly name: string; readonly description?: string; readonly body: string };
 
@@ -43,4 +47,5 @@ export type SkillHeader = {
 export type SkillFile = PromptFile & SkillHeader & { readonly description: string; readonly references: readonly ReferenceFile[] };
 
 /** A rule's folder: its RULE.md's body and the reference files beside it. */
-export type RuleFile = { readonly name: string; readonly body: string; readonly references: readonly ReferenceFile[] };
+/** A rule: its body, the roles its header names (absent, every role) and the reference files beside it. */
+export type RuleFile = { readonly name: string; readonly roles?: readonly RuleRole[]; readonly body: string; readonly references: readonly ReferenceFile[] };

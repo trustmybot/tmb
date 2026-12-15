@@ -2,6 +2,7 @@
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
 export { DoctorCommand } from "./doctor/index.ts";
+export { ExplainCommand } from "./explain.ts";
 export { FeatureCommand } from "./feature.ts";
 export { FeedbackCommand } from "./feedback.ts";
 export { FreezeCommand, UnfreezeCommand } from "./freeze.ts";

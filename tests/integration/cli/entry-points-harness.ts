@@ -34,6 +34,8 @@ export const TOOLS = [
   "branching_strategy_scan",
   "rules_scan",
   "rules_merge",
+  "paper_scan",
+  "paper_evaluate",
   "team_role_list",
   "team_role_change",
   "team_role_create",

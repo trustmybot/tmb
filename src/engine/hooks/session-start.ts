@@ -2,11 +2,12 @@
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
 import { namingProgram, runningName } from "../platform/index.ts";
+import { explanationSection } from "../explain/index.ts";
 import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
+import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -342,8 +343,10 @@ class SessionStart {
     const findings = [this.hostFilesSection(), this.doctorSection()];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
+    // The style is kept in the program's state folder, which the feedback environment names.
+    const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
     return fitted(
-      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, ...findings, told])),
+      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
       budget,
     );
   }
@@ -370,7 +373,9 @@ class SessionStart {
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
       const head = frozen === "" ? "" : `${frozen}\n\n`;
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
+      const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {
@@ -402,6 +407,6 @@ class SessionStart {
   }
 }
 
-/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules every role gets. */
-export const plannerRole = withRules(PLANNER_FILE.body);
-export const reviewerRole = withRules(REVIEWER_FILE.body);
+/** The planner's and the reviewer's role as a session takes it: the role's body, then the rules that apply to it. */
+export const plannerRole = withRules(PLANNER_FILE.body, PLANNER_FILE.name);
+export const reviewerRole = withRules(REVIEWER_FILE.body, REVIEWER_FILE.name);

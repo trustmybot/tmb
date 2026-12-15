@@ -69,7 +69,7 @@ export function Timeline({ comments, inForce = null }: { comments: Row[]; inForc
             at={openedAt(c)}
             badge={
               c['kind'] === 'decision' ? (
-                <Label variant={c['id'] === inForce ? 'success' : 'secondary'}>{c['id'] === inForce ? 'Decision in force' : 'Earlier decision'}</Label>
+                <Label variant={c['id'] === inForce ? 'success' : 'secondary'}>{c['id'] === inForce ? 'Newest decision' : 'Earlier decision'}</Label>
               ) : (
                 <Label variant="secondary">{c['kind'] === 'comment' ? 'mirrored comment' : 'note'}</Label>
               )

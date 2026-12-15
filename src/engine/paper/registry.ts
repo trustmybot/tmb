@@ -1,0 +1,172 @@
+// The claim registry: a JSON data file beside the paper listing its claims, evidence, arguments,
+// context and defeaters, each an object with an id unique across the registry. A claim names its
+// kind, scope, parent claims and evidence, and optionally its argument, context and defeaters.
+// Fields the schema does not name are kept untouched: later layers add their own. Its `norms` object
+// holds the norm layer's settings.
+import { Defects, type Defect } from "./findings.ts";
+import { emptyNormSettings, type NormSettings, readNormSettings } from "./settings.ts";
+
+export const REGISTRY_KINDS = ["claims", "evidence", "arguments", "context", "defeaters"] as const;
+export type RegistryKind = (typeof REGISTRY_KINDS)[number];
+export const CLAIM_KINDS = ["finding", "recommendation"] as const;
+export type ClaimKind = (typeof CLAIM_KINDS)[number];
+
+export type RegistryEntry = { id: string; [field: string]: unknown };
+export type RegistryClaim = RegistryEntry & {
+  kind: ClaimKind;
+  scope: string;
+  parents: string[];
+  evidence: string[];
+  argument?: string;
+  context?: string[];
+  defeaters?: string[];
+};
+export type ClaimRegistry = {
+  claims: RegistryClaim[];
+  evidence: RegistryEntry[];
+  arguments: RegistryEntry[];
+  context: RegistryEntry[];
+  defeaters: RegistryEntry[];
+  norms: NormSettings;
+};
+
+/** The registry's well-formed entries, its defects, and every claim id it declares, well-formed or not. */
+export type RegistryValidation = { registry: ClaimRegistry; defects: Defect[]; claimIds: string[] };
+
+/** The kind of entry each of a claim's reference fields names. */
+const REFERENCE_FIELDS = [
+  { field: "parents", kind: "claims", noun: "claim", list: true },
+  { field: "evidence", kind: "evidence", noun: "evidence", list: true },
+  { field: "argument", kind: "arguments", noun: "argument", list: false },
+  { field: "context", kind: "context", noun: "context", list: true },
+  { field: "defeaters", kind: "defeaters", noun: "defeater", list: true },
+] as const;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === "string" && id !== "");
+}
+
+/** What is wrong with a claim's own fields, or null when it is well-formed. */
+function claimShapeError(entry: Record<string, unknown>): string | null {
+  if (!CLAIM_KINDS.includes(entry.kind as ClaimKind)) return `kind must be ${CLAIM_KINDS.join(" or ")}, got ${JSON.stringify(entry.kind)}`;
+  if (typeof entry.scope !== "string" || entry.scope.trim() === "") return `scope must be non-empty text, got ${JSON.stringify(entry.scope)}`;
+  for (const { field, list } of REFERENCE_FIELDS) {
+    const value = entry[field];
+    const required = field === "parents" || field === "evidence";
+    if (value === undefined && !required) continue;
+    if (list ? !isIdList(value) : typeof value !== "string" || value === "") return `${field} must be ${list ? "a list of ids" : "an id"}, got ${JSON.stringify(value)}`;
+  }
+  return null;
+}
+
+/** The ids each claim references in `field`, as a list. */
+export function referencedIds(claim: RegistryClaim, field: (typeof REFERENCE_FIELDS)[number]["field"]): string[] {
+  const value = claim[field];
+  if (value === undefined) return [];
+  return typeof value === "string" ? [value] : value;
+}
+
+/** The claims on a cycle through their parents, one list per cycle (Tarjan's strongly connected components). */
+function claimCycles(claims: readonly RegistryClaim[]): string[][] {
+  const parentsOf = new Map(claims.map((claim) => [claim.id, claim.parents]));
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const cycles: string[][] = [];
+  let counter = 0;
+  const visit = (id: string) => {
+    index.set(id, counter);
+    low.set(id, counter);
+    counter++;
+    stack.push(id);
+    onStack.add(id);
+    for (const parent of parentsOf.get(id) ?? []) {
+      if (!parentsOf.has(parent)) continue;
+      if (!index.has(parent)) {
+        visit(parent);
+        low.set(id, Math.min(low.get(id)!, low.get(parent)!));
+      } else if (onStack.has(parent)) low.set(id, Math.min(low.get(id)!, index.get(parent)!));
+    }
+    if (low.get(id) !== index.get(id)) return;
+    const component: string[] = [];
+    let member: string;
+    do {
+      member = stack.pop()!;
+      onStack.delete(member);
+      component.push(member);
+    } while (member !== id);
+    if (component.length > 1 || parentsOf.get(id)!.includes(id)) cycles.push(component.sort());
+  };
+  for (const claim of claims) if (!index.has(claim.id)) visit(claim.id);
+  return cycles;
+}
+
+/**
+ * Validates a parsed registry: reports a malformed entry, a duplicate id, a reference to an id the
+ * registry does not declare (or declares as another kind) and a cycle among claims. Each defect names
+ * the claims it concerns.
+ */
+export function validateRegistry(json: unknown): RegistryValidation {
+  const defects = new Defects();
+  const registry: ClaimRegistry = { claims: [], evidence: [], arguments: [], context: [], defeaters: [], norms: emptyNormSettings() };
+  if (!isObject(json)) {
+    defects.add("invalid_registry", "registry", `the registry must be a JSON object with the lists ${REGISTRY_KINDS.join(", ")}, got ${Array.isArray(json) ? "a list" : JSON.stringify(json)}`);
+    return { registry, defects: defects.all(), claimIds: [] };
+  }
+  registry.norms = readNormSettings(json.norms, defects);
+  const kindOfId = new Map<string, RegistryKind>();
+  const duplicated = new Set<string>();
+  const claimIds = new Set<string>();
+  const wellFormed: { kind: RegistryKind; entry: RegistryEntry }[] = [];
+  for (const kind of REGISTRY_KINDS) {
+    const list = json[kind] ?? [];
+    if (!Array.isArray(list)) {
+      defects.add("invalid_registry", kind, `${kind} must be a list of objects, got ${JSON.stringify(list)}`);
+      continue;
+    }
+    for (const [position, entry] of list.entries()) {
+      if (!isObject(entry) || typeof entry.id !== "string" || entry.id === "") {
+        defects.add("invalid_registry", `${kind}[${position}]`, `each entry of ${kind} needs a non-empty text id`);
+        continue;
+      }
+      const id = entry.id;
+      if (kind === "claims") claimIds.add(id);
+      if (kindOfId.has(id)) {
+        duplicated.add(id);
+        continue;
+      }
+      kindOfId.set(id, kind);
+      const shapeError = kind === "claims" ? claimShapeError(entry) : null;
+      if (shapeError) {
+        defects.add("invalid_registry", id, `the claim ${id}: ${shapeError}`, [], [id]);
+        continue;
+      }
+      wellFormed.push({ kind, entry: entry as RegistryEntry });
+    }
+  }
+  for (const { kind, entry } of wellFormed) (registry[kind] as RegistryEntry[]).push(entry);
+
+  for (const id of duplicated) {
+    const concerned = registry.claims.filter((claim) => REFERENCE_FIELDS.some(({ field }) => referencedIds(claim, field).includes(id))).map((claim) => claim.id);
+    defects.add("duplicate_id", id, `the id ${id} is given to more than one entry of the registry`, [], claimIds.has(id) ? [id, ...concerned] : concerned);
+  }
+  for (const claim of registry.claims) {
+    for (const { field, kind, noun } of REFERENCE_FIELDS) {
+      for (const id of referencedIds(claim, field)) {
+        const declared = kindOfId.get(id);
+        if (declared === kind) continue;
+        const what = declared === undefined ? "no entry of the registry" : `an entry of ${declared}, not of ${kind}`;
+        defects.add("unknown_id", id, `the claim ${claim.id} names ${id} as its ${noun}, but ${id} is ${what}`, [], [claim.id]);
+      }
+    }
+  }
+  for (const cycle of claimCycles(registry.claims)) {
+    defects.add("claim_cycle", cycle.join(", "), `the claims ${cycle.join(", ")} are sub-claims of each other through their parents; the argument graph must be acyclic`, [], cycle);
+  }
+  return { registry, defects: defects.all(), claimIds: [...claimIds].sort() };
+}

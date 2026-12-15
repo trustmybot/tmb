@@ -1,7 +1,7 @@
 // Parses what prompt-files.ts reads from prompts/roles/, prompts/skills/ and prompts/rules/: a prompt
 // file's header and its fields, a role's header, a skill's and a rule's folder, and a folder's reference
 // files. It reads no file itself; prompt-files.ts imports each as text and hands it here.
-import { CAPABILITIES, type Capability, type PromptFile, type ReferenceFile, type RoleHeader, type RuleFile, type SkillFile } from "./prompt-types.ts";
+import { CAPABILITIES, type Capability, type PromptFile, type ReferenceFile, type RoleHeader, RULE_ROLES, type RuleFile, type RuleRole, type SkillFile } from "./prompt-types.ts";
 
 /** Each prompt folder's main file, by the folder it sits in. */
 export const MAIN_FILE = { roles: "ROLE.md", skills: "SKILL.md", rules: "RULE.md" } as const;
@@ -199,15 +199,32 @@ export function parseSkillFolder(name: string, main: string, references: Readonl
   };
 }
 
-/** A rule file: its body alone, with no header. */
-export function parseRuleFile(file: string, text: string): string {
-  if (/^---\r?\n/.test(text)) throw new Error(`${file}: a rule file has no header`);
-  if (text.trim() === "") throw new Error(`${file}: is empty`);
-  return text.trim();
+/** The header fields a rule's file reads. */
+const RULE_FIELDS = ["roles"] as const;
+
+/**
+ * A rule file: its body, and the roles its optional header names in `roles:`, comma-separated among
+ * planner, worker and reviewer. With no header the rule applies to every role. Throws naming the file
+ * on an empty body, a header without roles, or a role tmb does not have.
+ */
+export function parseRuleFile(file: string, text: string): { roles?: readonly RuleRole[]; body: string } {
+  if (!/^---\r?\n/.test(text)) {
+    if (text.trim() === "") throw new Error(`${file}: is empty`);
+    return { body: text.trim() };
+  }
+  const { fields, body, fail } = readHeader(file, text, RULE_FIELDS);
+  const value = fields.get("roles");
+  if (value === undefined) return fail(`header has no roles: a rule's header names the roles it applies to, among ${RULE_ROLES.join(", ")}`);
+  const roles = listOf("roles", value, fail);
+  const unknown = roles.find((role) => !(RULE_ROLES as readonly string[]).includes(role));
+  if (unknown !== undefined) return fail(`roles names ${JSON.stringify(unknown)}, which is not one of ${RULE_ROLES.join(", ")}`);
+  if (body.trim() === "") return fail("is empty after its header");
+  return { roles: roles as RuleRole[], body: body.trim() };
 }
 
-/** A rule from its folder: RULE.md's body, and the reference files beside it. */
+/** A rule from its folder: RULE.md's body and the roles its header names, and the reference files beside it. */
 export function parseRuleFolder(name: string, main: string, references: Readonly<Record<string, string>> = {}): RuleFile {
   if (!NAME.test(name)) throw new Error(`${folderOf("rules", name)}: a rule's folder name must be lowercase letters, digits and hyphens`);
-  return { name, body: parseRuleFile(mainFileOf("rules", name), main), references: referencesOf("rules", name, references) };
+  const { roles, body } = parseRuleFile(mainFileOf("rules", name), main);
+  return { name, ...(roles === undefined ? {} : { roles }), body, references: referencesOf("rules", name, references) };
 }
