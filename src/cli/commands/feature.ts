@@ -13,7 +13,7 @@ export class FeatureCommand extends RecordCommand {
 
   usage(): string {
     return `  tmb feature list          List the feature branches with their base, state and tasks
-  tmb feature order         Show the open feature branches in integration order, ready or why not, and the next safe one
+  tmb feature order         Show the open feature branches in integration order, ready or why not, and the next candidate
   tmb feature brief <name>  Show a feature branch's tip, its task groups, reviews and waivers
   tmb feature waive <name> --reason <text>
                             Waive the review of the feature branch at its tip (the Human only, on a terminal)

@@ -177,7 +177,7 @@ const DEFINITIONS = {
   feature_list: {
     permission: "record.read",
     description:
-      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start. With order, the open branches' integration order, readiness and next safe branch, read only.",
+      "List feature branches with base, state and task ids; one whose pull request ended, or that the base holds, turns merged or closed first. Use it before task_start. With order, the open branches' integration order, readiness on the record's evidence and next candidate, read only.",
     inputSchema: featureInputs.featureListSchema,
     run: featureOrder.featureListOrOrder,
     annotations: { readOnlyHint: true, openWorldHint: true },

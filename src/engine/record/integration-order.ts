@@ -1,27 +1,33 @@
 // The order in which to integrate the open feature branches (IP-14, IP-15), derived on each read and
 // never stored: per repo and base branch, a topological order of their dependencies, each branch with
-// whether it is ready to merge now and why not. It reads only: nothing is queued, merged or written.
-import { type FeatureDependency, featureDependencies, OPEN_FEATURE_STATES } from "./feature-dependencies.ts";
+// whether the record's evidence clears it for the Human's merge decision and why not. Order and clearance
+// are separate: a branch keeps its place whatever its reasons. It reads only: nothing is queued, merged
+// or written, and no remote check or branch protection is read.
+import { type FeatureDependency, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
 import type { Feature } from "./features.ts";
 import type { Store } from "./store.ts";
 import { UNCERTAIN_STAGE } from "./values.ts";
 
-/** One open feature branch in its group's order, 1-based; ready only with no reason against it. */
+/** One open feature branch in its group's order, 1-based; ready, cleared on the record's evidence, only with no reason against it. */
 export type IntegrationEntry = { feature: string; position: number; ready: boolean; reasons: string[] };
 
-/** The open feature branches of one repo and base branch, in integration order; `nextSafe` is the first ready one. */
-export type IntegrationGroup = { repo: string | null; baseBranch: string; entries: IntegrationEntry[]; nextSafe: string | null };
+/** The open feature branches of one repo and base branch, in integration order; `nextCandidate` is the first ready one. */
+export type IntegrationGroup = { repo: string | null; baseBranch: string; entries: IntegrationEntry[]; nextCandidate: string | null };
 
 /** The commit a feature branch is at now, or null when it cannot be read. */
 export type TipOf = (feature: Feature) => string | null;
+
+/** Whether `tip` holds the current head of the feature branch's base, or null when the base cannot be read. */
+export type BaseHeldBy = (feature: Feature, tip: string) => boolean | null;
 
 /**
  * The integration order of every open feature branch, one group per repo and base branch. Within a group a
  * branch comes after each branch it depends on, ties going to the older branch, then the name. The branches
  * of a dependency cycle are listed together and are never ready; every branch outside it keeps its place.
- * Without `tipOf`, or when it gives null, no branch is ready, since coverage counts only at the tip.
+ * Without `tipOf`, or when it gives null, no branch is ready, since coverage counts only at the tip. With
+ * `baseHeldBy`, a tip that does not hold the base's current head, or whose base cannot be read, is not ready.
  */
-export function integrationOrder(store: Store, tipOf?: TipOf): IntegrationGroup[] {
+export function integrationOrder(store: Store, tipOf?: TipOf, baseHeldBy?: BaseHeldBy): IntegrationGroup[] {
   const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state));
   const groups = new Map<string, Feature[]>();
   for (const feature of open) {
@@ -30,12 +36,13 @@ export function integrationOrder(store: Store, tipOf?: TipOf): IntegrationGroup[
   }
   return [...groups.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, features]) => groupOrder(store, features, tipOf));
+    .map(([, features]) => groupOrder(store, features, tipOf, baseHeldBy));
 }
 
-function groupOrder(store: Store, features: Feature[], tipOf: TipOf | undefined): IntegrationGroup {
+function groupOrder(store: Store, features: Feature[], tipOf: TipOf | undefined, baseHeldBy: BaseHeldBy | undefined): IntegrationGroup {
   const sorted = [...features].sort(older);
-  const dependencies = new Map(sorted.map((feature) => [feature.name, featureDependencies(store, feature)]));
+  const prerequisites = new Map<string, FeaturePrerequisites>(sorted.map((feature) => [feature.name, featurePrerequisites(store, feature)]));
+  const dependencies = new Map(sorted.map((feature) => [feature.name, prerequisites.get(feature.name)!.ordered]));
   const components = strongComponents(sorted, dependencies);
   const entries: IntegrationEntry[] = [];
   for (const component of orderComponents(components, dependencies)) {
@@ -43,14 +50,15 @@ function groupOrder(store: Store, features: Feature[], tipOf: TipOf | undefined)
     for (const feature of component) {
       const reasons = [
         ...(cycle ? [`cycle with ${component.filter((other) => other !== feature).map((other) => other.name).join(", ")}`] : []),
-        ...coverageReasons(store, feature, tipOf?.(feature) ?? null),
+        ...coverageReasons(store, feature, tipOf?.(feature) ?? null, baseHeldBy),
         ...dependencyReasons(dependencies.get(feature.name)!),
+        ...prerequisites.get(feature.name)!.unverified.map(unverifiedReason),
       ];
       entries.push({ feature: feature.name, position: entries.length + 1, ready: reasons.length === 0, reasons });
     }
   }
   const first = sorted[0]!;
-  return { repo: first.repo, baseBranch: first.baseBranch, entries, nextSafe: entries.find((entry) => entry.ready)?.feature ?? null };
+  return { repo: first.repo, baseBranch: first.baseBranch, entries, nextCandidate: entries.find((entry) => entry.ready)?.feature ?? null };
 }
 
 function older(a: Feature, b: Feature): number {
@@ -118,10 +126,16 @@ function orderComponents(components: Feature[][], dependencies: Map<string, Feat
 }
 
 /** Why the record does not let the branch's tip through: a pass or a Human waiver on that exact commit is needed. */
-function coverageReasons(store: Store, feature: Feature, tip: string | null): string[] {
+function coverageReasons(store: Store, feature: Feature, tip: string | null, baseHeldBy: BaseHeldBy | undefined): string[] {
+  if (tip === null) return ["its tip cannot be read"];
+  const held = baseHeldBy?.(feature, tip);
+  const base = held === false ? ["base moved since the review: run feature_update"] : held === null ? ["its base could not be read"] : [];
+  return [...reviewReasons(store, feature, tip), ...base];
+}
+
+function reviewReasons(store: Store, feature: Feature, tip: string): string[] {
   const reviews = store.listFeatureReviews(feature.id);
   const waivers = store.listWaivers().filter((waiver) => waiver.featureId === feature.id);
-  if (tip === null) return ["its tip cannot be read"];
   if (waivers.some((waiver) => waiver.commitSha === tip)) return [];
   const newest = reviews.filter((review) => review.commitSha === tip).at(-1);
   if (newest !== undefined) return newest.verdict === "pass" ? [] : ["review failed"];
@@ -135,4 +149,15 @@ function dependencyReasons(dependencies: FeatureDependency[]): string[] {
       ? `waits on ${dependency.feature}, uncertain stage (issue ${dependency.issueId} blocked by ${dependency.blockedById})`
       : `waits on ${dependency.feature} for ${dependency.stage} (issue ${dependency.issueId} blocked by ${dependency.blockedById})`,
   );
+}
+
+const UNVERIFIED: Record<UnverifiedWhy, string> = {
+  open_unserved: "open, and no open branch here serves it",
+  served_elsewhere: "served only by an open branch of another repo or base",
+  closed_unmerged: "closed, with no merge evidence",
+};
+
+function unverifiedReason(prerequisite: UnverifiedPrerequisite): string {
+  const stage = prerequisite.stage === UNCERTAIN_STAGE ? ", uncertain stage" : ` for ${prerequisite.stage}`;
+  return `unverified prerequisite: issue ${prerequisite.issueId} blocked by ${prerequisite.blockedById}${stage} (${UNVERIFIED[prerequisite.why]})`;
 }

@@ -3,7 +3,7 @@
 import { runningName } from "../../platform/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
-import type { Feature, Store } from "../../record/index.ts";
+import type { BaseHeldBy, Feature, Store, TipOf } from "../../record/index.ts";
 import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor } from "./fold.ts";
@@ -61,6 +61,31 @@ export function featureTip(projectDir: string, feature: Feature): string {
     throw new HandlerError("refused", `cannot read the feature branch ${feature.name}: ${why}`);
   }
   return resolved.stdout;
+}
+
+/** Reads each feature branch's tip in its repo's folder; null when git no longer has the branch. */
+export function featureTipReader(store: Store, projectDir: string): TipOf {
+  return (feature) => {
+    try {
+      return featureTip(featureDir(store, projectDir, feature), feature);
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** Whether a tip holds the current head of its feature branch's base, as git holds it now, without fetching; null when the base cannot be read. */
+export function baseHeldReader(store: Store, projectDir: string): BaseHeldBy {
+  return (feature, tip) => {
+    const dir = featureDir(store, projectDir, feature);
+    let base: string;
+    try {
+      base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+    } catch {
+      return null;
+    }
+    return isAncestor(dir, base, tip);
+  };
 }
 
 /**

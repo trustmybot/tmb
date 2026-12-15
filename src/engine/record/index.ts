@@ -3,8 +3,8 @@ export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGR
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask } from "./open.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
-export { type FeatureDependency, featureDependencies, OPEN_FEATURE_STATES } from "./feature-dependencies.ts";
-export { type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
+export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
+export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,
   type FeedbackReport,

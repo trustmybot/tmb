@@ -2,8 +2,11 @@
 // each branch's tip in git, read only (IP-14, IP-15).
 import { spawnSync } from "node:child_process";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import type { IntegrationGroup } from "../../../../../src/engine/record/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { git } from "../../../../lib/git.ts";
 import { FEATURE, HUMAN, PLANNER, context, project, refusal, store, useTaskProject } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -17,10 +20,10 @@ const tipOf = (name: string) => spawnSync("git", ["rev-parse", name], { cwd: pro
 const newestEvent = () => store.newestEventId();
 
 describe("feature_list with order", () => {
-  test("judges each branch at its tip in git: a pass there makes it the next safe one", () => {
-    expect(order()).toEqual([{ repo: null, baseBranch: "main", entries: [{ feature: FEATURE, position: 1, ready: false, reasons: ["not reviewed at its tip"] }], nextSafe: null }]);
+  test("judges each branch at its tip in git: a pass there makes it the next candidate", () => {
+    expect(order()).toEqual([{ repo: null, baseBranch: "main", entries: [{ feature: FEATURE, position: 1, ready: false, reasons: ["not reviewed at its tip"] }], nextCandidate: null }]);
     store.appendReview(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: tipOf(FEATURE), verdict: "pass" });
-    expect(order()[0]).toMatchObject({ entries: [{ feature: FEATURE, ready: true, reasons: [] }], nextSafe: FEATURE });
+    expect(order()[0]).toMatchObject({ entries: [{ feature: FEATURE, ready: true, reasons: [] }], nextCandidate: FEATURE });
   });
 
   test("a branch git no longer has is not ready, and others keep their place", () => {
@@ -31,6 +34,20 @@ describe("feature_list with order", () => {
       { feature: FEATURE, position: 1, ready: true, reasons: [] },
       { feature: "feat/gone", position: 2, ready: false, reasons: ["its tip cannot be read"] },
     ]);
+  });
+
+  test("a reviewed tip that no longer holds the base's head is held back until it does", () => {
+    store.appendReview(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: tipOf(FEATURE), verdict: "pass" });
+    writeFileSync(path.join(project, "later.txt"), "later\n");
+    git(project, "add", ".");
+    git(project, "commit", "-q", "-m", "base moves");
+    expect(order()[0]).toMatchObject({ entries: [{ feature: FEATURE, ready: false, reasons: ["base moved since the review: run feature_update"] }], nextCandidate: null });
+  });
+
+  test("a base branch git cannot read says so", () => {
+    store.appendReview(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: tipOf(FEATURE), verdict: "pass" });
+    git(project, "branch", "-m", "main", "trunk");
+    expect(order()[0]!.entries[0]).toMatchObject({ ready: false, reasons: ["its base could not be read"] });
   });
 
   test("writes nothing, not even a pull request refresh, and leaves the plain list as it was", () => {
