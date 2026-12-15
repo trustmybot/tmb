@@ -5,7 +5,7 @@ timeout_seconds: 2400
 allowed_tools: [Skill, Read, Write, Edit, Glob, Grep, Bash, Agent, mcp__tmb__doc, mcp__tmb__issue_search, mcp__tmb__issue_get, mcp__tmb__rules_scan, mcp__tmb__rules_merge]
 ---
 
-Our design docs are three pages.
+Our design docs are three pages, in doc-review-fixture/docs/.
 
 docs/ROLES.md:
 
