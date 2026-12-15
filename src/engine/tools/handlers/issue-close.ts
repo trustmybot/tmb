@@ -5,13 +5,11 @@
 // abandoned stays open, and an issue with no task never closes itself. Every move that can finish
 // an issue's work calls closeIssuesIfDone: a task closing by a merge, a feature branch moving to
 // merged, and a task abandoned. An issue whose body lists a required outcome still unmet stays open
-// even when its work is merged (IP-10, required-outcomes.ts).
-import type { Actor, MirroredRow, Store, Task } from "../../record/index.ts";
-import { DONE, ABANDONED, MERGED, type RemoteIssueWriter } from "./common.ts";
-import { requiredOutcomes } from "./required-outcomes.ts";
+// even when its work is merged (IP-10, record/required-outcomes.ts).
+import { type Actor, issueWorkDone, type MirroredRow, requiredOutcomes, type Store } from "../../record/index.ts";
+import type { RemoteIssueWriter } from "./common.ts";
 
-/** The close causes that put a task's own commit, or its change, on the base branch: base_holds_change found the base already held it. */
-const MERGE_CAUSES: ReadonlySet<string> = new Set(["merged", "merged_unreviewed", "merged_locally", "base_holds_change"]);
+export { issueWorkDone };
 
 /** tmb itself, as the part of it that writes: the actor of a move tmb makes after another one. */
 export type TmbActor = Extract<Actor, { kind: "tmb" }>;
@@ -19,25 +17,6 @@ export type TmbActor = Extract<Actor, { kind: "tmb" }>;
 /** The tmb actor for an issue's own close after a move by `actor`: tmb's syncer when it made the move, otherwise tmb's lifecycle. */
 export function lifecycleActor(actor: Actor): TmbActor {
   return actor.kind === "tmb" ? actor : { kind: "tmb", source: "lifecycle" };
-}
-
-/** The cause of the newest move that closed `task`; null when no event says. */
-function closeCause(store: Store, task: Task): string | null {
-  const event = store.history(task.id).findLast((each) => each.type === "updated" && each.data.state === DONE);
-  const cause = event?.data.cause;
-  return typeof cause === "string" ? cause : null;
-}
-
-/** Whether the closed `task`'s work is on the base branch, as the record says: closed by a merge, or its feature branch is merged. */
-function workMerged(store: Store, task: Task): boolean {
-  if (MERGE_CAUSES.has(closeCause(store, task) ?? "")) return true;
-  return task.featureId !== null && store.getFeature(task.featureId)?.state === MERGED;
-}
-
-/** Whether the issue's work is all on the base branch: at least one task that is not abandoned, each closed with its work merged. */
-export function issueWorkDone(store: Store, issueId: string): boolean {
-  const tasks = store.listTasks().filter((task) => task.issueId === issueId && task.state !== ABANDONED);
-  return tasks.length > 0 && tasks.every((task) => task.state === DONE && workMerged(store, task));
 }
 
 /**

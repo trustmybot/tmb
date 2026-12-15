@@ -1,7 +1,7 @@
 // An issue's required outcomes (IP-10): a "## Required outcomes" heading in its body followed by a
 // Markdown task list. "- [ ] ..." is unmet, "- [x] ..." is met, and an item whose text is struck
 // out with ~~...~~ is removed, whatever its box. The section ends at the next heading of level one
-// or two. Automatic closure waits until no outcome is unmet (issue-close.ts).
+// or two. Automatic closure waits until no outcome is unmet (tools/handlers/issue-close.ts).
 
 export type RequiredOutcomes = { met: string[]; unmet: string[]; removed: string[] };
 

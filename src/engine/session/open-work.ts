@@ -4,6 +4,7 @@
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3).
 import { APPROVED, DONE, type Feature, IN_PROGRESS, OPEN, type Store, clip, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
+import { needsAttention } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
@@ -12,7 +13,7 @@ export const OPEN_WORK_MAX = 20;
 export type FeatureTipOf = (feature: Feature) => string | null;
 
 export function openWork(store: Store, max: number, tipOf?: FeatureTipOf): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${brokenExtensions(store)}`;
+  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
 }
 
 function openIssues(store: Store, max: number): string {

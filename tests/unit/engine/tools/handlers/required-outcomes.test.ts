@@ -1,7 +1,7 @@
 // An issue's required-outcomes section (IP-10): unmet, met and struck-out items of the task list
 // under "## Required outcomes", up to the next heading of the same or higher level.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { requiredOutcomes } from "../../../../../src/engine/tools/handlers/required-outcomes.ts";
+import { requiredOutcomes } from "../../../../../src/engine/record/required-outcomes.ts";
 
 setDefaultTimeout(30_000);
 
