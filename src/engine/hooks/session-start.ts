@@ -2,6 +2,7 @@
 // session resumes from the record rather than from any earlier conversation, then the project's
 // layout from the code graph as it was last indexed.
 import { namingProgram, runningName } from "../platform/index.ts";
+import { explanationSection } from "../explain/index.ts";
 import { firstRunSection } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
@@ -342,8 +343,10 @@ class SessionStart {
     const findings = [this.hostFilesSection(), this.doctorSection()];
     // Only the planner's attended session tells the Human about the feedback program, once per program on this machine.
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
+    // The style is kept in the program's state folder, which the feedback environment names.
+    const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
     return fitted(
-      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, ...findings, told])),
+      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
       budget,
     );
   }

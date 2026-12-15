@@ -112,6 +112,7 @@ export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQue
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./session/index.ts";
 export { feedbackExplanation } from "./feedback/index.ts";
 export { addToMatch, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, routeLine, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
+export { DEFAULT_EXPLANATION_STYLE, EXPLANATION_HEADING, EXPLANATION_STYLES, type ExplanationStyle, readExplanationStyle, setExplanationStyle } from "./explain/index.ts";
 export { gitFailure, runGit } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
 export { type Area, areasOf, baseCommit, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, hasNoCommit, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, layerNoteText, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";

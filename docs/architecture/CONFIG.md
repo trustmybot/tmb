@@ -141,11 +141,12 @@ labels.mapping."Billing Bug" = "area/billing"
 
 ## Kept per machine, not in the record
 
-**One setting belongs to the person, not the project.** It is kept in each channel's program state folder, such as `~/.local/state/tmb-dev`.
+**Two settings belong to the person, not the project.** They are kept in each channel's program state folder, such as `~/.local/state/tmb-dev`.
 
 | Setting | Values | Default | Set by | Effect |
 |---|---|---|---|---|
 | feedback program | `on` \| `off` | `on` on dev and rc, `off` on stable | `tmb feedback on` and `off`; on stable, the first run's question | Whether the planner may offer to draft a bug report. `tmb feedback` works either way. |
+| explanation style | `adaptive` \| `plain` \| `technical` | `adaptive` | `tmb explain <style>`; `tmb explain` shows it | How the planner explains technical work in its replies to the Human: `adaptive` matches the Human's own wording, `plain` leads with the outcome in everyday words and defines each term on first use, `technical` uses precise field terms with no glossing. Only the planner's session start carries it; docs, specs, issues, decisions and messages to workers and reviewers keep precise field terms in every style. |
 
 ## Environment variables
 

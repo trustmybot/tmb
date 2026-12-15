@@ -299,6 +299,18 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 
 The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_send` is refused unless it carries your yes to that draft. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
+## How the planner explains
+
+| Command | Does |
+|---|---|
+| `tmb explain adaptive`, `plain` or `technical` | Sets how the planner explains technical work to you. |
+| `tmb explain` | Shows the style, and whether it is the default. |
+
+- **`adaptive` is the default.** The planner matches your own wording. `plain` leads with the outcome in everyday words and defines any term it needs on first use. `technical` uses the field's precise terms with no glossing.
+- **It changes only the planner's replies to you.** Docs, specs, issues, decisions and the planner's messages to workers and the reviewer keep precise field terms in every style, and a worker's or the reviewer's prompt never carries it.
+- **The setting is yours, not the project's.** It is kept once per machine for each channel's program, beside the feedback program's setting ([CONFIG.md](../architecture/CONFIG.md#kept-per-machine-not-in-the-record)).
+- Any other value exits with code 2 and names the allowed ones.
+
 ## Evaluate a skill
 
 The planner evaluates a skill you or it wrote with two tools, both its alone (`skill.eval`). `skill_eval` checks the skill's folder against the [Agent Skills specification](https://agentskills.io/specification) and starts a run of the cases in its `evals/` folder, each once with the skill and once without it, in a throwaway copy of your base branch with tmb set up; it returns a run id at once. `skill_eval_report` reads the run: still running, done with each case's score in both arms and the difference, or failed with the error. The report stays on your machine under `.tmb/skill-evals/`. Only Claude Code is covered so far; on another host both tools refuse. How it works: [SKILLS_EVAL.md](../prompt-engineering/SKILLS_EVAL.md).
