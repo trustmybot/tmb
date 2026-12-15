@@ -75,7 +75,7 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 | Role | Owns | Example |
 |---|---|---|
 | Human | Intent | "Default to dark." |
-| Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark. It does not re-run the workers' tests or re-read the diff. |
+| Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark, on every delivery path and after a waived review. An intermediate pull request claims no goal met. It does not re-run the workers' tests or re-read the diff. |
 | Worker | Functionality | Before closing, confirms every criterion has a change behind it, every file changed outside the spec is named in its report, and the tests pass. |
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 

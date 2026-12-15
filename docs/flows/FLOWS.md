@@ -130,7 +130,8 @@ flowchart LR
     C --> D["A worker implements and closes; a docs task the planner writes itself"]
     D --> E["Checks pass on the task's commit"]
     E --> F["Review, per the branching strategy: 3.9 or 3.10"]
-    F --> G["Merge gate: the pull request opens on the covered commit"]
+    F --> P["Planner's product check: current evidence per outcome, or an unmet outcome to the Human"]
+    P --> G["Merge gate: the pull request opens on the covered commit"]
     G --> H["Human merges"]
 ```
 

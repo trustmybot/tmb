@@ -43,7 +43,7 @@ One pull request is one review, so what one branch holds is also the unit of rev
 
 **What the engine does with each axis:**
 - **One branch holds a topic or an issue:** a feature branch, its tasks fast-forward merged into it, reviewed once as a whole ([Feature branch](#feature-branch)). **A task:** no feature branch; each task is reviewed and opened as its own pull request ([One branch per task](#one-branch-per-task)).
-- **The pull request opens when the unit is done.** `feature_pr` is refused while a task on the branch is not done or abandoned, unless it names `needed_by`, the branch that needs this one's code now. A task's pull request opens only after its review passes.
+- **The pull request opens when the unit is done.** `feature_pr` is refused while a task on the branch is not done or abandoned, unless it names `needed_by`, the branch that needs this one's code now. A task's pull request opens only after its review passes. On either path, the planner runs its product check before it reports a goal met, after a waived review too; a pull request that delivers a slice claims no goal met ([ROLES.md](../architecture/ROLES.md)).
 - **Merge style.** The Human merges, so the engine names the merge style in the pull request's body.
 - **Bringing the base in.** A feature branch merges the base in (`feature_update`); a task branch is rebased onto it ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
 

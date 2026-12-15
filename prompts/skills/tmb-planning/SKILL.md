@@ -131,13 +131,20 @@ Parameters: feature
 Wait for: the `feature=<name>` line
 Start the reviewer with that line at the head of its prompt. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
-Then confirm product acceptance: each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence already recorded; run only the product check it lacks. An unmet outcome goes to the Human before the pull request, as what is unmet and why.
+Then run the product check below before you report the topic done.
 
 #### Step 13: Open the pull request
 One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`:
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
+
+### The product check
+Every delivery path runs it before the planner reports a goal met: this skill's Step 12, tmb-truest Step 5, and after a review the Human waived; a waiver covers the review, never an outcome.
+- **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
+- **What.** Each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
+- **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
+- **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail.
 
 ## Examples
 
