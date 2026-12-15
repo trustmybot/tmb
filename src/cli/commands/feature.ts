@@ -1,17 +1,19 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
 // opens and abandons them, with its tools.
-import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, markLine, markRequiredLine, type WaiveResult } from "../../engine/index.ts";
+import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type IntegrationGroup, markLine, markRequiredLine, type WaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
+import { integrationOrderText } from "./feature-order.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
 
 export class FeatureCommand extends RecordCommand {
   readonly name = "feature";
   readonly summary = "List feature branches and waive a review";
   readonly listing = listed("Work");
-  override readonly actions = ["list", "brief", "waive"] as const;
+  override readonly actions = ["list", "order", "brief", "waive"] as const;
 
   usage(): string {
     return `  tmb feature list          List the feature branches with their base, state and tasks
+  tmb feature order         Show the open feature branches in integration order, ready or why not, and the next safe one
   tmb feature brief <name>  Show a feature branch's tip, its task groups, reviews and waivers
   tmb feature waive <name> --reason <text>
                             Waive the review of the feature branch at its tip (the Human only, on a terminal)
@@ -26,6 +28,11 @@ ${JSON_NOTE}`;
         if (positionals.length > 0) throw new UsageError(`feature list takes no arguments, got ${positionals.join(" ")}`);
         const format = (features: FeatureSummary[]) => (features.length === 0 ? "No feature branches." : features.map(featureLine).join("\n"));
         return { operation: "feature_list", input: {}, json: values.json === true, format };
+      }
+      case "order": {
+        const { values, positionals } = parseWithJson(rest, {});
+        if (positionals.length > 0) throw new UsageError(`feature order takes no arguments, got ${positionals.join(" ")}`);
+        return { operation: "feature_list", input: { order: true }, json: values.json === true, format: (groups: IntegrationGroup[]) => integrationOrderText(groups) };
       }
       case "brief": {
         const { values, positionals } = parseWithJson(rest, {});
