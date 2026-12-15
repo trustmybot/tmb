@@ -1,6 +1,6 @@
 # The checkers: install, check and run
 
-Read this in Step 1 and Step 5. Every checker here is free and open source; all but Quint's simulator run on Java.
+Read this in Step 4 and Step 8. Every checker here is free and open source; all but Quint's simulator run on Java.
 
 ## Contents
 
