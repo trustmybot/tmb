@@ -12,3 +12,6 @@ PAGE
 cat > doc-review-fixture/docs/RELEASE.md <<'PAGE'
 A release is cut from main once every open task is done.
 PAGE
+git rev-parse --git-dir >/dev/null 2>&1 || git init -q -b main
+git add doc-review-fixture
+git -c user.name=tmb -c user.email=tmb@localhost commit -q -m 'doc-review fixture pages'
