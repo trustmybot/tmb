@@ -143,3 +143,112 @@ describe("open tasks and broken extensions together", () => {
     expect(lines).toContain("- agent designer (source written in the project)");
   });
 });
+
+describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
+  const HEADING = "Open feature branches, oldest first:";
+  const featureLine = (name: string, told = openWork(store, OPEN_WORK_MAX)) => told.split("\n").find((line) => line.startsWith(`- ${name} `));
+  const feature = (name: string) => store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: "0".repeat(40) });
+  const sha = (digit: number) => `${digit}`.repeat(40);
+
+  test("the section is absent when no feature branch is open", () => {
+    expect(openWork(store, OPEN_WORK_MAX)).not.toContain(HEADING);
+  });
+
+  test("a feature with two tasks serving an issue names the issue, the goal above it with its newest decision, and the task counts", () => {
+    const goal = store.createIssue(HUMAN, { title: "Grow the audience" });
+    const leaf = store.createIssue(HUMAN, { title: "Index titles" });
+    store.linkIssues(leaf, "parent", goal, HUMAN);
+    store.appendComment(HUMAN, { issueId: goal, kind: "decision", body: "Old goal" });
+    store.appendComment(HUMAN, { issueId: goal, kind: "decision", body: "Reach 1,000 users" });
+    const featureId = feature("feat/search");
+    store.appendTask(HUMAN, { issueId: leaf, title: "first", state: "done", featureId, commitSha: sha(1) });
+    store.appendTask(HUMAN, { issueId: leaf, title: "second", state: "in_progress", featureId });
+
+    const told = openWork(store, OPEN_WORK_MAX);
+    expect(told).toContain(HEADING);
+    expect(told.indexOf(HEADING)).toBeGreaterThan(told.indexOf("Open tasks, oldest first"));
+    expect(featureLine("feat/search", told)).toBe(
+      `- feat/search (repo project folder): issues: issue ${leaf} Index titles (goal: ${goal} Grow the audience, decision: Reach 1,000 users); ` +
+        `tasks: 1 done, 1 in progress, 0 failed, 0 in review; tip ${sha(1).slice(0, 12)} not yet reviewed; blocked: none; feature_brief shows its next step`,
+    );
+  });
+
+  test("an issue with no parent has no goal, and a parent with no decision gives its title alone", () => {
+    const alone = store.createIssue(HUMAN, { title: "Alone" });
+    const parent = store.createIssue(HUMAN, { title: "Parent" });
+    const child = store.createIssue(HUMAN, { title: "Child" });
+    store.linkIssues(child, "parent", parent, HUMAN);
+    const featureId = feature("feat/two");
+    store.appendTask(HUMAN, { issueId: alone, title: "a", state: "in_progress", featureId });
+    store.appendTask(HUMAN, { issueId: child, title: "b", state: "in_progress", featureId });
+    expect(featureLine("feat/two")).toContain(`issues: issue ${alone} Alone (goal: none), issue ${child} Child (goal: ${parent} Parent);`);
+  });
+
+  test("a passing review or a Human waiver at the tip holds it; a review of an older commit does not", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    const reviewed = feature("feat/reviewed");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId: reviewed, commitSha: sha(1) });
+    store.appendReview(HUMAN, { featureId: reviewed, commitSha: sha(1), verdict: "pass" });
+    const waived = feature("feat/waived");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId: waived, commitSha: sha(2) });
+    store.recordWaiver(HUMAN, { featureId: waived, commitSha: sha(2), reason: "trivial" });
+    const moved = feature("feat/moved");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId: moved, commitSha: sha(3) });
+    store.appendReview(HUMAN, { featureId: moved, commitSha: sha(3), verdict: "pass" });
+    store.appendTask(HUMAN, { issueId, title: "t2", state: "done", featureId: moved, commitSha: sha(4) });
+
+    expect(featureLine("feat/reviewed")).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
+    expect(featureLine("feat/waived")).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
+    expect(featureLine("feat/moved")).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
+  });
+
+  test("the tip the session start reads from git decides the review state over the record's newest task commit", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    const featureId = feature("feat/merged-base");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+    store.appendReview(HUMAN, { featureId, commitSha: sha(5), verdict: "pass" });
+    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, () => sha(5)))).toContain(`tip ${sha(5).slice(0, 12)} passed review;`);
+    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, () => null))).toContain(`tip ${sha(1).slice(0, 12)} not yet reviewed;`);
+  });
+
+  test("an open issue blocked by an open issue is named; one whose blocker closed is not", () => {
+    const blocker = store.createIssue(HUMAN, { title: "Blocker" });
+    const blocked = store.createIssue(HUMAN, { title: "Waits" });
+    store.linkIssues(blocked, "blocked_by", blocker, HUMAN);
+    const featureId = feature("feat/blocked");
+    store.appendTask(HUMAN, { issueId: blocked, title: "t", state: "in_progress", featureId });
+    expect(featureLine("feat/blocked")).toContain(`blocked: ${blocked} Waits;`);
+
+    store.updateIssue(HUMAN, blocker, { state: "closed" });
+    expect(featureLine("feat/blocked")).toContain("blocked: none;");
+  });
+
+  test("never names a merged, closed or abandoned feature branch, and lists approved and pr_open ones", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    for (const state of ["open", "approved", "pr_open", "merged", "closed", "abandoned"]) {
+      const featureId = feature(`feat/${state}`);
+      if (state !== "open") store.updateFeature(HUMAN, featureId, { state });
+      store.appendTask(HUMAN, { issueId, title: state, state: "done", featureId, commitSha: sha(1) });
+    }
+    const told = openWork(store, OPEN_WORK_MAX);
+    for (const state of ["open", "approved", "pr_open"]) expect(featureLine(`feat/${state}`, told)).toBeDefined();
+    for (const state of ["merged", "closed", "abandoned"]) expect(told).not.toContain(`feat/${state}`);
+  });
+
+  test("past the cap, the oldest are listed and the newer ones counted", () => {
+    const names = [0, 1, 2].map((i) => `feat/f${i}`);
+    for (const name of names) feature(name);
+    const told = openWork(store, 2);
+    expect(featureLine(names[0]!, told)).toBeDefined();
+    expect(featureLine(names[1]!, told)).toBeDefined();
+    expect(featureLine(names[2]!, told)).toBeUndefined();
+    expect(told).toContain("- …and 1 newer open feature branches; feature_list shows them all.");
+  });
+
+  test("a feature with no task yet says so and has no commit to review", () => {
+    feature("feat/empty");
+    expect(featureLine("feat/empty")).toBe(
+      "- feat/empty (repo project folder): issues: no issue yet; tasks: 0 done, 0 in progress, 0 failed, 0 in review; no commit to review yet; blocked: none; feature_brief shows its next step",
+    );
+  });
+});

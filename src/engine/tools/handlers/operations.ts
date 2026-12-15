@@ -359,19 +359,11 @@ export class IssueService {
     return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id), intent: this.intentAbove(issue) };
   }
 
-  /** Follows the live parent links upward by issue id, each issue once and at most INTENT_PARENT_DEPTH levels; reads only. */
+  /** The goal above an issue: its milestone, and its parents nearest first, each once and at most INTENT_PARENT_DEPTH levels; reads only. */
   private intentAbove(issue: Issue): IssueIntent {
-    const parents: IssueIntentParent[] = [];
-    const seen = new Set([issue.id]);
-    let current: Issue | null = issue;
-    while (current !== null && parents.length < INTENT_PARENT_DEPTH) {
-      const child: Issue = current;
-      const link = child.links.find((live) => live.issueId === child.id && live.kind === "parent");
-      current = link === undefined || seen.has(link.targetId) ? null : this.store.getIssue(link.targetId);
-      if (current === null) break;
-      seen.add(current.id);
-      parents.push({ id: current.id, ref: current.ref, title: current.title, state: current.state, newestDecision: this.store.newestDecision(current.id) });
-    }
+    const parents = this.store
+      .parentsOf(issue.id, INTENT_PARENT_DEPTH)
+      .map((parent): IssueIntentParent => ({ id: parent.id, ref: parent.ref, title: parent.title, state: parent.state, newestDecision: this.store.newestDecision(parent.id) }));
     return { milestone: intentMilestone(this.store.milestoneOf(issue.id)), parents };
   }
 

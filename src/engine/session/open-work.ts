@@ -1,14 +1,18 @@
 // The open work in the record a new session is told: open issues, open tasks and tasks in review,
 // so the session resumes from the record rather than from any earlier conversation, and the extensions
-// whose wiring failed, so a broken install is never silent (trustmybot/tmb#468).
-import { type Store, clip, othersAssignees } from "../record/index.ts";
+// whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
+// branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3).
+import { APPROVED, DONE, type Feature, IN_PROGRESS, OPEN, type Store, clip, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
-export function openWork(store: Store, max: number): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${inReviewTasks(store, max)}${brokenExtensions(store)}`;
+/** The commit a feature branch is at now, or null when it cannot be read; with none, the newest done task's commit stands for it. */
+export type FeatureTipOf = (feature: Feature) => string | null;
+
+export function openWork(store: Store, max: number, tipOf?: FeatureTipOf): string {
+  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${brokenExtensions(store)}`;
 }
 
 function openIssues(store: Store, max: number): string {
@@ -36,6 +40,47 @@ function openTasks(store: Store, max: number): string {
   });
   if (open.length > max) lines.push(`- …and ${open.length - max} newer open tasks; task_list shows them all.`);
   return `\n\nOpen tasks, oldest first:\n\n${lines.join("\n")}`;
+}
+
+const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
+const COUNTED_TASK_STATES: readonly [state: string, label: string][] = [[DONE, "done"], [IN_PROGRESS, "in progress"], ["failed", "failed"], ["in_review", "in review"]];
+
+/** The feature branches not yet merged, closed or abandoned, oldest first, each traced to its goal and review state; empty when none is. */
+function openFeatures(store: Store, max: number, tipOf: FeatureTipOf | undefined): string {
+  const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (open.length === 0) return "";
+  const lines = open.slice(0, max).map((feature) => featureLine(store, feature, tipOf));
+  if (open.length > max) lines.push(`- …and ${open.length - max} newer open feature branches; feature_list shows them all.`);
+  return `\n\nOpen feature branches, oldest first:\n\n${lines.join("\n")}`;
+}
+
+function featureLine(store: Store, feature: Feature, tipOf: FeatureTipOf | undefined): string {
+  const tasks = store.listFeatureTasks(feature.id);
+  const issues = [...new Set(tasks.map((task) => task.issueId))].flatMap((id) => store.getIssue(id) ?? []);
+  const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${issue.title} (goal: ${goalAbove(store, issue.id)})`).join(", ");
+  const counts = COUNTED_TASK_STATES.map(([state, label]) => `${tasks.filter((task) => task.state === state).length} ${label}`).join(", ");
+  const tip = tipOf?.(feature) ?? tasks.filter((task) => task.state === DONE && task.commitSha !== null).at(-1)?.commitSha ?? null;
+  const blocked = issues.filter((issue) => issue.state === OPEN && issue.blocked).map((issue) => `${issue.id} ${issue.title}`);
+  const parts = [`issues: ${served}`, `tasks: ${counts}`, tipReview(store, feature, tip), `blocked: ${blocked.length === 0 ? "none" : blocked.join(", ")}`, "feature_brief shows its next step"];
+  return `- ${feature.name} (repo ${feature.repo ?? "project folder"}): ${parts.join("; ")}`;
+}
+
+/** The nearest parent's title and newest decision, the goal issue_get's intent names first; "none" when it has no parent. */
+function goalAbove(store: Store, issueId: string): string {
+  const parent = store.parentsOf(issueId, 1)[0];
+  if (parent === undefined) return "none";
+  const decision = store.newestDecision(parent.id);
+  return `${parent.id} ${parent.title}${decision ? `, decision: ${clip(decision.body)}` : ""}`;
+}
+
+/** Whether a Human waiver or a passing review holds the tip, as the review gate reads them. */
+function tipReview(store: Store, feature: Feature, tip: string | null): string {
+  if (tip === null) return "no commit to review yet";
+  const at = `tip ${tip.slice(0, 12)}`;
+  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === tip)) return `${at} waived by the Human`;
+  const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === tip).at(-1);
+  if (newest === undefined) return `${at} not yet reviewed`;
+  return newest.verdict === "pass" ? `${at} passed review` : `${at} failed review`;
 }
 
 /** Truest tasks waiting on their review or their pull request, oldest first; empty when none is. */

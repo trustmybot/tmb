@@ -192,6 +192,7 @@ export class Store {
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void { this.issues.updateIssue(actor, id, changes); }
   getIssue(id: string): Issue | null { return this.issues.getIssue(id); }
   milestoneOf(issueId: string): IssueMilestone | null { return this.issues.milestoneOf(issueId); }
+  parentsOf(issueId: string, depth: number): Issue[] { return this.issues.parentsOf(issueId, depth); }
   listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
   pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage { return this.issues.pageIssues(filter); }
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): string { return this.issues.linkIssues(issueId, kind, targetId, actor); }

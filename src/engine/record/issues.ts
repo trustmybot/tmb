@@ -327,6 +327,22 @@ export class IssueRepository {
     return row ? toIssue(row, this.linked([row.id])) : null;
   }
 
+  /** The issues above one by its live parent links, nearest first: each issue once, at most `depth` levels; empty when it has none. */
+  parentsOf(issueId: string, depth: number): Issue[] {
+    const parents: Issue[] = [];
+    const seen = new Set([issueId]);
+    let current = this.getIssue(issueId);
+    while (current !== null && parents.length < depth) {
+      const childId = current.id;
+      const link = current.links.find((live) => live.issueId === childId && live.kind === "parent");
+      current = link === undefined || seen.has(link.targetId) ? null : this.getIssue(link.targetId);
+      if (current === null) break;
+      seen.add(current.id);
+      parents.push(current);
+    }
+    return parents;
+  }
+
   /** The milestone an issue names, with its description, or null when it names none or does not exist. */
   milestoneOf(issueId: string): IssueMilestone | null {
     return this.log.db
