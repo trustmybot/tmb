@@ -102,7 +102,7 @@ Stop after three rounds of model fixes on one rule: quote the rule and report it
 
 ### Phase 6: A full audit
 
-Only on the Human's ask. Before you start, tell the Human how many agents the audit will start (Step 11) and wait for their go.
+Only on the Human's ask. An audit that will record findings, or one the Human did not clearly ask for: before you start, tell the Human how many agents it will start (Step 11) and wait for their go. A report-only audit, or one whose request already asks for the audit and its report, does not stop to ask: it states the agent count in its report.
 You are the orchestrator. `rules_scan` reads every line and `rules_merge` joins the findings; at most 4 judgment agents compare claims, each claim held by exactly one of them. You alone write the vocabulary, the loads and the report.
 
 #### Step 10: Write the key vocabulary and scan
@@ -164,8 +164,8 @@ Result: one issue, one decision, then a docs task for the page that loses.
 
 Example 2: a full audit, report-only
 User says: "Audit all the docs and give me a report; don't file anything."
-Actions: you tell the Human the audit starts four agents and they agree; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 mechanical findings; four agents judge four loads; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
-Result: a report file with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
+Actions: the request already asks for the report, so the audit starts without asking; the committed vocabulary holds 300 keys; `rules_scan` reads 40 pages and 6,000 lines and reports 20 mechanical findings; four agents judge four loads; `rules_merge` joins 70 findings into 50 items with every id once; Step 13 drops two items that did not hold.
+Result: a report file stating the four agents it started, with 34 fixes, 14 questions with options, and coverage counts showing every line scanned and every claim judged once.
 
 Example 3: a refused close
 User says: "The close says the doc review finds defects."
