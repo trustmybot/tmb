@@ -39,6 +39,8 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 - **Edge case 3.** A closing keyword in a pull request's body, such as `Closes #N`, is GitHub's own: GitHub closes the issue on the merge, and tmb cannot hold it. tmb's feature_pr and task_pr write no issue reference of their own; the body is the planner's, so the planner names an issue with unmet outcomes by a plain reference, never a closing keyword.
 - **Edge case 4.** The Human or the planner closing an issue by hand with issue_update is not held by the section; only tmb's automatic closure is.
 
+**issue_get and `tmb issue show` show delivery apart from outcomes** (IP-4, IP-14). Delivery is the issue's task counts by state and whether its work is merged; outcomes are the section's items, each met, unmet, removed or blocked (unmet while a live blocked_by link points at an open issue), with the item's own text as its evidence, or `no evidence given`. One next action follows, such as `tick or remove the 2 unmet outcomes, then close the issue`. A finished task count is never acceptance: with no section the outcomes read `no required outcomes listed; acceptance is the Human's`, and merged work with unmet outcomes says the issue is not accepted. The read writes nothing.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.

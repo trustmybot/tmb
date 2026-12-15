@@ -1,7 +1,7 @@
 // `tmb issue`: list and show issues, and publish a local one to its repo's remote, or a note or a
 // decision as a comment on its published issue. The planner records and changes them, with its
 // tools; publishing is the Human's own step, with no tool (trustmybot/tmb#409).
-import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
+import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
 import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
 import { HUMAN, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest, who } from "./record.ts";
@@ -109,12 +109,26 @@ function commentLine(comment: Comment): string {
   return `- ${comment.createdAt} ${comment.kind} by ${who(comment.createdBy)} (${comment.id}):\n  ${comment.body.replace(/\n/g, "\n  ")}`;
 }
 
-function formatDetail({ issue, comments, newestDecision }: IssueDetail): string {
+function formatDetail({ issue, comments, newestDecision, progress }: IssueDetail): string {
   const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`];
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
+  lines.push("", ...progressLines(progress));
   if (newestDecision) lines.push("", `Newest decision: ${newestDecision.body}`);
   if (comments.length > 0) lines.push("", "Comments, oldest first:", ...comments.map(commentLine));
   return lines.join("\n");
+}
+
+/** The issue's delivery and its outcomes as two blocks, then its next action: a task count is never acceptance. */
+function progressLines({ delivery, outcomes, acceptance, nextAction }: IssueProgress): string[] {
+  const { done, inProgress, inReview, approved, failed, abandoned } = delivery.tasks;
+  const counts = `Tasks: ${done} done, ${inProgress} in progress, ${inReview} in review, ${approved} approved, ${failed} failed, ${abandoned} abandoned.`;
+  const merged = delivery.merged ? "Its work is merged into the base branch." : "Its work is not all merged into the base branch.";
+  const items = (outcomes ?? []).map((outcome) => `- ${outcome.status}: ${outcome.evidence}`);
+  return ["Delivery:", `  ${counts}`, `  ${merged}`, "", "Outcomes:", `  ${capitalized(acceptance)}.`, ...items.map((item) => `  ${item}`), "", `Next action: ${nextAction}.`];
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**

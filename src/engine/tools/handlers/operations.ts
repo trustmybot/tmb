@@ -17,6 +17,8 @@ import {
   ISSUE_PRIORITIES,
   type IssueLinkKind,
   type IssueOrder,
+  type IssueProgress,
+  issueProgress,
   type IssueState,
   ISSUE_PAGE_DEFAULT,
   ISSUE_PAGE_MAX,
@@ -274,7 +276,8 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
 export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; newestDecision: Comment | null };
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
-export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null; intent: IssueIntent };
+/** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
+export type IssueDetail = { issue: Issue; comments: Comment[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress };
 /** How many parent levels issue_get follows above an issue. */
 export const INTENT_PARENT_DEPTH = 10;
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
@@ -365,7 +368,7 @@ export class IssueService {
     const named = validateInput<{ id: string }>("issue_get", issueGetSchema, input);
     const id = resolveIssueRef(this.store, named.id);
     const issue = this.requireIssue(id);
-    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id), intent: this.intentAbove(issue) };
+    return { issue, comments: this.store.listComments(id), newestDecision: this.store.newestDecision(id), intent: this.intentAbove(issue), progress: issueProgress(this.store, id)! };
   }
 
   /** The goal above an issue: its milestone, and its parents nearest first, each once and at most INTENT_PARENT_DEPTH levels; reads only. */
