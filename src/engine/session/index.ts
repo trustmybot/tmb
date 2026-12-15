@@ -2,8 +2,8 @@
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./questionnaire.ts";
 export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";
-export { EXCEPTION_CAUSES, type ExceptionCause, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
-export { type FeatureTipOf, OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
+export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type FeatureTip, type FeatureTipOf, type FeatureTips, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
+export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
 export { oneLineText, projectMapSection, repoStrategyText } from "./project-map.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";

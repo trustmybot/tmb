@@ -5,16 +5,13 @@
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
-import { type FeatureTipOf, memoisedTipOf, needsAttention } from "./needs-attention.ts";
+import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
-export type { FeatureTipOf };
-
-/** `tipOf` reads a feature branch's commit; with none, or when it cannot be read, the newest done task's commit stands for it. Each tip is read once per call. */
-export function openWork(store: Store, max: number, branchTipOf?: FeatureTipOf): string {
-  const tipOf = memoisedTipOf(store, branchTipOf);
+/** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. */
+export function openWork(store: Store, max: number, tipOf: FeatureTips = memoisedTipOf(store)): string {
   return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
 }
 
@@ -48,7 +45,7 @@ function openTasks(store: Store, max: number): string {
 const COUNTED_TASK_STATES: readonly [state: string, label: string][] = [[DONE, "done"], [IN_PROGRESS, "in progress"], ["failed", "failed"], ["in_review", "in review"]];
 
 /** The feature branches not yet merged, closed or abandoned, oldest first, each traced to its goal and review state; empty when none is. */
-function openFeatures(store: Store, max: number, tipOf: FeatureTipOf): string {
+function openFeatures(store: Store, max: number, tipOf: FeatureTips): string {
   const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (open.length === 0) return "";
   const lines = open.slice(0, max).map((feature) => featureLine(store, feature, tipOf));
@@ -56,7 +53,7 @@ function openFeatures(store: Store, max: number, tipOf: FeatureTipOf): string {
   return `\n\nOpen feature branches, oldest first:\n\n${lines.join("\n")}`;
 }
 
-function featureLine(store: Store, feature: Feature, tipOf: FeatureTipOf): string {
+function featureLine(store: Store, feature: Feature, tipOf: FeatureTips): string {
   const tasks = store.listFeatureTasks(feature.id);
   const issues = [...new Set(tasks.map((task) => task.issueId))].flatMap((id) => store.getIssue(id) ?? []);
   const served = issues.length === 0 ? "no issue yet" : issues.map((issue) => `issue ${issue.id} ${issue.title} (goal: ${goalAbove(store, issue.id)})`).join(", ");
@@ -82,14 +79,24 @@ function goalAbove(store: Store, issueId: string): string {
   return `${parent.id} ${parent.title}${decision ? `, decision: ${clip(decision.body)}` : ""}`;
 }
 
-/** Whether a Human waiver or a passing review holds the tip, as the review gate reads them. */
-function tipReview(store: Store, feature: Feature, tip: string | null): string {
-  if (tip === null) return "no commit to review yet";
-  const at = `tip ${tip.slice(0, 12)}`;
-  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === tip)) return `${at} waived by the Human`;
-  const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === tip).at(-1);
-  if (newest === undefined) return `${at} not yet reviewed`;
-  return newest.verdict === "pass" ? `${at} passed review` : `${at} failed review`;
+/**
+ * Whether a Human waiver or a passing review holds the tip, as the review gate reads them. A tip that could not be read
+ * gives the last recorded task commit's state as historical, never as current coverage; a current tip that does not
+ * hold its base's head says so, as the integration order does.
+ */
+function tipReview(store: Store, feature: Feature, tip: FeatureTip): string {
+  if (tip.commit === null) return "no commit to review yet";
+  const state = reviewState(store, feature, tip.commit);
+  if (tip.historical) return `tip unread; its last recorded task commit ${tip.commit.slice(0, 12)} ${state} (historical, not current coverage)`;
+  const base = tip.baseHeld === false ? ", base moved since the review: run feature_update" : tip.baseHeld === null ? ", its base could not be read" : "";
+  return `tip ${tip.commit.slice(0, 12)} ${state}${base}`;
+}
+
+function reviewState(store: Store, feature: Feature, commit: string): string {
+  if (store.listWaivers().some((waiver) => waiver.featureId === feature.id && waiver.commitSha === commit)) return "waived by the Human";
+  const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === commit).at(-1);
+  if (newest === undefined) return "not yet reviewed";
+  return newest.verdict === "pass" ? "passed review" : "failed review";
 }
 
 /** Truest tasks waiting on their review or their pull request, oldest first; empty when none is. */

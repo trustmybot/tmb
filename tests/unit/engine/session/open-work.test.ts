@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts";
+import { memoisedTipOf, OPEN_WORK_MAX, openWork } from "../../../../src/engine/session/index.ts";
 import { writeSetting } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -149,6 +149,8 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
   const featureLine = (name: string, told = openWork(store, OPEN_WORK_MAX)) => told.split("\n").find((line) => line.startsWith(`- ${name} `));
   const feature = (name: string) => store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: "0".repeat(40) });
   const sha = (digit: number) => `${digit}`.repeat(40);
+  /** Reads each branch at its newest done task's commit, as git would after that task's close. */
+  const branchAtNewestTask = () => memoisedTipOf(store, (each) => store.listFeatureTasks(each.id).filter((task) => task.state === "done").at(-1)?.commitSha ?? null);
 
   test("the section is absent when no feature branch is open", () => {
     expect(openWork(store, OPEN_WORK_MAX)).not.toContain(HEADING);
@@ -164,7 +166,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     store.appendTask(HUMAN, { issueId: leaf, title: "first", state: "done", featureId, commitSha: sha(1) });
     store.appendTask(HUMAN, { issueId: leaf, title: "second", state: "in_progress", featureId });
 
-    const told = openWork(store, OPEN_WORK_MAX);
+    const told = openWork(store, OPEN_WORK_MAX, branchAtNewestTask());
     expect(told).toContain(HEADING);
     expect(told.indexOf(HEADING)).toBeGreaterThan(told.indexOf("Open tasks, oldest first"));
     expect(featureLine("feat/search", told)).toBe(
@@ -197,9 +199,10 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     store.appendReview(HUMAN, { featureId: moved, commitSha: sha(3), verdict: "pass" });
     store.appendTask(HUMAN, { issueId, title: "t2", state: "done", featureId: moved, commitSha: sha(4) });
 
-    expect(featureLine("feat/reviewed")).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
-    expect(featureLine("feat/waived")).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
-    expect(featureLine("feat/moved")).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
+    const told = openWork(store, OPEN_WORK_MAX, branchAtNewestTask());
+    expect(featureLine("feat/reviewed", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review;`);
+    expect(featureLine("feat/waived", told)).toContain(`tip ${sha(2).slice(0, 12)} waived by the Human;`);
+    expect(featureLine("feat/moved", told)).toContain(`tip ${sha(4).slice(0, 12)} not yet reviewed;`);
   });
 
   test("the tip the session start reads from git decides the review state over the record's newest task commit", () => {
@@ -207,8 +210,32 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     const featureId = feature("feat/merged-base");
     store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
     store.appendReview(HUMAN, { featureId, commitSha: sha(5), verdict: "pass" });
-    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, () => sha(5)))).toContain(`tip ${sha(5).slice(0, 12)} passed review;`);
-    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, () => null))).toContain(`tip ${sha(1).slice(0, 12)} not yet reviewed;`);
+    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => sha(5))))).toContain(`tip ${sha(5).slice(0, 12)} passed review;`);
+    expect(featureLine("feat/merged-base", openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => null)))).toContain(
+      `tip unread; its last recorded task commit ${sha(1).slice(0, 12)} not yet reviewed (historical, not current coverage);`,
+    );
+  });
+
+  test("with the tip unread, the last recorded task commit's review is historical, never current coverage", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    const featureId = feature("feat/unread");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+    store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
+    const line = featureLine("feat/unread", openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => null)))!;
+    expect(line).toContain(`tip unread; its last recorded task commit ${sha(1).slice(0, 12)} passed review (historical, not current coverage);`);
+    expect(line).not.toContain(`${sha(1).slice(0, 12)} passed review;`);
+  });
+
+  test("a reviewed tip that does not hold its base's head, or whose base cannot be read, says so", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    for (const name of ["feat/moved", "feat/unread-base"]) {
+      const featureId = feature(name);
+      store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+      store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
+    }
+    const told = openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => sha(1), (feature) => (feature.name === "feat/moved" ? false : null)));
+    expect(featureLine("feat/moved", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, base moved since the review: run feature_update;`);
+    expect(featureLine("feat/unread-base", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, its base could not be read;`);
   });
 
   test("an open issue blocked by an open issue is named; one whose blocker closed is not", () => {
@@ -231,8 +258,10 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     store.linkIssues(downstream, "blocked_by", other, HUMAN);
     const waiting = feature("feat/waiting");
     store.appendTask(HUMAN, { issueId: downstream, title: "t", state: "in_progress", featureId: waiting });
-    store.appendTask(HUMAN, { issueId: upstream, title: "u", state: "in_progress", featureId: feature("feat/x") });
-    store.appendTask(HUMAN, { issueId: other, title: "o", state: "in_progress", featureId: feature("feat/y") });
+    const x = feature("feat/x");
+    const y = feature("feat/y");
+    store.appendTask(HUMAN, { issueId: upstream, title: "u", state: "in_progress", featureId: x });
+    store.appendTask(HUMAN, { issueId: other, title: "o", state: "in_progress", featureId: y });
     expect(featureLine("feat/waiting")).toContain(
       `; waits on feat/x for integration (issue ${downstream} blocked by ${upstream}), waits on feat/y, uncertain stage (issue ${downstream} blocked by ${other}); feature_brief shows its next step`,
     );
@@ -240,6 +269,9 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
 
     store.updateIssue(HUMAN, upstream, { state: "closed" });
     store.updateIssue(HUMAN, other, { state: "closed" });
+    expect(featureLine("feat/waiting")).toContain("waits on feat/x for integration");
+    store.updateFeature(HUMAN, x, { state: "merged" });
+    store.updateFeature(HUMAN, y, { state: "merged" });
     expect(featureLine("feat/waiting")).not.toContain("waits on");
   });
 
@@ -274,13 +306,15 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
 });
 
 describe("openWork reads each feature branch's tip once", () => {
-  test("a counting tipOf is called at most once per feature across one build", () => {
+  test("a counting tipOf is called at most once per feature across builds that share one memoised reader", () => {
     store.createFeature(HUMAN, { name: "feat/one", baseBranch: "main", baseCommit: "0".repeat(40) });
     const calls = new Map<string, number>();
-    openWork(store, OPEN_WORK_MAX, (feature) => {
+    const tips = memoisedTipOf(store, (feature) => {
       calls.set(feature.id, (calls.get(feature.id) ?? 0) + 1);
       return "abc";
     });
+    openWork(store, OPEN_WORK_MAX, tips);
+    openWork(store, 2, tips);
     expect(calls.size).toBeGreaterThan(0);
     for (const count of calls.values()) expect(count).toBe(1);
   });

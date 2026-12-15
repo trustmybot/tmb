@@ -5,9 +5,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { IntegrationGroup } from "../../../../../src/engine/record/index.ts";
-import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { OPERATIONS, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, context, project, refusal, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,6 +48,14 @@ describe("feature_list with order", () => {
     store.appendReview(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: tipOf(FEATURE), verdict: "pass" });
     git(project, "branch", "-m", "main", "trunk");
     expect(order()[0]!.entries[0]).toMatchObject({ ready: false, reasons: ["its base could not be read"] });
+  });
+
+  test("an unverified prerequisite holds back the merge only: task_start on the blocked issue still starts", () => {
+    const upstream = store.createIssue(HUMAN, { title: "Upstream, no branch" });
+    store.linkIssues(issueId, "blocked_by", upstream, HUMAN, "validation");
+    const started = taskStart(store, PLANNER, spec(), context());
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
+    expect(order()[0]!.entries[0]!.reasons).toContain(`unverified prerequisite: issue ${issueId} blocked by ${upstream} for validation (open, and no open branch here serves it)`);
   });
 
   test("writes nothing, not even a pull request refresh, and leaves the plain list as it was", () => {

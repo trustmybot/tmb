@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { OPEN_WORK_MAX, openWork, pendingExceptions } from "../../../../src/engine/session/index.ts";
+import { memoisedTipOf, OPEN_WORK_MAX, openWork, pendingExceptions } from "../../../../src/engine/session/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -37,6 +37,8 @@ afterEach(() => {
 });
 
 const feature = (name: string) => store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: "0".repeat(40) });
+/** Reads each branch at its newest done task's commit, as git would after that task's close. */
+const branchAtNewestTask = () => memoisedTipOf(store, (each) => store.listFeatureTasks(each.id).filter((task) => task.state === "done").at(-1)?.commitSha ?? null);
 const causes = () => pendingExceptions(store).map((entry) => [entry.workId, entry.cause, entry.revision]);
 
 function mergedIssue(body: string): string {
@@ -85,10 +87,20 @@ describe("each cause", () => {
     store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
     expect(causes()).toEqual([]);
     store.appendTask(PLANNER, { issueId, title: "t2", state: "done", featureId, commitSha: sha(2) });
-    expect(causes()).toEqual([[featureId, "review_stale", sha(2)]]);
-    expect(openWork(store, OPEN_WORK_MAX)).toContain("feature_review at the new tip");
+    expect(pendingExceptions(store, branchAtNewestTask()).map((each) => [each.workId, each.cause, each.revision])).toEqual([[featureId, "review_stale", sha(2)]]);
+    expect(openWork(store, OPEN_WORK_MAX, branchAtNewestTask())).toContain("feature_review at the new tip");
     store.recordWaiver(HUMAN, { featureId, commitSha: sha(2), reason: "trivial" });
     expect(causes()).toEqual([]);
+  });
+
+  test("with the tip unread, a pass on an older commit than the last recorded task commit raises no stale review", () => {
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    const featureId = feature("feat/unread");
+    store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+    store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
+    store.appendTask(PLANNER, { issueId, title: "t2", state: "done", featureId, commitSha: sha(2) });
+    expect(pendingExceptions(store, memoisedTipOf(store, () => null))).toEqual([]);
+    expect(openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => null))).not.toContain("review_stale");
   });
 
   test("the tip open work reads from the branch is the one judged", () => {
@@ -96,7 +108,7 @@ describe("each cause", () => {
     const featureId = feature("feat/branch-tip");
     store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
     store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
-    expect(pendingExceptions(store, () => sha(3)).map((entry) => [entry.cause, entry.revision])).toEqual([["review_stale", sha(3)]]);
+    expect(pendingExceptions(store, memoisedTipOf(store, () => sha(3))).map((entry) => [entry.cause, entry.revision])).toEqual([["review_stale", sha(3)]]);
   });
 
   test("an issue with merged work and an unmet required outcome is one entry, resolved by issue_update", () => {

@@ -10,14 +10,35 @@ import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcom
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
 export type FeatureTipOf = (feature: Feature) => string | null;
 
-/** A feature branch's tip, read once per feature: the branch itself through `tipOf`, else its newest done task's commit. */
-export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf): FeatureTipOf {
-  const tips = new Map<string, string | null>();
+/** Whether `tip` holds the current head of the feature branch's base, or null when the base cannot be read. */
+export type FeatureBaseHeldBy = (feature: Feature, tip: string) => boolean | null;
+
+/**
+ * A feature branch's tip as open work judges it. `historical` marks the newest done task's commit standing in for a
+ * tip that could not be read: a review of it is no current coverage. `baseHeld` is read for a current tip only;
+ * undefined when no reader was given.
+ */
+export type FeatureTip = { commit: string | null; historical: boolean; baseHeld?: boolean | null };
+
+/** Each feature branch's tip, read once per feature. */
+export type FeatureTips = (feature: Feature) => FeatureTip;
+
+/** A feature branch's tip, read once per feature: the branch itself through `tipOf`, else its newest done task's commit, marked historical. */
+export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf, baseHeldBy?: FeatureBaseHeldBy): FeatureTips {
+  const tips = new Map<string, FeatureTip>();
   return (feature) => {
-    if (!tips.has(feature.id)) {
-      tips.set(feature.id, tipOf?.(feature) ?? store.listFeatureTasks(feature.id).filter((task) => task.state === "done" && task.commitSha !== null).at(-1)?.commitSha ?? null);
+    let tip = tips.get(feature.id);
+    if (tip === undefined) {
+      const read = tipOf?.(feature) ?? null;
+      if (read === null) {
+        const recorded = store.listFeatureTasks(feature.id).filter((task) => task.state === "done" && task.commitSha !== null).at(-1)?.commitSha ?? null;
+        tip = { commit: recorded, historical: recorded !== null };
+      } else {
+        tip = { commit: read, historical: false, ...(baseHeldBy === undefined ? {} : { baseHeld: baseHeldBy(feature, read) }) };
+      }
+      tips.set(feature.id, tip);
     }
-    return tips.get(feature.id) ?? null;
+    return tip;
   };
 }
 
@@ -53,15 +74,15 @@ const DESCRIBED: Record<ExceptionCause, string> = {
 };
 
 /** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
-export function pendingExceptions(store: Store, tipOf?: FeatureTipOf): PendingException[] {
-  const found = [...failedTasks(store), ...featureReviews(store, memoisedTipOf(store, tipOf)), ...unmetOutcomes(store)];
+export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipOf(store)): PendingException[] {
+  const found = [...failedTasks(store), ...featureReviews(store, tips), ...unmetOutcomes(store)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
   return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
 }
 
 /** The planner's "Needs attention" section, one line per exception and at most `max`; empty when there is none. */
-export function needsAttention(store: Store, max: number, tipOf?: FeatureTipOf): string {
-  const pending = pendingExceptions(store, tipOf);
+export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
+  const pending = pendingExceptions(store, tips);
   if (pending.length === 0) return "";
   const lines = pending.slice(0, max).map((entry) => `- ${entry.workId} ${entry.workName}: ${entry.cause} (${DESCRIBED[entry.cause]}) at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
   if (pending.length > max) lines.push(`- …and ${pending.length - max} more; each stays until its cause is resolved.`);
@@ -80,16 +101,19 @@ function failedTasks(store: Store): PendingException[] {
   });
 }
 
-/** Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver at the tip clears both. */
-function featureReviews(store: Store, tipOf: FeatureTipOf): PendingException[] {
+/**
+ * Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver
+ * at the tip clears both. A historical tip, the last recorded task commit standing in for one unread, shows no move.
+ */
+function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   const waived = new Set(store.listWaivers().flatMap((waiver) => (waiver.featureId === null ? [] : [`${waiver.featureId}\u0000${waiver.commitSha}`])));
   return OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).flatMap((feature) => {
-    const tip = tipOf(feature);
+    const { commit: tip, historical } = tips(feature);
     if (tip === null || waived.has(`${feature.id}\u0000${tip}`)) return [];
     const reviews = store.listFeatureReviews(feature.id);
     const atTip = reviews.filter((review) => review.commitSha === tip).at(-1);
     if (atTip !== undefined) return atTip.verdict === "pass" ? [] : [entry(feature.id, feature.name, "review_failed", tip)];
-    return reviews.some((review) => review.verdict === "pass") ? [entry(feature.id, feature.name, "review_stale", tip)] : [];
+    return !historical && reviews.some((review) => review.verdict === "pass") ? [entry(feature.id, feature.name, "review_stale", tip)] : [];
   });
 }
 

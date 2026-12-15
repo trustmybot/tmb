@@ -141,7 +141,7 @@ describe("feature branch dependencies derived from issue links (IP-13)", () => {
     expect(depsOf(s, a)).toEqual([{ feature: "feat/b", issueId: downstream, blockedById: upstream, stage: "uncertain" }]);
   });
 
-  test("no dependency across repos, across base branches, to a closed issue, to a closed feature branch, through a removed link or a parent link", () => {
+  test("no dependency across repos, across base branches, to a closed feature branch, through a removed link or a parent link; a closed issue still served by an open branch keeps it", () => {
     const s = (store = openTestStore());
     const upstream = s.createIssue(HUMAN, { title: "Upstream" });
     const downstream = s.createIssue(HUMAN, { title: "Downstream" });
@@ -156,7 +156,7 @@ describe("feature branch dependencies derived from issue links (IP-13)", () => {
     const same = branch(s, upstream, { name: "feat/same", repo: "app" });
     expect(depsOf(s, a).map((dependency) => dependency.feature)).toEqual(["feat/same"]);
     s.updateIssue(HUMAN, upstream, { state: "closed" });
-    expect(depsOf(s, a)).toEqual([]);
+    expect(depsOf(s, a).map((dependency) => dependency.feature)).toEqual(["feat/same"]);
     s.updateIssue(HUMAN, upstream, { state: "open" });
     s.unlinkIssues(downstream, "blocked_by", upstream, HUMAN);
     s.linkIssues(downstream, "parent", upstream, HUMAN);
