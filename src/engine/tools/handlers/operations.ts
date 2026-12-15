@@ -273,7 +273,8 @@ function labelRefusals(list: LabelList, labels: readonly string[], fromRemote: r
 }
 
 /** A parent issue above the one asked for, with the newest decision on it. */
-export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; newestDecision: Comment | null };
+/** A parent's body and every decision on it, oldest first: an earlier decision holds until a later one says it replaces it, so the newest alone is not the decision in force. */
+export type IssueIntentParent = { id: string; ref: string | null; title: string; state: IssueState; body: string; decisions: Comment[]; newestDecision: Comment | null };
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
@@ -375,7 +376,15 @@ export class IssueService {
   private intentAbove(issue: Issue): IssueIntent {
     const parents = this.store
       .parentsOf(issue.id, INTENT_PARENT_DEPTH)
-      .map((parent): IssueIntentParent => ({ id: parent.id, ref: parent.ref, title: parent.title, state: parent.state, newestDecision: this.store.newestDecision(parent.id) }));
+      .map((parent): IssueIntentParent => ({
+        id: parent.id,
+        ref: parent.ref,
+        title: parent.title,
+        state: parent.state,
+        body: parent.body,
+        decisions: this.store.listComments(parent.id).filter((comment) => comment.kind === "decision"),
+        newestDecision: this.store.newestDecision(parent.id),
+      }));
     return { milestone: intentMilestone(this.store.milestoneOf(issue.id)), parents };
   }
 

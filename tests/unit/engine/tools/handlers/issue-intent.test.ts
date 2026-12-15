@@ -36,6 +36,30 @@ const parentOf = (child: string, parent: string) => store.linkIssues(child, "par
 const decide = (issueId: string, body: string) => discussionAppend(store, HUMAN, { issue_id: issueId, kind: "decision", body });
 
 describe("issue_get's intent", () => {
+  test("an unrelated newer decision does not hide the parent's constraint or its earlier decision still in force", () => {
+    const parent = issueCreate(store, HUMAN, { title: "Reports", body: "Constraint: reports never leave the tenant." }).id;
+    const child = issue("Download a report");
+    parentOf(child, parent);
+    const noUploads = decide(parent, "No uploads");
+    const csvExport = decide(parent, "CSV export");
+
+    const [entry] = issueGet(store, HUMAN, { id: child }).intent.parents;
+    expect(entry!.body).toBe("Constraint: reports never leave the tenant.");
+    expect(entry!.decisions).toEqual([noUploads, csvExport]);
+    expect(entry!.decisions.map((decision) => decision.body)).toEqual(["No uploads", "CSV export"]);
+    expect(entry!.decisions[0]).toMatchObject({ id: noUploads.id, createdBy: HUMAN });
+    expect(entry!.newestDecision).toEqual(csvExport);
+  });
+
+  test("a parent's notes are not among its decisions", () => {
+    const parent = issue("Parent");
+    const child = issue("Child");
+    parentOf(child, parent);
+    discussionAppend(store, HUMAN, { issue_id: parent, kind: "note", body: "just a note" });
+    const go = decide(parent, "Go");
+    expect(issueGet(store, HUMAN, { id: child }).intent.parents[0]!.decisions).toEqual([go]);
+  });
+
   test("an issue with no milestone and no parent has an empty intent", () => {
     expect(issueGet(store, HUMAN, { id: issue("Alone") }).intent).toEqual({ milestone: null, parents: [] });
   });
@@ -55,13 +79,13 @@ describe("issue_get's intent", () => {
     const leaf = issue("Index titles");
     parentOf(leaf, epic);
     parentOf(epic, goal);
-    decide(goal, "Old goal");
+    const oldGoal = decide(goal, "Old goal");
     const goalDecision = decide(goal, "Reach 1,000 users");
     const epicDecision = decide(epic, "Use FTS5");
 
     expect(issueGet(store, HUMAN, { id: leaf }).intent.parents).toEqual([
-      { id: epic, ref: null, title: "Search", state: "open", newestDecision: epicDecision },
-      { id: goal, ref: null, title: "Grow the audience", state: "open", newestDecision: goalDecision },
+      { id: epic, ref: null, title: "Search", state: "open", body: "", decisions: [epicDecision], newestDecision: epicDecision },
+      { id: goal, ref: null, title: "Grow the audience", state: "open", body: "", decisions: [oldGoal, goalDecision], newestDecision: goalDecision },
     ]);
   });
 
@@ -69,7 +93,7 @@ describe("issue_get's intent", () => {
     const parent = issue("Parent");
     const child = issue("Child");
     parentOf(child, parent);
-    expect(issueGet(store, HUMAN, { id: child }).intent.parents).toEqual([{ id: parent, ref: null, title: "Parent", state: "open", newestDecision: null }]);
+    expect(issueGet(store, HUMAN, { id: child }).intent.parents).toEqual([{ id: parent, ref: null, title: "Parent", state: "open", body: "", decisions: [], newestDecision: null }]);
   });
 
   test("a parent cycle stops at the first issue already seen", () => {
@@ -122,7 +146,7 @@ describe("issue_get's intent", () => {
     const child = issue("Local child");
     parentOf(child, remoteParent);
     expect(issueGet(store, HUMAN, { id: child }).intent.parents).toEqual([
-      { id: remoteParent, ref: "owner/repo#7", title: "Remote goal", state: "open", newestDecision: null },
+      { id: remoteParent, ref: "owner/repo#7", title: "Remote goal", state: "open", body: "", decisions: [], newestDecision: null },
     ]);
     expect(issueGet(store, HUMAN, { id: remoteParent }).intent).toEqual({ milestone: null, parents: [] });
   });

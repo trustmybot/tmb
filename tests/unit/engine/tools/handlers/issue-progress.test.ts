@@ -36,6 +36,8 @@ describe("issue_get's progress", () => {
     expect(issueGet(store, HUMAN, { id }).progress).toEqual({
       delivery: { tasks: { done: 0, inProgress: 0, inReview: 0, approved: 0, failed: 0, abandoned: 0 }, merged: false },
       outcomes: null,
+      outcomesRecorded: null,
+      ambiguity: null,
       acceptance: "no required outcomes listed; acceptance is the Human's",
       nextAction: "plan and start a task for it",
     });
@@ -48,6 +50,7 @@ describe("issue_get's progress", () => {
       { status: "met", evidence: "a: shown by test A" },
       { status: "unmet", evidence: "b" },
     ]);
+    expect(progress.outcomesRecorded).toBe("outcome states are the checkboxes recorded in the issue body, not verified product acceptance");
   });
 
   test("the call writes nothing to the record", () => {

@@ -109,22 +109,48 @@ function commentLine(comment: Comment): string {
   return `- ${comment.createdAt} ${comment.kind} by ${who(comment.createdBy)} (${comment.id}):\n  ${comment.body.replace(/\n/g, "\n  ")}`;
 }
 
-function formatDetail({ issue, comments, newestDecision, progress }: IssueDetail): string {
+function formatDetail({ issue, comments, newestDecision, intent, progress }: IssueDetail): string {
   const lines = [issueLine(issue), `Created by ${who(issue.createdBy)} at ${issue.createdAt}; updated ${issue.updatedAt}.`];
   if (issue.body.trim() !== "") lines.push("", issue.body.trimEnd());
+  if (intent.parents.length > 0) lines.push("", "Parents, nearest first:", ...intent.parents.flatMap(parentLines));
   lines.push("", ...progressLines(progress));
   if (newestDecision) lines.push("", `Newest decision: ${newestDecision.body}`);
   if (comments.length > 0) lines.push("", "Comments, oldest first:", ...comments.map(commentLine));
   return lines.join("\n");
 }
 
+/** A parent's title, the first line of its body, and the first line of each of its decisions, oldest first: an earlier decision holds until a later one replaces it. */
+function parentLines({ id, ref, title, state, body, decisions }: IssueDetail["intent"]["parents"][number]): string[] {
+  const lines = [`- ${title} (${ref ?? id}, ${state})`];
+  const constraint = firstLine(body);
+  if (constraint !== "") lines.push(`  ${constraint}`);
+  if (decisions.length === 0) return [...lines, "  No decisions."];
+  return [...lines, "  Decisions, oldest first:", ...decisions.map((decision) => `  - ${firstLine(decision.body)}`)];
+}
+
+function firstLine(text: string): string {
+  return text.trim().split(/\r?\n/, 1)[0]!.trim();
+}
+
 /** The issue's delivery and its outcomes as two blocks, then its next action: a task count is never acceptance. */
-function progressLines({ delivery, outcomes, acceptance, nextAction }: IssueProgress): string[] {
+function progressLines({ delivery, outcomes, ambiguity, acceptance, nextAction }: IssueProgress): string[] {
   const { done, inProgress, inReview, approved, failed, abandoned } = delivery.tasks;
   const counts = `Tasks: ${done} done, ${inProgress} in progress, ${inReview} in review, ${approved} approved, ${failed} failed, ${abandoned} abandoned.`;
   const merged = delivery.merged ? "Its work is merged into the base branch." : "Its work is not all merged into the base branch.";
   const items = (outcomes ?? []).map((outcome) => `- ${outcome.status}: ${outcome.evidence}`);
-  return ["Delivery:", `  ${counts}`, `  ${merged}`, "", "Outcomes:", `  ${capitalized(acceptance)}.`, ...items.map((item) => `  ${item}`), "", `Next action: ${nextAction}.`];
+  const flagged = ambiguity === null ? [] : [`  Ambiguity: ${ambiguity}.`];
+  return [
+    "Delivery:",
+    `  ${counts}`,
+    `  ${merged}`,
+    "",
+    "Outcomes, as recorded in the issue body (not verified acceptance):",
+    `  ${capitalized(acceptance)}.`,
+    ...flagged,
+    ...items.map((item) => `  ${item}`),
+    "",
+    `Next action: ${nextAction}.`,
+  ];
 }
 
 function capitalized(text: string): string {

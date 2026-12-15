@@ -18,6 +18,10 @@ export type IssueProgress = {
   delivery: IssueDelivery;
   /** Null when the issue's body has no Required outcomes section. */
   outcomes: IssueOutcome[] | null;
+  /** OUTCOMES_RECORDED when there are outcomes: their states are marks in the body, not verified acceptance. */
+  outcomesRecorded: string | null;
+  /** What in the body makes its outcomes ambiguous, such as two sections; null when nothing does. */
+  ambiguity: string | null;
   /** One sentence on whether the outcomes accept the work; never read from the task count. */
   acceptance: string;
   nextAction: string;
@@ -25,6 +29,8 @@ export type IssueProgress = {
 
 export const NO_EVIDENCE = "no evidence given";
 export const NO_OUTCOMES = "no required outcomes listed; acceptance is the Human's";
+export const OUTCOMES_RECORDED = "outcome states are the checkboxes recorded in the issue body, not verified product acceptance";
+const SETTLE = "tick it with that evidence or get the Human's recorded removal";
 
 const STRIKE = /^~~(.*)~~$/;
 
@@ -55,7 +61,7 @@ function acceptanceOf(outcomes: IssueOutcome[] | null, merged: boolean): string 
   if (outcomes === null) return NO_OUTCOMES;
   const open = outcomes.filter((each) => each.status === "unmet" || each.status === "blocked").length;
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
-  if (open === 0) return outcomes.some((each) => each.status === "met") ? "every required outcome is met" : "every required outcome is removed";
+  if (open === 0) return outcomes.some((each) => each.status === "met") ? "every required outcome is marked met in the issue body" : "every required outcome is marked removed in the issue body";
   const unmet = `${plural(open, "required outcome")} ${open === 1 ? "is" : "are"} unmet${blocked > 0 ? ` (${blocked} blocked)` : ""}`;
   return merged ? `the work is merged, but ${unmet}, so the issue is not accepted` : `${unmet}, so the issue is not accepted`;
 }
@@ -72,8 +78,8 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
   if (outcomes === null) return "the Human accepts the work or not, then the issue is closed";
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
   const unmet = outcomes.filter((each) => each.status === "unmet").length;
-  if (unmet > 0) return `tick or remove the ${plural(unmet, "unmet outcome")}, then close the issue`;
-  if (blocked > 0) return `wait for the blocking issues to close, then tick or remove the ${plural(blocked, "blocked outcome")}`;
+  if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}, then close the issue`;
+  if (blocked > 0) return `wait for the blocking issues to close, then check the evidence for ${blocked === 1 ? "the" : "each of the"} ${plural(blocked, "blocked outcome")}, and ${SETTLE}`;
   return "nothing: ready to close";
 }
 
@@ -91,5 +97,13 @@ export function issueProgress(store: Store, issueId: string): IssueProgress | nu
           ...listed.unmet.map((text) => outcome(issue.blocked ? "blocked" : "unmet", text)),
           ...listed.removed.map((text) => outcome("removed", text)),
         ];
-  return { delivery, outcomes, acceptance: acceptanceOf(outcomes, delivery.merged), nextAction: nextActionOf(issue.state, delivery, outcomes) };
+  const ambiguity = listed !== null && listed.sections > 1 ? `the body has ${listed.sections} "## Required outcomes" sections; merge them into one canonical section` : null;
+  return {
+    delivery,
+    outcomes,
+    outcomesRecorded: outcomes === null ? null : OUTCOMES_RECORDED,
+    ambiguity,
+    acceptance: acceptanceOf(outcomes, delivery.merged),
+    nextAction: nextActionOf(issue.state, delivery, outcomes),
+  };
 }

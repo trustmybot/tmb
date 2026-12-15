@@ -94,5 +94,5 @@ export { isConsultant } from "./extensions.ts";
 export { runCostOf } from "./runs.ts";
 export { issueWorkDone } from "./issue-work.ts";
 export { type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
-export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, type OutcomeStatus } from "./issue-progress.ts";
+export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { UngatedPullRequest } from "./pull-requests.ts";

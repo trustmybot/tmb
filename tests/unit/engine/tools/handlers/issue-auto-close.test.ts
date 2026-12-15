@@ -128,6 +128,23 @@ describe("closeIssuesIfDone", () => {
       expect(lines).toEqual([met, struck, none].map((id) => `issue ${id}: its work is all on the base branch, so it is closed`));
     });
 
+    test("an unticked item in a second section keeps it open, on the local and the mirrored path", async () => {
+      const body = "## Required outcomes\n- [x] the import works\n\n## Notes\n\n## Required outcomes\n- [ ] the export works";
+      const local = merged(body);
+      const remoteId = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body, state: "open", remote: "github.com/o/r", remote_id: "I3", remote_url: "https://github.com/o/r/issues/3", remote_updated_at: "2026-01-01T00:00:00Z" });
+      closeBy(task(remoteId, "in_progress", { reviewMode: "truest" }), "merged");
+      let remoteCalls = 0;
+      const writer: RemoteIssueWriter = async () => {
+        remoteCalls += 1;
+        throw new Error("the remote must not be written");
+      };
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [local, remoteId], writer);
+      expect(remoteCalls).toBe(0);
+      expect(store.getIssue(local)!.state).toBe("open");
+      expect(store.getIssue(remoteId)!.state).toBe("open");
+      expect(lines).toEqual([local, remoteId].map((id) => `issue ${id}: its work is merged but 1 required outcome is unmet, so it stays open`));
+    });
+
     test("a mirrored issue with an unmet outcome is not closed on the remote", async () => {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "## Required outcomes\n- [ ] still to do", state: "open", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2", remote_updated_at: "2026-01-01T00:00:00Z" });
       closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
-import { type Actor, issueProgress, NO_EVIDENCE, NO_OUTCOMES, type Store, type TaskMoveCause } from "../../../../src/engine/record/index.ts";
+import { type Actor, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type Store, type TaskMoveCause } from "../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -74,7 +74,7 @@ describe("issueProgress", () => {
       { status: "unmet", evidence: "audit logged" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 2 required outcomes are unmet, so the issue is not accepted");
-    expect(progress.nextAction).toBe("tick or remove the 2 unmet outcomes, then close the issue");
+    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence or get the Human's recorded removal, then close the issue");
   });
 
   test("all outcomes met and work merged: ready to close", () => {
@@ -82,7 +82,7 @@ describe("issueProgress", () => {
     merged(id);
     const progress = issueProgress(store, id)!;
     expect(progress.outcomes!.map((each) => each.status)).toEqual(["met", "met"]);
-    expect(progress.acceptance).toBe("every required outcome is met");
+    expect(progress.acceptance).toBe("every required outcome is marked met in the issue body");
     expect(progress.nextAction).toBe("nothing: ready to close");
   });
 
@@ -108,7 +108,7 @@ describe("issueProgress", () => {
       { status: "blocked", evidence: "waits on the other" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 1 required outcome is unmet (1 blocked), so the issue is not accepted");
-    expect(progress.nextAction).toBe("wait for the blocking issues to close, then tick or remove the 1 blocked outcome");
+    expect(progress.nextAction).toBe("wait for the blocking issues to close, then check the evidence for the 1 blocked outcome, and tick it with that evidence or get the Human's recorded removal");
   });
 
   test("once the blocking issue closes, the outcome is unmet again", () => {
@@ -140,6 +140,38 @@ describe("issueProgress", () => {
     expect(progress.delivery.merged).toBe(false);
     expect(progress.acceptance).toBe("1 required outcome is unmet, so the issue is not accepted");
     expect(progress.nextAction).toBe("merge the finished work into the base branch");
+  });
+
+  test("labels outcome states as recorded in the body, and an issue with no section carries no label", () => {
+    expect(OUTCOMES_RECORDED).toBe("outcome states are the checkboxes recorded in the issue body, not verified product acceptance");
+    expect(issueProgress(store, issue(section("- [x] one")))!.outcomesRecorded).toBe(OUTCOMES_RECORDED);
+    expect(issueProgress(store, issue("no section"))!.outcomesRecorded).toBeNull();
+  });
+
+  test("no next action for an unmet outcome suggests ticking or striking alone", () => {
+    const id = issue(section("- [ ] one"));
+    merged(id);
+    const { nextAction } = issueProgress(store, id)!;
+    expect(nextAction).toContain("check the evidence");
+    expect(nextAction).toContain("the Human's recorded removal");
+    expect(nextAction).not.toMatch(/^tick|tick or remove|strike/);
+  });
+
+  test("two sections are flagged as an ambiguity, and the unticked item of the second is unmet", () => {
+    const id = issue([section("- [x] first"), "", "## Notes", "", section("- [ ] second")].join("\n"));
+    merged(id);
+    const progress = issueProgress(store, id)!;
+    expect(progress.ambiguity).toBe('the body has 2 "## Required outcomes" sections; merge them into one canonical section');
+    expect(progress.outcomes).toEqual([
+      { status: "met", evidence: "first" },
+      { status: "unmet", evidence: "second" },
+    ]);
+    expect(progress.acceptance).toBe("the work is merged, but 1 required outcome is unmet, so the issue is not accepted");
+  });
+
+  test("one section, or none, is no ambiguity", () => {
+    expect(issueProgress(store, issue(section("- [ ] one")))!.ambiguity).toBeNull();
+    expect(issueProgress(store, issue("no section"))!.ambiguity).toBeNull();
   });
 
   test("a closed issue needs nothing", () => {
