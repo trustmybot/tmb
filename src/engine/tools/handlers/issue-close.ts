@@ -4,9 +4,11 @@
 // feature branch is merged. Abandoned (dropped) tasks are ignored, so an issue whose tasks are all
 // abandoned stays open, and an issue with no task never closes itself. Every move that can finish
 // an issue's work calls closeIssuesIfDone: a task closing by a merge, a feature branch moving to
-// merged, and a task abandoned.
+// merged, and a task abandoned. An issue whose body lists a required outcome still unmet stays open
+// even when its work is merged (IP-10, required-outcomes.ts).
 import type { Actor, MirroredRow, Store, Task } from "../../record/index.ts";
 import { DONE, ABANDONED, MERGED, type RemoteIssueWriter } from "./common.ts";
+import { requiredOutcomes } from "./required-outcomes.ts";
 
 /** The close causes that put a task's own commit, or its change, on the base branch: base_holds_change found the base already held it. */
 const MERGE_CAUSES: ReadonlySet<string> = new Set(["merged", "merged_unreviewed", "merged_locally", "base_holds_change"]);
@@ -39,7 +41,9 @@ export function issueWorkDone(store: Store, issueId: string): boolean {
 }
 
 /**
- * Closes each issue of `issueIds` whose work is done (issueWorkDone), as `actor`. A local issue
+ * Closes each issue of `issueIds` whose work is done (issueWorkDone) and whose required outcomes
+ * are none unmet, as `actor`; an issue with an unmet outcome stays open, local or mirrored, with a
+ * line naming how many are unmet. A local issue
  * closes in the record at once, before this returns. A mirrored issue closes on the remote first,
  * through `remoteIssues`, and the record then takes what the remote holds; that write is the
  * returned promise. Where no writer is reachable, as in the syncer's fold or a read of the record,
@@ -55,6 +59,11 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
     try {
       const issue = store.getIssue(issueId);
       if (issue === null || issue.state !== "open" || !issueWorkDone(store, issueId)) continue;
+      const unmet = requiredOutcomes(issue.body)?.unmet.length ?? 0;
+      if (unmet > 0) {
+        lines.push(`issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`);
+        continue;
+      }
       const row = store.mirror.rowOf("issue", issueId);
       if (row === null || row.remote_id === null) {
         store.updateIssue(actor, issueId, { state: "closed" });

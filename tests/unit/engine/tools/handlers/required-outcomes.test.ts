@@ -1,0 +1,36 @@
+// An issue's required-outcomes section (IP-10): unmet, met and struck-out items of the task list
+// under "## Required outcomes", up to the next heading of the same or higher level.
+import { describe, expect, test } from "bun:test";
+import { requiredOutcomes } from "../../../../../src/engine/tools/handlers/required-outcomes.ts";
+
+describe("requiredOutcomes", () => {
+  test("a body with no section has none", () => {
+    expect(requiredOutcomes("")).toBeNull();
+    expect(requiredOutcomes("## Context\n\n- [ ] not an outcome")).toBeNull();
+  });
+
+  test("sorts unmet, met and struck-out items, whatever the box of a struck-out one", () => {
+    const body = ["Intro", "", "## Required outcomes", "", "- [ ] login works", "- [x] logout works", "- [X] signup works", "- [ ] ~~export works~~", "- [x] ~~import works~~", "- a plain bullet", "text"].join("\n");
+    expect(requiredOutcomes(body)).toEqual({ unmet: ["login works"], met: ["logout works", "signup works"], removed: ["~~export works~~", "~~import works~~"] });
+  });
+
+  test("the section ends at the next heading of the same or higher level, not at a lower one", () => {
+    const body = ["# Title", "## Required outcomes", "- [x] one", "### Detail", "- [ ] two", "## Notes", "- [ ] three", "# Other", "- [ ] four"].join("\n");
+    expect(requiredOutcomes(body)).toEqual({ unmet: ["two"], met: ["one"], removed: [] });
+  });
+
+  test("counts nested and indented items, with any bullet marker and CRLF line ends", () => {
+    const body = ["## Required outcomes", "- [x] parent", "  - [ ] child", "    * [ ] grandchild", "+ [x] plus"].join("\r\n");
+    expect(requiredOutcomes(body)).toEqual({ unmet: ["child", "grandchild"], met: ["parent", "plus"], removed: [] });
+  });
+
+  test("reads the heading only as written: another case or level is not the section", () => {
+    expect(requiredOutcomes("## required outcomes\n- [ ] a")).toBeNull();
+    expect(requiredOutcomes("### Required outcomes\n- [ ] a")).toBeNull();
+    expect(requiredOutcomes("## Required outcomes and more\n- [ ] a")).toBeNull();
+  });
+
+  test("a section with no task list has no outcomes", () => {
+    expect(requiredOutcomes("## Required outcomes\n\nSee below.")).toEqual({ unmet: [], met: [], removed: [] });
+  });
+});

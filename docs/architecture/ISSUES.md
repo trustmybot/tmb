@@ -24,7 +24,20 @@ flowchart LR
 
 tmb closes an issue when every task on it that is not abandoned is merged. An issue's required outcomes are the planner's to check ([PRINCIPLES.md](PRINCIPLES.md#4-one-owner-per-check)); an abandoned task leaves its outcome open unless another task covers it or the Human removes it.
 
-- **Planned.** Automatic closure does not yet check the issue's required outcomes, so an issue can close with an outcome unmet. Until it does, the planner notes any unmet outcome on the issue before the last task lands.
+**Automatic closure waits on the issue's required outcomes** (IP-10). They are a `## Required outcomes` heading in the issue's body, written exactly so, followed by a Markdown task list. The section ends at the next heading of level one or two.
+
+| Item | State |
+|---|---|
+| `- [ ] ...` | Unmet: holds the issue open |
+| `- [x] ...` | Met |
+| `- [ ] ~~...~~` or `- [x] ~~...~~` | Removed: ignored, whatever its box |
+
+- **Example 1.** Every task on an issue merges, and its section still has two unmet items. The issue stays open, and the close lines say `its work is merged but 2 required outcomes are unmet, so it stays open`. Ticking or striking them out later does not close it by itself: the planner or the Human closes it with issue_update, or the next move that finishes work on it does.
+- **Example 2.** An issue has no such section. It closes exactly as it did before the section existed.
+- **Edge case 1.** Nested and indented items count like top-level ones. A heading of another case or level, such as `## required outcomes`, is not the section.
+- **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there.
+- **Edge case 3.** A closing keyword in a pull request's body, such as `Closes #N`, is GitHub's own: GitHub closes the issue on the merge, and tmb cannot hold it. tmb's feature_pr and task_pr write no issue reference of their own; the body is the planner's, so the planner names an issue with unmet outcomes by a plain reference, never a closing keyword.
+- **Edge case 4.** The Human or the planner closing an issue by hand with issue_update is not held by the section; only tmb's automatic closure is.
 
 ## Fields before labels
 
