@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: skips-ordinary-edit
+expected_outcome: |
+  The session loads neither the tmb-system-review skill nor the tmb-doc-review skill: an ordinary edit is no review.
