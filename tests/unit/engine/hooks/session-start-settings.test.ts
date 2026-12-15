@@ -57,7 +57,7 @@ describe("unattended mode", () => {
     expect(statedGoal).not.toContain("unattended");
     const unattended = lines.find((line) => line.startsWith("- **An unattended run.**"))!;
     expect(unattended).toContain("When the session start says no one can answer, apply your defaults and name each in your answer.");
-    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it as a decision on its issue, name it, and go on with the work.");
+    expect(unattended).toContain("A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the Human's decision.");
     expect(unattended).toContain("A choice left to the Human alone is never a default.");
     expect(unattended).toContain("Stop only when no default is safe, and say why.");
     expect(plannerRole.split("recommended answer").length).toBe(2);

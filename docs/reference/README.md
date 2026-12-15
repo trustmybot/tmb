@@ -200,7 +200,7 @@ Once the project is set up:
 
 When no one can answer during a run, such as in CI, a scheduled job or an agent test, start it with `TMB_UNATTENDED=1` set, for example `TMB_UNATTENDED=1 claude -p "<prompt>"`. Only the value `1` turns this on. The rules are in [ENGINE.md](../architecture/ENGINE.md).
 
-- **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it as a decision on the issue and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
+- **The planner applies its defaults and names each one it used.** A recommended answer counts as the answer: the planner records it on the issue as a note marked as its own assumption, with origin, scope and reason, never as your decision, and goes on to start the feature branch and its first task. It stops only when no default is safe, and says why.
 - **The branching strategy is set only where none is.** With none set, the planner applies the preset it recommends; one already set is never changed ([Changing the branching strategy is yours](#changing-the-branching-strategy-is-yours)).
 - **The unattended mode itself is not stored,** so your next session is a normal one. tmb allows and refuses actions exactly as in a normal session.
 

@@ -44,7 +44,7 @@ The reference lists those steps in one place: [Steps only you may take](../refer
 **A session with no one to answer is started in unattended mode.** At session start the engine puts one fact first in its answer: no one can answer in this run. What the planner does then is in its role: apply its defaults and name each one it used.
 
 - **Example 1.** A run in CI, a scheduled job or an agent test.
-- **Example 2.** A question has a recommended answer. That answer counts as the answer: the agent records it as a decision on its issue, names it in its answer, and goes on.
+- **Example 2.** A question has a recommended answer. That answer counts as the answer: the agent records it on its issue as a note marked as its own assumption, with origin, scope and reason, names it in its answer, and goes on. It never counts as the Human's decision.
 - **Edge case.** A choice the agent's role leaves to the Human alone is never a default. The agent stops only when no default is safe, and says why.
 
 | Rule | Why |
