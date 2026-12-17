@@ -187,6 +187,34 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
   });
+
+  test("a bare record id in the title or body is refused, naming it and how to name it instead, before any push or record write", () => {
+    const origin = addOrigin();
+    startTask(["src/c"]);
+    waive();
+    const events = featureEvents().length;
+    const pullRequests = fakePullRequests();
+    const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
+    for (const given of [{ title: `Fixes ${id}` }, { title: "The goal", body: `Review ${id.toLowerCase()} passed.` }]) {
+      const error = refusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, needed_by: NEEDER, ...given }));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain(id);
+      expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+    }
+    expect(git(origin, "for-each-ref", "refs/heads")).toBe("");
+    expect(pullRequests.calls).toEqual([]);
+    expect(featureEvents().length).toBe(events);
+    expect(store.findFeature(FEATURE)).toMatchObject({ state: "open", prUrl: null });
+  });
+
+  test("an id inside a dashboard link is not bare: the pull request opens", () => {
+    addOrigin();
+    startTask(["src/c"]);
+    waive();
+    const pullRequests = fakePullRequests();
+    const body = "Local only: http://localhost:7477/#/issues/01M9XVA5B5T2183QBHN0BNTTPJ";
+    expect(new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body, needed_by: NEEDER }).url).toBe("https://github.com/o/r/pull/1");
+  });
 });
 
 /**
