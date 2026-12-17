@@ -4,6 +4,7 @@
 // off: off only stops the planner from offering one.
 import {
   addToMatch,
+  BareIdError,
   channelFor,
   type Draft,
   draftReport,
@@ -127,6 +128,10 @@ async function draftAndAsk(given: string, env: FeedbackEnv, io: FeedbackIo): Pro
     try {
       result = sendDraft(env, draft, store === null ? null : { store, actor: HUMAN });
     } catch (error) {
+      if (error instanceof BareIdError) {
+        io.err(`${error.message} The draft is kept at ${draft.file}.`);
+        return 1;
+      }
       io.err(`GitHub did not take the report: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.file}.`);
       return 1;
     }
@@ -178,6 +183,10 @@ async function offerMatches(draft: Draft & { file: string }, env: FeedbackEnv, i
   try {
     result = addToMatch(env, draft, match.url!, store === null ? null : { store, actor: HUMAN });
   } catch (error) {
+    if (error instanceof BareIdError) {
+      io.err(`${error.message} The draft is kept at ${draft.file}.`);
+      return 1;
+    }
     io.err(`GitHub did not take the comment: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.file}.`);
     return 1;
   }

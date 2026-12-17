@@ -106,6 +106,27 @@ describe("adding to a match", () => {
     });
   });
 
+  test("a draft holding a bare record id is not added to a match, by comment or by opening it, and nothing is recorded", async () => {
+    const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
+    for (const github of [fakeGithub(true, [ISSUE]), fakeGithub(false, [ISSUE])]) {
+      const env = fakeEnv({ github });
+      const context = { projectDir: project, feedback: env };
+      await withStore(async (store) => {
+        // Without gh the match comes from the record; the seeded report is the only one at the end.
+        if (!github.signedIn()) store.recordFeedbackReport(PLANNER, { route: "issue", url: ISSUE.url, detail: { title: ISSUE.title, signature: { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" } } });
+        const draft = await feedbackDraft(store, PLANNER, { ...FAILING, summary: `task_close failed on task ${id}.` }, context);
+        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context));
+        expect(error.code).toBe("refused");
+        expect(error.message).toContain(id);
+        expect(error.message).toContain("Draft it again without them");
+        expect(error.message).not.toContain("GitHub did not take");
+        expect(env.github.comments).toHaveLength(0);
+        expect(opened).toHaveLength(0);
+        expect(store.listFeedbackReports()).toHaveLength(github.signedIn() ? 0 : 1);
+      });
+    }
+  });
+
   test("without gh, the match's link is opened, and the record keeps that choice", async () => {
     const env = fakeEnv({ github: fakeGithub(false) });
     const context = { projectDir: project, feedback: env };
@@ -142,6 +163,36 @@ describe("tmb feedback", () => {
     expect(env.github.searches).toEqual(["Error: boom"]);
     expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
     expect(env.github.issues).toHaveLength(0);
+  });
+
+  test("a bare record id in the report is refused in tmb's own words, for a new report and for adding to a match", async () => {
+    const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    const added = io([`Task ${id} broke.`, "1", "y"]);
+    expect(await runFeedbackCommand([], env, added.io)).toBe(1);
+    const addedText = added.out.join("\n");
+    expect(addedText).toContain(`ERR `);
+    expect(addedText).toContain(id);
+    expect(addedText).toContain("Draft it again without them");
+    expect(addedText).not.toContain("GitHub did not take");
+    const sent = io([`Task ${id} broke.`, "", "y"]);
+    expect(await runFeedbackCommand([], env, sent.io)).toBe(1);
+    expect(sent.out.join("\n")).toContain(id);
+    expect(sent.out.join("\n")).not.toContain("GitHub did not take");
+    expect(env.github.comments).toHaveLength(0);
+    expect(env.github.issues).toHaveLength(0);
+  });
+
+  test("another failure to send keeps the GitHub prefix", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+    env.github.createIssue = () => {
+      throw new Error("rate limited");
+    };
+    const run = io(["It broke.", "", "y"]);
+    expect(await runFeedbackCommand([], env, run.io)).toBe(1);
+    expect(run.out.join("\n")).toContain("GitHub did not take the report: rate limited.");
   });
 
   test("Enter at the match question goes on to a new report, and a skipped search is said", async () => {
