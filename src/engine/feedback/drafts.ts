@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { bareIdRefusal, findBareIds } from "../platform/index.ts";
 import { type Actor, type Store } from "../record/index.ts";
 import type { FeedbackEnv } from "./environment.ts";
 import { type BugForm, type KnownField, readBugForm } from "./form.ts";
@@ -166,6 +167,9 @@ export type SendResult =
  */
 export function sendDraft(env: FeedbackEnv, draft: Draft, record: { store: Store; actor: Actor } | null): SendResult {
   if (draft.sent !== null) throw new Error(`report ${draft.id} was already ${sentLine(draft.sent)}`);
+  // The maintainers on GitHub cannot open a record id of this project.
+  const bareIds = findBareIds(`${draft.title}\n${draft.body}`);
+  if (bareIds.length > 0) throw new Error(`${bareIdRefusal(`report ${draft.id}'s title or body`, bareIds)}. Draft it again without them.`);
   const at = env.now().toISOString();
   let result: SendResult;
   if (env.github.signedIn()) {

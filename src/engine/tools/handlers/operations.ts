@@ -46,6 +46,7 @@ import {
   withTriageMark,
 } from "../../workspace/index.ts";
 import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
+import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
@@ -467,6 +468,11 @@ export class IssueService {
         "refused",
         `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change them on the remote. The record is unchanged.`,
       );
+    }
+    // The remote's readers cannot open a record id; a local issue's text stays on this machine until published.
+    const bareIds = findBareIds([changes.title, changes.body].filter((text) => text !== undefined).join("\n"));
+    if (bareIds.length > 0) {
+      throw new HandlerError("refused", `${bareIdRefusal(`the new title or body of issue ${current.id}, mirrored from ${String(mirrored.remote)},`, bareIds)}. The record is unchanged.`);
     }
     if (Object.keys(changes).length > 0) {
       // Try the links first and roll them back, so a refused link leaves the remote untouched too.

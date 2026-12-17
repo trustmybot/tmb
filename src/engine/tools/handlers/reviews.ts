@@ -4,7 +4,7 @@
 // the base branch. The push gate reads the same coverage, so a commit no pass or waiver covers
 // never reaches the base branch by a push either.
 import { existsSync } from "node:fs";
-import { runningName } from "../../platform/index.ts";
+import { bareIdRefusal, findBareIds, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
@@ -146,6 +146,9 @@ export class FeatureReviewService {
     const { store, actor } = this;
     const given = validateInput<{ feature: string; title: string; body?: string; needed_by?: string }>("feature_pr", featurePrSchema, input);
     requireNotFrozen(store, "feature_pr");
+    // GitHub's readers cannot open a record id, so text naming one is refused before anything is pushed.
+    const bareIds = findBareIds(`${given.title}\n${given.body ?? ""}`);
+    if (bareIds.length > 0) throw new HandlerError("refused", `${bareIdRefusal("the pull request's title or body", bareIds)}. Nothing was pushed and no pull request opened.`);
     // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
     const feature = this.requireFeature(given.feature);
     // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.

@@ -78,3 +78,25 @@ export function createIdFactory(clock: () => number = Date.now): IdFactory {
 
 /** The process-wide generator, shared so every store in one process stays monotonic. */
 export const newId: IdFactory = createIdFactory();
+
+// An id standing alone: not inside a longer word, such as a 40-character commit sha.
+const BARE_ID = /(?<![0-9A-Za-z_])[0-7][0-9A-HJKMNP-TV-Z]{25}(?![0-9A-Za-z_])/gi;
+// A link to the dashboard on this machine names a record by its id and opens it, so its id is allowed.
+const DASHBOARD_LINK = /https?:\/\/(?:localhost|127\.0\.0\.1):\d+\/#\/\S*/gi;
+
+/**
+ * The record ids standing alone in `text`, upper case, each once, in the order they appear. Such an
+ * id means nothing to a reader on GitHub, who cannot open it; one inside a dashboard link
+ * (`http://localhost:<port>/#/...`) is not bare. Crockford base32 reads lower case as upper, so
+ * a lower-case id counts too.
+ */
+export function findBareIds(text: string): string[] {
+  const found = text.replace(DASHBOARD_LINK, " ").match(BARE_ID) ?? [];
+  return [...new Set(found.map((id) => id.toUpperCase()))];
+}
+
+/** The refusal of text `where` names, holding the bare record ids `ids`: which they are, and how to name them instead. */
+export function bareIdRefusal(where: string, ids: readonly string[]): string {
+  const these = ids.length === 1 ? `the record id ${ids[0]}` : `the record ids ${ids.join(", ")}`;
+  return `${where} holds ${these}, which nobody on GitHub can open, so nothing was sent: name it by its title, with its GitHub link once published, or its dashboard link marked local only`;
+}
