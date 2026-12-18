@@ -3,7 +3,7 @@ setDefaultTimeout(30_000);
 // The bound on the code graph read behind a close's callers report (trustmybot/tmb#439).
 // Runs against a real git repository and an indexed code graph; a slow read is simulated by an injected opener.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   CALLERS_READ_BOUND_MS,
@@ -42,7 +42,7 @@ const LIBRARY = {
 };
 
 /** Seeds the library on main and the feature branch, indexes the graph, and commits a change to price in a started task. */
-async function changedTask(): Promise<{ task: Task; head: string }> {
+async function changedTask(extra: Record<string, string> = {}): Promise<{ task: Task; head: string }> {
   for (const [file, text] of Object.entries(LIBRARY)) {
     mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
     writeFileSync(path.join(project, file), text);
@@ -53,6 +53,10 @@ async function changedTask(): Promise<{ task: Task; head: string }> {
   await indexProject(project, store, { rebuild: false });
   const started = taskStart(store, PLANNER, spec({ files: ["src/lib"] }), context());
   writeFileSync(path.join(started.worktree, "src/lib/price.ts"), "export function price(n: number): number {\n  return n * 3;\n}\n");
+  for (const [file, text] of Object.entries(extra)) {
+    mkdirSync(path.dirname(path.join(started.worktree, file)), { recursive: true });
+    writeFileSync(path.join(started.worktree, file), text);
+  }
   git(started.worktree, "add", "-A");
   git(started.worktree, "commit", "-q", "-m", "change");
   return { task: store.getTask(started.id)!, head: git(started.worktree, "rev-parse", "HEAD").trim() };
@@ -94,6 +98,18 @@ describe("withBound", () => {
     expect(await withBound(work, 10, () => "too long")).toBe("too long");
     await sleep(100);
     expect(unhandled).toEqual([]);
+  });
+});
+
+describe("downstreamCallers reads a large diff (trustmybot/tmb#684)", () => {
+  test("a commit whose diff passes 1 MB still gets its callers report", async () => {
+    // About 2 MB of added lines: past spawnSync's default buffer of about 1 MB.
+    const big = Array.from({ length: 40_000 }, (_, line) => `line ${line} ${"x".repeat(40)}`).join("\n");
+    const { task, head } = await changedTask({ "data/big.txt": `${big}\n` });
+    expect(statSync(path.join(task.worktree!, "data/big.txt")).size).toBeGreaterThan(1024 * 1024);
+    const report = await downstreamCallers(store, task, task.baseCommit!, head, project);
+    expect(report.why).toBeNull();
+    expect(report.callers).toEqual([{ symbol: "price", kind: expect.any(String), path: "src/lib/price.ts", removed: false, callers: [{ path: "src/app/use.ts", tests: [] }], moreCallers: 0 }]);
   });
 });
 

@@ -21,10 +21,10 @@ describe("settings: setup", () => {
     expect(hookCommand(BINARY, "subagent-stop")).toBe(`"${EXE}" hook subagent-stop`);
   });
 
-  test("the PreToolUse matcher covers the subagent starts, the shell, and the tools a worker names its task with, and no file write", () => {
+  test("the PreToolUse matcher covers the subagent starts, the tools a worker names its task with and those that need a run open, and no file write", () => {
     settingsFile.install(project, BINARY);
     const [group] = (readJson(settingsFile.path(project)) as { hooks: { PreToolUse: { matcher: string }[] } }).hooks.PreToolUse;
-    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__task_brief", "mcp__tmb__task_close"]);
+    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__feature_brief", "mcp__tmb__feature_review", "mcp__tmb__task_brief", "mcp__tmb__task_close", "mcp__tmb__task_review"]);
   });
 
   test("a project an older tmb wired with the file-write matcher loses it on the next init, and doctor and init agree on the gap", () => {

@@ -1,13 +1,13 @@
 // The model and effort each subagent role runs on. The project stores a pair per role; the host's
 // adapter names the pairs it offers and writes each role's pair into the host's role definitions.
 // The engine names no host and no model: it stores what it is given.
-import { type RoleModel, type RoleModels, SettingError } from "../workspace/index.ts";
+import { type RoleModel, type RoleModels, SESSION_MODEL, SettingError } from "../workspace/index.ts";
 
 /**
  * The model a role stores to run on the session's model and effort, whatever the role's header names.
  * A role with nothing stored runs on its header's pair; one whose header names none, on the session's.
  */
-export const SESSION_MODEL = "session";
+export { SESSION_MODEL };
 
 /** The pair that runs a role on the session's model and effort. */
 export const SESSION_ROLE_MODEL: RoleModel = Object.freeze({ model: SESSION_MODEL });

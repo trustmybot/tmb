@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   "feature.update": "bring the base branch into a feature branch",
   "feature.abandon": "abandon a feature branch",
   "feature.pr": "open a feature branch's pull request",
+  "feature.merge": "merge a feature branch's pull request, when the project's pr_merger setting lets the planner",
   "feature.waive": "waive a feature branch's review",
   "task.start": "start a task",
   "task.close": "close a task",
@@ -108,7 +109,9 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval"],
+  // It merges a feature branch's pull request with feature_merge, which refuses unless pr_merger is planner;
+  // the Human merges on GitHub, so the Human's role does not hold it.
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval", "feature.merge"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 } satisfies Record<ShippedRole, readonly Permission[]>;

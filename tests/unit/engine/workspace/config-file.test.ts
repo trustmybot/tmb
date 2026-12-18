@@ -334,6 +334,7 @@ describe("TOML", () => {
       },
       account: "octo-cat",
       issue_remote: "upstream",
+      pr_merger: "planner",
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

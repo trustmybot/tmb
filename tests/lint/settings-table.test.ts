@@ -1,15 +1,15 @@
 // The settings half of trustmybot/tmb#440: CONFIG.md's settings tables are checked against the
 // code, in both directions, so neither can drift unseen. It checks the "Keys" table's keys against
 // SETTING_NAMES, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each Type
-// cell lists for branching_strategy, graph_resolution, issue_sync and host_roles against their
-// constants, and the defaults of graph_resolution and issue_sync. It reads the tables cell by cell,
+// cell lists for branching_strategy, graph_resolution, issue_sync, pr_merger and host_roles against their
+// constants, and the defaults of graph_resolution, issue_sync and pr_merger. It reads the tables cell by cell,
 // so prose elsewhere in the file cannot match. A check, not a generator: the Default, Set by and
 // Effect columns are prose, and only the values named here are compared.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
-import { BRANCHING_STRATEGIES, DEFAULT_ISSUE_SYNC, HOST_ROLES, ISSUE_SYNC_MODES, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
+import { BRANCHING_STRATEGIES, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -67,6 +67,7 @@ function settingsDrifts(markdown: string) {
   const reposTable = "repos policy table";
   const graphDefault = backticked(cellOf(keys, "graph_resolution", "Default", keysTable))[0];
   const issueSyncDefault = /read as `([^`]+)`/.exec(cellOf(keys, "issue_sync", "Default", keysTable))?.[1];
+  const prMergerDefault = /read as `([^`]+)`/.exec(cellOf(keys, "pr_merger", "Default", keysTable))?.[1];
   return {
     keys: drifts("Keys table key", [...keys.keys()], SETTING_NAMES, "SETTING_NAMES"),
     repoFields: drifts("repos policy field", [...repos.keys()], REPO_POLICY_FIELDS, "REPO_POLICY_FIELDS"),
@@ -74,12 +75,14 @@ function settingsDrifts(markdown: string) {
       ...drifts("branching_strategy choice", backticked(cellOf(keys, "branching_strategy", "Type", keysTable)), BRANCHING_STRATEGIES, "BRANCHING_STRATEGIES"),
       ...drifts("graph_resolution choice", backticked(cellOf(keys, "graph_resolution", "Type", keysTable)), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
       ...drifts("issue_sync choice", backticked(cellOf(keys, "issue_sync", "Type", keysTable)), ISSUE_SYNC_MODES, "ISSUE_SYNC_MODES"),
+      ...drifts("pr_merger choice", backticked(cellOf(keys, "pr_merger", "Type", keysTable)), PR_MERGERS, "PR_MERGERS"),
       ...drifts("host_roles role", quotedValues(cellOf(keys, "host_roles", "Type", keysTable)), HOST_ROLES, "HOST_ROLES"),
       ...drifts("repos policy graph_resolution choice", backticked(cellOf(repos, "graph_resolution", "Type", reposTable)), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
     ],
     defaults: [
       ...(graphDefault === DEFAULT_RESOLUTION_STRATEGY ? [] : [`graph_resolution default: ${DOC} names ${graphDefault === undefined ? "none" : `\`${graphDefault}\``}, DEFAULT_RESOLUTION_STRATEGY is \`${DEFAULT_RESOLUTION_STRATEGY}\``]),
       ...(issueSyncDefault === DEFAULT_ISSUE_SYNC ? [] : [`issue_sync default: ${DOC} says it reads as ${issueSyncDefault === undefined ? "nothing" : `\`${issueSyncDefault}\``}, DEFAULT_ISSUE_SYNC is \`${DEFAULT_ISSUE_SYNC}\``]),
+      ...(prMergerDefault === DEFAULT_PR_MERGER ? [] : [`pr_merger default: ${DOC} says it reads as ${prMergerDefault === undefined ? "nothing" : `\`${prMergerDefault}\``}, DEFAULT_PR_MERGER is \`${DEFAULT_PR_MERGER}\``]),
     ],
   };
 }
@@ -91,7 +94,7 @@ describe(`${DOC}'s settings tables match the code`, () => {
   test("the Keys table lists exactly SETTING_NAMES", () => expect(found.keys).toEqual([]));
   test("the repos policy table lists exactly REPO_POLICY_FIELDS", () => expect(found.repoFields).toEqual([]));
   test("each listed choice set equals its constant", () => expect(found.choices).toEqual([]));
-  test("the graph_resolution and issue_sync defaults are the code's", () => expect(found.defaults).toEqual([]));
+  test("the graph_resolution, issue_sync and pr_merger defaults are the code's", () => expect(found.defaults).toEqual([]));
 });
 
 describe("the check names each drift", () => {

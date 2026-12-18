@@ -14,6 +14,8 @@ export type ContractEvent =
   /** An agent start that failed after tmb allowed it, so no agent runs (trustmybot/tmb#285). */
   | { type: "agent-start-failed"; role: string; prompt: string }
   | { type: "after-agent-stop"; role: string }
+  /** A resumed subagent calling a tool that needs its run open, so the engine can reopen the run (trustmybot/tmb#736). */
+  | { type: "agent-tool-call"; role: string; agentId: string }
   /** A worker naming its task from its folder: with `closing`, the call closes the task, else it reads the brief. */
   | { type: "worker-in-folder"; task: string; folder: string; closing?: boolean };
 

@@ -81,6 +81,12 @@ export const claudeCodeHarness: HostHarness = {
         };
       case "after-agent-stop":
         return { command: wiredCommand(project, "SubagentStop"), input: input(project, "SubagentStop", { agent_type: event.role }), env };
+      case "agent-tool-call":
+        return {
+          command: wiredCommand(project, "PreToolUse"),
+          input: input(project, "PreToolUse", { ...agentType(event.role), agent_id: event.agentId, tool_name: "mcp__tmb__feature_brief", tool_input: { name: "contract" } }),
+          env,
+        };
       case "worker-in-folder":
         // Inside a worker, Claude Code gives the worker's own folder as cwd and keeps CLAUDE_PROJECT_DIR at the main folder.
         return {

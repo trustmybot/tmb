@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
-import { handleEvent, openProjectStore, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
+import { handleEvent, openProjectStore, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -284,6 +284,22 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
       expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
       expect(existsSync(worktree)).toBe(false);
       expect(git(project, "branch", "--list", "tmb/t1")).toContain("tmb/t1");
+    } finally {
+      rmSync(worktree, { recursive: true, force: true });
+    }
+  });
+
+  test("a migrated task's worktree stays when its pull request merges (trustmybot/tmb#551)", () => {
+    gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    const worktree = path.join(project, "..", `${path.basename(project)}-wt`);
+    git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
+    try {
+      const id = truestTask(TASK_PR, worktree);
+      store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
+      expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
+      expect(store.getTask(id)!.state).toBe("done");
+      expect(existsSync(worktree)).toBe(true);
+      expect(store.listComments(store.getTask(id)!.issueId).filter((each) => each.kind === "note")).toEqual([]);
     } finally {
       rmSync(worktree, { recursive: true, force: true });
     }

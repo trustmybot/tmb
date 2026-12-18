@@ -10,4 +10,4 @@ export * from "./environment.ts";
 export { type AddResult, addToMatch, BareIdError, type Draft, draftReport, draftReportFile, draftText, readDraft, RECENT_EVENT_KINDS, matchComment, reportFacts, routeLine, type SendResult, sendDraft, sentLine } from "./drafts.ts";
 export * from "./last-error.ts";
 export * from "./matches.ts";
-export { feedbackExplanation, FEEDBACK_HEADING, firstRunAtInit, firstRunSection } from "./first-run.ts";
+export { feedbackExplanation, FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "./first-run.ts";

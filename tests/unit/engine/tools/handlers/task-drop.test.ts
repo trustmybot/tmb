@@ -171,7 +171,7 @@ describe("task_abandon", () => {
     taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
     rmSync(path.join(started.worktree, "notes.txt"));
 
-    expect(retryKeptCheckouts(project, store.listTasks("abandoned"))).toEqual([`task ${started.id}: ${started.worktree}`]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("abandoned"))).toEqual([`task ${started.id}: ${started.worktree}`]);
     expect(existsSync(started.worktree)).toBe(false);
     expect(branches()).toContain(started.branch);
   });

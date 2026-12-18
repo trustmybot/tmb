@@ -3,9 +3,9 @@
 // layout from the code graph as it was last indexed.
 import { namingProgram, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
-import { firstRunSection } from "../feedback/index.ts";
+import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
+import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -128,7 +128,7 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
  * state's text opens with. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string };
+export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[] };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -197,16 +197,20 @@ function mergedDuringReworkTasks(store: Store): string[] {
  * With no task in progress, and none in review without a pull request yet, tries again to remove the
  * worktrees and branches done and abandoned tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
  * one goes once its files are gone or ignored.
- * Only those tmb made, in a repo it works in. Never throws.
+ * Only those tmb made, in a repo it works in. Then removes each folder under .tmb/worktrees that
+ * holds nothing but the host's write markers (trustmybot/tmb#575). Never throws.
  */
-function tidyClosedTasks(store: Store, projectDir: string): void {
+function tidyClosedTasks(store: Store, projectDir: string, writeMarkers: readonly string[]): void {
   try {
     // A truest task in review that waits on its open pull request can wait for weeks; only one with no pull request yet still moves files.
     if (store.listTasks("in_progress").length > 0 || store.listTasks("in_review").some((task) => task.prUrl === null)) return;
     // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
     for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
-    for (const [repo, tasks] of byRepo) retryKeptCheckouts(repoDirOf(projectDir, repo), tasks);
+    for (const [repo, tasks] of byRepo) retryKeptCheckouts(store, repoDirOf(projectDir, repo), tasks);
+    // git is asked which folders it still lists only in repos tmb works in.
+    const repoDirs = new Set([projectDir, ...tasksToCleanUp(store, store.listTasks()).map((task) => repoDirOf(projectDir, task.repo))]);
+    sweepMarkerOnlyFolders(store, projectDir, [...repoDirs], writeMarkers);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.
   }
@@ -318,16 +322,21 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
+  /** The wired host's write markers, from its adapter; none when the start names no host. */
+  private writeMarkers: readonly string[] = [];
 
   constructor(private readonly options: SessionStartOptions) {}
 
   context(texts: SessionStartTexts): string {
     const { projectDir, unattended, host } = this.options;
+    this.writeMarkers = texts.writeMarkers ?? [];
     const reviewer = reviewsHere(projectDir, host);
     const head = unattended ? UNATTENDED_SECTION : "";
-    const budget = texts.budget === undefined ? undefined : texts.budget - (head === "" ? 0 : head.length + 2);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
+    // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
+    const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     return joined([head, role, state]);
   }
 
@@ -345,10 +354,27 @@ class SessionStart {
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    return fitted(
+    const sent = fitted(
       record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
       budget,
     );
+    this.markToldNotice(told, sent);
+    return sent;
+  }
+
+  /**
+   * Marks the feedback program's notice as said only when the budget left it whole in the text sent,
+   * and not in a session that refreshed the host files, whose host may still list the skill those
+   * files replaced; else the next session start shows it again (trustmybot/tmb#561). Never throws.
+   */
+  private markToldNotice(told: string, sent: string): void {
+    const { feedback, refreshed } = this.options;
+    if (feedback === undefined || told === "" || refreshed !== null || !sent.includes(told)) return;
+    try {
+      markFirstRunTold(feedback);
+    } catch {
+      // A session start must not fail; the notice is then shown again next time.
+    }
   }
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
@@ -359,7 +385,7 @@ class SessionStart {
     try {
       const session = startedSession(opened.store, host, hostSessionId);
       this.openedSession = session;
-      tidyClosedTasks(opened.store, projectDir);
+      tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
       const ended = endedPullRequests(opened.store, projectDir, host, session);
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);

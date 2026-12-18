@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
+import type { Store } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
@@ -339,6 +340,59 @@ describe("hook subagent-stop", () => {
       expect(gateDecisions().map((decision) => JSON.parse(decision.event))).toEqual([
         { type: "after-agent-stop", role: "worker", action: "worker" },
       ]);
+    });
+  });
+});
+
+describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", () => {
+  const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+  const REVIEWER = { agent_id: "r-1", agent_type: "reviewer" };
+  const prompt = "Review the branch.\nfeature=feat/goal";
+
+  function withStore<T>(use: (store: Store) => T): T {
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      return use(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  const file = () => path.join(project, "agent-r-1.jsonl");
+  const message = (id: string, inputTokens: number) =>
+    JSON.stringify({ type: "assistant", message: { id, model: "m-1", usage: { input_tokens: inputTokens, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+
+  /** The subagent's one transcript file, as Claude Code keeps it: a resume goes on in the same file. */
+  function transcript(...messages: string[]): string {
+    writeFileSync(file(), [JSON.stringify({ type: "user", message: { role: "user", content: prompt } }), ...messages].join("\n"));
+    return file();
+  }
+
+  function subagentStop(file: string): string {
+    return adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...REVIEWER, agent_transcript_path: file }), ATTENDED);
+  }
+
+  test("the reviewer's feature_review reopens its run for the verdict, and the next stop ends it with the whole transcript's tokens, counted once", () => {
+    createRecord();
+    const featureId = withStore((store) => store.createFeature(planner, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    expect(preToolUse("Agent", { subagent_type: "reviewer", prompt })).toBe("");
+    const runId = withStore((store) => store.openRuns("reviewer")[0]!.id);
+    expect(subagentStop(transcript(message("msg-1", 10)))).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
+
+    // The main agent's own call of the tool raises nothing; the resumed reviewer's reopens its run.
+    expect(preToolUse("mcp__tmb__feature_review", { feature: "feat/goal" })).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
+    expect(preToolUse("mcp__tmb__feature_review", { feature: "feat/goal" }, REVIEWER)).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.id))).toEqual([runId]);
+    expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review" });
+
+    withStore((store) => store.appendReview(planner, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
+    expect(subagentStop(transcript(message("msg-1", 10), message("msg-2", 5)))).toBe("");
+    expect(withStore((store) => store.getRun(runId))).toMatchObject({
+      outcome: "finished",
+      cost: [{ model: "m-1", inputTokens: 15, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }],
     });
   });
 });

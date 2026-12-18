@@ -2,7 +2,7 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { isOperationName, OPERATIONS, possiblePermissionsOf, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
+import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -45,6 +45,7 @@ const OPEN_WORLD: Record<string, string> = {
   feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
   feature_pr: "pushes and opens the pull request with gh",
+  feature_merge: "reads the pull request and squash-merges it with gh",
   task_start: "in truest mode, fetches the base branch from origin",
   task_close: "pushes the feature branch; in truest mode, fetches the base branch",
   task_review: "sets the review mark on GitHub",
@@ -64,6 +65,21 @@ describe("tools/list annotations", () => {
       expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
       expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
     }
+  });
+
+  test("every tool, tmb's own and code-graph's, has a title and annotations", () => {
+    const lacking = tools.filter((tool) => typeof tool.title !== "string" || tool.title.trim() === "" || tool.annotations === undefined).map((tool) => tool.name);
+    expect(lacking).toEqual([]);
+    expect(tools.some((tool) => !isOperationName(tool.name))).toBe(true);
+  });
+
+  test("every code-graph tool tmb may serve has a title, even one a graph lists only later", () => {
+    for (const name of servedCodeGraphToolNames()) expect(Object.hasOwn(CODE_GRAPH_TITLES, name)).toBe(true);
+  });
+
+  test("no two tools share a title", () => {
+    const titles = tools.map((tool) => tool.title);
+    expect(new Set(titles).size).toBe(titles.length);
   });
 
   test("readOnlyHint is true on exactly the tools that only read", () => {

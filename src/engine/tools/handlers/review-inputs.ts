@@ -119,6 +119,17 @@ export type FeaturePrResult = {
   /** Whether the base branch's protection requires the mark; null when not known or origin is no GitHub repository. */
   markRequired: boolean | null;
 };
+/** A feature branch's pull request as feature_merge squash-merged it (trustmybot/tmb#570). */
+export type FeatureMergeResult = {
+  feature: string;
+  url: string;
+  base: string;
+  /** The head commit merged, which a pass or a waiver covered. */
+  head: string;
+  coveredBy: "review" | "waiver";
+  /** The feature branch's state in the record after the merge: merged. */
+  state: string;
+};
 
 function findingsOf(review: Review): Finding[] {
   return review.findings.filter((item): item is Finding => typeof item === "object" && item !== null && typeof (item as Finding).text === "string");
@@ -193,5 +204,14 @@ export const featurePrSchema: InputSchema = {
     needed_by: { type: "string", description: "The branch that needs this code now, while a task on the feature branch is not done yet.", pattern: NOT_BLANK },
   },
   required: ["feature", "title"],
+  additionalProperties: false,
+};
+
+// --- feature_merge ------------------------------------------------------------------------
+
+export const featureMergeSchema: InputSchema = {
+  type: "object",
+  properties: { feature: FEATURE_FIELD },
+  required: ["feature"],
   additionalProperties: false,
 };

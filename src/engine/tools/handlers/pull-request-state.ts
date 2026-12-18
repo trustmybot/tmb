@@ -18,7 +18,7 @@ import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
 import { featureDir } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
-import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
@@ -54,9 +54,19 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * pull request's id on the remote, so a url changed by a rename or a transfer still settles it. A
  * current row with no remote id yet, or a caller that has none, falls back to `url`, compared as
  * stored. Returns the state it moved to, or null when it stayed or the record does not hold it.
- * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state.
+ * `eventData` goes into the update's event, as feature_merge names the merge it made there.
+ * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
+ * feature_merge once its own merge succeeded (trustmybot/tmb#570).
  */
-export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId: string, url: string, pullRequest: PullRequestEnd, remoteId: string | null = null): string | null {
+export function settleFeatureByPullRequest(
+  store: Store,
+  actor: Actor,
+  featureId: string,
+  url: string,
+  pullRequest: PullRequestEnd,
+  remoteId: string | null = null,
+  eventData: Record<string, unknown> = {},
+): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
   // A feature reworked after a close opens a new pull request; the old one's end must not move it.
@@ -66,7 +76,7 @@ export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId
   if (!same || endsEarlierRound(store, feature.id)) return null;
   const next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
-  store.updateFeature(actor, feature.id, { state: next });
+  store.updateFeature(actor, feature.id, { state: next }, eventData);
   if (next === MERGED) {
     const head = current ?? store.mirror.pullRequestAt(url);
     const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
@@ -166,10 +176,12 @@ function closeMergedTask(store: Store, actor: Actor, task: Task, causeRef: strin
 
 function removeMergedWorktree(store: Store, actor: Actor, task: Task): void {
   if (task.worktree === null) return;
+  // Finding the worktree's repository runs git, which tmb never does for a checkout it leaves alone.
+  if (checkoutLeftAlone(store, task) !== null) return;
   let problems: string[];
   try {
     const repoDir = repoOfWorktree(task.worktree);
-    problems = repoDir === null ? [] : removeTaskCheckout(repoDir, task.worktree, null).problems;
+    problems = repoDir === null ? [] : removeTaskCheckout(store, task, repoDir, task.worktree, null).problems;
   } catch (error) {
     problems = [`the worktree ${task.worktree} was not removed: ${error instanceof Error ? error.message : String(error)}`];
   }

@@ -112,7 +112,7 @@ Two commands, run in your checkout of the branch:
 | Command | What it does |
 |---|---|
 | `bun run build:local` | Compiles `dist/tmb-local` (`tmb-local.exe` on Windows) for this machine. |
-| `bun run install:local` | Builds it, then copies it to `~/.local/bin`, where the installers put programs. `--bin-dir <folder>` installs it elsewhere. It downloads and publishes nothing. |
+| `bun run install:local` | Builds it, then copies it to `~/.local/bin`, where the installers put programs. `--bin-dir <folder>` installs it elsewhere. `--ref <branch\|commit>` builds that commit in a temporary worktree instead of your working tree, so its prompts and MCP server come from one commit; run `tmb-local init` in the project afterwards to refresh its skills and agents. It downloads and publishes nothing. |
 
 - **Example 1.** Its version names the commit: `X.Y.Z-local.<sha>`, with `.dirty` when the tree has uncommitted changes.
 - **Example 2.** `tmb-local init` ties a project to it. Another program's `init` moves the project back, as for any [channel switch](../flows/1_INSTALL.md#switch-channels).

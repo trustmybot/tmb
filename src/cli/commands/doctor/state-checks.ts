@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -129,8 +129,16 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
           say: `remove ${kept.listed && kept.branch !== null ? "them" : "it"} with \`${env.program.name} doctor --fix\`; tmb keeps a worktree with work nobody committed`,
           ask: `Remove ${what} of ${kept.task.state} task ${kept.task.id}?`,
           apply: () => {
-            const cleanup = removeTaskCheckout(repoDir, kept.worktree, kept.branch);
-            const done = cleanup.problems.length === 0 ? `Removed ${what}.` : `Kept: ${cleanup.problems.join("; ")}.`;
+            // The checks' store is closed by the time a fix runs, and removeTaskCheckout reads the record to leave alone what tmb did not make.
+            const opened = openProjectStore(projectDir, { create: false });
+            if (!opened.ok) return `Kept: the record could not be opened: ${opened.error.message}.`;
+            let cleanup: ReturnType<typeof removeTaskCheckout>;
+            try {
+              cleanup = removeTaskCheckout(opened.store, kept.task, repoDir, kept.worktree, kept.branch);
+            } finally {
+              opened.store.close();
+            }
+            const done = cleanup.leftAlone !== undefined ? `Kept: ${cleanup.leftAlone}.` : cleanup.problems.length === 0 ? `Removed ${what}.` : `Kept: ${cleanup.problems.join("; ")}.`;
             return [done, ...cleanup.dropped].join(" ");
           },
         },

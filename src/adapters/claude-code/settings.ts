@@ -12,10 +12,16 @@ export const TASK_CLOSE_TOOL = `mcp__${SERVER_KEY}__task_close`;
 export const TASK_NAMING_TOOLS = [`mcp__${SERVER_KEY}__task_brief`, TASK_CLOSE_TOOL] as const;
 
 /**
- * The tools whose calls raise a tmb event: subagent starts and a worker naming its task. tmb
- * reads no shell command.
+ * tmb's own tools, beside the ones a worker names its task with, that need their caller's run open:
+ * a resumed subagent's call of one reopens the run its earlier stop ended (trustmybot/tmb#736).
  */
-export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS] as const;
+export const RUN_TOOLS = ["feature_brief", "feature_review", "task_review"].map((tool) => `mcp__${SERVER_KEY}__${tool}`);
+
+/**
+ * The tools whose calls raise a tmb event: subagent starts, a worker naming its task, and a subagent's
+ * call that needs its run open. tmb reads no shell command.
+ */
+export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS] as const;
 
 /**
  * Each Claude Code hook tmb wires: the hook event, its matcher, and the `tmb hook` name it runs.

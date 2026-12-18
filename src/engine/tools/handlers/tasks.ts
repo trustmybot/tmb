@@ -411,7 +411,7 @@ export class TaskService {
     }
 
     recordFindings(task, dir);
-    const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, worktree, task.branch);
+    const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, worktree, task.branch);
     const push = backupPush(store, dir, feature.name, actor);
     store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
     return closeResult(store, context.projectDir, id, runs, { fold: { feature: feature.name, from, to: folded, rebased }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
@@ -448,7 +448,7 @@ export class TaskService {
     const keptBranch = holdsWork
       ? `the branch ${task.branch} was kept: it holds the abandoned task's commits. Delete it once nothing there is needed: git branch -D ${task.branch}`
       : null;
-    const cleanup = task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, task.worktree, holdsWork ? null : task.branch);
+    const cleanup = task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, task.worktree, holdsWork ? null : task.branch);
     return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, keptBranch, leftAlone: null };
   }
 
@@ -627,7 +627,7 @@ export class TaskService {
     });
     const dir = taskDir(store, projectDir, task);
     recordFindings(task, dir);
-    const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(dir, worktree, task.branch);
+    const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, worktree, task.branch);
     const push = backupPush(store, dir, featureName, actor);
     store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
     return closeResult(store, projectDir, id, runs, { fold: { feature: featureName, from: head, to: head, rebased: false }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });

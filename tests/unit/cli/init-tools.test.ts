@@ -130,4 +130,29 @@ describe("tmb init and the tools a repo misses", () => {
     await init(install);
     expect(fetched).toEqual([]);
   });
+
+  test("the missing-language lines come before the next steps, one line per language, and say what falls back and the fix", async () => {
+    repoWith({ ...RUST, ...GO });
+    const { install } = fakeRelease();
+    await init(install);
+    const next = output.indexOf("tmb is set up for Host A. Next:");
+    const lines = (language: string) => output.filter((line) => line.startsWith(`${language}: `));
+    expect(next).toBeGreaterThan(-1);
+    for (const language of ["rust", "go"]) {
+      expect(lines(language)).toHaveLength(1);
+      expect(output.indexOf(lines(language)[0]!)).toBeLessThan(next);
+      expect(lines(language)[0]).toContain("resolved name-based");
+    }
+    expect(lines("rust")[0]).toContain("`tmb tools install`");
+    expect(lines("go")[0]).toContain("Install go's own toolchain");
+  });
+
+  test("a language's own toolchain line does not repeat the 'installs no language' clause", async () => {
+    repoWith(GO);
+    const { install } = fakeRelease();
+    await init(install);
+    const said = output.join("\n");
+    expect(said).not.toContain("installs no language");
+    expect(said.match(/name-based/g)).toHaveLength(1);
+  });
 });

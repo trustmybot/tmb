@@ -20,7 +20,7 @@ import {
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { PullRequests } from "../../../../../src/engine/tools/handlers/review-pull-requests.ts";
 import { TruestService } from "../../../../../src/engine/tools/handlers/truest.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 
@@ -331,5 +331,33 @@ describe("truest mode", () => {
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
     expect(store.getTask(task.id)!.state).toBe("approved");
+  });
+});
+
+describe("a migrated truest task's checkout is left alone (trustmybot/tmb#551)", () => {
+  const markMigrated = (id: string) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
+
+  test("task_pr with no remote records it ready and keeps its worktree", async () => {
+    const task = await inReview();
+    review(task.id, task.sha, "pass");
+    markMigrated(task.id);
+    expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
+    expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
+    expect(existsSync(task.worktree)).toBe(true);
+  });
+
+  test("task_pr when the base already holds the change closes it with no pull request and keeps its worktree", async () => {
+    const task = await inReview();
+    review(task.id, task.sha, "pass");
+    markMigrated(task.id);
+    // The same change, landed on the base branch as its own commit.
+    writeFileSync(path.join(project, "a.txt"), "work\n");
+    git(project, "add", "a.txt");
+    git(project, "commit", "-q", "-m", "the same change, landed another way");
+    const error = await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()));
+    expect(error.message).toContain(`already holds the change of task ${task.id}`);
+    expect(error.message).not.toContain("Not cleaned up");
+    expect(store.getTask(task.id)!.state).toBe("done");
+    expect(existsSync(task.worktree)).toBe(true);
   });
 });

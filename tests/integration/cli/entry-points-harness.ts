@@ -46,6 +46,7 @@ export const TOOLS = [
   "feature_list",
   "feature_brief",
   "feature_review",
+  "feature_merge",
   "feature_waive",
   "feature_pr",
   "task_start",

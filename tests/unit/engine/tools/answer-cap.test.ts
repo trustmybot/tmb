@@ -339,19 +339,13 @@ describe("the tool server's answers", () => {
     const dir = mkdtempSync(join(tmpdir(), "tmb-answer-cap-"));
     const session = new ToolSession(dir, "test-host");
     try {
-      const name = "n".repeat(30_000);
-      const unknown = await session.call(name, {});
-      expect(unknown.isError).toBe(true);
-      const unknownText = (unknown.content[0] as { text: string }).text;
-      expect(unknownText.startsWith(`unknown tool ${name}; the tools are `)).toBe(true);
-      expect(unknownText).not.toContain(ANSWER_CUT_FIELD);
-
       const role = "not a role ".repeat(3_000);
       const badRole = await session.call("issue_list", { role });
       expect(badRole.isError).toBe(true);
       const badRoleText = (badRole.content[0] as { text: string }).text;
       expect(badRoleText.endsWith(`got ${JSON.stringify(role)}`)).toBe(true);
       expect(badRoleText.length).toBeGreaterThan(TOOL_ANSWER_CAP);
+      expect(badRoleText).not.toContain(ANSWER_CUT_FIELD);
     } finally {
       session.close();
       rmSync(dir, { recursive: true, force: true });

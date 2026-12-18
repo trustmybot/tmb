@@ -1,7 +1,10 @@
 // Claude Code's session hooks: start and end as the reviewer, the planner's session start, and UserPromptSubmit.
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { AWAITING_REVIEW_HEADING, handleEvent, HOST_NOTE_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, takeOutsideChanges, UNATTENDED_SECTION, writeSetting } from "../../../../src/engine/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { ATTENDED, breakRecord, createRecord, project, useTempProject } from "./hook-fixture.ts";
 
@@ -52,7 +55,7 @@ describe("hook session-start", () => {
 
   test("puts the run's unattended flag in the engine's session-start event", () => {
     createRecord();
-    const texts = { withRole: true, hostNote: START_ON_ANOTHER_MODEL };
+    const texts = { withRole: true, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL };
     const attended = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts }).context;
     expect(sessionStartContext(false)).toBe(attended);
     expect(sessionStartContext(true)).toBe(handleEvent({ type: "session-start", projectDir: project, unattended: true, texts }).context);
@@ -62,6 +65,10 @@ describe("hook session-start", () => {
 
   test("tells the planner how one Agent start names another model or effort", () => {
     createRecord();
+    // As `tmb init` wires it, the role goes out in its own hook, so the state keeps the whole budget (trustmybot/tmb#558).
+    mkdirSync(path.join(project, ".claude"), { recursive: true });
+    const roleHook = { type: "command", command: `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role` };
+    writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [roleHook] }] } }));
     const context = sessionStartContext(false);
     expect(context).toContain(`${HOST_NOTE_HEADING}\n\n${START_ON_ANOTHER_MODEL}`);
     expect(START_ON_ANOTHER_MODEL).toContain("`model`");

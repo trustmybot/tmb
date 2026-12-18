@@ -1,7 +1,7 @@
 // trustmybot/tmb#461: while .tmb/init-conflicts.log names files of tmb's the Human edited, the session
 // start says so in one line, for the planner to ask the Human; with no log it says nothing of it.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeConflictLog } from "../../../src/adapters/index.ts";
@@ -15,6 +15,13 @@ setDefaultTimeout(30_000);
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let project: string;
 
+/** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
+function wireRoleHook(project: string): void {
+  mkdirSync(path.join(project, ".claude"), { recursive: true });
+  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
+  writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
+}
+
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
   delete process.env.CLAUDE_PROJECT_DIR;
@@ -22,6 +29,7 @@ beforeEach(() => {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   opened.store.close();
+  wireRoleHook(project);
 });
 
 afterEach(() => {

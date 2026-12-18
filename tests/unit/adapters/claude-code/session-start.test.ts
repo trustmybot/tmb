@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
 import { HOOK_TEXT_CAP, SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
+import { withinHookCap } from "../../../../src/adapters/claude-code/hook.ts";
 import { OPEN_WORK_HEADING, openProjectStore, plannerRole, reviewerRole, UNATTENDED_SECTION } from "../../../../src/engine/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -29,6 +30,8 @@ describe("hook session-start", () => {
     useParentClimb();
 
     test("takes the project from CLAUDE_PROJECT_DIR, then cwd in the input, looking up from a subfolder", () => {
+      // The role goes out in its own hook, as `tmb init` wires it, so the state keeps its whole budget whatever the role's length.
+      settingsFile.install(project, BINARY);
       const opened = openProjectStore(project, { create: true });
       if (!opened.ok) throw opened.error;
       opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
@@ -93,6 +96,35 @@ describe("hook session-start", () => {
       expect(state).not.toContain("Issue 1 ");
       expect(state).toMatch(/…and \d+ older open issues; issue_list shows them all\./);
     }
+  });
+
+  // trustmybot/tmb#558: with no role hook the role and the state are one text, which must fit Claude Code's cap.
+  test("with no role hook, the role and a state that fills its budget fit Claude Code's cap together", () => {
+    const old = tmbHooks(BINARY);
+    old.SessionStart = old.SessionStart.filter((group) => !group.hooks[0]!.command.endsWith("session-start-role"));
+    mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
+    writeFileSync(settingsFile.path(project), JSON.stringify({ hooks: old, enabledMcpjsonServers: ["tmb"] }));
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    for (let i = 1; i <= 60; i++) opened.store.createIssue({ kind: "human" }, { title: `Issue ${i} ${"long words ".repeat(50)}` });
+    opened.store.close();
+
+    for (const run of [ATTENDED, { unattended: true }]) {
+      const text = textOf("session-start", run);
+      // The role is whole; how much of the state fits beside it depends on the role's length, so only the fit is asserted.
+      expect(text).toContain(plannerRole);
+      expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
+      expect(text.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
+    }
+  });
+
+  test("a hook text over Claude Code's cap is cut to the cap, saying so; one within it is kept whole", () => {
+    expect(withinHookCap("short")).toBe("short");
+    const cut = withinHookCap("x".repeat(HOOK_TEXT_CAP + 500));
+    expect(cut.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
+    expect(cut).toContain(`cut to Claude Code's cap of ${HOOK_TEXT_CAP} characters`);
+    const exact = "y".repeat(HOOK_TEXT_CAP);
+    expect(withinHookCap(exact)).toBe(exact);
   });
 
   test("the reviewer's role fits its session-start text's budget", () => {

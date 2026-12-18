@@ -1,8 +1,7 @@
 // The tool server: the way into the engine for agents. Each record operation is one tool
 // with the operation's name and input schema, plus the caller's role. Speaks MCP over stdio.
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
@@ -41,6 +40,7 @@ export function listTools(listing?: CodeGraphListing): Tool[] {
     };
     return {
       name,
+      title: operation.title,
       description: operation.description,
       annotations: { ...operation.annotations },
       inputSchema: {
@@ -51,7 +51,9 @@ export function listTools(listing?: CodeGraphListing): Tool[] {
       ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
     };
   });
-  return [...own, ...codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD)];
+  // code-graph types its tools with the v1 SDK, whose schema properties are `object` where v2's are
+  // JSON values; the tools are the same JSON.
+  return [...own, ...(codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD) as Tool[])];
 }
 
 function textResult(text: string, isError = false): CallToolResult {
@@ -177,8 +179,12 @@ export class ToolSession {
     return this.sessionId;
   }
 
+  /**
+   * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
+   * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
+   */
   async call(name: string, args: Record<string, unknown> | undefined): Promise<CallToolResult> {
-    if (!isToolName(name)) return textResult(`unknown tool ${name}; the tools are ${listTools(this.listing()).map((tool) => tool.name).join(", ")}`, true);
+    if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
@@ -258,6 +264,19 @@ export class ToolSession {
   }
 }
 
+/** An MCP server answering tools/list and tools/call from `session`. */
+export function toolServer(session: ToolSession, version: string): Server {
+  // The low-level Server, not McpServer: the code-graph tools listed change with the project's graph,
+  // and each tool keeps its own JSON Schema and its own refusals, which McpServer would validate first.
+  const server = new Server({ name: SERVER_NAME, version }, {
+    capabilities: { tools: {} },
+    ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
+  });
+  server.setRequestHandler("tools/list", async () => ({ tools: listTools(session.listing()) }));
+  server.setRequestHandler("tools/call", async (request) => server.projectCallToolResult(await session.call(request.params.name, request.params.arguments), undefined));
+  return server;
+}
+
 /** Serves the tools on stdin and stdout until stdin closes. */
 export async function serveTools(options: {
   projectDir: string;
@@ -295,19 +314,13 @@ export async function serveTools(options: {
     options.hostOwnFiles,
     options.hostCheckVariables,
   );
-  const server = new Server({ name: SERVER_NAME, version: options.version }, {
-    capabilities: { tools: {} },
-    ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
-  });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listTools(session.listing()) }));
-  server.setRequestHandler(CallToolRequestSchema, async (request) => session.call(request.params.name, request.params.arguments));
-
+  // serveStdio may build more than one server for a connection while it settles the protocol
+  // revision, so each is built here; all answer from the one session.
+  const handle = serveStdio(() => toolServer(session, options.version));
   const closed = new Promise<void>((resolve) => {
-    server.onclose = resolve;
+    // The transport stops at stdin's end; the session ends with it.
+    process.stdin.once("end", () => void handle.close().finally(resolve));
   });
-  // The stdio transport stops reading at stdin's end but does not report it; close here.
-  process.stdin.once("end", () => void server.close());
-  await server.connect(new StdioServerTransport());
   // The session starts: a poll of the remote begins in the background and holds up nothing.
   void session.recordRead();
   await closed;
