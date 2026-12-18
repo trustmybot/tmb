@@ -62,6 +62,8 @@ export class InitRun extends SetupRun {
     const { out } = this;
     const init = await this.wire();
     this.printSettings(init.recorded);
+    // Before the next steps, so they stay the last thing read.
+    this.nameMissingTools();
     this.sayReady(init.adapter, init.role);
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
@@ -76,7 +78,6 @@ export class InitRun extends SetupRun {
       out(`The settings are still empty: ${listed(empty)}; ${howEmptySettingsFill(init.role)}. To set them yourself, ask the planner, or edit ${config}.`);
     }
     if (branchingStrategyMissing(settings.branching_strategy, settings.repos)) out(howBranchingStrategyIsChosen(init.role, config));
-    this.nameMissingTools();
     // The feedback program's notice, once per program on this machine, only on a terminal; its question is the planner's.
     if (this.options.feedback !== undefined) firstRunAtInit(this.options.feedback, out);
     // Said again last, so it is not lost above init's other lines.
@@ -324,10 +325,10 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * The tools the repo's languages miss (CODE_GRAPH.md, "Where a language's tool comes from"): init
-   * names them and the command that installs them, whose run is the yes. It asks nothing and
-   * downloads nothing (2_ONBOARD.md). With installs off, it says so. A language's own command is
-   * never offered: it is named, as tmb installs no language.
+   * The tools the repo's languages miss (CODE_GRAPH.md, "Where a language's tool comes from"): one line
+   * per language, saying what falls back and the one action that fixes it. It asks nothing and
+   * downloads nothing (2_ONBOARD.md). A language's own command is never offered: it is named, as tmb
+   * installs no language.
    */
   private nameMissingTools(): void {
     const { out } = this;
@@ -335,14 +336,19 @@ export class InitRun extends SetupRun {
     const languages = projectLanguages(this.projectDir);
     if (languages === null) return;
     const { offers, notes } = missingTools(languages, places);
-    for (const note of notes) out(note);
-    if (offers.length === 0) return;
-    const named = offers.map((offer) => `${offer.tool} (for ${offer.languages.join(", ")})`);
-    if (installsOff(places.stateDir)) {
-      out(`The code graph misses ${listed(named)}, and installs are off on this machine: those languages are resolved name-based.`);
-      return;
+    const falls = "its calls are resolved name-based, so the code graph's answers for it are less precise";
+    // A note reads "<language>: <missing>", and may end in "; <program> installs no language", which the line says once itself.
+    for (const note of notes) {
+      const at = note.indexOf(": ");
+      const language = note.slice(0, at);
+      const missing = note.slice(at + 2).replace(/; [^;]* installs no language$/, "");
+      out(`${language}: ${missing}; ${falls}. Install ${language}'s own toolchain to fix that.`);
     }
+    const off = installsOff(places.stateDir);
     const command = this.code(`${this.programName()} tools install`);
-    out(`The code graph misses ${listed(named)}: those languages are resolved name-based until ${command} installs ${offers.length === 1 ? "it" : "them"}.`);
+    for (const offer of offers) {
+      const fix = off ? `installs are off on this machine, so install ${offer.tool} yourself` : `run ${command} to install ${offer.tool}`;
+      for (const language of offer.languages) out(`${language}: ${offer.why}; ${falls}. ${fix[0]!.toUpperCase()}${fix.slice(1)}.`);
+    }
   }
 }
