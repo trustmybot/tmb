@@ -61,6 +61,25 @@ function thrown(run: () => unknown): FormAnswerError {
   throw new Error("expected a FormAnswerError");
 }
 
+describe("parseIssueForm", () => {
+  test("keeps the form's top-level type, trimmed, and null when it has none", () => {
+    expect(parseIssueForm("name: T\ntype: Bug\nbody: []\n").type).toBe("Bug");
+    expect(parseIssueForm("name: T\ntype: '  '\nbody: []\n").type).toBeNull();
+    expect(FORM.type).toBeNull();
+  });
+
+  test("keeps a dropdown's multiple, false by default and for any other field", () => {
+    expect(FORM.fields.map((field) => [field.id, field.multiple])).toEqual([
+      ["summary", false],
+      ["logs", false],
+      ["area", false],
+      ["hosts", true],
+      ["notes", false],
+      ["terms", false],
+    ]);
+  });
+});
+
 describe("formIssueBody", () => {
   test("writes every kind of field as GitHub does, in form order, with _No response_ for an empty answer", () => {
     const { body, missingRequired } = formIssueBody(FORM, {
@@ -113,6 +132,15 @@ describe("formIssueBody", () => {
     const multiple = thrown(() => formIssueBody(FORM, { hosts: ["Linux", "BSD"] }));
     expect(multiple.message).toContain('"BSD"');
     expect(multiple.valid).toEqual(["macOS", "Linux", "Windows"]);
+  });
+
+  test("throws naming a single-choice dropdown given several options; a multiple: true one takes them", () => {
+    const error = thrown(() => formIssueBody(FORM, { area: ["CLI", "Dashboard"] }));
+    expect(error.fieldId).toBe("area");
+    expect(error.message).toContain('the dropdown "area" takes one option');
+    expect(error.valid).toEqual(["CLI", "Dashboard"]);
+    expect(formIssueBody(FORM, { area: ["CLI"] }).body).toContain("### Area\n\nCLI");
+    expect(formIssueBody(FORM, { hosts: ["macOS", "Linux", "Windows"] }).body).toContain("### Hosts\n\nmacOS, Linux, Windows");
   });
 
   test("throws naming a box the checkboxes lack and their boxes", () => {

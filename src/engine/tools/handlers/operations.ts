@@ -135,6 +135,7 @@ export const issueCreateSchema: InputSchema = {
     labels: { type: "array", description: "From the project's labels.", items: TEXTS },
     assignees: { type: "array", description: "Remote accounts.", items: TEXTS },
     form: { type: "string", description: "An issue form's file, as issue_form_list gives it; tmb writes the body from fields. Not with body.", pattern: NOT_BLANK },
+    repo: { type: "string", description: "The repo's workspace name; needed only in a workspace of several repos.", pattern: NOT_BLANK },
     fields: {
       type: "object",
       description: "Needs form: answers by field id, as issue_form_list lists them; text, or a list for a multi-select dropdown or checkboxes. A field left out is empty.",
@@ -285,6 +286,9 @@ export const INTENT_PARENT_DEPTH = 10;
 /** What an update changed: the issue's fields, and "links" when a link was added or removed. */
 export type IssueUpdateResult = { issue: Issue; changed: (keyof IssueChanges | "links")[] };
 
+/** The repo whose code graph an issue's labels read: a repos row's id (null for the main repo), or a workspace name already resolved (null for the project folder). */
+type GraphRepo = { id: string | null } | { name: string | null };
+
 /** Issues, their notes and decisions, and the reads across them, for one caller. */
 export class IssueService {
   constructor(
@@ -297,10 +301,11 @@ export class IssueService {
   ) {}
 
   create(input: unknown): Issue {
-    const { title, body: givenBody, form: formFile, fields: answers, milestone, ...fields } = validateInput<{
+    const { title, body: givenBody, form: formFile, fields: answers, milestone, repo: namedRepo, ...fields } = validateInput<{
       title: string;
       body?: string;
       form?: string;
+      repo?: string;
       fields?: Record<string, unknown>;
       milestone?: string;
       priority?: string;
@@ -311,40 +316,69 @@ export class IssueService {
     if (formFile === undefined && answers !== undefined) {
       throw new HandlerError("invalid_input", `issue_create got fields (${Object.keys(answers).join(", ") || "none"}) but no form: name the issue form they answer (issue_form_list lists the forms and their field ids), or write the body without fields`);
     }
-    const filled = formFile === undefined ? null : this.filledForm(formFile, givenBody, answers);
+    // A named repo is resolved as issue_form_list resolves it; with none, the issue is the project's main repo's.
+    const repo: GraphRepo = namedRepo === undefined ? { id: null } : { name: this.namedRepo(namedRepo) };
+    const filled = formFile === undefined ? null : this.filledForm(formFile, givenBody, answers, namedRepo);
     const body = filled?.body ?? givenBody;
-    // issue_create names no repo, so the issue is the project's main repo's.
-    const list = this.labelList(null);
+    // The call's own type wins over the form's.
+    const type = fields.type ?? filled?.type ?? undefined;
+    const list = this.labelList(repo);
     // The form's labels the list would refuse are dropped, never refusing the call: unsure means unset (ISSUES.md).
     const given = (filled?.labels ?? []).reduce(
       (kept, label) => (kept.includes(label) || labelRefusals(list, [...kept, label], []).length > labelRefusals(list, kept, []).length ? kept : [...kept, label]),
       fields.labels ?? [],
     );
-    const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(list, `${title}\n${body ?? ""}`);
+    const inferred = hasAreaLabel(list, given) ? [] : this.inferredAreaLabels(repo, list, `${title}\n${body ?? ""}`);
     const withInferred = [...given, ...inferred.filter((label) => !given.includes(label))];
     // Unsure means unset (ISSUES.md): inferred areas the list would refuse are dropped, never refusing the call.
     const labels = inferred.length > 0 && labelRefusals(list, withInferred, []).length > 0 && labelRefusals(list, given, []).length === 0 ? given : withInferred;
     this.checkLabels(list, labels, []);
     const marked = withTriageMark(list, {
       labels,
-      hasType: fields.type !== undefined,
+      hasType: type !== undefined,
       hasPriority: fields.priority !== undefined,
       emptyRequiredField: (filled?.missingRequired.length ?? 0) > 0,
     });
-    const id = recordWrite(() => this.store.createIssue(this.actor, { title, body: body ?? "", milestone: noneIfBlank(milestone), ...fields, labels: marked }));
+    // The project folder's repo is left to the record, which names its only repo (repoIdOfNamed's null).
+    const repoId = "name" in repo && repo.name !== null ? this.store.registerRepo(this.actor, repo.name) : undefined;
+    const id = recordWrite(() =>
+      this.store.createIssue(this.actor, {
+        title,
+        body: body ?? "",
+        milestone: noneIfBlank(milestone),
+        ...fields,
+        ...(type === undefined ? {} : { type }),
+        ...(repoId === undefined ? {} : { repoId }),
+        labels: marked,
+      }),
+    );
     return this.requireIssue(id);
   }
 
-  /** The body issue_create writes from the base branch's form `file` and the answers, with the form's labels and its required fields left empty. */
-  private filledForm(file: string, givenBody: string | undefined, answers: Record<string, unknown> | undefined): { body: string; labels: string[]; missingRequired: string[] } {
+  /** The workspace name of the repo issue_create's `repo` names (null for the project folder), refused as issue_form_list refuses it. */
+  private namedRepo(named: string): string | null {
+    if (this.projectDir === undefined) throw new HandlerError("refused", `issue_create cannot find the repo ${JSON.stringify(named)} without the project folder; leave repo out`);
+    return resolveRepo(this.store, this.projectDir, named).name;
+  }
+
+  /**
+   * The body issue_create writes from the form `file` on the base branch of the repo `repo` names,
+   * and the answers, with the form's labels, its type and its required fields left empty.
+   */
+  private filledForm(
+    file: string,
+    givenBody: string | undefined,
+    answers: Record<string, unknown> | undefined,
+    repo: string | undefined,
+  ): { body: string; labels: string[]; type: string | null; missingRequired: string[] } {
     if (givenBody !== undefined) {
       throw new HandlerError("invalid_input", `issue_create takes form or body, not both: the form ${file} writes the body from fields; drop body, or drop form and fields to write the body yourself`);
     }
     if (this.projectDir === undefined) throw new HandlerError("refused", `issue_create cannot read the issue form ${file} without the project folder; write the body without form`);
     const checked = formAnswers(answers ?? {});
-    const form = issueFormAtBase(this.store, this.projectDir, file);
+    const form = issueFormAtBase(this.store, this.projectDir, file, repo);
     try {
-      return { ...formIssueBody(form, checked), labels: form.labels };
+      return { ...formIssueBody(form, checked), labels: form.labels, type: form.type };
     } catch (error) {
       if (error instanceof FormAnswerError) throw new HandlerError("invalid_input", `${error.message}; fix fields for the form ${file}, as issue_form_list lists them`);
       throw error;
@@ -406,7 +440,7 @@ export class IssueService {
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     let list: LabelList | undefined;
-    const listInForce = () => (list ??= this.labelList(current.repoId));
+    const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
       state: request.state,
       title: request.title,
@@ -425,7 +459,9 @@ export class IssueService {
     // are; a mirrored issue's changed labels get the mirrored refusal below instead.
     if (mirrored === null && changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, []);
     // The triage mark goes with a local issue's own change; a mirrored issue's labels cannot be written to its remote (#70).
-    if (mirrored === null && Object.keys(changes).length > 0) {
+    // Only a change to what the mark is computed from recomputes it: the record keeps no fact that a
+    // required form field was left empty, so any other edit leaves the labels as they are.
+    if (mirrored === null && (changes.type !== undefined || changes.priority !== undefined || changes.labels !== undefined)) {
       const marked = withTriageMark(listInForce(), {
         labels: changes.labels ?? current.labels,
         hasType: (changes.type === undefined ? current.type : changes.type) !== null,
@@ -524,32 +560,32 @@ export class IssueService {
   }
 
   /**
-   * The label list in force for an issue of the repo `repoId` names, else of the project's main
+   * The label list in force for an issue of the repo `repo` names, else of the project's main
    * repo: the project's list, with that repo's code-graph areas as the area labels while the list
    * names none. `area/tests` is always one, as tests is built in, even before the first index.
    */
-  private labelList(repoId: string | null): LabelList {
+  private labelList(repo: GraphRepo): LabelList {
     const { list } = labelListInForce(readSettings(this.store));
     return withGraphAreas(list, () => {
-      const areas: AreaOfGraph[] = this.readGraph(repoId, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);
+      const areas: AreaOfGraph[] = this.readGraph(repo, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);
       return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: TESTS_AREA_PURPOSE }, ...areas];
     });
   }
 
-  /** `area/<name>` for the main area of each file the text names, as a file or a folder, that the main repo's graph holds and the list has. */
-  private inferredAreaLabels(list: LabelList, text: string): string[] {
+  /** `area/<name>` for the main area of each file the text names, as a file or a folder, that the graph of the repo `repo` names holds and the list has. */
+  private inferredAreaLabels(repo: GraphRepo, list: LabelList, text: string): string[] {
     const paths = pathTokens(text);
     if (paths.length === 0) return [];
     const allowed = new Set(Object.keys(list.groups[AREA_GROUP]?.labels ?? {}));
-    return this.readGraph(null, (db) => mainAreasOfPaths(db, paths), [])
+    return this.readGraph(repo, (db) => mainAreasOfPaths(db, paths), [])
       .map((area) => `${AREA_GROUP}/${area}`)
       .filter((label) => allowed.has(label));
   }
 
   /** Reads the code graph of the issue's repo; `absent` when there is no project folder, no single repo to read or no graph yet. */
-  private readGraph<T>(repoId: string | null, read: (db: Database) => T, absent: T): T {
+  private readGraph<T>(graphRepo: GraphRepo, read: (db: Database) => T, absent: T): T {
     if (this.projectDir === undefined) return absent;
-    const repo = this.repoNameOf(repoId, this.projectDir);
+    const repo = "name" in graphRepo ? graphRepo.name : this.repoNameOf(graphRepo.id, this.projectDir);
     if (repo === undefined || !existsSync(graphDbPath(this.projectDir, repo))) return absent;
     const db = openGraphDb(this.projectDir, repo);
     try {
