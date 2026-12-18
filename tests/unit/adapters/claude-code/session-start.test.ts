@@ -30,6 +30,8 @@ describe("hook session-start", () => {
     useParentClimb();
 
     test("takes the project from CLAUDE_PROJECT_DIR, then cwd in the input, looking up from a subfolder", () => {
+      // The role goes out in its own hook, as `tmb init` wires it, so the state keeps its whole budget whatever the role's length.
+      settingsFile.install(project, BINARY);
       const opened = openProjectStore(project, { create: true });
       if (!opened.ok) throw opened.error;
       opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
@@ -109,8 +111,8 @@ describe("hook session-start", () => {
 
     for (const run of [ATTENDED, { unattended: true }]) {
       const text = textOf("session-start", run);
-      expect(text).toContain("# You are bro, the planner");
-      expect(text).toContain(OPEN_WORK_HEADING);
+      // The role is whole and first; how much of the state fits beside it depends on the role's length, so only the fit is asserted.
+      expect(text).toStartWith(plannerRole);
       expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
       expect(text.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
     }
