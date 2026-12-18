@@ -41,14 +41,18 @@ export function skillFileText(skill: Skill, references: readonly string[] = (ski
   return withTmbChecksum(["---", MARKERS.current, ...recorded, ...headerLines(skill), "---", "", skill.prompt.trimEnd(), ""].join("\n"));
 }
 
-/** Whether `ref` is a plain relative path inside a skill's folder, other than SKILL.md: `/`-separated, with no backslash, colon, empty part, `.` or `..`. */
+/**
+ * Whether `ref` is a plain relative path inside a skill's folder: `/`-separated, with no backslash, colon,
+ * empty part, `.` or `..`, and no part that is SKILL.md in any case, which on a case-insensitive disk
+ * is the skill file itself (trustmybot/tmb#559).
+ */
 function isPlainReference(ref: unknown): ref is string {
+  const skillFile = FILES.skillFile.toLowerCase();
   return (
     typeof ref === "string" &&
-    ref !== FILES.skillFile &&
     !/[\\:]/.test(ref) &&
     !path.isAbsolute(ref) &&
-    ref.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+    ref.split("/").every((part) => part !== "" && part !== "." && part !== ".." && part.toLowerCase() !== skillFile)
   );
 }
 

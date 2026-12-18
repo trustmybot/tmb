@@ -255,6 +255,17 @@ describe("skill files", () => {
     expect(readdirSync(dir).sort()).toEqual([...names].sort());
   });
 
+  // trustmybot/tmb#559: on a case-insensitive disk "skill.md" is the SKILL.md tmb just wrote.
+  test("a listed SKILL.md in any case is refused, so a refresh keeps the skill file", () => {
+    const file = skillFiles.filePath(project, "tmb-fixture");
+    skillFiles.write(project, [FIXTURE]);
+    recordReferences(["skill.md", "Skill.MD", "notes/SKILL.md"]);
+
+    expect(skillFiles.write(project, [FIXTURE]).written).toEqual(["tmb-fixture"]);
+    expect(readFileSync(file, "utf8")).toBe(skillFileText(FIXTURE));
+    expect(readdirSync(path.dirname(file))).toEqual(["SKILL.md"]);
+  });
+
   test("a shipped reference file is never written through a symlink, dangling or to a folder", () => {
     const outside = mkdtempSync(path.join(tmpdir(), "tmb-outside-"));
     try {
