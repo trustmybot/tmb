@@ -190,8 +190,8 @@ describe("the batched ask", () => {
 });
 
 describe("a batch the remote rejects whole", () => {
-  /** GitHub's answer to a query it rejects whole: errors, and no data. */
-  const rejectedWhole = (bad: string): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ message: `Could not resolve '${bad}': malformed id` }] }) });
+  /** GitHub's answer to a query it rejects whole because of one id: errors naming it, and no data. */
+  const rejectedWhole = (bad: string): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ type: "NOT_FOUND", message: `Could not resolve '${bad}': malformed id` }] }) });
   /** Answers every id, unless the batch holds one of `bad`: then the whole query is rejected. */
   const rejecting = (bad: readonly string[], asked: string[][] = []): Ask => {
     const stand = graphqlStandIn();
@@ -280,6 +280,44 @@ describe("a batch the remote rejects whole", () => {
     expect(asked).toHaveLength(2);
     expect(answer).toMatchObject({ missed: [], failure: null, rejected: [{ id: "BAD" }] });
   });
+
+  /** GitHub's answer to a query it rejects whole with `errors`, and no data. */
+  const failedWhole = (errors: Record<string, unknown>[]): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify({ data: null, errors }) });
+
+  test("a lone id failed whole by a timeout, which names no node, is neither answered nor rejected: it stays missed and the asking fails", async () => {
+    const timeout = failedWhole([{ message: "Something went wrong while executing your query. This may be the result of a timeout" }]);
+    const asked: string[][] = [];
+    const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.variables.ids as string[]), timeout), ids: ["I1"] });
+    expect(asked).toEqual([["I1"]]);
+    expect(answer).toMatchObject({ missed: ["I1"], rejected: [], failure: { cannot: "failed", why: expect.stringContaining("1 not answered") } });
+  });
+
+  test("ids narrowed to one by a split and failed whole by a timeout stay missed, never rejected", async () => {
+    const timeout = failedWhole([{ message: "Timeout on validation of query" }]);
+    const ids = ["I1", "I2", "I3", "I4"];
+    const answer = await readDetails({ repo: REPO, ask: async () => timeout, ids });
+    expect(answer.rejected).toEqual([]);
+    expect(answer.missed).toEqual(ids);
+    expect(answer.failure).toMatchObject({ cannot: "failed", why: expect.stringContaining("Timeout on validation of query") });
+  });
+
+  for (const [name, error] of [
+    ["a NOT_FOUND type", { type: "NOT_FOUND", message: "Could not resolve to a node with the global id of 'I1'" }],
+    ["a FORBIDDEN type", { type: "FORBIDDEN", message: "Resource not accessible by integration" }],
+    ["a path into nodes", { path: ["nodes", 0], message: "Something about this node went wrong" }],
+  ] as const) {
+    test(`a lone id failed whole by an error naming it, by ${name}, is rejected with the error's text`, async () => {
+      const answer = await readDetails({ repo: REPO, ask: async () => failedWhole([error]), ids: ["I1"] });
+      expect(answer).toMatchObject({ missed: [], failure: null, rejected: [{ id: "I1", why: expect.stringContaining(error.message) }] });
+    });
+
+    test(`an id narrowed to one by a split and failed whole by ${name} is rejected with the error's text, and the others answered`, async () => {
+      const stand = graphqlStandIn();
+      const ask: Ask = async (request) => ((request.graphql!.variables.ids as string[]).includes("I3") ? failedWhole([error]) : stand(request));
+      const answer = await readDetails({ repo: REPO, ask, ids: ["I1", "I2", "I3", "I4"] });
+      expect(answer).toMatchObject({ missed: [], failure: null, rejected: [{ id: "I3", why: expect.stringContaining(error.message) }] });
+    });
+  }
 
   test("a rate limit during the split stops at once, and every id not answered is missed", async () => {
     const reset = Date.parse("2026-11-30T01:00:00Z") / 1000;
@@ -376,12 +414,12 @@ describe("a remote without an issue's parent or blocked-by fields", () => {
     expect(answer).toMatchObject({ missed: [], failure: null, requests: 3 });
   });
 
-  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails like any rejection does", async () => {
+  test("a remote that rejects the query without the link fields too is asked no third time for it: the batch fails, and its id, not named, stays missed", async () => {
     const rejection = undefinedField("parent");
     const asked: string[] = [];
     const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
     expect(asked).toHaveLength(2);
-    expect(answer).toMatchObject({ found: new Map(), missed: [], rejected: [{ id: "I1" }] });
+    expect(answer).toMatchObject({ found: new Map(), missed: ["I1"], rejected: [], failure: { cannot: "failed" } });
   });
 
   for (const [name, rejection] of [
@@ -389,12 +427,12 @@ describe("a remote without an issue's parent or blocked-by fields", () => {
     ["parent on a type other than Issue", undefinedField("parent", "PullRequest")],
     ["a timeout", { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ message: "Something went wrong while executing your query. This may be the result of a timeout." }] }) } as Answer],
   ] as const) {
-    test(`any other GraphQL error, ${name}, fails the ask as before, with no second ask`, async () => {
+    test(`any other GraphQL error, ${name}, fails the ask as before, with no second ask, and the id, not named, stays missed`, async () => {
       const asked: string[] = [];
       const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1"] });
       expect(asked).toEqual([asked[0]!]);
       expect(asked[0]).toContain("parent { id }");
-      expect(answer).toMatchObject({ found: new Map(), missed: [], requests: 1, rejected: [{ id: "I1", why: expect.stringContaining("held no nodes") }] });
+      expect(answer).toMatchObject({ found: new Map(), missed: ["I1"], requests: 1, rejected: [], failure: { why: expect.stringContaining("held no nodes") } });
     });
   }
 
@@ -404,7 +442,8 @@ describe("a remote without an issue's parent or blocked-by fields", () => {
     const answer = await readDetails({ repo: REPO, ask: async (request) => (asked.push(request.graphql!.query), rejection), ids: ["I1", "I2"] });
     expect(asked).toHaveLength(3);
     expect(asked.every((query) => query.includes("parent { id }"))).toBe(true);
-    expect(answer.rejected.map((entry) => entry.id)).toEqual(["I1", "I2"]);
+    // Each id alone is failed by an error that does not name it: neither is dropped.
+    expect(answer).toMatchObject({ missed: ["I1", "I2"], rejected: [] });
   });
 });
 
@@ -699,7 +738,7 @@ describe("one poll with the batched ask", () => {
     await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode() }))).done;
     const stand = graphqlStandIn({ P2: pullRequestNode({ state: "MERGED", mergedBy: "bob" }) });
     const rejectingI1: Recording = (request) =>
-      (request.graphql!.variables.ids as string[]).includes("I1") ? { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ message: "Something went wrong while executing your query" }] }) } : stand(request);
+      (request.graphql!.variables.ids as string[]).includes("I1") ? { sent: true, status: 200, headers: {}, body: JSON.stringify({ errors: [{ type: "NOT_FOUND", message: "Could not resolve to a node with the global id of 'I1'" }] }) } : stand(request);
     const second = poll(remoteLists([raw.issue("closed", "2026-11-28T00:00:00Z")], [raw.pull("merged", "2026-11-28T00:00:00Z")], rejectingI1));
     expect((await second.done)[0]).toMatchObject({ ok: true });
     withStore((store) => {

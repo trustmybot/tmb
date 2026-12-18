@@ -289,11 +289,13 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
  * Asks for what a list leaves out of these items, by their remote ids, in batches of at most
  * DETAILS_BATCH, one after another. An id asked twice is asked once. A batch the remote rejects
  * whole, an answer that holds no nodes, is split in halves and each half asked again, one after
- * another, and a half it rejects whole is split again: an id it rejects even when asked alone is
- * handed back in `rejected`, with why, and not as missed. GitHub also rejects a query whole for a
- * timeout or its size, so the split asks at most 2·ceil(log2(batch)) halves, enough to find one
- * rejected id; a split that ends with ids neither answered nor rejected, as when the halves
- * answer, ends the asking as a failure. Any other failure, or a wait the remote asks for, ends the
+ * another, and a half it rejects whole is split again: an id it rejects even when asked alone, with
+ * errors that name it (a NOT_FOUND or FORBIDDEN type, or a path into `nodes`), is handed back in
+ * `rejected`, with why, and not as missed. GitHub also rejects a query whole for a timeout or its
+ * size, so an id asked alone and rejected with errors that do not name it is neither answered nor
+ * rejected, and the split asks at most 2·ceil(log2(batch)) halves, enough to find one rejected id;
+ * a split that ends with ids neither answered nor rejected, as when the halves answer, ends the
+ * asking as a failure. Any other failure, or a wait the remote asks for, ends the
  * asking too: what came before it is kept, and every id not answered nor rejected is handed back
  * as missed. A remote that rejects the query because Issue has no parent or blocked-by field, as a
  * GitHub Enterprise Server without them does, is asked the batch again once without those two
@@ -309,12 +311,12 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
   let requests = 0;
   let query = DETAILS_QUERY;
 
-  const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean }> => {
+  const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
       const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query, variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
-      if (refusal !== null) return { refusal, whole: false };
+      if (refusal !== null) return { refusal, whole: false, namesNode: false };
       const read = graphqlNodes(answer as Extract<Answer, { sent: true }>, now);
       if ("lacksLinkFields" in read && read.lacksLinkFields && query !== DETAILS_QUERY_WITHOUT_LINKS) {
         query = DETAILS_QUERY_WITHOUT_LINKS;
@@ -329,15 +331,16 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
       }
       return read;
     } catch (error) {
-      return { refusal: { cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null }, whole: false };
+      return { refusal: { cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null }, whole: false, namesNode: false };
     }
   };
 
   // Splits a batch the remote rejected whole, asking each half while `budget` lasts. Returns a
   // failure that ends the asking, or null; an id left unasked when the budget runs out stays unanswered.
-  const split = async (batch: readonly string[], why: string, budget: { left: number }): Promise<Refusal | null> => {
+  // A lone id is rejected only when `namesNode` says the errors name it; otherwise it stays unanswered.
+  const split = async (batch: readonly string[], why: string, namesNode: boolean, budget: { left: number }): Promise<Refusal | null> => {
     if (batch.length === 1) {
-      rejected.push({ id: batch[0]!, why });
+      if (namesNode) rejected.push({ id: batch[0]!, why });
       return null;
     }
     const half = Math.ceil(batch.length / 2);
@@ -347,7 +350,7 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
       const read = await askOnce(part);
       if ("nodes" in read) continue;
       if (!read.whole) return read.refusal;
-      const failure = await split(part, read.refusal.why, budget);
+      const failure = await split(part, read.refusal.why, read.namesNode, budget);
       if (failure !== null) return failure;
     }
     return null;
@@ -357,7 +360,7 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
     const read = await askOnce(batch);
     if ("nodes" in read) return null;
     if (!read.whole) return read.refusal;
-    const failure = await split(batch, read.refusal.why, { left: splitAsksMax(batch.length) });
+    const failure = await split(batch, read.refusal.why, read.namesNode, { left: splitAsksMax(batch.length) });
     if (failure !== null) return failure;
     const dropped = new Set(rejected.map((entry) => entry.id));
     const left = batch.filter((id) => !answered.has(id) && !dropped.has(id)).length;
@@ -384,9 +387,10 @@ function splitAsksMax(size: number): number {
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
  * nodes at all is a failure; `whole` says the remote rejected the query whole, which an answer
  * that is not JSON is not. `lacksLinkFields` says the errors name an issue link field the remote does
- * not have.
+ * not have. `namesNode` says the errors name a node asked for: a NOT_FOUND or FORBIDDEN type, or a
+ * path into `nodes`; a timeout or a query too large names none.
  */
-function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; lacksLinkFields: boolean } {
+function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacksLinkFields: boolean } {
   let body: Raw | null;
   try {
     body = JSON.parse(answer.body) as Raw;
@@ -396,13 +400,14 @@ function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nod
   const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
   if (errors.some((error) => error?.type === "RATE_LIMITED")) {
     const waitUntil = waitAsked({ ...answer, status: 403, headers: { "x-ratelimit-remaining": "0", ...answer.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
-    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, whole: false, lacksLinkFields: false };
+    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, whole: false, namesNode: false, lacksLinkFields: false };
   }
   const nodes = body?.data?.nodes;
   if (!Array.isArray(nodes)) {
     const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
-    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, lacksLinkFields: lacksIssueLinkFields(errors) };
+    const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
+    return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacksLinkFields: lacksIssueLinkFields(errors) };
   }
   return { nodes };
 }
