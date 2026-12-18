@@ -1,7 +1,7 @@
 // `tmb issue`: list and show issues, and publish a local one to its repo's remote, or a note or a
 // decision as a comment on its published issue. The planner records and changes them, with its
 // tools; publishing is the Human's own step, with no tool (trustmybot/tmb#409).
-import { type Comment, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
+import { bareIdRefusal, type Comment, findBareIds, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
 import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
 import { HUMAN, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest, who } from "./record.ts";
@@ -191,6 +191,8 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
   if (issue === null) return { ok: false, why: `no issue ${id} in the record; \`tmb issue list\` shows the ids` };
   const row = store.mirror.rowOf("issue", id)!;
   if (row.remote_id !== null) return { ok: false, why: `issue ${id} is published already, as ${row.remote_url ?? row.remote_id}: an issue is published once` };
+  const bareIds = findBareIds(`${issue.title}\n${issue.body}`);
+  if (bareIds.length > 0) return { ok: false, why: `${bareIdRefusal(`issue ${id}'s title or body`, bareIds)}. Edit the issue first, then publish it again.` };
   const repoPath = repoPathOf(store, issue.repoId);
   const dir = repoDirOf(projectDir, repoPath === "." ? null : repoPath);
   const issueRemote = issueRemoteOf(readSettings(store), repoPath === "." ? null : repoPath);
@@ -276,6 +278,8 @@ export async function publishComment(store: Store, projectDir: string, id: strin
   if (row.kind === "comment") return { ok: false, why: `${id} is a comment mirrored from the remote, so it is on the remote already: only a note or a decision is published` };
   if (row.remote_id !== null) return { ok: false, why: `the ${row.kind} ${id} is published already, as ${store.mirror.commentUrl(id) ?? row.remote_id}: it is published once` };
   if (row.issue_id === null) return { ok: false, why: `the ${row.kind} ${id} is on a pull request: only a note or a decision on an issue is published` };
+  const bareIds = findBareIds(String(row.body));
+  if (bareIds.length > 0) return { ok: false, why: `${bareIdRefusal(`the ${row.kind} ${id}`, bareIds)}. Edit the ${row.kind} first, then publish it again.` };
   const issueId = String(row.issue_id);
   const issueRow = store.mirror.rowOf("issue", issueId)!;
   if (issueRow.remote_id === null || issueRow.remote === null) {

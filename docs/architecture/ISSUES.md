@@ -173,6 +173,8 @@ A tool names an issue by the reference a person reads, not by the record's id. A
 - **An answer carries the reference.** A tool answer about a published issue carries its reference as `ref` beside its id, so the planner names it by that and its title.
 - **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
 - **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.
+- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: feature_pr's and task_pr's title and body, issue_update's new title or body on a mirrored issue, `tmb issue publish` of an issue or a note, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once published, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine until published.
+- **Edge case.** An id inside a dashboard link, `http://localhost:<port>/#/...` or `http://127.0.0.1:<port>/#/...`, is not bare, and is allowed.
 
 ## One board, two authors
 

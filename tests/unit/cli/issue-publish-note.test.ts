@@ -151,6 +151,21 @@ describe("the syncer's next fold that meets a published note", () => {
 });
 
 describe("a publish of a note that is refused changes nothing on the remote or in the record", () => {
+  test("a note whose body holds a bare record id is refused, naming the id and saying to edit the note first", async () => {
+    const { issueId } = await noteOn("note");
+    const noteId = store.appendComment(HUMAN, { issueId, kind: "decision", body: `Decided in review ${issueId.toLowerCase()}.` });
+    const fake = remote();
+    const before = events();
+    const { code, err } = await run(fake.ghFor, "--note", noteId);
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain(issueId);
+    expect(err.join("\n")).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+    expect(err.join("\n")).toContain("Edit the decision first");
+    expect(fake.sent).toEqual([]);
+    expect(events()).toBe(before);
+    expect(store.mirror.rowOf("comment", noteId)).toMatchObject({ remote_id: null });
+  });
+
   async function refused(args: string[], fake = remote()): Promise<string> {
     const before = events();
     const { code, err, out } = await run(fake.ghFor, ...args);

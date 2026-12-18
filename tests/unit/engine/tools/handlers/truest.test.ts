@@ -235,6 +235,34 @@ describe("truest mode", () => {
     }
   });
 
+  test("task_pr refuses a bare record id in its title or body, naming it and how to name it instead; nothing is pushed and no pull request opens", async () => {
+    const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
+    try {
+      git(origin, "init", "-q", "--bare", "-b", "main");
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const opened: string[][] = [];
+      const pullRequests: PullRequests = {
+        open: (_dir, args) => (opened.push([...args]), { ok: true, url: "https://github.com/o/r/pull/7" }),
+        existing: () => null,
+      };
+      const task = await inReview();
+      review(task.id, task.sha, "pass");
+      const service = new TruestService(store, PLANNER, context(), pullRequests);
+      for (const given of [{ title: `Task ${task.id}` }, { title: "x", body: `Done in ${task.id.toLowerCase()}.` }]) {
+        const error = await refusal(() => service.pr({ id: task.id, ...given }));
+        expect(error.code).toBe("refused");
+        expect(error.message).toContain(task.id);
+        expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+      }
+      expect(git(origin, "for-each-ref", "--format=%(refname)", "refs/heads")).toBe("refs/heads/main");
+      expect(opened).toEqual([]);
+      expect(store.getTask(task.id)).toMatchObject({ state: "in_review", prUrl: null, pushResult: null });
+    } finally {
+      rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
   test("task_pr on a fork opens on the issue repository with the head on origin's owner, finds an open one there, and keeps the arguments as before otherwise (trustmybot/tmb#411)", async () => {
     const origin = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-origin-")));
     try {

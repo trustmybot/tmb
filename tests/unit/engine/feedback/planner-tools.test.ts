@@ -63,6 +63,28 @@ describe("the planner's tools", () => {
     });
   });
 
+  test("a draft whose title or body holds a bare record id is not sent, by gh or by the form, and the refusal names the id", async () => {
+    const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
+    for (const [github, input] of [
+      [fakeGithub(true), { ...DRAFT_INPUT, summary: `task_close failed on task ${id}.` }],
+      [fakeGithub(false), { ...DRAFT_INPUT, what_happened: `I closed task ${id.toLowerCase()} after its worker committed.` }],
+    ] as const) {
+      const env = fakeEnv({ github });
+      await withStore(async (store) => {
+        const draft = await feedbackDraft(store, PLANNER, input, { projectDir: project, feedback: env });
+        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, { projectDir: project, feedback: env }));
+        expect(error.code).toBe("refused");
+        expect(error.message).toContain(id);
+        expect(error.message).not.toContain("GitHub did not take");
+        expect(error.message).toContain("Draft it again without them");
+        expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+        expect(env.github.issues).toHaveLength(0);
+        expect(opened).toHaveLength(0);
+        expect(store.listFeedbackReports()).toHaveLength(0);
+      });
+    }
+  });
+
   test("in an unattended run a draft is only kept as a file", async () => {
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, DRAFT_INPUT, { projectDir: project, feedback: fakeEnv(), unattended: true });

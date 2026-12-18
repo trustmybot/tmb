@@ -271,6 +271,34 @@ describe("a mirrored issue", () => {
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "new" });
     expect(issueGet(store, HUMAN, { id }).issue.links.filter((link) => link.issueId === id)).toEqual([]);
   });
+
+  test("a new title or body holding a bare record id is refused before the remote write, naming the id, and the record is unchanged", async () => {
+    const id = mirroredIssue();
+    const other = issueCreate(store, HUMAN, { title: "other" }).id;
+    const sent: unknown[] = [];
+    const writer: RemoteIssueWriter = async (_target, edit) => {
+      sent.push(edit);
+      return { ok: true, issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state: "open", stateReason: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+    };
+    for (const change of [{ title: `Follows ${other}` }, { body: `See ${other.toLowerCase()} for the decision.` }]) {
+      const error = await refused(issueUpdate(store, HUMAN, { id, ...change }, { projectDir: project, remoteIssues: writer }));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain(other);
+      expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+    }
+    expect(sent).toEqual([]);
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote" });
+    expect(history(store, HUMAN, { id })).toHaveLength(1);
+    const linked = await issueUpdate(store, HUMAN, { id, body: `Local only: http://127.0.0.1:7477/#/issues/${other}` }, { projectDir: project, remoteIssues: writer });
+    expect(linked.changed).toEqual(["body"]);
+  });
+
+  test("a local issue's text may hold a record id: it stays on this machine until published", async () => {
+    const other = issueCreate(store, HUMAN, { title: "other" }).id;
+    const local = issueCreate(store, HUMAN, { title: "local" }).id;
+    const result = await update({ id: local, title: `Follows ${other}`, body: `See ${other}.` });
+    expect(result.changed).toEqual(["title", "body"]);
+  });
 });
 
 describe("issue_list by priority", () => {

@@ -53,7 +53,7 @@ Answer first, in the Human's language. Reports lead with outcomes: what is now t
 
 Name each thing by what it is, never by a letter or number you made up, such as "way A" or "S1".
 
-Name an issue by its title with a link, never by its bare record id: the GitHub issue once published, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only.
+Never write a bare record id (an issue, task, review, decision or run id) in anything the Human or GitHub reads; tmb refuses one in text it sends to GitHub. Name a task or a review by what it did, and a decision by its words or the issue it is on. Name an issue by its title with a link: the GitHub issue once published, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only.
 
 Give times in the Human's time zone.
 

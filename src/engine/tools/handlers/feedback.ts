@@ -2,7 +2,7 @@
 // itself, one sends a draft. The send is refused unless the Human said yes to that draft, and
 // in a run where no one can answer nothing is drafted for sending.
 import { runningName } from "../../platform/index.ts";
-import { addToMatch, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
+import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -161,6 +161,7 @@ export class FeedbackService {
     try {
       result = sendDraft(env, draft, { store: this.store, actor: this.actor });
     } catch (error) {
+      if (error instanceof BareIdError) throw new HandlerError("refused", `feedback_send: ${error.message} The draft is kept at ${draft.id}.`);
       throw new HandlerError("refused", `feedback_send: GitHub did not take the report: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.id}.`);
     }
     if (result.route === "issue") return { route: "issue", url: result.url, next: "Give the Human the issue's link." };
@@ -189,6 +190,7 @@ export class FeedbackService {
     try {
       result = addToMatch(env, draft, target, { store: this.store, actor: this.actor });
     } catch (error) {
+      if (error instanceof BareIdError) throw new HandlerError("refused", `feedback_send: ${error.message} The draft is kept at ${draft.id}.`);
       throw new HandlerError("refused", `feedback_send: GitHub did not take the comment: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.id}.`);
     }
     if (result.route === "comment") return { route: "comment", url: result.url, issue: result.issue, next: "Give the Human the comment's link." };

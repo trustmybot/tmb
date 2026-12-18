@@ -7,7 +7,7 @@
 // again, a changed one needs a new review, and a conflict reopens the task.
 // TruestService, the one class here, is what makes this file long; the review coverage, the
 // base branch reads and the tool schemas are in the truest-*.ts files beside it.
-import { runningName } from "../../platform/index.ts";
+import { bareIdRefusal, findBareIds, runningName } from "../../platform/index.ts";
 import { runGit, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
@@ -179,6 +179,9 @@ export class TruestService {
     const { store, actor } = this;
     const given = validateInput<{ id: string; title: string; body?: string }>("task_pr", taskPrSchema, input);
     requireNotFrozen(store, "task_pr");
+    // GitHub's readers cannot open a record id, so text naming one is refused before anything is pushed.
+    const bareIds = findBareIds(`${given.title}\n${given.body ?? ""}`);
+    if (bareIds.length > 0) throw new HandlerError("refused", `${bareIdRefusal("the pull request's title or body", bareIds)}. Nothing was pushed and no pull request opened.`);
     // A ready task (a repo with no remote) may ask again: for the merge command, or for its pull request once a remote was added.
     const asked = requireTask(store, given.id);
     const wasReady = asked.state === APPROVED && asked.reviewMode === TRUEST;

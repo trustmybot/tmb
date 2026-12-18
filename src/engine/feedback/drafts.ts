@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { bareIdRefusal, findBareIds } from "../platform/index.ts";
 import { type Actor, type Store } from "../record/index.ts";
 import type { FeedbackEnv } from "./environment.ts";
 import { type BugForm, type KnownField, readBugForm } from "./form.ts";
@@ -31,6 +32,17 @@ export type Draft = {
    */
   sent: { at: string; route: "issue" | "form" | "comment" | "match"; url: string } | null;
 };
+
+/** tmb refused to send a draft because it holds a bare record id; GitHub was never asked. */
+export class BareIdError extends Error {
+  override readonly name = "BareIdError";
+}
+
+/** Throws a BareIdError when the draft's title or body, or `text`, holds a bare record id. */
+function refuseBareIds(draft: Draft, where: string, text: string): void {
+  const bareIds = findBareIds(text);
+  if (bareIds.length > 0) throw new BareIdError(`${bareIdRefusal(where, bareIds)}. Draft it again without them.`);
+}
 
 /** What became of a sent draft, for a refusal to send it again. */
 export function sentLine(sent: NonNullable<Draft["sent"]>): string {
@@ -166,6 +178,8 @@ export type SendResult =
  */
 export function sendDraft(env: FeedbackEnv, draft: Draft, record: { store: Store; actor: Actor } | null): SendResult {
   if (draft.sent !== null) throw new Error(`report ${draft.id} was already ${sentLine(draft.sent)}`);
+  // The maintainers on GitHub cannot open a record id of this project.
+  refuseBareIds(draft, `report ${draft.id}'s title or body`, `${draft.title}\n${draft.body}`);
   const at = env.now().toISOString();
   let result: SendResult;
   if (env.github.signedIn()) {
@@ -212,6 +226,8 @@ export function addToMatch(env: FeedbackEnv, draft: Draft, matchUrl: string, rec
     const links = draft.matches.flatMap((one) => (one.url === null ? [] : [one.url]));
     throw new Error(`${matchUrl} is not one of report ${draft.id}'s matches${links.length === 0 ? "; it has none to add to" : `: ${links.join(", ")}`}`);
   }
+  // The comment is public on GitHub too, and the match's link is opened for the Human to paste the draft into.
+  refuseBareIds(draft, `report ${draft.id}'s body`, matchComment(draft));
   const at = env.now().toISOString();
   let result: AddResult;
   if (env.github.signedIn()) {

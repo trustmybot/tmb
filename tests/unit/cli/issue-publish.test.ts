@@ -234,6 +234,29 @@ describe("tmb issue publish, once the Human typed yes", () => {
 });
 
 describe("a publish that is refused changes nothing on the remote or in the record", () => {
+  test("an issue whose title or body holds a bare record id names the id and says to edit the issue first", async () => {
+    const other = localIssue({ title: "Another" });
+    for (const fields of [{ title: `Follows ${other}` }, { body: `Split from ${other.toLowerCase()}.` }]) {
+      const id = localIssue(fields);
+      const fake = remote();
+      const before = events();
+      const { code, err } = await publish(id, fake.ghFor);
+      expect(code).toBe(1);
+      expect(err.join("\n")).toContain(other);
+      expect(err.join("\n")).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+      expect(err.join("\n")).toContain("Edit the issue first");
+      expect(fake.sent).toEqual([]);
+      expect(events()).toBe(before);
+      expect(store.mirror.rowOf("issue", id)).toMatchObject({ remote_id: null });
+    }
+  });
+
+  test("an id inside a dashboard link is not bare, so the issue is published", async () => {
+    const other = localIssue({ title: "Another" });
+    const id = localIssue({ body: `Local only: http://localhost:7477/#/issues/${other}` });
+    expect((await publish(id, remote().ghFor)).code).toBe(0);
+  });
+
   test("an id the record does not hold", async () => {
     const fake = remote();
     const before = events();
