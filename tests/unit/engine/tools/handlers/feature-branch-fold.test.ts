@@ -249,7 +249,7 @@ describe("folding a closed task into its feature branch", () => {
 
     // Once the project ignores the file, the next session start with no task open removes both.
     writeFileSync(path.join(git(project, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude"), "*.tsbuildinfo\n");
-    expect(retryKeptCheckouts(project, store.listTasks("done"))).toEqual([`task ${started.id}: ${started.worktree} and ${started.branch}`]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([`task ${started.id}: ${started.worktree} and ${started.branch}`]);
     expect(existsSync(started.worktree)).toBe(false);
     expect(branches()).toEqual([FEATURE, "main"]);
   });
@@ -263,7 +263,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(closed.cleanupProblems).toEqual([`the worktree ${started.worktree} and the branch ${started.branch} were kept: it has changes that are not committed: README.md`]);
     expect(existsSync(started.worktree)).toBe(true);
     // Retrying changes nothing while the change is there.
-    expect(retryKeptCheckouts(project, store.listTasks("done"))).toEqual([]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);
     expect(existsSync(started.worktree)).toBe(true);
   });
 
@@ -277,10 +277,10 @@ describe("folding a closed task into its feature branch", () => {
 
     const closed = await taskClose(store, WORKER, { id: started.id }, context());
     expect(closed.cleanupProblems[0]).toContain(`the worktree ${host} and the branch ${started.branch} were kept: the host locked the worktree`);
-    expect(retryKeptCheckouts(project, store.listTasks("done"))).toEqual([]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);
 
     git(project, "worktree", "unlock", host);
-    expect(retryKeptCheckouts(project, store.listTasks("done"))).toEqual([`task ${started.id}: ${host} and ${started.branch}`]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([`task ${started.id}: ${host} and ${started.branch}`]);
     expect(existsSync(host)).toBe(false);
     expect(branches()).toEqual([FEATURE, "main"]);
     expect(git(project, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);

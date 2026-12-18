@@ -1,13 +1,14 @@
 // Cleaning up after closed tasks: remove a task's worktree and branch unless they hold work or tmb
 // must leave them alone, find what closed tasks left on disk, and retry removing it at a session start.
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
-import { gitFailure, runGit } from "../../platform/index.ts";
+import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { isManaged, workspaceRepos } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { PLUGIN_IMPORT } from "../../workspace/index.ts";
-import { ABANDONED, TRUEST } from "./common.ts";
+import { ABANDONED, DONE, TRUEST } from "./common.ts";
 import { branchRef } from "./fold.ts";
+import { WORKTREES_DIR } from "./task-brief.ts";
 
 /** What cleaning up a closed task's checkout did: what it kept and why, and what it dropped. */
 export type CheckoutCleanup = {
@@ -15,6 +16,8 @@ export type CheckoutCleanup = {
   problems: string[];
   /** Files git ignores that went with a removed worktree, one line; empty when none did. */
   dropped: string[];
+  /** Why tmb left the branch and worktree as they are, with no git run; absent when it was tmb's to clean up. */
+  leftAlone?: string;
 };
 
 const FILES_NAMED = 5;
@@ -89,11 +92,20 @@ function keepOrRemove(projectDir: string, worktree: string, branch: string | nul
 }
 
 /**
- * Removes a closed task's worktree, then its branch unless `branch` is null (a truest task's branch
- * stays for its pull request). Keeps both when the worktree has uncommitted changes, holds files git
- * does not ignore, or its host locked it; drops files git ignores with the worktree and names them.
+ * Removes task `task`'s worktree, then its branch unless `branch` is null (a truest task's branch
+ * stays for its pull request), in the repository at `projectDir`. The one way tmb removes a task's
+ * checkout: a task whose checkout tmb leaves alone (checkoutLeftAlone: migrated, or in a repo tmb does
+ * no work in) keeps both, runs no git and says why in `leftAlone` (trustmybot/tmb#551). Otherwise
+ * keeps both when the worktree has uncommitted changes, holds files git does not ignore, or its host
+ * locked it; drops files git ignores with the worktree and names them.
  */
-export function removeTaskCheckout(projectDir: string, worktree: string, branch: string | null): CheckoutCleanup {
+export function removeTaskCheckout(store: Store, task: Task, projectDir: string, worktree: string, branch: string | null): CheckoutCleanup {
+  const leftAlone = checkoutLeftAlone(store, task);
+  if (leftAlone !== null) return { problems: [], dropped: [], leftAlone };
+  return removeCheckout(projectDir, worktree, branch);
+}
+
+function removeCheckout(projectDir: string, worktree: string, branch: string | null): CheckoutCleanup {
   const problems: string[] = [];
   const dropped: string[] = [];
   const decision = keepOrRemove(projectDir, worktree, branch);
@@ -148,11 +160,11 @@ export function tasksToCleanUp(store: Store, tasks: readonly Task[]): Task[] {
  * Tries again to remove what closed tasks kept: each worktree git still lists, and each agile task's
  * branch still here. Run at a session start with no task open; returns what it removed, one line each.
  */
-export function retryKeptCheckouts(projectDir: string, tasks: readonly Task[]): string[] {
+export function retryKeptCheckouts(store: Store, projectDir: string, tasks: readonly Task[]): string[] {
   const removed: string[] = [];
   for (const { task, worktree, branch } of keptCheckouts(projectDir, tasks)) {
-    const cleanup = removeTaskCheckout(projectDir, worktree, branch);
-    if (cleanup.problems.length === 0) removed.push(`task ${task.id}: ${[worktree, branch].filter((part) => part !== null).join(" and ")}`);
+    const cleanup = removeTaskCheckout(store, task, projectDir, worktree, branch);
+    if (cleanup.problems.length === 0 && cleanup.leftAlone === undefined) removed.push(`task ${task.id}: ${[worktree, branch].filter((part) => part !== null).join(" and ")}`);
   }
   return removed;
 }
@@ -180,7 +192,6 @@ export function keptCheckouts(projectDir: string, tasks: readonly Task[]): { tas
 }
 
 /**
-/**
  * Whether a task's branch holds commits past the commit it was cut from: a dropped task's work,
  * which tmb keeps on its branch. A branch whose base tmb cannot tell is kept too.
  */
@@ -191,4 +202,54 @@ export function branchHoldsWork(projectDir: string, task: Task): boolean {
   if (task.baseCommit === null) return true;
   const ahead = runGit(projectDir, ["rev-list", "--count", `${task.baseCommit}..${ref}`]);
   return !ahead.ok || ahead.stdout !== "0";
+}
+
+/**
+ * The folder Claude Code's sandbox writes into each folder it let a command write to, relative to
+ * that folder. A worktree tmb removed can come back holding only this (trustmybot/tmb#575).
+ */
+export const HOST_WRITE_MARKER = path.join(".claude", ".cc-writes");
+
+/** Whether `folder` holds the host's write marker and no file outside it; empty folders count as nothing. */
+function holdsOnlyHostMarker(folder: string): boolean {
+  if (!existsSync(path.join(folder, HOST_WRITE_MARKER))) return false;
+  const marker = HOST_WRITE_MARKER + path.sep;
+  const outside = (dir: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).some((entry) => {
+      const full = path.join(dir, entry.name);
+      const relative = path.relative(folder, full);
+      if (relative === HOST_WRITE_MARKER || relative.startsWith(marker)) return false;
+      // A link is a file here, never followed: a shared folder's link is not tmb's to drop.
+      return entry.isDirectory() ? outside(full) : true;
+    });
+  return !outside(folder);
+}
+
+/**
+ * Removes each folder under the project's worktrees folder that git lists in none of `repoDirs`,
+ * that is no open task's worktree, and that holds only the host's write marker
+ * (HOST_WRITE_MARKER): what is left of a worktree once git removed it and the host wrote its
+ * marker again. A folder with any other file, tracked or untracked, stays. Run at a session start
+ * with no task open; returns the folders it removed.
+ */
+export function sweepMarkerOnlyFolders(store: Store, recordDir: string, repoDirs: readonly string[]): string[] {
+  const root = path.join(recordDir, PROJECT_DIR_NAME, WORKTREES_DIR);
+  if (!existsSync(root)) return [];
+  const listed = new Set(repoDirs.flatMap((dir) => [...listedWorktrees(dir).keys()]));
+  const open = new Set(
+    store
+      .listTasks()
+      .filter((task) => task.worktree !== null && task.state !== DONE && task.state !== ABANDONED)
+      .map((task) => realPath(task.worktree!)),
+  );
+  const removed: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const folder = path.join(root, entry.name);
+    const real = realPath(folder);
+    if (listed.has(real) || open.has(real) || !holdsOnlyHostMarker(folder)) continue;
+    rmSync(folder, { recursive: true, force: true });
+    removed.push(folder);
+  }
+  return removed;
 }

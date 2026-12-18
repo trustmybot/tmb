@@ -26,6 +26,11 @@ function worktreesOf(repoDir: string): string[] {
   return paths.slice(1);
 }
 
+/** The command that removes the worktree `dir` of the repo at `repoDir`. */
+function removeCommand(repoDir: string, dir: string): string {
+  return `git -C ${repoDir} worktree remove ${dir}`;
+}
+
 /** How many unwired worktrees doctor lists by path; the rest are counted. */
 const LISTED_WORKTREES = 5;
 
@@ -45,10 +50,12 @@ export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store:
   ]);
   const unwired: string[] = [];
   for (const repo of reposOf(projectDir, settings)) {
-    for (const dir of worktreesOf(repoDirOf(projectDir, repo))) {
+    const repoDir = repoDirOf(projectDir, repo);
+    for (const dir of worktreesOf(repoDir)) {
       if (!existsSync(dir) || tasks.has(realPath(dir))) continue;
       const missing = adapters.filter((adapter) => adapter.wiringGaps!(dir, command).length > 0).map((adapter) => adapter.name);
-      if (missing.length > 0) unwired.push(`${dir}: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not wired there`);
+      // Each line names the command that clears it; git refuses it while the worktree holds changes, so nothing uncommitted is lost (trustmybot/tmb#575).
+      if (missing.length > 0) unwired.push(`${dir}: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not wired there; once nobody works in it, remove it with \`${removeCommand(repoDir, dir)}\``);
     }
   }
   if (unwired.length === 0) return finding("unwired sessions", { status: "ok", summary: "every worktree of the project's repos is wired, or is a task's or a review's own" });
@@ -57,6 +64,6 @@ export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store:
     status: "warn",
     summary: `${plural(unwired.length, "worktree")} of the project's repos ${unwired.length === 1 ? "has" : "have"} none of tmb's wiring: a session started there works without tmb's hooks or tool server`,
     details: [...unwired.slice(0, LISTED_WORKTREES), ...(more > 0 ? [`and ${more} more`] : [])],
-    fix: { say: "shown only: start sessions in the project folder, or let the planner start tasks, whose worktrees tmb makes" },
+    fix: { say: "shown only: start sessions in the project folder, or let the planner start tasks, whose worktrees tmb makes; remove a worktree nobody works in with `git -C <repo> worktree remove <worktree>`, as each line names it" },
   });
 }

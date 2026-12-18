@@ -10,6 +10,7 @@ import { repoOfRow } from "../../workspace/index.ts";
 import { gitFailure, runGit } from "../../platform/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { IN_PROGRESS } from "./common.ts";
+import { checkoutLeftAlone } from "./fold-checkout-cleanup.ts";
 
 /** What adoption did, as the decision's reason records it. */
 export type Adoption = { adopted: boolean; reason: string };
@@ -42,6 +43,9 @@ export function adoptWorktree(store: Store, actor: Actor, recordDir: string, tas
   const keep = (reason: string): Adoption => ({ adopted: false, reason });
   const task = store.getTask(taskId);
   if (!task || task.state !== IN_PROGRESS || task.branch === null || task.worktree === null) return keep(`task ${taskId} is not a task in progress with a worktree, so no worktree was adopted`);
+  // Adoption removes the task's worktree and moves its branch: neither for a checkout tmb leaves alone (trustmybot/tmb#551).
+  const leftAlone = checkoutLeftAlone(store, task);
+  if (leftAlone !== null) return keep(`${leftAlone}, so no worktree was adopted`);
   // The repository is the one the task was cut in: the project folder, or its repo in a workspace.
   const projectDir = repoOfRow(store, recordDir, task).dir;
   if (!existsSync(folder)) return keep(`the worker's folder ${folder} does not exist, so no worktree was adopted`);

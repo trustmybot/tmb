@@ -18,7 +18,7 @@ import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
 import { featureDir } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
-import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
@@ -166,10 +166,12 @@ function closeMergedTask(store: Store, actor: Actor, task: Task, causeRef: strin
 
 function removeMergedWorktree(store: Store, actor: Actor, task: Task): void {
   if (task.worktree === null) return;
+  // Finding the worktree's repository runs git, which tmb never does for a checkout it leaves alone.
+  if (checkoutLeftAlone(store, task) !== null) return;
   let problems: string[];
   try {
     const repoDir = repoOfWorktree(task.worktree);
-    problems = repoDir === null ? [] : removeTaskCheckout(repoDir, task.worktree, null).problems;
+    problems = repoDir === null ? [] : removeTaskCheckout(store, task, repoDir, task.worktree, null).problems;
   } catch (error) {
     problems = [`the worktree ${task.worktree} was not removed: ${error instanceof Error ? error.message : String(error)}`];
   }

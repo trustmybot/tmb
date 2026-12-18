@@ -295,7 +295,7 @@ export class TruestService {
       store.updateTask(actor, task.id, { state: DONE, move: { cause: "base_holds_change", causeRef: tip } });
       // The change is on the base branch, so the task's issue may be done (trustmybot/tmb#438).
       void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], context.remoteIssues);
-      const kept = removeTaskCheckout(dir, worktree, null).problems.map((problem) => ` Not cleaned up: ${problem}.`).join("");
+      const kept = removeTaskCheckout(store, task, dir, worktree, null).problems.map((problem) => ` Not cleaned up: ${problem}.`).join("");
       throw new HandlerError(
         "refused",
         `the base branch ${baseBranch} at ${tip} already holds the change of task ${task.id}, so its pull request would add nothing. The task is closed with no pull request; its branch ${task.branch} is kept.${kept}`,
@@ -373,7 +373,7 @@ export class TruestService {
     const coveredBy = truestReviewOf(store, task).coveredBy;
     if (coveredBy === null) throw new HandlerError("refused", `task ${task.id} at ${commit} is no longer covered by a pass or a waiver; review it again`);
     store.updateTask(actor, task.id, { state: APPROVED, move: { cause: "passed_no_remote", causeRef: coveringRecordOf(store, task) }, pushResult: "skipped", pushDetail: `the repository has no remote named ${ORIGIN}` });
-    const cleanup = removeTaskCheckout(dir, task.worktree!, null);
+    const cleanup = removeTaskCheckout(store, task, dir, task.worktree!, null);
     return {
       task: task.id,
       url: null,

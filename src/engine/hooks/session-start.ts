@@ -5,7 +5,7 @@ import { namingProgram, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
+import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
@@ -197,7 +197,8 @@ function mergedDuringReworkTasks(store: Store): string[] {
  * With no task in progress, and none in review without a pull request yet, tries again to remove the
  * worktrees and branches done and abandoned tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
  * one goes once its files are gone or ignored.
- * Only those tmb made, in a repo it works in. Never throws.
+ * Only those tmb made, in a repo it works in. Then removes each folder under .tmb/worktrees that
+ * holds nothing but the host's write marker (trustmybot/tmb#575). Never throws.
  */
 function tidyClosedTasks(store: Store, projectDir: string): void {
   try {
@@ -206,7 +207,10 @@ function tidyClosedTasks(store: Store, projectDir: string): void {
     // Each repo's git holds its own tasks' worktrees and branches. A migrated task's, and those in an exempt repo, are left alone.
     const byRepo = new Map<string | null, Task[]>();
     for (const task of tasksToCleanUp(store, [...store.listTasks("done"), ...store.listTasks("abandoned")])) byRepo.set(task.repo, [...(byRepo.get(task.repo) ?? []), task]);
-    for (const [repo, tasks] of byRepo) retryKeptCheckouts(repoDirOf(projectDir, repo), tasks);
+    for (const [repo, tasks] of byRepo) retryKeptCheckouts(store, repoDirOf(projectDir, repo), tasks);
+    // git is asked which folders it still lists only in repos tmb works in.
+    const repoDirs = new Set([projectDir, ...tasksToCleanUp(store, store.listTasks()).map((task) => repoDirOf(projectDir, task.repo))]);
+    sweepMarkerOnlyFolders(store, projectDir, [...repoDirs]);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.
   }
