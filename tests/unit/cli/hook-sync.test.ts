@@ -21,6 +21,13 @@ let project: string;
 /** What happened, in order: each poll asked for, each answer written, each poll given up. */
 let steps: string[];
 
+/** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
+function wireRoleHook(project: string): void {
+  mkdirSync(path.join(project, ".claude"), { recursive: true });
+  const command = `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role`;
+  writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
+}
+
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
   delete process.env.CLAUDE_PROJECT_DIR;
@@ -28,6 +35,7 @@ beforeEach(() => {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   opened.store.close();
+  wireRoleHook(project);
   steps = [];
 });
 
