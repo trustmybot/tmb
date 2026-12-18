@@ -293,6 +293,7 @@ The engine checks it.
 | `agent-start-failed` | A subagent's start failed |
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
+| `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting.
 
