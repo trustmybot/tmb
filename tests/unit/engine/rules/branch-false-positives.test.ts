@@ -85,7 +85,7 @@ describe("retired_name", () => {
 
 describe("unknown_tool", () => {
   test("a record kind, table or column the record's schema defines is no tool; an unknown tool name still is", () => {
-    const findings = findingsOn({ "docs/tools.md": [real.CHECK_RUN_ROW, real.FEEDBACK_REPORT_ROW, real.FEATURE_ID_ROW, real.ISSUE_LINKS_HEADING, real.ISSUE_LINKS, "Call `issue_nope` next."] });
+    const findings = findingsOn({ "docs/tools.md": [real.CHECK_RUN_ROW, real.FEEDBACK_REPORT_ROW, real.FEATURE_ID_ROW, real.ISSUE_LINKS_HEADING, real.ISSUE_LINKS, "Call MCP tool: `issue_nope`"] });
     expect(subjects(findings, "unknown_tool")).toEqual(["issue_nope"]);
   });
 
