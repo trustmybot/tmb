@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GraphSession, type Tool } from "@trustmybot/code-graph/mcp";
+import { GraphSession } from "@trustmybot/code-graph/mcp";
 import { GraphCommand } from "../../../../src/cli/commands/index.ts";
 import { graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
@@ -78,7 +78,7 @@ async function fullGraph(): Promise<void> {
 }
 
 /** The project's listing, as the tool server answers tools/list. */
-function servedListing(): Tool[] {
+function servedListing(): ReturnType<typeof listTools> {
   const session = new ToolSession(project, "host-a");
   try {
     return listTools(session.listing());
@@ -304,8 +304,7 @@ describe("tools/call runs code-graph's tool on tmb's view", () => {
       const answer = JSON.parse((result.content[0] as { text: string }).text) as Answer;
       expect(answer.untrusted).toBe(UNTRUSTED_NOTE);
       expect((answer.hits as unknown[]).length).toBeGreaterThan(0);
-      const unknown = await session.call("code_graph_nothing", {});
-      expect(unknown.isError).toBe(true);
+      await expect(session.call("code_graph_nothing", {})).rejects.toMatchObject({ code: -32602, message: "Unknown tool: code_graph_nothing" });
     } finally {
       session.close();
     }

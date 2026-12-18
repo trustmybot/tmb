@@ -37,9 +37,7 @@ describe("tool renames", () => {
     const session = new ToolSession(dir, "test-host");
     try {
       for (const old of Object.keys(RENAMES)) {
-        const answer = await session.call(old, {});
-        expect(answer.isError).toBe(true);
-        expect((answer.content[0] as { text: string }).text.startsWith(`unknown tool ${old};`)).toBe(true);
+        await expect(session.call(old, {})).rejects.toMatchObject({ code: -32602, message: `Unknown tool: ${old}` });
       }
     } finally {
       session.close();

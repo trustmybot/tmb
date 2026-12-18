@@ -5,7 +5,7 @@
 // each description fit their budgets, so the listing does not crowd out the work
 // (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Tool } from "@modelcontextprotocol/server";
 import { defaultPermissions, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";

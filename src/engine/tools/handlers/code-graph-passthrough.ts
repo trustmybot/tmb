@@ -23,6 +23,25 @@ export const EXCLUDED_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
   code_graph_concept_list: "tmb serves its own, beside code_graph_concept_set, which writes the concepts it lists.",
 };
 
+/**
+ * A short, human-readable title for each code-graph tool tmb may serve, for tools/list: code-graph
+ * sends none, and MCP clients show a tool's title in place of its name. code-graph's own title wins.
+ */
+export const CODE_GRAPH_TITLES: Readonly<Record<string, string>> = {
+  code_graph_map: "Map the repo",
+  code_graph_find: "Find code",
+  code_graph_symbol: "Look up a symbol",
+  code_graph_scope: "Draft a change's scope",
+  code_graph_stats: "Show the code graph's stats",
+  code_graph_unresolved: "List unresolved calls",
+  code_graph_duplicates: "List duplicate symbols",
+  code_graph_dead: "List dead code",
+  code_graph_impact: "List a change's impact",
+  code_graph_tests_for: "List the tests for a change",
+  code_graph_path: "List call paths",
+  code_graph_edges: "List calls between areas",
+};
+
 /** The permission a call of a served code-graph tool needs, as tmb's own graph reads do. */
 const READ_PERMISSION: Permission = "code_graph.read";
 
@@ -65,7 +84,7 @@ export function projectListing(projectDir: string): CodeGraphListing {
 
 /**
  * The code-graph tools tmb lists: each read-only tool GraphSession lists for the repo's graph, except
- * those tmb excludes, with code-graph's name, description, annotations and _meta, and tmb's fields
+ * those tmb excludes, with code-graph's name, description, annotations and _meta, tmb's title when code-graph gives none, and tmb's fields
  * added to its input schema. `roleField` is the server's role field, which every tool carries.
  */
 export function codeGraphTools(listing: CodeGraphListing, roleField: object): Tool[] {
@@ -74,6 +93,7 @@ export function codeGraphTools(listing: CodeGraphListing, roleField: object): To
     .filter((tool) => tool.annotations?.readOnlyHint === true && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, tool.name))
     .map((tool) => ({
       ...tool,
+      ...(tool.title === undefined && Object.hasOwn(CODE_GRAPH_TITLES, tool.name) ? { title: CODE_GRAPH_TITLES[tool.name] } : {}),
       ...(tool.name === "code_graph_symbol" ? { description: `${tool.description ?? ""} ${SYMBOL_ISSUES_NOTE}`.trim() } : {}),
       inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...VIEW_FIELDS, role: roleField } },
     }));
