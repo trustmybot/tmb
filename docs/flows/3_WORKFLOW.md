@@ -227,12 +227,13 @@ flowchart TD
     O -- no --> N["Engine pushes the branch and opens one pull request"]
     O -- yes --> S["Engine pushes the covered tip to the same pull request"]
     R -- no --> RD["Branch recorded approved; the Human gets the command to merge it locally"]
-    N --> M["Human merges"]
+    N --> M["Human merges, or the planner with feature_merge when pr_merger is planner"]
     S --> M
     RD --> M
 ```
 
 - **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip tmb did not make, as the review is. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
+- **Who merges.** The Human, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#keys)). Then the planner merges with `feature_merge` (trustmybot/tmb#570), never with `gh pr merge`: it squash-merges the open pull request at its head, matching that commit, only when a pass or a waiver covers the head, every check on it passed and GitHub reports it clean (`mergeStateStatus` `CLEAN`). Each refusal names what to settle and merges nothing. The merge is recorded as one the sync learns of: the feature branch is merged and the tasks its head holds close. With no remote, it refuses and names the local merge command `feature_pr` gives.
 - **What tmb does not gate.** A pull request the Human opens by hand, and the merge button. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
 - **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, or in review, and while the branch's pull request is open. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.

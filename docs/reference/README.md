@@ -467,7 +467,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | Prefix | Tools |
 |---|---|
 | `issue_` | `issue_create`, `issue_form_list`, `issue_get`, `issue_list`, `issue_update`, `issue_note`, `issue_search`, `issue_history` |
-| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_review`, `feature_waive`, `feature_pr` |
+| `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_review`, `feature_waive`, `feature_pr`, `feature_merge` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_review`, `task_waive`, `task_pr`, `task_history` |
 | `run_` | `run_list` |
 | `check_` | `check_dry_run` |

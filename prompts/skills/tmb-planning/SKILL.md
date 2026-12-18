@@ -150,11 +150,15 @@ Start the reviewer with that line at the head of its prompt. A fail: the tmb-rec
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 Then run the product check and the risk check in `references/acceptance.md` (its acceptance checkpoint), and give the Human the delivery report with the pull request.
 
-#### Step 13: Open the pull request
+#### Step 13: Open the pull request, and merge it when the project allows
 One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`:
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
+Then, only when `settings_get` shows `pr_merger` as `planner`, merge it; otherwise the Human merges it:
+Call MCP tool: `feature_merge`
+Parameters: feature
+Wait for: the feature merged; a refusal names what to settle first (an uncovered head, a failing or pending check, a pull request GitHub does not report clean)
 
 ### The product check, the risk check and the delivery report
 Read `references/acceptance.md` before you report a goal met, recommend delivery or merge, or judge a risk at its three checkpoints: it holds the product check, the risk check and the delivery report that Steps 1, 9 and 12 name.

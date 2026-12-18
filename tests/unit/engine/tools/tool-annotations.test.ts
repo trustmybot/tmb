@@ -45,6 +45,7 @@ const OPEN_WORLD: Record<string, string> = {
   feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
   feature_pr: "pushes and opens the pull request with gh",
+  feature_merge: "reads the pull request and squash-merges it with gh",
   task_start: "in truest mode, fetches the base branch from origin",
   task_close: "pushes the feature branch; in truest mode, fetches the base branch",
   task_review: "sets the review mark on GitHub",

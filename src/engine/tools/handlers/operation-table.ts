@@ -216,6 +216,14 @@ const DEFINITIONS = {
     annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
   },
+  feature_merge: {
+    permission: "feature.merge",
+    description:
+      "Squash-merge a feature branch's open pull request at its head and record it merged. Refused unless pr_merger is planner, a pass or waiver covers the head, every check passed and GitHub reports it clean.",
+    inputSchema: reviewInputs.featureMergeSchema,
+    run: review.featureMerge,
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
   task_start: {
     permission: "task.start",
     description:

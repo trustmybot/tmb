@@ -54,9 +54,19 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * pull request's id on the remote, so a url changed by a rename or a transfer still settles it. A
  * current row with no remote id yet, or a caller that has none, falls back to `url`, compared as
  * stored. Returns the state it moved to, or null when it stayed or the record does not hold it.
- * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state.
+ * `eventData` goes into the update's event, as feature_merge names the merge it made there.
+ * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
+ * feature_merge once its own merge succeeded (trustmybot/tmb#570).
  */
-export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId: string, url: string, pullRequest: PullRequestEnd, remoteId: string | null = null): string | null {
+export function settleFeatureByPullRequest(
+  store: Store,
+  actor: Actor,
+  featureId: string,
+  url: string,
+  pullRequest: PullRequestEnd,
+  remoteId: string | null = null,
+  eventData: Record<string, unknown> = {},
+): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
   // A feature reworked after a close opens a new pull request; the old one's end must not move it.
@@ -66,7 +76,7 @@ export function settleFeatureByPullRequest(store: Store, actor: Actor, featureId
   if (!same || endsEarlierRound(store, feature.id)) return null;
   const next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
-  store.updateFeature(actor, feature.id, { state: next });
+  store.updateFeature(actor, feature.id, { state: next }, eventData);
   if (next === MERGED) {
     const head = current ?? store.mirror.pullRequestAt(url);
     const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
