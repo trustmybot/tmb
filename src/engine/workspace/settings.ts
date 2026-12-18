@@ -6,7 +6,7 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
@@ -111,6 +111,11 @@ export function issueRemoteOf(settings: Settings, repo: string | null): string |
 /** How much of the remote's issues the syncer brings in: the Human's choice, else open. */
 export function issueSyncOf(settings: Settings): IssueSync {
   return settings.issue_sync ?? DEFAULT_ISSUE_SYNC;
+}
+
+/** Who merges a feature branch's pull request: the setting, else the Human (trustmybot/tmb#570). */
+export function prMergerOf(settings: Settings): PrMerger {
+  return settings.pr_merger ?? DEFAULT_PR_MERGER;
 }
 
 /** Whether the syncer runs: unless the Human turned it off. */

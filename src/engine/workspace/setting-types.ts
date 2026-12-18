@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -21,6 +21,14 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
   all: "open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record",
   off: "no issues from the remote; the record holds only local ones",
 };
+
+/**
+ * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
+ * the planner, with feature_merge. Unset is the Human.
+ */
+export const PR_MERGERS = ["human", "planner"] as const;
+export type PrMerger = (typeof PR_MERGERS)[number];
+export const DEFAULT_PR_MERGER: PrMerger = "human";
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
@@ -117,6 +125,8 @@ export type SettingValues = {
   account: string;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
   issue_remote: string;
+  /** Who merges a feature branch's pull request; unset, the Human. */
+  pr_merger: PrMerger;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

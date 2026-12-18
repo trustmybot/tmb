@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, prMergerOf, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -124,5 +124,23 @@ describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
     expect(bad.message).toContain('"up stream"');
     expect(bad.message).toContain("issue remote must be a git remote's name");
     expect(readSettings(store).repos).toEqual({ web: { base_branch: "main", issue_remote: "upstream" } });
+  });
+});
+
+describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
+  test("unset, it reads as null and means the Human merges; settings_set changes it and settings_get shows it", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBeNull();
+    expect(prMergerOf(readSettings(store))).toBe("human");
+    const set = settingsSet(store, PLANNER, { pr_merger: "planner" }, context());
+    expect(set.changed).toEqual(["pr_merger"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBe("planner");
+    expect(prMergerOf(readSettings(store))).toBe("planner");
+    expect(settingsSet(store, PLANNER, { pr_merger: "human" }, context()).settings.pr_merger).toBe("human");
+  });
+
+  test("refuses a value that is neither human nor planner as invalid_input, writing nothing", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { pr_merger: "reviewer" }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(readSettings(store).pr_merger).toBeNull();
   });
 });

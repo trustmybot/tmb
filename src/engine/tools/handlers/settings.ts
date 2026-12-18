@@ -14,6 +14,7 @@ import {
   ISSUE_REMOTE_PATTERN,
   ISSUE_SYNC_MODES,
   labelListInForce,
+  PR_MERGERS,
   type LabelListInForce,
   presetOf,
   readSettings,
@@ -144,6 +145,11 @@ export const settingsSetSchema: InputSchema = {
       description: "Only on the Human's word: where issues come from, a git remote's name such as upstream, or an owner/name on origin's host. Left unset, issues come from origin.",
       pattern: ISSUE_REMOTE_PATTERN,
     },
+    pr_merger: {
+      type: "string",
+      description: "Only on the Human's word: who merges a feature branch's pull request. human (default): the Human, on GitHub; planner: the planner, with feature_merge.",
+      enum: PR_MERGERS,
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -171,8 +177,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
