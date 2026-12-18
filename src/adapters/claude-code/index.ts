@@ -6,7 +6,7 @@ import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../co
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET } from "./host.ts";
+import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
@@ -70,6 +70,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     events: TMB_EVENT_TYPES,
   };
   readonly sessionText: SessionTextLimit = { cap: HOOK_TEXT_CAP, budget: SESSION_TEXT_BUDGET };
+  readonly writeMarkers: readonly string[] = WRITE_MARKERS;
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
   readonly recommendModels: ModelAdvice = claudeCodeModels;
   readonly evaluateSkill: SkillEvaluator;

@@ -82,6 +82,12 @@ export interface HostAdapter {
   readonly limits: HostLimits;
   /** How long a session-start text may be; absent when the host states no cap. */
   readonly sessionText?: SessionTextLimit;
+  /**
+   * The paths, relative to a folder, the host writes into each folder it let a command write to;
+   * a folder holding only these is what is left of a removed worktree (trustmybot/tmb#575). Absent
+   * when the host leaves none.
+   */
+  readonly writeMarkers?: readonly string[];
   /** Looks for the host's program; `searchPath` replaces PATH for the lookup. Never throws. */
   detect(searchPath?: string): HostDetection;
   /**

@@ -13,6 +13,12 @@ setDefaultTimeout(30_000);
 
 useTempProject();
 
+describe("the adapter's write markers", () => {
+  test("declares the folder Claude Code's sandbox writes as its write marker", () => {
+    expect(adapter.writeMarkers).toEqual([".claude/.cc-writes"]);
+  });
+});
+
 describe("adapter setup and remove", () => {
   test("setup creates the record, registers and enables the server and adds the hook, idempotently", () => {
     gitInit(project);

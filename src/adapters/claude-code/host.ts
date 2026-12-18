@@ -56,6 +56,9 @@ export const MARKERS = {
  */
 export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
+/** What Claude Code's sandbox writes into each folder it let a command write to, relative to that folder. */
+export const WRITE_MARKERS: readonly string[] = [".claude/.cc-writes"];
+
 /**
  * Claude Code's cap on one text a hook gives it, in characters. Over it, the model sees a path and
  * the first 2,000 characters only; the cap is per text, and cannot be raised.

@@ -128,7 +128,7 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
  * state's text opens with. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string };
+export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[] };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -198,9 +198,9 @@ function mergedDuringReworkTasks(store: Store): string[] {
  * worktrees and branches done and abandoned tasks kept (trustmybot/tmb#132, trustmybot/tmb#170), so
  * one goes once its files are gone or ignored.
  * Only those tmb made, in a repo it works in. Then removes each folder under .tmb/worktrees that
- * holds nothing but the host's write marker (trustmybot/tmb#575). Never throws.
+ * holds nothing but the host's write markers (trustmybot/tmb#575). Never throws.
  */
-function tidyClosedTasks(store: Store, projectDir: string): void {
+function tidyClosedTasks(store: Store, projectDir: string, writeMarkers: readonly string[]): void {
   try {
     // A truest task in review that waits on its open pull request can wait for weeks; only one with no pull request yet still moves files.
     if (store.listTasks("in_progress").length > 0 || store.listTasks("in_review").some((task) => task.prUrl === null)) return;
@@ -210,7 +210,7 @@ function tidyClosedTasks(store: Store, projectDir: string): void {
     for (const [repo, tasks] of byRepo) retryKeptCheckouts(store, repoDirOf(projectDir, repo), tasks);
     // git is asked which folders it still lists only in repos tmb works in.
     const repoDirs = new Set([projectDir, ...tasksToCleanUp(store, store.listTasks()).map((task) => repoDirOf(projectDir, task.repo))]);
-    sweepMarkerOnlyFolders(store, projectDir, [...repoDirs]);
+    sweepMarkerOnlyFolders(store, projectDir, [...repoDirs], writeMarkers);
   } catch {
     // A session start never fails over a cleanup; the next one tries again.
   }
@@ -322,11 +322,14 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
+  /** The wired host's write markers, from its adapter; none when the start names no host. */
+  private writeMarkers: readonly string[] = [];
 
   constructor(private readonly options: SessionStartOptions) {}
 
   context(texts: SessionStartTexts): string {
     const { projectDir, unattended, host } = this.options;
+    this.writeMarkers = texts.writeMarkers ?? [];
     const reviewer = reviewsHere(projectDir, host);
     const head = unattended ? UNATTENDED_SECTION : "";
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
@@ -382,7 +385,7 @@ class SessionStart {
     try {
       const session = startedSession(opened.store, host, hostSessionId);
       this.openedSession = session;
-      tidyClosedTasks(opened.store, projectDir);
+      tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
       const ended = endedPullRequests(opened.store, projectDir, host, session);
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);

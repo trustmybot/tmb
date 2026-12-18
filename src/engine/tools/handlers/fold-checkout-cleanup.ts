@@ -204,21 +204,15 @@ export function branchHoldsWork(projectDir: string, task: Task): boolean {
   return !ahead.ok || ahead.stdout !== "0";
 }
 
-/**
- * The folder Claude Code's sandbox writes into each folder it let a command write to, relative to
- * that folder. A worktree tmb removed can come back holding only this (trustmybot/tmb#575).
- */
-export const HOST_WRITE_MARKER = path.join(".claude", ".cc-writes");
-
-/** Whether `folder` holds the host's write marker and no file outside it; empty folders count as nothing. */
-function holdsOnlyHostMarker(folder: string): boolean {
-  if (!existsSync(path.join(folder, HOST_WRITE_MARKER))) return false;
-  const marker = HOST_WRITE_MARKER + path.sep;
+/** Whether `folder` holds one of the host's write markers and no file outside them; empty folders count as nothing. */
+function holdsOnlyHostMarkers(folder: string, markers: readonly string[]): boolean {
+  const normalized = markers.map((marker) => path.normalize(marker));
+  if (!normalized.some((marker) => existsSync(path.join(folder, marker)))) return false;
+  const inMarker = (relative: string): boolean => normalized.some((marker) => relative === marker || relative.startsWith(marker + path.sep));
   const outside = (dir: string): boolean =>
     readdirSync(dir, { withFileTypes: true }).some((entry) => {
       const full = path.join(dir, entry.name);
-      const relative = path.relative(folder, full);
-      if (relative === HOST_WRITE_MARKER || relative.startsWith(marker)) return false;
+      if (inMarker(path.relative(folder, full))) return false;
       // A link is a file here, never followed: a shared folder's link is not tmb's to drop.
       return entry.isDirectory() ? outside(full) : true;
     });
@@ -227,14 +221,15 @@ function holdsOnlyHostMarker(folder: string): boolean {
 
 /**
  * Removes each folder under the project's worktrees folder that git lists in none of `repoDirs`,
- * that is no open task's worktree, and that holds only the host's write marker
- * (HOST_WRITE_MARKER): what is left of a worktree once git removed it and the host wrote its
- * marker again. A folder with any other file, tracked or untracked, stays. Run at a session start
- * with no task open; returns the folders it removed.
+ * that is no open task's worktree, and that holds only the host's write markers `markers`, each a
+ * path relative to the folder (the adapter's `writeMarkers`): what is left of a worktree once git
+ * removed it and the host wrote its marker again. A folder with any other file, tracked or
+ * untracked, stays; with no markers nothing is swept. Run at a session start with no task open;
+ * returns the folders it removed.
  */
-export function sweepMarkerOnlyFolders(store: Store, recordDir: string, repoDirs: readonly string[]): string[] {
+export function sweepMarkerOnlyFolders(store: Store, recordDir: string, repoDirs: readonly string[], markers: readonly string[]): string[] {
   const root = path.join(recordDir, PROJECT_DIR_NAME, WORKTREES_DIR);
-  if (!existsSync(root)) return [];
+  if (markers.length === 0 || !existsSync(root)) return [];
   const listed = new Set(repoDirs.flatMap((dir) => [...listedWorktrees(dir).keys()]));
   const open = new Set(
     store
@@ -247,7 +242,7 @@ export function sweepMarkerOnlyFolders(store: Store, recordDir: string, repoDirs
     if (!entry.isDirectory()) continue;
     const folder = path.join(root, entry.name);
     const real = realPath(folder);
-    if (listed.has(real) || open.has(real) || !holdsOnlyHostMarker(folder)) continue;
+    if (listed.has(real) || open.has(real) || !holdsOnlyHostMarkers(folder, markers)) continue;
     rmSync(folder, { recursive: true, force: true });
     removed.push(folder);
   }

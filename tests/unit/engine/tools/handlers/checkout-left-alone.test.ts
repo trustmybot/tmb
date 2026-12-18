@@ -9,9 +9,10 @@ import path from "node:path";
 import { featureStart, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { adoptWorktree } from "../../../../../src/engine/tools/handlers/adopt.ts";
 import { moveFeature } from "../../../../../src/engine/tools/handlers/fold.ts";
-import { HOST_WRITE_MARKER, removeTaskCheckout, sweepMarkerOnlyFolders } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
+import { removeTaskCheckout, sweepMarkerOnlyFolders } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
+import { WRITE_MARKERS } from "../../../../../src/adapters/claude-code/host.ts";
 import { git } from "../../../../lib/git.ts";
 import { HUMAN, PLANNER, WORKER, FEATURE, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
 
@@ -104,6 +105,7 @@ describe("removeTaskCheckout, the one way tmb removes a task's checkout", () => 
 });
 
 describe("the sweep of folders that hold only the host's write marker (trustmybot/tmb#575)", () => {
+  const HOST_WRITE_MARKER = WRITE_MARKERS[0]!;
   const worktrees = () => path.join(project, ".tmb", "worktrees");
 
   /** A folder under .tmb/worktrees with the host's marker, and the other files given. */
@@ -123,7 +125,7 @@ describe("the sweep of folders that hold only the host's write marker (trustmybo
     const markerOnly = leftFolder("gone1");
     const withFile = leftFolder("gone2", ["notes.txt"]);
     const withHostFile = leftFolder("gone3", [".claude/settings.json"]);
-    sessionStartContext(project, false);
+    sessionStartContext(project, false, undefined, undefined, null, undefined, { withRole: true, writeMarkers: WRITE_MARKERS });
     expect(existsSync(markerOnly)).toBe(false);
     expect(existsSync(withFile)).toBe(true);
     expect(existsSync(withHostFile)).toBe(true);
@@ -137,7 +139,7 @@ describe("the sweep of folders that hold only the host's write marker (trustmybo
     const open = leftFolder("open");
     store.appendTask(PLANNER, { issueId, title: "Open", branch: "tmb/open", worktree: open });
 
-    expect(sweepMarkerOnlyFolders(store, project, [project])).toEqual([]);
+    expect(sweepMarkerOnlyFolders(store, project, [project], WRITE_MARKERS)).toEqual([]);
     expect(existsSync(linked)).toBe(true);
     expect(existsSync(listed)).toBe(true);
     expect(existsSync(open)).toBe(true);
@@ -147,11 +149,17 @@ describe("the sweep of folders that hold only the host's write marker (trustmybo
     const empty = path.join(worktrees(), "empty");
     mkdirSync(empty, { recursive: true });
     const markerOnly = leftFolder("gone");
-    expect(sweepMarkerOnlyFolders(store, project, [project])).toEqual([markerOnly]);
+    expect(sweepMarkerOnlyFolders(store, project, [project], WRITE_MARKERS)).toEqual([markerOnly]);
     expect(existsSync(empty)).toBe(true);
   });
 
+  test("with no host markers nothing is swept", () => {
+    const markerOnly = leftFolder("gone");
+    expect(sweepMarkerOnlyFolders(store, project, [project], [])).toEqual([]);
+    expect(existsSync(markerOnly)).toBe(true);
+  });
+
   test("with no worktrees folder the sweep does nothing", () => {
-    expect(sweepMarkerOnlyFolders(store, project, [project])).toEqual([]);
+    expect(sweepMarkerOnlyFolders(store, project, [project], WRITE_MARKERS)).toEqual([]);
   });
 });
