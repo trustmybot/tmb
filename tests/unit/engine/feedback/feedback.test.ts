@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runFeedbackCommand } from "../../../../src/cli/commands/feedback.ts";
-import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection } from "../../../../src/engine/feedback/first-run.ts";
+import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
 import { feedbackStatus, keepLastError, readFeedbackState } from "../../../../src/engine/feedback/index.ts";
 import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
 import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
@@ -118,17 +118,48 @@ describe("the first run", () => {
     });
   }
 
-  test("on dev the notice is marked at once and not shown at the next session start", () => {
+  // trustmybot/tmb#561: building the notice marks nothing; the session start marks it once it is sent.
+  test("on dev the notice marks nothing until it is marked told, and then is not shown again", () => {
     expect(firstRunSection(fakeEnv())).toContain("tmb's feedback program is on for the dev channel.");
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+    expect(firstRunSection(fakeEnv())).toContain("tmb's feedback program is on for the dev channel.");
+    markFirstRunTold(fakeEnv());
     expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
     expect(firstRunSection(fakeEnv())).toBe("");
   });
 
-  test("on rc the notice is marked at once and not shown at the next session start", () => {
+  test("on rc the notice marks nothing until it is marked told, and then is not shown again", () => {
     const rc = fakeEnv({ program: { name: "tmb-rc", channel: "rc" }, version: "1.0.0-rc.1" });
     expect(firstRunSection(rc)).toContain("tmb's feedback program is on for the rc channel.");
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+    markFirstRunTold(rc);
     expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
     expect(firstRunSection(rc)).toBe("");
+  });
+
+  test("on stable, marking told marks nothing, as only the person's answer settles the question", () => {
+    markFirstRunTold(fakeEnv({ program: STABLE, version: "1.0.0" }));
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+  });
+
+  test("a notice the budget cuts from the sent text is not marked, and shows at the next session start", () => {
+    const start = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv(), texts: { withRole: false, ...(budget === undefined ? {} : { budget }) } }).context;
+    const cut = start(200);
+    expect(cut).toContain("…cut to fit tmb's budget");
+    expect(cut).not.toContain(firstRunSection(fakeEnv()));
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+    expect(start()).toContain(FEEDBACK_HEADING);
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(start()).not.toContain(FEEDBACK_HEADING);
+  });
+
+  test("a session that refreshed host files shows the notice but does not mark it, so the next session start shows it again", () => {
+    const start = (refreshed: string | null) => handleEvent({ type: "session-start", projectDir: project, unattended: false, feedback: fakeEnv(), refreshed }).context;
+    expect(start("tmb refreshed the host files.")).toContain(FEEDBACK_HEADING);
+    expect(readFeedbackState(stateDir).firstRun).toBeNull();
+    expect(start(null)).toContain(FEEDBACK_HEADING);
+    expect(readFeedbackState(stateDir).firstRun?.how).toBe("notice");
+    expect(start(null)).not.toContain(FEEDBACK_HEADING);
   });
 
   test("what the planner does with the first-run section is the feedback skill's", () => {

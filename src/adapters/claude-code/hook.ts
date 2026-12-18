@@ -2,7 +2,7 @@
 import { type Decision, decide, handleEvent, MAIN_AGENT, type ModelUsage, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
-import { DEFAULT_SUBAGENT, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
+import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODELS, SESSION_TEXT_BUDGET } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SubagentTranscript } from "./usage.ts";
 import { type HookName, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
@@ -46,9 +46,19 @@ function eventOf(input: JsonObject, type: TmbEventType, action: string, role: st
   return { type, projectDir: projectDirOf(input), host: HOST_ID, role, action, ...(hostSessionId === undefined ? {} : { hostSessionId }) };
 }
 
-/** Claude Code's answer adding one text to the session at `hookEventName`; empty when there is no text. */
+/**
+ * The text cut to Claude Code's cap on one hook text, with a line saying so: over the cap Claude Code
+ * shows the model only a path and the head, so tmb cuts it itself (trustmybot/tmb#558).
+ */
+export function withinHookCap(text: string): string {
+  if (text.length <= HOOK_TEXT_CAP) return text;
+  const note = `\n\n…cut to Claude Code's cap of ${HOOK_TEXT_CAP} characters for one hook text.\n`;
+  return `${text.slice(0, HOOK_TEXT_CAP - note.length).trimEnd()}${note}`;
+}
+
+/** Claude Code's answer adding one text to the session at `hookEventName`, within its cap; empty when there is no text. */
 function addedText(context: string, hookEventName = "SessionStart"): string {
-  return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: context } });
+  return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: withinHookCap(context) } });
 }
 
 /** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */

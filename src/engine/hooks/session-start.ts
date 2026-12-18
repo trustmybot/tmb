@@ -3,7 +3,7 @@
 // layout from the code graph as it was last indexed.
 import { namingProgram, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
-import { firstRunSection } from "../feedback/index.ts";
+import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
@@ -325,9 +325,11 @@ class SessionStart {
     const { projectDir, unattended, host } = this.options;
     const reviewer = reviewsHere(projectDir, host);
     const head = unattended ? UNATTENDED_SECTION : "";
-    const budget = texts.budget === undefined ? undefined : texts.budget - (head === "" ? 0 : head.length + 2);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
+    // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
+    const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
+    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId), this.hostFilesSection()])], budget) : this.plannerState(budget, texts.hostNote);
     return joined([head, role, state]);
   }
 
@@ -345,10 +347,27 @@ class SessionStart {
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    return fitted(
+    const sent = fitted(
       record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
       budget,
     );
+    this.markToldNotice(told, sent);
+    return sent;
+  }
+
+  /**
+   * Marks the feedback program's notice as said only when the budget left it whole in the text sent,
+   * and not in a session that refreshed the host files, whose host may still list the skill those
+   * files replaced; else the next session start shows it again (trustmybot/tmb#561). Never throws.
+   */
+  private markToldNotice(told: string, sent: string): void {
+    const { feedback, refreshed } = this.options;
+    if (feedback === undefined || told === "" || refreshed !== null || !sent.includes(told)) return;
+    try {
+      markFirstRunTold(feedback);
+    } catch {
+      // A session start must not fail; the notice is then shown again next time.
+    }
   }
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
