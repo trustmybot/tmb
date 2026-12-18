@@ -1,0 +1,191 @@
+// A subagent the host resumes after its stop ended its run: its next tmb call reopens that run, so its
+// verdict and its cost land on it, and its next stop ends it again (trustmybot/tmb#736).
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import path from "node:path";
+import { decide, openProjectStore } from "../../../../src/engine/index.ts";
+import type { ModelUsage, Run, Store } from "../../../../src/engine/record/index.ts";
+import { openRunsOf, verdictRunOf } from "../../../../src/engine/team/index.ts";
+import { createRecord, event, gateDecisions, project, useDecideProject } from "./decide-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+useDecideProject();
+
+const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+const AGENT = "agent-7";
+
+function withStore<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+function usage(model: string, inputTokens: number, outputTokens: number): ModelUsage {
+  return { model, inputTokens, outputTokens, cacheReadTokens: 1, cacheWriteTokens: 2 };
+}
+
+function runOf(id: string): Run {
+  return withStore((store) => store.getRun(id)!);
+}
+
+/** A feature branch and a task in progress with its worktree, in a fresh record. */
+function seed(): { featureId: string; taskId: string } {
+  createRecord();
+  return withStore((store) => {
+    const featureId = store.createFeature(PLANNER, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) });
+    const issueId = store.createIssue(PLANNER, { title: "goal" });
+    const worktree = mkdtempSync(path.join(project, "wt-"));
+    const taskId = store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree, featureId });
+    return { featureId, taskId };
+  });
+}
+
+const REVIEW_PROMPT = "Review the branch.\nfeature=feat/goal";
+
+function reviewerStart(): string {
+  const answer = decide(event({ type: "before-agent-start", role: "reviewer", action: REVIEW_PROMPT }));
+  expect(answer.decision).toBe("allow");
+  return withStore((store) => store.openRuns("reviewer")[0]!.id);
+}
+
+function stop(role: string, prompt: string, fields: Parameters<typeof event>[0] = {}) {
+  return decide(event({ type: "after-agent-stop", role, action: role, prompt, hostAgentId: AGENT, ...fields }));
+}
+
+function toolCall(role: string, tool: string, hostAgentId = AGENT) {
+  return decide(event({ type: "agent-tool-call", role, action: tool, hostAgentId }));
+}
+
+describe("a resumed reviewer's run reopens", () => {
+  test("its feature_review finds its own reopened run, the verdict lands on it, and the second stop adds its cost", () => {
+    const { featureId } = seed();
+    const runId = reviewerStart();
+    const first = stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 10, 5)], usageSource: "transcript", toolCalls: 3, tools: { Read: { calls: 3, resultChars: 30 } } });
+    expect(first.reason).toBe(`reviewer run ${runId} ended, stopped`);
+    expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [usage("m-1", 10, 5)] });
+    expect(withStore((store) => openRunsOf(store, "host-a"))).toHaveLength(0);
+
+    // The host resumes the reviewer once its background job ends; its feature_review call reopens the run.
+    const reopened = toolCall("reviewer", "mcp__tmb__feature_review");
+    expect(reopened.decision).toBe("allow");
+    expect(reopened.reason).toContain(`reviewer run ${runId} reopened`);
+    expect(runOf(runId)).toMatchObject({ endedAt: null, outcome: null, stopCause: null, cost: [usage("m-1", 10, 5)] });
+    // feature_review's checks: an open reviewer run of this host, and the one naming the branch takes the verdict.
+    expect(withStore((store) => openRunsOf(store, "host-a").map((run) => run.id))).toEqual([runId]);
+    expect(withStore((store) => verdictRunOf(store, "host-a", { featureId })?.id)).toBe(runId);
+    // The reopen is a run event naming the subagent, and the gate decision names the run.
+    expect(withStore((store) => store.history(runId).at(-1)!.data)).toEqual({ ended_at: null, outcome: null, reopened_for: AGENT });
+    expect(gateDecisions().at(-1)).toMatchObject({ runId });
+
+    withStore((store) => store.appendReview(PLANNER, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
+    const second = stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 4, 2), usage("m-2", 7, 1)], usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 1, resultChars: 5 }, Bash: { calls: 1, resultChars: 9 } } });
+    expect(second.reason).toBe(`reviewer run ${runId} ended, finished`);
+    const ended = runOf(runId);
+    expect(ended.outcome).toBe("finished");
+    expect(ended.endedAt).not.toBeNull();
+    expect(ended.cost).toEqual([
+      { model: "m-1", inputTokens: 14, outputTokens: 7, cacheReadTokens: 2, cacheWriteTokens: 4 },
+      { model: "m-2", inputTokens: 7, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 2 },
+    ]);
+    expect(ended).toMatchObject({ usageSource: "transcript", toolCalls: 5, tools: { Read: { calls: 4, resultChars: 35 }, Bash: { calls: 1, resultChars: 9 } } });
+  });
+
+  test("a second stop with no cost keeps the first stop's cost and its source", () => {
+    seed();
+    const runId = reviewerStart();
+    stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 10, 5)], usageSource: "transcript" });
+    toolCall("reviewer", "mcp__tmb__feature_brief");
+    stop("reviewer", REVIEW_PROMPT, { cost: null });
+    expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [usage("m-1", 10, 5)], usageSource: "transcript" });
+  });
+
+  test("a run that was never reopened takes its one stop's cost as it is", () => {
+    seed();
+    const runId = reviewerStart();
+    stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 10, 5)], usageSource: "transcript", toolCalls: 1 });
+    expect(runOf(runId)).toMatchObject({ cost: [usage("m-1", 10, 5)], toolCalls: 1 });
+  });
+});
+
+describe("a resumed worker's run reopens", () => {
+  test("its task_close naming its task reopens the run, which task_close's run checks see open, and its next stop ends it", () => {
+    const { taskId } = seed();
+    const prompt = `task_id=${taskId}`;
+    decide(event({ type: "before-agent-start", role: "worker", action: prompt }));
+    const runId = withStore((store) => store.openRuns("worker", taskId)[0]!.id);
+    stop("worker", prompt, { cost: [usage("m-1", 3, 3)], usageSource: "transcript" });
+    expect(withStore((store) => store.openRuns("worker", taskId))).toHaveLength(0);
+
+    const answer = decide(event({ type: "worker-in-folder", role: "worker", task: taskId, action: project, closing: true, hostAgentId: AGENT }));
+    expect(answer.decision).toBe("allow");
+    expect(answer.reason).toContain(`worker run ${runId} reopened`);
+    // task_close's check finds the caller's open run on its task by role and host.
+    expect(withStore((store) => store.openRuns("worker", taskId).filter((run) => run.host === "host-a").map((run) => run.id))).toEqual([runId]);
+
+    stop("worker", prompt, { cost: [usage("m-1", 2, 1)], usageSource: "transcript" });
+    expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [{ model: "m-1", inputTokens: 5, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 4 }] });
+  });
+
+  test("a second resume after the second stop reopens it again", () => {
+    const { taskId } = seed();
+    const prompt = `task_id=${taskId}`;
+    decide(event({ type: "before-agent-start", role: "worker", action: prompt }));
+    const runId = withStore((store) => store.openRuns("worker", taskId)[0]!.id);
+    stop("worker", prompt);
+    toolCall("worker", "mcp__tmb__task_review");
+    stop("worker", prompt);
+    expect(toolCall("worker", "mcp__tmb__task_review").reason).toContain(`worker run ${runId} reopened`);
+    expect(runOf(runId).endedAt).toBeNull();
+  });
+});
+
+describe("a run that moved on is not reopened", () => {
+  test("a run a newer reviewer run on the same branch superseded", () => {
+    seed();
+    const runId = reviewerStart();
+    stop("reviewer", REVIEW_PROMPT);
+    const newer = reviewerStart();
+    expect(newer).not.toBe(runId);
+    expect(toolCall("reviewer", "mcp__tmb__feature_review").reason).toBeUndefined();
+    expect(runOf(runId).outcome).toBe("stopped");
+  });
+
+  test("a run ended as not_started, by a failed start", () => {
+    const { taskId } = seed();
+    const prompt = `task_id=${taskId}`;
+    decide(event({ type: "before-agent-start", role: "worker", action: prompt }));
+    const runId = withStore((store) => store.openRuns("worker", taskId)[0]!.id);
+    decide(event({ type: "agent-start-failed", role: "worker", action: prompt, hostAgentId: AGENT }));
+    expect(runOf(runId).stopCause).toBe("not_started");
+    expect(toolCall("worker", "mcp__tmb__task_close").reason).toBeUndefined();
+    expect(runOf(runId).endedAt).not.toBeNull();
+  });
+
+  test("a worker run whose task is closed", () => {
+    const { taskId } = seed();
+    const prompt = `task_id=${taskId}`;
+    decide(event({ type: "before-agent-start", role: "worker", action: prompt }));
+    const runId = withStore((store) => store.openRuns("worker", taskId)[0]!.id);
+    stop("worker", prompt);
+    withStore((store) => store.updateTask(PLANNER, taskId, { state: "done", move: { cause: "checks_passed", causeRef: null } }));
+    expect(decide(event({ type: "worker-in-folder", role: "worker", task: taskId, action: project, hostAgentId: AGENT })).reason).not.toContain("reopened");
+    expect(runOf(runId).endedAt).not.toBeNull();
+  });
+
+  test("another subagent's call, or one naming no subagent, reopens nothing and records no decision", () => {
+    seed();
+    const runId = reviewerStart();
+    stop("reviewer", REVIEW_PROMPT);
+    const before = gateDecisions().length;
+    expect(toolCall("reviewer", "mcp__tmb__feature_review", "agent-other")).toEqual({ decision: "allow" });
+    expect(decide(event({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review" }))).toEqual({ decision: "allow" });
+    expect(gateDecisions()).toHaveLength(before);
+    expect(runOf(runId).endedAt).not.toBeNull();
+  });
+});

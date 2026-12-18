@@ -46,6 +46,39 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
 export type ToolUse = { calls: number; resultChars: number };
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
+/** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
+const HOST_AGENT_ID = "host_agent_id";
+
+/** Two runs' or stops' tokens added per model, sorted by model; null only when both are null. */
+export function addedCost(earlier: ModelUsage[] | null, later: ModelUsage[] | null): ModelUsage[] | null {
+  if (earlier === null || later === null) return earlier ?? later;
+  const perModel = new Map<string, ModelUsage>();
+  for (const usage of [...earlier, ...later]) {
+    const sum = perModel.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    for (const key of USAGE_COUNTS) sum[key] += usage[key];
+    perModel.set(usage.model, sum);
+  }
+  return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** Two stops' tool calls added, per tool too; a count neither carried stays undefined. */
+export function addedToolUse(earlier: Pick<RunUsage, "toolCalls" | "tools">, later: Pick<RunUsage, "toolCalls" | "tools">): Pick<RunUsage, "toolCalls" | "tools"> {
+  const calls = earlier.toolCalls ?? null;
+  const more = later.toolCalls ?? null;
+  const toolCalls = calls === null && more === null ? undefined : (calls ?? 0) + (more ?? 0);
+  let tools: Record<string, ToolUse> | undefined;
+  for (const each of [earlier.tools, later.tools]) {
+    if (each === undefined || each === null) continue;
+    tools ??= {};
+    for (const [name, use] of Object.entries(each)) {
+      const sum = (tools[name] ??= { calls: 0, resultChars: 0 });
+      sum.calls += use.calls;
+      sum.resultChars += use.resultChars;
+    }
+  }
+  return { ...(toolCalls === undefined ? {} : { toolCalls }), ...(tools === undefined ? {} : { tools }) };
+}
+
 /** The one outcome a stop cause goes with: a run that did not finish (team's STOPPED). */
 const STOPPED_OUTCOME = "stopped";
 export type Run = {
@@ -83,8 +116,12 @@ export type Run = {
   createdBy: Actor;
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
-/** A run's end; its `model` is written only when the run has none yet (trustmybot/tmb#411). */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null };
+/**
+ * A run's end; its `model` is written only when the run has none yet (trustmybot/tmb#411). `hostAgentId`
+ * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
+ * subagent finds its run again (trustmybot/tmb#736).
+ */
+export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; hostAgentId?: string };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -312,7 +349,43 @@ export class RunRepository {
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
       ...this.modelData(id, end.model),
+      ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
     });
+  }
+
+  /**
+   * The run of `role` that the subagent `hostAgentId` of `host` last ended by its stop, while that stop
+   * is still the run's end (trustmybot/tmb#736): null when no stop of that subagent ended a run of the
+   * role, or the run has been reopened since. A run ended any other way, such as a failed start, a
+   * newer start or its task's end, names no subagent, so it is never found here.
+   */
+  agentStoppedRun(role: RoleName, host: string, hostAgentId: string): Run | null {
+    const row = this.log.db
+      .query(
+        `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NOT NULL AND id IN (
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
+         ) ORDER BY id DESC LIMIT 1`,
+      )
+      .get(role, host, hostAgentId) as RunRow | null;
+    if (row === null) return null;
+    // The run's latest end must be that subagent's stop: an end after a reopen may be another's.
+    const lastEnd = this.log.history(row.id).findLast((event) => "ended_at" in event.data && event.data.ended_at !== null);
+    return lastEnd?.data[HOST_AGENT_ID] === hostAgentId ? toRun(row) : null;
+  }
+
+  /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
+  hasLaterRun(run: Run): boolean {
+    return this.log.db.query("SELECT 1 FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? LIMIT 1").get(run.role, run.id, run.taskId, run.featureId) !== null;
+  }
+
+  /**
+   * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
+   * it is running again, with no end or outcome. A stop sets no stop cause, so there is none to clear.
+   * Its cost and usage so far stay, and the next stop adds to them. The reopen is an event of the run
+   * that names the subagent.
+   */
+  reopenRun(actor: Actor, id: string, hostAgentId: string): void {
+    this.log.update(actor, "run", id, { ended_at: null, outcome: null, reopened_for: hostAgentId });
   }
 
   /** The event data that sets a run's model: none when no model is given or the run has one already. */

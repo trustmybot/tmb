@@ -5,7 +5,7 @@ import { isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SubagentTranscript } from "./usage.ts";
-import { type HookName, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
+import { type HookName, RUN_TOOLS, type SettingsFile, TASK_CLOSE_TOOL, TASK_NAMING_TOOLS } from "./settings.ts";
 
 /**
  * Each guarded tool: the tmb event its call raises, the tool input field that names the
@@ -41,9 +41,20 @@ function hostSessionIdOf(input: JsonObject): string | undefined {
   return stringField(input, "session_id");
 }
 
+/** Claude Code's own id for the subagent a hook came from; none for the main agent's hooks. */
+function hostAgentIdOf(input: JsonObject): string | undefined {
+  return stringField(input, "agent_id");
+}
+
 function eventOf(input: JsonObject, type: TmbEventType, action: string, role: string = roleOf(input)): TmbEvent {
   const hostSessionId = hostSessionIdOf(input);
   return { type, projectDir: projectDirOf(input), host: HOST_ID, role, action, ...(hostSessionId === undefined ? {} : { hostSessionId }) };
+}
+
+/** The event a subagent's own hook raises: it names the subagent, so its stop and its resumed calls find the same run (trustmybot/tmb#736). */
+function subagentEventOf(input: JsonObject, type: TmbEventType, action: string): TmbEvent {
+  const hostAgentId = hostAgentIdOf(input);
+  return { ...eventOf(input, type, action), ...(hostAgentId === undefined ? {} : { hostAgentId }) };
 }
 
 /**
@@ -119,10 +130,21 @@ export class HookTranslator {
   private workerInFolder(input: JsonObject, toolName: string, toolInput: JsonObject): string {
     const folder = stringField(input, "cwd");
     const task = stringField(toolInput, "id");
-    if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return "";
+    if (roleOf(input) !== "worker" || folder === undefined || task === undefined) return this.subagentToolCall(input, toolName);
     const closing = toolName === TASK_CLOSE_TOOL;
-    const answer = decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
+    const answer = decide({ ...subagentEventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) });
     return closing && answer.decision === "deny" && answer.worktreeOwner !== undefined ? denyOutput(answer) : "";
+  }
+
+  /**
+   * A subagent's call of a tmb tool that needs its run open (trustmybot/tmb#736): when Claude Code
+   * resumed the subagent after its stop ended the run, the engine reopens that run. Nothing is denied:
+   * the tool's own handler refuses a call with no open run. The main agent's calls raise nothing.
+   */
+  private subagentToolCall(input: JsonObject, toolName: string): string {
+    if (stringField(input, "agent_type") === undefined || hostAgentIdOf(input) === undefined) return "";
+    decide(subagentEventOf(input, "agent-tool-call", toolName));
+    return "";
   }
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
@@ -131,6 +153,7 @@ export class HookTranslator {
     if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
       return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
     }
+    if (toolName !== undefined && RUN_TOOLS.includes(toolName)) return this.subagentToolCall(input, toolName);
     const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
     if (!tool) return "";
     const toolInput = isObject(input.tool_input) ? input.tool_input : {};
@@ -178,7 +201,7 @@ export class HookTranslator {
     const transcript = stringField(input, "agent_transcript_path");
     const { usage: cost, tools, prompt } = this.readStopTranscript(transcript);
     decide({
-      ...eventOf(input, "after-agent-stop", agentType),
+      ...subagentEventOf(input, "after-agent-stop", agentType),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(tools ?? {}),
