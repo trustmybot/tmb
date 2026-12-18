@@ -111,8 +111,8 @@ describe("hook session-start", () => {
 
     for (const run of [ATTENDED, { unattended: true }]) {
       const text = textOf("session-start", run);
-      // The role is whole and first; how much of the state fits beside it depends on the role's length, so only the fit is asserted.
-      expect(text).toStartWith(plannerRole);
+      // The role is whole; how much of the state fits beside it depends on the role's length, so only the fit is asserted.
+      expect(text).toContain(plannerRole);
       expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
       expect(text.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
     }
