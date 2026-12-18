@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueCreate, issueList, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, issueCreate, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { formIssueBody, parseIssueForm } from "../../../../../src/engine/feedback/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -151,6 +151,25 @@ describe("the triage mark", () => {
     const issue = create({ title: "x", form: "bug.yml", fields: { severity: "Annoys me" }, type: "bug", priority: "high", labels: ["area/tests"] });
     expect(issue.body).toContain("### What happened\n\n_No response_");
     expect(issue.labels).toEqual(["area/tests", "theme/regression", "status/triage"]);
+  });
+
+  test("the mark set for an empty required field survives an issue_update of the title, body, state, milestone or links", async () => {
+    const issue = create({ title: "x", form: "bug.yml", fields: { severity: "Annoys me" }, type: "bug", priority: "high", labels: ["area/tests"] });
+    const other = create({ title: "other" });
+    const marked = ["area/tests", "theme/regression", "status/triage"];
+    const edits: Record<string, unknown>[] = [
+      { title: "renamed" },
+      { body: "rewritten" },
+      { milestone: "v1" },
+      { link: [{ kind: "blocked_by", target: other.id }] },
+      { state: "closed" },
+    ];
+    for (const edit of edits) {
+      const updated = await issueUpdate(store, PLANNER, { id: issue.id, ...edit }, { projectDir: project });
+      expect(updated.changed.length).toBeGreaterThan(0);
+      expect(updated.changed).not.toContain("labels");
+      expect(updated.issue.labels).toEqual(marked);
+    }
   });
 
   test("a form with every required field answered and the facts set gets no mark", () => {

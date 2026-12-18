@@ -459,7 +459,9 @@ export class IssueService {
     // are; a mirrored issue's changed labels get the mirrored refusal below instead.
     if (mirrored === null && changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, []);
     // The triage mark goes with a local issue's own change; a mirrored issue's labels cannot be written to its remote (#70).
-    if (mirrored === null && Object.keys(changes).length > 0) {
+    // Only a change to what the mark is computed from recomputes it: the record keeps no fact that a
+    // required form field was left empty, so any other edit leaves the labels as they are.
+    if (mirrored === null && (changes.type !== undefined || changes.priority !== undefined || changes.labels !== undefined)) {
       const marked = withTriageMark(listInForce(), {
         labels: changes.labels ?? current.labels,
         hasType: (changes.type === undefined ? current.type : changes.type) !== null,
