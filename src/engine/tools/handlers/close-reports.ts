@@ -21,8 +21,18 @@ const MARKDOWN_PATHSPECS = ["*.md", "*.markdown", ":(exclude,glob)**/node_module
 /** A Markdown file at the task's commit that still names a path the commit deleted or renamed, both relative to the repo's top. */
 export type StaleDoc = { doc: string; path: string };
 
+// A task's diff, `diff -U0` above all, can pass spawnSync's default buffer of about 1 MB, and a read
+// over it fails with ENOBUFS and the close skips its reports (trustmybot/tmb#684). 64 MB, as
+// file-issues.ts allows for the files its commits changed.
+const GIT_READ_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+/** Runs a git read in the worktree with room for a large diff. */
+function gitRead(worktree: string, args: readonly string[]) {
+  return runGit(worktree, args, undefined, { maxOutputBytes: GIT_READ_MAX_OUTPUT_BYTES });
+}
+
 function gitOut(worktree: string, args: readonly string[]): string {
-  const result = runGit(worktree, args);
+  const result = gitRead(worktree, args);
   if (!result.ok) throw new HandlerError("refused", `git could not read the worktree ${worktree}: ${gitFailure(result)}`);
   return result.stdout;
 }
@@ -68,7 +78,7 @@ export function testFilesAtClose(graph: TestGraph, paths: readonly string[]): Se
 export function changelogUntouched(task: Task, base: string, head: string, repoDir: string, graph: TestGraph): boolean {
   if (task.kind !== "code") return false;
   const worktree = task.worktree!;
-  if (!runGit(worktree, ["cat-file", "-e", `${head}:${CHANGELOG}`]).ok) return false;
+  if (!gitRead(worktree, ["cat-file", "-e", `${head}:${CHANGELOG}`]).ok) return false;
   const touched = changedPaths(worktree, base, head);
   if (touched.includes(CHANGELOG)) return false;
   const prefix = projectPrefix(repoDir);
@@ -94,7 +104,7 @@ function deletedOrRenamed(worktree: string, base: string, head: string): string[
 
 /** The Markdown files at `head` holding `text`, relative to the repo's top. */
 function markdownNaming(worktree: string, head: string, text: string): string[] {
-  const result = runGit(worktree, ["grep", "-F", "-l", "-z", "-e", text, head, "--", ...MARKDOWN_PATHSPECS]);
+  const result = gitRead(worktree, ["grep", "-F", "-l", "-z", "-e", text, head, "--", ...MARKDOWN_PATHSPECS]);
   // git grep exits 1 when nothing matches.
   if (!result.ok && result.status === 1) return [];
   if (!result.ok) throw new HandlerError("refused", `git could not search the worktree ${worktree}: ${gitFailure(result)}`);
