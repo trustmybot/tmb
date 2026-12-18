@@ -1,5 +1,6 @@
 // A subagent the host resumes after its stop ended its run: its next tmb call reopens that run, so its
-// verdict and its cost land on it, and its next stop ends it again (trustmybot/tmb#736).
+// verdict and its cost land on it, and its next stop ends it again (trustmybot/tmb#736). A resumed
+// subagent's transcript goes on in the same file, so the second stop's reading holds both stretches.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
@@ -63,7 +64,7 @@ function toolCall(role: string, tool: string, hostAgentId = AGENT) {
 }
 
 describe("a resumed reviewer's run reopens", () => {
-  test("its feature_review finds its own reopened run, the verdict lands on it, and the second stop adds its cost", () => {
+  test("its feature_review finds its own reopened run, the verdict lands on it, and the second stop's whole-transcript cost replaces the first's", () => {
     const { featureId } = seed();
     const runId = reviewerStart();
     const first = stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 10, 5)], usageSource: "transcript", toolCalls: 3, tools: { Read: { calls: 3, resultChars: 30 } } });
@@ -84,15 +85,15 @@ describe("a resumed reviewer's run reopens", () => {
     expect(gateDecisions().at(-1)).toMatchObject({ runId });
 
     withStore((store) => store.appendReview(PLANNER, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
-    const second = stop("reviewer", REVIEW_PROMPT, { cost: [usage("m-1", 4, 2), usage("m-2", 7, 1)], usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 1, resultChars: 5 }, Bash: { calls: 1, resultChars: 9 } } });
+    // The transcript now holds both stretches: the first stop's tokens and calls, and the resumed ones.
+    const whole = [usage("m-1", 14, 7), usage("m-2", 7, 1)];
+    const second = stop("reviewer", REVIEW_PROMPT, { cost: whole, usageSource: "transcript", toolCalls: 5, tools: { Read: { calls: 4, resultChars: 35 }, Bash: { calls: 1, resultChars: 9 } } });
     expect(second.reason).toBe(`reviewer run ${runId} ended, finished`);
     const ended = runOf(runId);
     expect(ended.outcome).toBe("finished");
     expect(ended.endedAt).not.toBeNull();
-    expect(ended.cost).toEqual([
-      { model: "m-1", inputTokens: 14, outputTokens: 7, cacheReadTokens: 2, cacheWriteTokens: 4 },
-      { model: "m-2", inputTokens: 7, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 2 },
-    ]);
+    // Counted once: the whole reading, not it added to the first stop's.
+    expect(ended.cost).toEqual(whole);
     expect(ended).toMatchObject({ usageSource: "transcript", toolCalls: 5, tools: { Read: { calls: 4, resultChars: 35 }, Bash: { calls: 1, resultChars: 9 } } });
   });
 
@@ -128,8 +129,8 @@ describe("a resumed worker's run reopens", () => {
     // task_close's check finds the caller's open run on its task by role and host.
     expect(withStore((store) => store.openRuns("worker", taskId).filter((run) => run.host === "host-a").map((run) => run.id))).toEqual([runId]);
 
-    stop("worker", prompt, { cost: [usage("m-1", 2, 1)], usageSource: "transcript" });
-    expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [{ model: "m-1", inputTokens: 5, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 4 }] });
+    stop("worker", prompt, { cost: [usage("m-1", 5, 4)], usageSource: "transcript" });
+    expect(runOf(runId)).toMatchObject({ outcome: "stopped", cost: [usage("m-1", 5, 4)] });
   });
 
   test("a second resume after the second stop reopens it again", () => {

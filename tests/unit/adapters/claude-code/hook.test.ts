@@ -359,29 +359,26 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     }
   }
 
-  /** A transcript of one stretch of the subagent's work: its start prompt and one message's tokens. */
-  function transcript(name: string, messageId: string, inputTokens: number): string {
-    const file = path.join(project, name);
-    writeFileSync(
-      file,
-      [
-        JSON.stringify({ type: "user", message: { role: "user", content: prompt } }),
-        JSON.stringify({ type: "assistant", message: { id: messageId, model: "m-1", usage: { input_tokens: inputTokens, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }),
-      ].join("\n"),
-    );
-    return file;
+  const file = () => path.join(project, "agent-r-1.jsonl");
+  const message = (id: string, inputTokens: number) =>
+    JSON.stringify({ type: "assistant", message: { id, model: "m-1", usage: { input_tokens: inputTokens, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+
+  /** The subagent's one transcript file, as Claude Code keeps it: a resume goes on in the same file. */
+  function transcript(...messages: string[]): string {
+    writeFileSync(file(), [JSON.stringify({ type: "user", message: { role: "user", content: prompt } }), ...messages].join("\n"));
+    return file();
   }
 
   function subagentStop(file: string): string {
     return adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...REVIEWER, agent_transcript_path: file }), ATTENDED);
   }
 
-  test("the reviewer's feature_review reopens its run for the verdict, and the next stop ends it with both stops' tokens", () => {
+  test("the reviewer's feature_review reopens its run for the verdict, and the next stop ends it with the whole transcript's tokens, counted once", () => {
     createRecord();
     const featureId = withStore((store) => store.createFeature(planner, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) }));
     expect(preToolUse("Agent", { subagent_type: "reviewer", prompt })).toBe("");
     const runId = withStore((store) => store.openRuns("reviewer")[0]!.id);
-    expect(subagentStop(transcript("first.jsonl", "msg-1", 10))).toBe("");
+    expect(subagentStop(transcript(message("msg-1", 10)))).toBe("");
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
 
     // The main agent's own call of the tool raises nothing; the resumed reviewer's reopens its run.
@@ -392,7 +389,7 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review" });
 
     withStore((store) => store.appendReview(planner, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
-    expect(subagentStop(transcript("second.jsonl", "msg-2", 5))).toBe("");
+    expect(subagentStop(transcript(message("msg-1", 10), message("msg-2", 5)))).toBe("");
     expect(withStore((store) => store.getRun(runId))).toMatchObject({
       outcome: "finished",
       cost: [{ model: "m-1", inputTokens: 15, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }],

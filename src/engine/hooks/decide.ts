@@ -12,7 +12,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startRunAfter, startTaskRun } from "../team/index.ts";
-import { type Actor, addedCost, addedToolUse, IN_PROGRESS, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -508,15 +508,15 @@ class EventRules {
   }
 
   /**
-   * The cost and usage a stop writes on the run it ends: the stop's own, added to what an earlier stop
-   * wrote when the run was reopened since (trustmybot/tmb#736), so each stop counts once. Usage measured
-   * by either stop stays measured.
+   * The cost and usage a stop writes on the run it ends. A host's stop reads the subagent's whole
+   * transcript, and a resumed subagent's transcript goes on in the same file, so a reopened run's second
+   * stop already holds the first stop's tokens and tool calls: they replace the first's, never add to it
+   * (trustmybot/tmb#736). A stop that measured nothing keeps what the earlier stop measured.
    */
   private stopCostOn(run: Run): { cost: ModelUsage[] | null; usage: RunUsage } {
     const usage = this.stopUsage();
-    if (run.cost === null && run.toolCalls === null && run.tools === null) return { cost: this.event.cost ?? null, usage };
-    const usageSource = usage.usageSource === "not_measured" && run.usageSource !== null ? run.usageSource : usage.usageSource;
-    return { cost: addedCost(run.cost, this.event.cost ?? null), usage: { usageSource, ...addedToolUse(run, usage) } };
+    const keepsEarlier = usage.usageSource === "not_measured" && run.cost !== null && run.usageSource !== null;
+    return { cost: this.event.cost ?? null, usage: keepsEarlier ? { ...usage, usageSource: run.usageSource! } : usage };
   }
 
   /**

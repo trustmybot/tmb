@@ -49,36 +49,6 @@ export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; to
 /** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
 const HOST_AGENT_ID = "host_agent_id";
 
-/** Two runs' or stops' tokens added per model, sorted by model; null only when both are null. */
-export function addedCost(earlier: ModelUsage[] | null, later: ModelUsage[] | null): ModelUsage[] | null {
-  if (earlier === null || later === null) return earlier ?? later;
-  const perModel = new Map<string, ModelUsage>();
-  for (const usage of [...earlier, ...later]) {
-    const sum = perModel.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    for (const key of USAGE_COUNTS) sum[key] += usage[key];
-    perModel.set(usage.model, sum);
-  }
-  return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
-}
-
-/** Two stops' tool calls added, per tool too; a count neither carried stays undefined. */
-export function addedToolUse(earlier: Pick<RunUsage, "toolCalls" | "tools">, later: Pick<RunUsage, "toolCalls" | "tools">): Pick<RunUsage, "toolCalls" | "tools"> {
-  const calls = earlier.toolCalls ?? null;
-  const more = later.toolCalls ?? null;
-  const toolCalls = calls === null && more === null ? undefined : (calls ?? 0) + (more ?? 0);
-  let tools: Record<string, ToolUse> | undefined;
-  for (const each of [earlier.tools, later.tools]) {
-    if (each === undefined || each === null) continue;
-    tools ??= {};
-    for (const [name, use] of Object.entries(each)) {
-      const sum = (tools[name] ??= { calls: 0, resultChars: 0 });
-      sum.calls += use.calls;
-      sum.resultChars += use.resultChars;
-    }
-  }
-  return { ...(toolCalls === undefined ? {} : { toolCalls }), ...(tools === undefined ? {} : { tools }) };
-}
-
 /** The one outcome a stop cause goes with: a run that did not finish (team's STOPPED). */
 const STOPPED_OUTCOME = "stopped";
 export type Run = {
@@ -381,7 +351,7 @@ export class RunRepository {
   /**
    * Opens again a run a subagent's stop ended, when the host resumes that subagent (trustmybot/tmb#736):
    * it is running again, with no end or outcome. A stop sets no stop cause, so there is none to clear.
-   * Its cost and usage so far stay, and the next stop adds to them. The reopen is an event of the run
+   * Its cost and usage so far stay until the next stop, whose whole-transcript reading replaces them. The reopen is an event of the run
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {
