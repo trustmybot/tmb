@@ -4,7 +4,7 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -126,7 +126,7 @@ export function validateRepoName(value: unknown): string {
   return name;
 }
 
-/** Checks the role models for shape only: each role a role's name, each pair a non-empty model and, when given, effort. Throws SettingError. */
+/** Checks the role models for shape: each role a role's name, each pair a non-empty model and, when given, effort; the session word is stored in lowercase. Throws SettingError. */
 function roleModels(value: unknown): RoleModels {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role models must map each role to its model and effort, got ${JSON.stringify(value)}`);
   const models: RoleModels = {};
@@ -138,7 +138,9 @@ function roleModels(value: unknown): RoleModels {
     const fields = given as Record<string, unknown>;
     const unknown = Object.keys(fields).filter((key) => key !== "model" && key !== "effort");
     if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
-    const pair: RoleModel = { model: atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model)) };
+    const model = atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model));
+    // The session word in any case is stored as the CLI's parseRoleModel stores it, so every reader matches it (trustmybot/tmb#564).
+    const pair: RoleModel = { model: model.toLowerCase() === SESSION_MODEL ? SESSION_MODEL : model };
     if (fields.effort !== undefined) pair.effort = atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
     models[role] = pair;
   }

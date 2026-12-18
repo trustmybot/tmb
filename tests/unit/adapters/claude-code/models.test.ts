@@ -10,7 +10,7 @@ import { askUserQuestion, type AskUserQuestionLayout } from "../../../../src/ada
 import { ASK_TOOL, MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
-import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
+import { onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, readSettings, SUBAGENT_ROLES, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
@@ -117,5 +117,17 @@ describe("the session's questions on Claude Code", () => {
     // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
     expect(reviewer).toContain('model: "inherit"');
     expect(reviewer).not.toMatch(/^effort:/m);
+  });
+
+  // trustmybot/tmb#564: the tool path stores the session word as the CLI does, so the agent file gets inherit.
+  test("settings_set with the session word in any case stores the canonical session pair, and the worker's agent file gets inherit", () => {
+    settingsSet(store, PLANNER, { role_models: { worker: { model: "Session" }, reviewer: { model: " SESSION " } } }, { projectDir: project });
+    expect(readSettings(store).role_models).toEqual({ worker: { model: "session" }, reviewer: { model: "session" } });
+    adapter.writeRoles(project, subagentRolesOf(store));
+    const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8").split(/^---$/m)[1]!;
+    expect(worker).toMatch(/^model: "inherit"$/m);
+    expect(worker).not.toContain("Session");
+    // On the session's pair the role runs on the session's own effort, so its file names none.
+    expect(worker).not.toMatch(/^effort:/m);
   });
 });

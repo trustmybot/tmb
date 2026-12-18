@@ -84,6 +84,11 @@ export type RoleModel = { model: string; effort?: string };
  * effort; a role left out runs on its header's pair, or on the session's when its header names none.
  */
 export type RoleModels = Record<string, RoleModel>;
+/**
+ * The model a role stores to run on the session's model and effort, whatever the role's header names.
+ * Stored in this case alone, whatever case it was typed in.
+ */
+export const SESSION_MODEL = "session";
 
 /**
  * One group of the project's issue labels: how many of its labels one issue may carry, unlimited
