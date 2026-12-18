@@ -118,9 +118,10 @@ describe("issue_form_list", () => {
       description: "Something does not work",
       title: "[bug] ",
       labels: ["bug", "triage"],
+      type: null,
       fields: [
-        { id: "what-happened", type: "textarea", label: "What happened", description: "In one sentence.", required: true, options: [], render: "text" },
-        { id: "severity", type: "dropdown", label: "How bad is it", description: null, required: false, options: ["Blocks me", "Annoys me"], render: null },
+        { id: "what-happened", type: "textarea", label: "What happened", description: "In one sentence.", required: true, options: [], render: "text", multiple: false },
+        { id: "severity", type: "dropdown", label: "How bad is it", description: null, required: false, options: ["Blocks me", "Annoys me"], render: null, multiple: false },
         {
           id: "terms",
           type: "checkboxes",
@@ -132,11 +133,12 @@ describe("issue_form_list", () => {
             { label: "I can share the logs", required: false },
           ],
           render: null,
+          multiple: false,
         },
       ],
     });
     expect(result.forms[1]).toMatchObject({ file: "feature.yaml", name: "Feature request", title: null, labels: ["enhancement", "idea"] });
-    expect(result.forms[1]!.fields).toEqual([{ id: "goal", type: "input", label: "What you want", description: null, required: true, options: [], render: null }]);
+    expect(result.forms[1]!.fields).toEqual([{ id: "goal", type: "input", label: "What you want", description: null, required: true, options: [], render: null, multiple: false }]);
   });
 
   test("reads a form as the base branch has it, not as the working folder has it", () => {
@@ -199,6 +201,15 @@ describe("issue_form_list", () => {
       opened.store.close();
       rmSync(bare, { recursive: true, force: true });
     }
+  });
+
+  test("shows a form's top-level type and a dropdown's multiple", () => {
+    const typed = `name: Task\ntype: Task\nbody:\n  - type: dropdown\n    id: areas\n    attributes:\n      label: Areas\n      multiple: true\n      options: [web, api]\n`;
+    commitFiles({ ".github/ISSUE_TEMPLATE/task.yml": typed, ".github/ISSUE_TEMPLATE/bug.yml": BUG_FORM });
+    const [bug, task] = issueFormList(store, PLANNER, {}, context()).forms;
+    expect(task).toMatchObject({ file: "task.yml", type: "Task" });
+    expect(task!.fields[0]).toMatchObject({ id: "areas", multiple: true });
+    expect(bug).toMatchObject({ file: "bug.yml", type: null });
   });
 
   test("refuses a field the tool does not take", () => {

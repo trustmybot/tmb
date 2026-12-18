@@ -135,9 +135,9 @@ export function issueBody(form: BugForm, values: Partial<Record<KnownField, stri
     else if (value !== undefined) answers[field.id] = value;
     // The bug form keeps no dropdown options, so a value tmb knows for a dropdown is taken as one.
     const options = field.type === "checkboxes" ? field.boxes : field.type === "dropdown" && value !== undefined ? [value.trim()] : [];
-    return { id: field.id, type: field.type, label: field.label, description: null, required: field.required, options, render: field.render };
+    return { id: field.id, type: field.type, label: field.label, description: null, required: field.required, options, render: field.render, multiple: false };
   });
-  const { body } = formIssueBody({ name: null, description: null, title: form.title, labels: form.labels, fields }, answers);
+  const { body } = formIssueBody({ name: null, description: null, title: form.title, labels: form.labels, type: null, fields }, answers);
   return `${body}\n\n${formMarker(form)}\n`;
 }
 

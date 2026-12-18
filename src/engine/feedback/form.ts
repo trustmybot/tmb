@@ -51,6 +51,8 @@ export type IssueFormField = {
   options: (string | { label: string; required: boolean })[];
   /** A textarea's `render`, which GitHub shows as a fenced block. */
   render: string | null;
+  /** A dropdown's `multiple`: whether it takes several options; false for any other field. */
+  multiple: boolean;
 };
 
 /** Any GitHub issue form (`.github/ISSUE_TEMPLATE/*.yml`): what the chooser shows, the title prefix, the labels and the fields. */
@@ -59,10 +61,17 @@ export type IssueForm = {
   description: string | null;
   title: string | null;
   labels: string[];
+  /** The form's top-level `type:`, the issue type GitHub sets on an issue filed from it; null when it has none. */
+  type: string | null;
   fields: IssueFormField[];
 };
 
-type RawItem = { type?: unknown; id?: unknown; attributes?: { label?: unknown; description?: unknown; render?: unknown; options?: unknown }; validations?: { required?: unknown } };
+type RawItem = {
+  type?: unknown;
+  id?: unknown;
+  attributes?: { label?: unknown; description?: unknown; render?: unknown; options?: unknown; multiple?: unknown };
+  validations?: { required?: unknown };
+};
 
 function textOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
@@ -83,7 +92,7 @@ function optionsOf(type: string, options: unknown[]): IssueFormField["options"] 
  * with no `id` are left out: they ask nothing.
  */
 export function parseIssueForm(text: string): IssueForm {
-  const raw = Bun.YAML.parse(text) as { name?: unknown; description?: unknown; title?: unknown; labels?: unknown; body?: unknown } | null;
+  const raw = Bun.YAML.parse(text) as { name?: unknown; description?: unknown; title?: unknown; labels?: unknown; type?: unknown; body?: unknown } | null;
   if (raw === null || typeof raw !== "object" || !Array.isArray(raw.body)) throw new Error("not an issue form: it has no body");
   const labels = Array.isArray(raw.labels)
     ? raw.labels.filter((label): label is string => typeof label === "string")
@@ -103,9 +112,11 @@ export function parseIssueForm(text: string): IssueForm {
       required: item.validations?.required === true,
       options: optionsOf(type, Array.isArray(attributes.options) ? attributes.options : []),
       render: textOrNull(attributes.render),
+      multiple: type === "dropdown" && attributes.multiple === true,
     });
   }
-  return { name: textOrNull(raw.name), description: textOrNull(raw.description), title: textOrNull(raw.title), labels, fields };
+  const issueType = typeof raw.type === "string" && raw.type.trim() !== "" ? raw.type.trim() : null;
+  return { name: textOrNull(raw.name), description: textOrNull(raw.description), title: textOrNull(raw.title), labels, type: issueType, fields };
 }
 
 /** Parses the bug form; throws when the text is not an issue form. */
@@ -153,7 +164,7 @@ export async function readBugForm(fetchForm: () => Promise<string>): Promise<Bug
  */
 export type FormAnswers = Record<string, string | string[]>;
 
-/** An answer the form cannot take: an unknown field id, an option or a box the field lacks. */
+/** An answer the form cannot take: an unknown field id, an option or a box the field lacks, several options for a single-choice dropdown. */
 export class FormAnswerError extends Error {
   constructor(
     message: string,
@@ -187,6 +198,9 @@ function answerText(field: IssueFormField, answer: string | string[] | undefined
   if (field.type === "dropdown") {
     const picked = (typeof answer === "string" ? [answer] : answer).map((option) => option.trim()).filter((option) => option !== "");
     const options = optionTexts(field);
+    if (!field.multiple && picked.length > 1) {
+      throw new FormAnswerError(`the dropdown "${field.id}" takes one option, not ${picked.length} (${quoted(picked)}): it has no multiple: true`, field.id, options);
+    }
     for (const option of picked) {
       if (!options.includes(option)) throw new FormAnswerError(`"${option}" is not an option of the dropdown "${field.id}": its options are ${quoted(options)}`, field.id, options);
     }
@@ -212,7 +226,8 @@ function tickedBoxes(field: IssueFormField, answer: string | string[] | undefine
  * order under `### <label>`, `_No response_` for an empty answer, a textarea with `render` in a
  * fence, checkboxes as `- [x]`/`- [ ]` lines. Markdown blocks ask nothing and are not written.
  * `missingRequired` names the required fields left empty and those with a required box unticked.
- * Throws a FormAnswerError for an unknown field id, a dropdown option or a box the field lacks.
+ * Throws a FormAnswerError for an unknown field id, a dropdown option or a box the field lacks,
+ * and for several options given to a dropdown without `multiple: true`.
  */
 export function formIssueBody(form: IssueForm, answers: FormAnswers): { body: string; missingRequired: string[] } {
   const ids = form.fields.map((field) => field.id);
