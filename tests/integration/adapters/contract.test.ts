@@ -144,6 +144,7 @@ for (const harness of HARNESSES) {
         "before-agent-start": { type: "before-agent-start", role: "reviewer", prompt: "review" },
         "agent-start-failed": { type: "agent-start-failed", role: "reviewer", prompt: "review" },
         "after-agent-stop": { type: "after-agent-stop", role: "reviewer" },
+        "agent-tool-call": { type: "agent-tool-call", role: "reviewer", agentId: "agent-1" },
         "worker-in-folder": { type: "worker-in-folder", task: "01ARZ3NDEKTSV4RRFFQ69G5FAV", folder: project },
       };
       for (const type of TMB_EVENT_TYPES) {
