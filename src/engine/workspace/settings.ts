@@ -21,45 +21,45 @@ function settingsFromRows(store: Store): Settings {
 }
 
 /**
- * The value in force of every setting, from the config file beside the store's record. A project
- * whose record holds settings and that has no file yet gets the file once, written from the newest
- * rows, recording nothing; after that the rows are never read. Throws SettingError when the file
- * does not parse.
+ * The value in force of every setting, from the config file beside the store's record. Once tmb
+ * wrote the file, it is the only source: a file deleted since reads as defaults. A record that never
+ * had the file reads its newest setting rows, until its first write migrates them into the file. A
+ * read never writes the file. Throws SettingError when the file does not parse.
  */
 export function readSettings(store: Store): Settings {
   const folder = store.folder;
-  if (!existsSync(configFilePath(folder))) {
-    const fromRows = settingsFromRows(store);
-    if (SETTING_NAMES.some((name) => fromRows[name] !== null)) writeConfigFile(folder, fromRows);
-    return fromRows;
-  }
-  return readConfigFile(folder);
+  if (existsSync(configFilePath(folder)) || store.configFileWritten()) return readConfigFile(folder);
+  return settingsFromRows(store);
 }
 
 /**
  * Sets one setting: writes it to the config file and records the change, from what and to what, by
  * `actor`, as history; `how` is the way a branching strategy was set. A value equal to the one in
- * force writes and records nothing. Returns whether it changed.
+ * force writes and records nothing. Returns whether it changed. The read it writes from is made in
+ * the same transaction, which takes the record's write lock first, so a write by another process
+ * between the two cannot be lost.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: BranchingStrategyChooser | null = null): boolean {
-  let valid = validateSetting(name, value);
-  const settings = readSettings(store);
-  if (name === "role_models") {
-    valid = withoutStalePairs(store, settings.role_models, valid as RoleModels) as SettingValues[N];
-    const refusal = roleModelsRefusal(store, valid as RoleModels);
-    if (refusal !== null) throw new SettingError(refusal);
-  }
-  const current = settings[name];
-  if (current !== null && Bun.deepEquals(current, valid, true)) return false;
+  const checked = validateSetting(name, value);
   // The row first, so a file that cannot be written undoes it; a transaction around this one that
   // rolls back puts the file back as it was.
-  store.transaction(() => {
+  return store.transaction(() => {
+    let valid = checked;
+    const settings = readSettings(store);
+    if (name === "role_models") {
+      valid = withoutStalePairs(store, settings.role_models, valid as RoleModels) as SettingValues[N];
+      const refusal = roleModelsRefusal(store, valid as RoleModels);
+      if (refusal !== null) throw new SettingError(refusal);
+    }
+    const current = settings[name];
+    if (current !== null && Bun.deepEquals(current, valid, true)) return false;
     store.recordSettingChange(actor, { key: name, oldValue: current === null ? null : JSON.stringify(current), newValue: JSON.stringify(valid), how });
     const before = configFileText(store.folder);
     writeConfigFile(store.folder, { ...settings, [name]: valid });
     store.onRollback(() => restoreConfigFile(store.folder, before));
+    store.markConfigFileWritten();
+    return true;
   });
-  return true;
 }
 
 /**
