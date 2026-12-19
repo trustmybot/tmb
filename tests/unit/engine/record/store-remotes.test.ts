@@ -136,8 +136,9 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     expect(upgradeKinds).toEqual([
       { record_kind: "repo", type: "created", n: 1 },
       { record_kind: "remote", type: "created", n: 3 },
-      // Three from version 20's remotes, and three from version 30 naming each mirrored issue's repo.
-      { record_kind: "issue", type: "updated", n: 6 },
+      // Three from version 20's remotes, three from version 30 naming each mirrored issue's repo, and one
+      // from version 39 giving the local issue that names none the project folder's.
+      { record_kind: "issue", type: "updated", n: 7 },
       { record_kind: "discussion", type: "updated", n: 1 },
       { record_kind: "milestone", type: "updated", n: 1 },
       { record_kind: "pull_request", type: "updated", n: 1 },

@@ -74,14 +74,14 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
     // Its task names another repo: the remote's comes first.
     task(mirrored, web);
     const tasked = write("issue", { title: "Tasked", body: "" });
-    task(tasked, null);
+    const taskedNoRepo = task(tasked, null);
     task(tasked, web);
     task(tasked, api);
     // A later change keeps its own time, which the upgrade must leave as the row's updated_at.
     write("issue", { title: "Tasked, renamed" }, "updated", tasked);
     const bare = write("issue", { title: "No task", body: "" });
     const unnamedTask = write("issue", { title: "Task names no repo", body: "" });
-    task(unnamedTask, null);
+    const unnamedTasksTask = task(unnamedTask, null);
     const named = write("issue", { title: "Named", body: "", repo_id: api });
     task(named, web);
     const updatedAtBefore = db.query("SELECT id, updated_at FROM issues ORDER BY id").all();
@@ -101,7 +101,7 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
     expect(repoOf(unnamedTask)).toBe(folder);
     expect(repoOf(named)).toBe(api);
 
-    // One updated event per issue v30 fills; v39 then makes the `.` row and fills the rest.
+    // One updated event per issue v30 fills; v39 then makes the `.` row and fills the rest, issues first, then tasks.
     const events = upgradeEvents();
     expect(events.map((e) => [e.record_kind, e.record_id, e.type, JSON.parse(e.data)])).toEqual([
       ["issue", mirrored, "updated", { repo_id: api }],
@@ -109,6 +109,8 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
       ["repo", folder, "created", { path: "." }],
       ["issue", bare, "updated", { repo_id: folder }],
       ["issue", unnamedTask, "updated", { repo_id: folder }],
+      ["task", taskedNoRepo, "updated", { repo_id: folder }],
+      ["task", unnamedTasksTask, "updated", { repo_id: folder }],
     ]);
     expectRebuildEqual(s);
   });

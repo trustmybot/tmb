@@ -22,7 +22,7 @@ type Branch = { at?: string; repo?: string | null; base?: string };
 /** An open feature branch with one task serving a fresh issue, made at `at`; gives the issue's id. */
 function branch(s: Store, name: string, { at = "2026-01-01T00:00:00.000Z", repo = null, base = "main" }: Branch = {}): string {
   return s.backdated(at, () => {
-    const issueId = s.createIssue(HUMAN, { title: name });
+    const issueId = s.createIssue(HUMAN, { title: name, repoId: s.registerRepo(HUMAN, repo) });
     const featureId = s.createFeature(HUMAN, { name, baseBranch: base, baseCommit: ZERO, repo });
     s.appendTask(HUMAN, { issueId, title: name, state: "in_progress", featureId });
     return issueId;

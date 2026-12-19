@@ -19,7 +19,7 @@ import { newId } from "../platform/index.ts";
 const UPGRADE_ACTOR = JSON.stringify({ kind: "tmb", source: "upgrade" });
 /** The path of the project folder's own `repos` row, as at version 39. */
 const PROJECT_FOLDER_PATH = ".";
-/** The column as versions 18 and 26 added it, and as it is from version 39. */
+/** The column as versions 18 and 26 added it, and as it is from version 39 on. */
 const NULLABLE_COLUMN = "repo_id TEXT REFERENCES repos(id)";
 const REQUIRED_COLUMN = "repo_id TEXT NOT NULL DEFAULT '' REFERENCES repos(id) DEFERRABLE INITIALLY DEFERRED";
 

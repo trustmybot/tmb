@@ -1,5 +1,5 @@
 // The setup the store-*.test.ts files share: a fresh database file per test, the actors they write as, and ways to look at the tables.
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -197,4 +197,17 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
     db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
     db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
   });
+}
+
+/**
+ * Checks that an upgrade kept every event of `before` and wrote no event of its own but version 39's: the
+ * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`.
+ */
+export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
+  const events = db.query("SELECT * FROM events ORDER BY id").all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];
+  expect(events.slice(0, before.length)).toEqual(before as typeof events);
+  for (const event of events.slice(before.length)) {
+    const shape = event.record_kind === "repo" ? ["created", ["path"]] : ["updated", ["repo_id"]];
+    expect([event.actor_source, event.type, Object.keys(JSON.parse(event.data))]).toEqual(["upgrade", ...shape]);
+  }
 }

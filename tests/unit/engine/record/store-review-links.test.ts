@@ -89,11 +89,18 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
         { id: unmatched, task_id: null, feature_id: null, commit_sha: "e".repeat(40) },
       ]);
       const events = db.query("SELECT * FROM events ORDER BY id").all() as Record<string, unknown>[];
+      const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([
         ["review", current, "updated", { commit_sha: "a".repeat(40), task_id: holds }, "tmb", "upgrade", at(11)],
         ["review", earlier, "updated", { commit_sha: "b".repeat(40), task_id: moved }, "tmb", "upgrade", at(12)],
         ["review", unmatched, "updated", { commit_sha: "e".repeat(40) }, "tmb", "upgrade", at(13)],
+        // Version 39 makes the project folder's row and gives it to each row that names no repo.
+        ["repo", folder, "created", { path: "." }, "tmb", "upgrade", at(1)],
+        ["issue", issue, "updated", { repo_id: folder }, "tmb", "upgrade", at(1)],
+        ["task", holds, "updated", { repo_id: folder }, "tmb", "upgrade", at(3)],
+        ["task", moved, "updated", { repo_id: folder }, "tmb", "upgrade", at(5)],
+        ["feature", feature, "updated", { repo_id: folder }, "tmb", "upgrade", at(2)],
       ]);
       expect(columnsOf(db, "gate_decisions").map((column) => column.name)).toEqual(expect.arrayContaining(["session_id", "run_id"]));
       expect(columnsOf(db, "runs").map((column) => column.name)).toContain("tmb_version");

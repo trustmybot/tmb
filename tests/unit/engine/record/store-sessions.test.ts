@@ -76,7 +76,9 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {
         expect(columnsOf(db, table).find((each) => each.name === column)?.notnull).toBe(0);
       }
-      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), session_id: null, doc_id: null })));
+      // Version 39 gives the task that named no repo the project folder's.
+      const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
+      expect(db.query("SELECT * FROM tasks").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), repo_id: folder, session_id: null, doc_id: null })));
       expect(db.query("SELECT * FROM runs").all()).toEqual(oldRuns.map((row) => ({ ...row, session_id: null, tmb_version: null, ...RUN_MEASURES_V25, model: null, runner: null, extension_id: null })));
       // The freeze that named no session row is cleared; the other is kept as it was.
       expect(db.query("SELECT * FROM freezes ORDER BY id").all()).toEqual(oldFreezes.map((row) => ({ ...row, session_id: null })));
@@ -84,6 +86,10 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents.map((row) => ({ ...row, actor_session: null })));
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([
         ["freeze", named, "updated", { session_id: null }, "tmb", "upgrade", at(4)],
+        // Version 39 makes the project folder's row and gives it to the issue and task that named no repo.
+        ["repo", folder, "created", { path: "." }, "tmb", "upgrade", at(1)],
+        ["issue", issue, "updated", { repo_id: folder }, "tmb", "upgrade", at(1)],
+        ["task", task, "updated", { repo_id: folder }, "tmb", "upgrade", at(2)],
       ]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
@@ -199,7 +205,8 @@ describe("an agent's actor names its session; the Human's and tmb's never do (tr
   test("an agent without a session writes none, and the Human or tmb naming one is refused", () => {
     const s = (store = openTestStore());
     s.createIssue(PLANNER, { title: "Goal" });
-    peek((db) => expect(db.query("SELECT actor_session FROM events").all()).toEqual([{ actor_session: null }]));
+    // The issue's event, and the project folder's repo event it made (trustmybot/tmb#466).
+    peek((db) => expect(db.query("SELECT actor_session FROM events").all()).toEqual([{ actor_session: null }, { actor_session: null }]));
     expect(() => s.createIssue({ kind: "human", session: newId() } as unknown as Actor, { title: "x" })).toThrow(ActorError);
     expect(() => s.createIssue({ kind: "tmb", source: "upgrade", session: newId() } as unknown as Actor, { title: "x" })).toThrow(ActorError);
     expect(() => s.createIssue({ kind: "agent", role: "planner", host: "host-a", session: "not an id" }, { title: "x" })).toThrow(ActorError);

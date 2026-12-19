@@ -30,7 +30,7 @@ function expectRebuildEqual(s: Store): void {
 }
 
 describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
-  test("keeps every issue with priority and repo_id NULL, writes no event of its own, leaves no broken link, and a rebuild gives the same rows", () => {
+  test("keeps every issue with priority NULL, writes no event of its own, version 39 gives each the project folder's repo, leaves no broken link, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });
     old.run("PRAGMA foreign_keys = ON");
     for (const step of SCHEMA_STEPS.slice(0, 25)) runStep(old, step);
@@ -62,16 +62,24 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
-      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: null, milestone_id: milestone === null ? null : levelOne.id }));
+      // Version 39 gives each issue the project folder's repo row, the one version 37 made.
+      const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
+      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id }));
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.
       const events = db.query("SELECT * FROM events ORDER BY id").all();
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
-      expect(events.slice(oldEvents.length)).toMatchObject([{ record_kind: "repo" }, { record_kind: "milestone" }, { record_kind: "issue", record_id: closed }]);
+      expect(events.slice(oldEvents.length)).toMatchObject([
+        { record_kind: "repo" },
+        { record_kind: "milestone" },
+        { record_kind: "issue", record_id: closed },
+        { record_kind: "issue", record_id: local, data: JSON.stringify({ repo_id: folder }) },
+        { record_kind: "issue", record_id: closed, data: JSON.stringify({ repo_id: folder }) },
+      ]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
-    expect(s.getIssue(closed)).toMatchObject({ priority: null, type: null, labels: ["bug"], assignees: [], repoId: null, links: [], blocked: false });
+    expect(s.getIssue(closed)).toMatchObject({ priority: null, type: null, labels: ["bug"], assignees: [], repoId: expect.any(String), links: [], blocked: false });
     expectRebuildEqual(s);
   });
 });

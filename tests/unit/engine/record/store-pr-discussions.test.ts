@@ -14,7 +14,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -90,8 +90,8 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null })));
-      // No row changed, so no event was written, and the search index kept its rows.
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
+      // No row changed, so no event was written before version 39, and the search index kept its rows.
+      expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.
       expect(db.query("SELECT * FROM search ORDER BY record_id").all()).toEqual((oldSearch as { record_kind: string }[]).map((row) => (row.record_kind === "discussion" ? { ...row, record_kind: "comment" } : row)));
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
