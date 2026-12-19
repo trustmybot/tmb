@@ -29,10 +29,12 @@ import {
   sharedFoldersOf,
   type RepoPolicies,
   repoPolicyLine,
+  rootCommit,
   runGit,
   runningName,
   type Scan,
   scanWorkspace,
+  type Store,
   tieProgram,
   version as packageVersion,
   workingRepos,
@@ -208,11 +210,20 @@ export class InitRun extends SetupRun {
     const found = scan.repos;
     const repos: RepoPolicies = {};
     out(`This folder is not a git work tree, so it is a workspace: its repos share one record.`);
+    // A repo gone from the scan may be one of the new folders, renamed or moved: its first commit tells.
+    const gone = Object.keys(before).filter((name) => before[name]!.git !== false && !found.includes(name) && !scan.folders.includes(name));
+    const renamed = new Set<string>();
     for (const name of found) {
       const kept = before[name];
       if (kept !== undefined && kept.git !== false) {
         repos[name] = kept;
         out(`  ${repoPolicyLine(name, kept)}`);
+        continue;
+      }
+      const from = this.renamedFrom(name, gone.filter((other) => !renamed.has(other)));
+      if (from !== null) {
+        repos[name] = before[from]!;
+        renamed.add(from);
         continue;
       }
       const detected = detectBaseBranchWithEvidence(repoDirOf(projectDir, name));
@@ -227,7 +238,7 @@ export class InitRun extends SetupRun {
       out(before[name]?.git === false ? `  ${repoPolicyLine(name, repos[name]!)}` : `  Recorded folder ${name}: it is not a repo, so tmb does no work in it.`);
     }
     for (const name of Object.keys(before)) {
-      if (repos[name] !== undefined) continue;
+      if (repos[name] !== undefined || renamed.has(name)) continue;
       out(before[name]!.git === false ? `  Dropped folder ${name}: it is no longer in this folder.` : `  Dropped repo ${name}: it is no longer a repo in this folder.`);
     }
     if (found.length === 0) out(`  No repo found: tmb looks for git repos up to two folders down. Clone one here and run ${runningName()} init again.`);
@@ -236,9 +247,47 @@ export class InitRun extends SetupRun {
   }
 
   /**
+   * The gone repo a new folder of the workspace is, renamed or moved: the one gone repo whose row holds the
+   * folder's root commit. Its row then takes the new name, keeping its id and every record that names it, and
+   * init says so. Null, and the folder is added as a new repo, when the folder has no commit, no gone repo
+   * matches, or several do (init then names them and picks none), or the record already holds a row of the
+   * new name. A repo still in the scan is never gone, so a second clone of it is never taken for it.
+   */
+  private renamedFrom(name: string, gone: readonly string[]): string | null {
+    if (gone.length === 0) return null;
+    const root = rootCommit(repoDirOf(this.projectDir, name));
+    if (root === null) return null;
+    return this.withStore("cannot find the workspace's renamed repos", (store) => {
+      const matches = gone.filter((other) => store.repoRootCommit(other) === root);
+      const short = root.slice(0, 7);
+      if (matches.length > 1) {
+        this.out(`  Did not rename a repo to ${name}: the gone repos ${listed(matches)} all have its first commit ${short}, so tmb picked none.`);
+        return null;
+      }
+      const from = matches[0];
+      if (from === undefined || store.findRepo(name) !== null) return null;
+      store.renameRepo(HUMAN, from, name);
+      this.out(`  Renamed repo ${from} to ${name}: the same first commit ${short}.`);
+      return from;
+    });
+  }
+
+  /** Runs `work` on the project's store, and closes it; `failing` says what cannot be done when the store does not open. */
+  private withStore<T>(failing: string, work: (store: Store) => T): T {
+    const opened = openProjectStore(this.projectDir, { create: false });
+    if (!opened.ok) throw new SetupError(`${failing}: ${opened.error.message}`);
+    try {
+      return work(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  /**
    * Gives the record a repos row for the project folder and for each repo of a workspace, so the
    * records that belong to a repo name it by foreign key (trustmybot/tmb#466). A folder that is no
-   * repo gets none. A row already there is kept, so a second init adds none.
+   * repo gets none. A row already there is kept, so a second init adds none. A row that holds no root
+   * commit takes its folder's once the folder has one, so a later rename is known by it.
    */
   private recordRepoRows(repos: RepoPolicies | null): void {
     const opened = openProjectStore(this.projectDir, { create: false });
@@ -247,8 +296,8 @@ export class InitRun extends SetupRun {
     try {
       const names = Object.keys(repos ?? {}).filter((name) => repos![name]!.git !== false);
       store.transaction(() => {
-        store.registerRepo(HUMAN, null);
-        for (const name of names) store.registerRepo(HUMAN, name);
+        store.registerRepoRoot(HUMAN, null, rootCommit(this.projectDir));
+        for (const name of names) store.registerRepoRoot(HUMAN, name, rootCommit(repoDirOf(this.projectDir, name)));
       });
     } finally {
       store.close();

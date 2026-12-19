@@ -41,7 +41,7 @@ function downgradeToV34(): void {
 
 describe("an upgrade from v34 to the abandon permission names", () => {
   test("a v34 record holding task.drop and feature.drop role changes opens upgraded with them task.abandon and feature.abandon and every other row the same; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(39);
+    expect(SCHEMA_VERSION).toBe(40);
     const current = openTestStore();
     const written = writeRecord(current);
     const expected = peek(snapshot);

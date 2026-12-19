@@ -68,7 +68,7 @@ type MilestoneRow = { id: string; title: string; repo_id: string; state: string;
 
 describe("an upgrade from v36 moves each issue's milestone title into a milestones row (decision 01M902CCS99MF4A471FYVSQSQA)", () => {
   test("each title gets its repo's milestones row, made with no remote or reused, the column goes, old events stay, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(39);
+    expect(SCHEMA_VERSION).toBe(40);
     const { db, event, repo, issue } = version36Database();
     const web = repo("web", 1);
     const api = repo("api", 2);

@@ -20,7 +20,7 @@ const stagesOf = (s: Store, issueId: string) => s.getIssue(issueId)!.links.filte
 
 describe("an upgrade from v37 to issue_links.stage", () => {
   test("a v37 record opens at v38 with every link kept and its stage NULL, reading uncertain; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(39);
+    expect(SCHEMA_VERSION).toBe(40);
     const current = openTestStore();
     const a = current.createIssue(HUMAN, { title: "A" });
     const b = current.createIssue(HUMAN, { title: "B" });

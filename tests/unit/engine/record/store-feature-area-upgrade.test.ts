@@ -29,7 +29,7 @@ function downgradeToV35(): void {
 
 describe("an upgrade from v35 to features.area", () => {
   test("a v35 record opens at v36 with every row kept and each feature's area NULL; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(39);
+    expect(SCHEMA_VERSION).toBe(40);
     const current = openTestStore();
     const open = current.createFeature(HUMAN, { name: "feat/open", baseBranch: "main", baseCommit: "c1" });
     const merged = current.createFeature(HUMAN, { name: "feat/merged", baseBranch: "main", baseCommit: "c2" });

@@ -23,6 +23,36 @@ export function findRepoIdOfName(log: EventLog, name: string | null): string | n
   return row?.id ?? null;
 }
 
+/**
+ * Records `rootCommit` on the repo row of a repo named as tools name it, made when it has none, while the row
+ * holds no root commit yet; a row that holds one keeps it. Returns the row's id.
+ */
+export function recordRepoRoot(log: EventLog, actor: Actor, name: string | null, rootCommit: string | null): string {
+  const id = repoIdOfName(log, actor, name);
+  if (rootCommit === null) return id;
+  const row = log.db.query("SELECT root_commit FROM repos WHERE id = ?").get(id) as { root_commit: string | null };
+  if (row.root_commit === null) log.update(actor, "repo", id, { root_commit: rootCommit });
+  return id;
+}
+
+/** The root commit the repo row of a repo named as tools name it holds; null when it holds none, or the record holds no such row. */
+export function repoRootOfName(log: EventLog, name: string | null): string | null {
+  const row = log.db.query("SELECT root_commit FROM repos WHERE path = ?").get(name ?? PROJECT_FOLDER_PATH) as { root_commit: string | null } | null;
+  return row?.root_commit ?? null;
+}
+
+/**
+ * Moves a workspace repo's row to its new name, so every record that names the row by id follows it. Refuses
+ * when the record holds no row named `from`, or already holds one named `to`. Returns the row's id.
+ */
+export function renameRepoRow(log: EventLog, actor: Actor, from: string, to: string): string {
+  const id = findRepoIdOfName(log, from);
+  if (id === null) throw new Error(`the record holds no repo ${JSON.stringify(from)} to rename`);
+  if (findRepoIdOfName(log, to) !== null) throw new Error(`the record already holds a repo ${JSON.stringify(to)}, so ${JSON.stringify(from)} cannot take its name`);
+  log.update(actor, "repo", id, { path: to });
+  return id;
+}
+
 /** The repo row for a repo a setting change or an import names, null when it names none: no row is made then. */
 export function repoIdOfNamed(log: EventLog, actor: Actor, name: string | null): string | null {
   return name === null ? null : repoIdOfPath(log, actor, name);
