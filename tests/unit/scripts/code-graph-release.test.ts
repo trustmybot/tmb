@@ -141,7 +141,10 @@ describe("verify", () => {
     f.lockEntries.get(name)!.integrity = sha512(new TextEncoder().encode("another tarball"));
     const result = await verify(f.pkg, f.lock(), f.fetchFn);
     expect(result.ok).toBe(false);
-    expect(result.messages.find((m) => m.includes("bun.lock"))).toMatch(new RegExp(`^${file.replace(/\./g, "\\.")}: sha512 .* differs from .* in bun\\.lock$`));
+    const message = result.messages.find((m) => m.includes("bun.lock"))!;
+    expect(message.startsWith(`${file}: sha512 `)).toBe(true);
+    expect(message).toContain(" differs from ");
+    expect(message.endsWith(" in bun.lock")).toBe(true);
   });
 
   test("the CLI exits nonzero and prints the failing file", async () => {
