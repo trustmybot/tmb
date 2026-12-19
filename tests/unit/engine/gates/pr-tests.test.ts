@@ -215,7 +215,7 @@ describe("comparePrTests", () => {
 describe("runTestSuite", () => {
   test("a command exiting non-zero is fine: its report is read", async () => {
     const run = await runTestSuite({ command: `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml; exit 1`, report: "out.xml" }, folder);
-    expect(run).toEqual({ outcomes: { "s > t": "failed" } });
+    expect(run).toEqual({ outcomes: { "s > t": "failed" }, origins: { "s > t": { suite: "s" } } });
   });
 
   test("a missing report is a problem naming the exit and the output tail; an old report in the folder is not read", async () => {
