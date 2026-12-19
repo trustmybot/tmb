@@ -20,6 +20,18 @@ export const SERVERS_TABLE = "mcp_servers";
 export const APPROVAL_KEY = "default_tools_approval_mode";
 export const APPROVAL_NONE_PER_CALL = "approve";
 
+/** A tmb tool as Codex names it in a hook's `tool_name`. */
+export const toolName = (tool: string): string => `mcp__${SERVER_KEY}__${tool}`;
+
+/**
+ * How long a hook's start or renew holds the session listener's lease. Codex has no session timeout
+ * a hook can read, so the lease is tmb's own guess, the same as Claude Code's, kept here in the adapter.
+ */
+export const LISTENER_LEASE_MS = 30 * 60_000;
+
+/** The exit code with which a PreToolUse hook denies the call; Codex gives the hook's stderr to the model as the reason. */
+export const DENY_EXIT_CODE = 2;
+
 export const FILES = {
   /** The project's Codex folder. */
   codexDir: ".codex",
@@ -27,6 +39,10 @@ export const FILES = {
   config: path.join(".codex", "config.toml"),
   /** The config as .gitignore names it. */
   configGitignoreEntry: ".codex/config.toml",
-  /** Records what setup created, the config and its folder, so remove deletes only what was tmb's. */
+  /** The project's Codex hooks, tmb's beside the Human's. */
+  hooks: path.join(".codex", "hooks.json"),
+  /** The hooks file as .gitignore names it. */
+  hooksGitignoreEntry: ".codex/hooks.json",
+  /** Records what setup created, the config, the hooks file and their folder, so remove deletes only what was tmb's. */
   createdMarker: path.join(PROJECT_DIR_NAME, "codex-created.json"),
 } as const;

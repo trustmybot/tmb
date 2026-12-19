@@ -27,6 +27,12 @@ export type HostLimits = {
 /** The host's cap on one text a hook gives a session, in characters, and the budget tmb fits each session-start text to, below the cap. */
 export type SessionTextLimit = { readonly cap: number; readonly budget: number };
 
+/**
+ * A hook's answer for a host that reads more than stdout: the text for stdout and for stderr, each
+ * empty when there is nothing to say, and the code the hook exits with.
+ */
+export type HookReply = { readonly stdout: string; readonly stderr: string; readonly exitCode: number };
+
 /** What whoever started this tmb said about the run, as the command line read it. */
 export type HookRun = {
   /** No one can answer in the run. */
@@ -175,8 +181,11 @@ export interface HostAdapter {
    * `tmbCommand` and `sharedFolders`, one line each; none when they would change nothing. Reads only.
    */
   wiringGaps?(projectDir: string, tmbCommand: readonly string[], sharedFolders?: readonly string[]): string[];
-  /** Answers a host event: the host's stdin in, the host's stdout out (empty when there is nothing to say). Throws on bad input. */
-  answerHook(event: string, stdinText: string, run: HookRun): string;
+  /**
+   * Answers a host event: the host's stdin in; out, the host's stdout (empty when there is nothing to
+   * say) with exit code 0, or a reply when the host also reads stderr or the exit code. Throws on bad input.
+   */
+  answerHook(event: string, stdinText: string, run: HookRun): string | HookReply;
   /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */
   readonly reconnectToolServer: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */

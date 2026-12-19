@@ -62,12 +62,13 @@ describe("setup and remove", () => {
   test("setup creates the record and the config with tmb's table, and a second setup changes nothing", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Created .codex/config.toml with the tmb tool server.");
+    expect(lines).toContain("Created .codex/hooks.json with the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks.");
     expect(existsSync(path.join(dir, ".tmb"))).toBe(true);
     const config = Bun.TOML.parse(readFileSync(path.join(dir, ".codex", "config.toml"), "utf8"));
     expect(config).toEqual({ mcp_servers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "codex"], default_tools_approval_mode: "approve" } } });
 
     const after = snapshot(dir);
-    expect(adapter.setup(dir, COMMAND)).toContain(".codex/config.toml already registers the tmb tool server; nothing to add.");
+    expect(adapter.setup(dir, COMMAND)).toEqual(expect.arrayContaining([".codex/config.toml already registers the tmb tool server; nothing to add.", ".codex/hooks.json already wires tmb's hooks; nothing to add."]));
     expect(snapshot(dir)).toEqual(after);
   });
 
@@ -79,10 +80,11 @@ describe("setup and remove", () => {
     const before = snapshot(dir);
 
     expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .codex/config.toml.");
-    expect(adapter.ownFiles(dir)).toEqual([".codex/config.toml"]);
+    expect(adapter.ownFiles(dir)).toEqual([".codex/config.toml", ".codex/hooks.json"]);
 
     const removed = adapter.remove(dir);
     expect(removed).toContain("Removed the tmb tool server from .codex/config.toml.");
+    expect(removed).toContain("Removed the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks and the now-empty .codex/hooks.json.");
     expect(removed.some((line) => line.startsWith("Kept the record at"))).toBe(true);
     expect(snapshot(dir)).toEqual(before);
     expect(adapter.ownFiles(dir)).toEqual([]);
@@ -91,7 +93,11 @@ describe("setup and remove", () => {
   test("remove deletes the file and folder tmb created and left empty", () => {
     adapter.setup(dir, COMMAND);
     expect(adapter.remove(dir)).toEqual(
-      expect.arrayContaining(["Removed the tmb tool server and the now-empty .codex/config.toml.", "Removed the now-empty .codex/ tmb created."]),
+      expect.arrayContaining([
+        "Removed the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks and the now-empty .codex/hooks.json.",
+        "Removed the tmb tool server and the now-empty .codex/config.toml.",
+        "Removed the now-empty .codex/ tmb created.",
+      ]),
     );
     expect(existsSync(path.join(dir, ".codex"))).toBe(false);
   });
@@ -117,13 +123,19 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(steps[1]).toContain("Review the project's hooks in Codex");
   });
 
-  test("limits: denies tool calls, no model per role, no agent named, no event yet; every hook is allowed with no text", () => {
-    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: false, namesAgentOnToolCall: false, events: [] });
-    expect(adapter.answerHook("pre-tool-use", "{}", { unattended: true })).toBe("");
+  test("limits: denies tool calls, no model per role, no agent named; the session start and the main agent's tmb tool calls are its events", () => {
+    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: false, namesAgentOnToolCall: false, events: ["session-start", "worker-in-folder", "agent-tool-call"] });
+  });
+
+  test("the session listener starts at the session start, renews on a prompt or a tool call, stops at the session's end, on a 30-minute lease", () => {
+    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["user-prompt-submit", "pre-tool-use"], stop: ["session-end"], leaseMs: 30 * 60_000 });
   });
 
   test("the parts are passed in, so a test can hand in its own", () => {
-    const parts = { toolServer: { register: () => ({ file: path.join(dir, "x.toml"), changed: false, created: false, gitignoreChanged: false }) } };
+    const parts = {
+      toolServer: { register: () => ({ file: path.join(dir, "x.toml"), changed: false, created: false, gitignoreChanged: false }) },
+      hooksFile: { install: () => ({ file: path.join(dir, "y.json"), hooksAdded: [], created: false, gitignoreChanged: false }) },
+    };
     const lines = new CodexAdapter(parts as never).setup(dir, COMMAND);
     expect(lines).toContain("x.toml already registers the tmb tool server; nothing to add.");
   });
@@ -148,8 +160,8 @@ describe("the boundary", () => {
     });
   }
 
-  test("no file outside src/adapters names Codex's files or keys", () => {
-    const named = filesOutsideAdapters(SRC).filter((file) => /\.codex[/"'`]|mcp_servers|default_tools_approval_mode/.test(readFileSync(file, "utf8")));
+  test("no file outside src/adapters names Codex's files, keys or deny exit code", () => {
+    const named = filesOutsideAdapters(SRC).filter((file) => /\.codex[/"'`]|hooks\.json|mcp_servers|default_tools_approval_mode|exit(?:Code)?\W{0,4}2\b/.test(readFileSync(file, "utf8")));
     expect(named).toEqual([]);
   });
 });

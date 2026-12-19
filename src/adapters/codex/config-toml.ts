@@ -4,7 +4,8 @@
 // Bun's built-in parser reads the file; tmb takes no TOML package.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { ignoreInGit, isObject, type JsonObject } from "../common/index.ts";
+import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
 
 /** The words tmb's table puts after the tmb command: its tool server for this host. */
@@ -168,9 +169,6 @@ function withoutTable(text: string, region: { start: number; end: number }): str
   return lines.join("\n");
 }
 
-/** What setup created: the config file and the .codex folder. */
-type Created = { config: boolean; folder: boolean };
-
 export type RegisterResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
 export type UnregisterResult = { file: string; removed: boolean; fileDeleted: boolean; folderDeleted: boolean };
 
@@ -178,17 +176,6 @@ export type UnregisterResult = { file: string; removed: boolean; fileDeleted: bo
 export class CodexConfigFile {
   path(projectDir: string): string {
     return path.join(projectDir, FILES.config);
-  }
-
-  private markerPath(projectDir: string): string {
-    return path.join(projectDir, FILES.createdMarker);
-  }
-
-  private created(projectDir: string): Created {
-    const marker = this.markerPath(projectDir);
-    if (!existsSync(marker)) return { config: false, folder: false };
-    const recorded = readJsonObject(marker);
-    return { config: recorded.config === true, folder: recorded.folder === true };
   }
 
   private read(projectDir: string): { text: string; entry: unknown } {
@@ -222,17 +209,17 @@ export class CodexConfigFile {
       }
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, withTable(text, region, entry));
-      if (!existed) writeJsonObject(this.markerPath(projectDir), { config: true, folder: !folderExisted });
+      if (!existed) recordCreated(projectDir, { config: true, folder: !folderExisted });
     }
     // A config tmb made holds only a machine-specific path, so it stays out of git.
-    const gitignoreChanged = this.created(projectDir).config && ignoreInGit(projectDir, FILES.configGitignoreEntry);
+    const gitignoreChanged = readCreated(projectDir).config && ignoreInGit(projectDir, FILES.configGitignoreEntry);
     return { file, changed, created: !existed && changed, gitignoreChanged };
   }
 
   unregister(projectDir: string): UnregisterResult {
     const file = this.path(projectDir);
     const folder = path.dirname(file);
-    const created = this.created(projectDir);
+    const created = readCreated(projectDir);
     const result: UnregisterResult = { file, removed: false, fileDeleted: false, folderDeleted: false };
 
     if (existsSync(file)) {
@@ -256,7 +243,7 @@ export class CodexConfigFile {
       rmdirSync(folder);
       result.folderDeleted = true;
     }
-    rmSync(this.markerPath(projectDir), { force: true });
+    clearCreated(projectDir);
     return result;
   }
 
