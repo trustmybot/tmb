@@ -3,7 +3,7 @@
 // project finding, the one-line error and the record test the other project checks share.
 import { Database } from "bun:sqlite";
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
-import { projectDbPath, readSettings, runningName, SCHEMA_VERSION, type Settings, SHAPE_WRITER_KEY, Store } from "../../../engine/index.ts";
+import { configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
 export const finding = (check: string, rest: Omit<Finding, "check" | "scope">): Finding => ({ check, scope: "project", ...rest });
@@ -137,7 +137,15 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
   try {
     return { finding: finding("record", { status: "ok", summary: `readable, shape ${version}${by}` }), state: { store, settings: readSettings(store) } };
   } catch (error) {
-    store.close();
-    return broken(`the record's settings cannot be read: ${oneLine(error)}`, undefined);
+    if (!(error instanceof SettingError)) {
+      store.close();
+      return broken(`the record's settings cannot be read: ${oneLine(error)}`, undefined);
+    }
+    // The config file does not parse: one finding names its file and line, and the checks that
+    // read the record still run, on the default settings.
+    return {
+      finding: finding("record", { status: "fail", summary: `readable, shape ${version}${by}, but the settings cannot be read, so the checks below use the defaults: ${oneLine(error)}`, fix: { say: `fix that line in ${configFilePath(store.folder)}, or ask the Human to` } }),
+      state: { store, settings: defaultSettings() },
+    };
   }
 }

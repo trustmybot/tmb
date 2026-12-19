@@ -26,6 +26,38 @@ describe("the project", () => {
     expect(exitCode(findings)).toBe(1);
   });
 
+  test("a config file that does not parse is one finding naming its file and line, and the checks that read the record still run on the defaults", () => {
+    const config = path.join(project, ".tmb", "config.toml");
+    writeFileSync(config, `${readFileSync(config, "utf8")}checks = = ["x"]\n`);
+    const line = readFileSync(config, "utf8").split("\n").length - 1;
+    const findings = runChecks(env());
+    const parseFindings = findings.filter((finding) => finding.summary.includes("does not parse"));
+    expect(parseFindings).toHaveLength(1);
+    const [record] = of(findings, "record");
+    expect(record).toBe(parseFindings[0]);
+    expect(record!.status).toBe("fail");
+    expect(record!.summary).toContain(`${config} does not parse as TOML at line ${line}`);
+    expect(record!.fix!.say).toContain(config);
+    expect(of(findings, "record checks")).toHaveLength(0);
+    // The settings check reads the defaults: nothing is set.
+    const [settings] = notOk(of(findings, "settings"));
+    expect(settings!.summary).toBe("not set yet: base branch, checks");
+    expect(of(findings, "unfinished work").length).toBeGreaterThan(0);
+    expect(of(findings, "open tasks").length).toBeGreaterThan(0);
+    expect(findings.some((finding) => finding.bug === true)).toBe(false);
+  });
+
+  test("a config file deleted after tmb wrote it stays deleted after doctor reads the record, which reads the defaults", () => {
+    const config = path.join(project, ".tmb", "config.toml");
+    expect(existsSync(config)).toBe(true);
+    rmSync(config);
+    const findings = runChecks(env());
+    expect(existsSync(config)).toBe(false);
+    expect(of(findings, "record")[0]!.status).toBe("ok");
+    const [settings] = notOk(of(findings, "settings"));
+    expect(settings!.summary).toBe("not set yet: base branch, checks");
+  });
+
   test("a record a newer tmb reshaped names the program to use", () => {
     const db = new Database(projectDbPath(project));
     db.run("PRAGMA user_version = 999");
