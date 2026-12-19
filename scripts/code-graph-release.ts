@@ -90,7 +90,7 @@ export function lockIntegrity(bunLock: string, url: string): string | undefined 
   return undefined;
 }
 
-export type VerifyResult = { ok: boolean; skipped: boolean; messages: string[] };
+export type VerifyResult = { ok: boolean; messages: string[] };
 
 async function download(fetchFn: Fetch, url: string): Promise<Uint8Array> {
   const response = await fetchFn(url);
@@ -100,15 +100,15 @@ async function download(fetchFn: Fetch, url: string): Promise<Uint8Array> {
 
 /**
  * Checks each code-graph tarball package.json pins against the release's SHA256SUMS and bun.lock.
- * Skips, ok, while package.json pins no release URL.
+ * Fails, downloading nothing, when package.json pins the main package by no release URL.
  */
 export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch): Promise<VerifyResult> {
-  // The skip lets the workflows run verify while the pin is still a registry version. Remove it
-  // once the pin moves to a release URL, so a registry pin then fails.
-  if (!isReleaseUrl(pkg.dependencies?.[MAIN_PACKAGE])) {
-    return { ok: true, skipped: true, messages: [`${MAIN_PACKAGE} is not pinned to a release URL; skipping the checksum check`] };
+  let version: string;
+  try {
+    version = pinnedVersion(pkg);
+  } catch (error) {
+    return { ok: false, messages: [(error as Error).message] };
   }
-  const version = pinnedVersion(pkg);
   const sums = parseChecksums(new TextDecoder().decode(await download(fetchFn, releaseUrls(version).checksums)));
   const names = [MAIN_PACKAGE, ...PLATFORM_TARGETS.map(platformPackage)];
   const messages: string[] = [];
@@ -142,7 +142,7 @@ export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch):
     }
     if (expected === sha256 && locked === integrity) messages.push(`${file}: ok`);
   }
-  return { ok, skipped: false, messages };
+  return { ok, messages };
 }
 
 export async function main(args: readonly string[], root: string, fetchFn: Fetch = fetch): Promise<number> {
