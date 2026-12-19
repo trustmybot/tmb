@@ -79,8 +79,28 @@ describe("issue_create in a workspace of several repos", () => {
     expect(issueCount()).toBe(0);
   });
 
-  test("with no form and no repo, files the issue as before", () => {
-    expect(create({ title: "Plain", body: "Free-form." }).body).toBe("Free-form.");
+  test("with no form and no repo in a record of no repo yet, files the issue in the project folder's row, made for it", () => {
+    const issue = create({ title: "Plain", body: "Free-form." });
+    expect(issue.body).toBe("Free-form.");
+    expect(store.findRepo(null)).not.toBeNull();
+    expect(issue.repoId).toBe(store.findRepo(null)!);
+  });
+
+  test("with no repo in a record of one repo, files the issue in that repo", () => {
+    const web = create({ title: "In web", repo: "web" }).repoId;
+    expect(store.repoCount()).toBe(1);
+    expect(create({ title: "Plain" }).repoId).toBe(web);
+    expect(store.repoCount()).toBe(1);
+  });
+
+  test("with no repo in a record of several repos, is refused naming the workspace's repos, and files nothing", () => {
+    create({ title: "In web", repo: "web" });
+    create({ title: "In api", repo: "api" });
+    const error = refusal({ title: "Plain" });
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("this workspace has 2 repos (api, web); name the one this works in with repo");
+    expect(issueCount()).toBe(2);
+    expect(store.repoCount()).toBe(2);
   });
 
   test("with repo and no form, the issue keeps that repo's row", () => {
