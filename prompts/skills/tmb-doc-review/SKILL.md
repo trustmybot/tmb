@@ -38,7 +38,7 @@ A focused check or an audit is **report-only** when the Human asks for a report,
 |---|---|---|
 | `retired_name` | The line uses a name the vocabulary lists as retired | Use the current name. A line that explains the rename is not reported |
 | `missing_path` | A path or link on the line leads to no file at the commit | Correct the path, or drop it |
-| `unknown_tool` | A tool-shaped name in backticks is no tool of tmb | Take the name from the tool list; a retired tool's name goes in the vocabulary |
+| `unknown_tool` | A step "Call MCP tool: `name`" calls a name that is no tool of tmb; tmb's own repo also counts the tools its commit defines | Take the name from the tool list; a retired tool's name goes in the vocabulary |
 | `planned_closed_issue` | The line marks as planned an issue that is closed | Say what shipped, or name the open issue |
 | `count_mismatch` | The line says a number and the list or table under it holds another | Count again and correct the one that is wrong |
 
@@ -48,8 +48,21 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-#### Step 3: Run no scan before it
-The review's brief carries the doc findings for its review range, so the reviewer reads them there; start no scan or task for the branch first.
+The reviewer runs this phase when the review range changes a doc, prompt or skill page. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
+
+#### Step 3: Judge each changed claim
+For each claim a changed line makes:
+1. Find the other pages that state the same fact.
+   Call MCP tool: `code_graph_find`
+   Parameters: query (the claim's key terms)
+   Wait for: the pages and symbols that hold them
+2. Read the decisions on each issue the line or its task cites.
+   Call MCP tool: `issue_get`
+   Parameters: id
+   Wait for: the issue's decisions, the newest one in force
+3. Judge three things: whether another page now says otherwise (a contradiction), whether a rule the change adds leaves a case unsaid that a reader meets (a gap), and whether the line departs from a decision (drift).
+
+A contradiction, gap or drift that this range introduced is blocking. One already on the base is a note. Example: the range changes a skill to say a close "rebases first", and the architecture page still says "checks run before the rebase". Both pages state the order, so this is a blocking contradiction.
 
 ### Phase 4: Before a model check or an audit
 
