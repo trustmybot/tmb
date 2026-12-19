@@ -28,6 +28,7 @@ import {
   store,
   useFeatureProject,
   context,
+  asyncRefusal,
   refusal,
   startTask,
   commitFile,
@@ -127,7 +128,7 @@ describe("feature_pr while a task on the branch is open", () => {
     const events = featureEvents().length;
     const pullRequests = fakePullRequests();
 
-    const error = refusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal" }));
+    const error = await asyncRefusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal" }));
     expect(error.code).toBe("refused");
     expect(error.message).toBe(
       `1 task(s) on ${FEATURE} are not done yet (${open.id}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
@@ -138,19 +139,19 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "open", prUrl: null });
   });
 
-  test("with needed_by it passes that check, so only the review gate stands", () => {
+  test("with needed_by it passes that check, so only the review gate stands", async () => {
     startTask(["src/c"]);
-    const error = refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()));
+    const error = await asyncRefusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()));
     expect(error.message).toContain(`the pull request of ${FEATURE} opens only after the reviewer passes the branch`);
     expect(error.message).not.toContain("still open");
   });
 
-  test("with needed_by the early pull request opens, its body and the record naming the branch that needs it", () => {
+  test("with needed_by the early pull request opens, its body and the record naming the branch that needs it", async () => {
     addOrigin();
     startTask(["src/c"]);
     waive();
     const pullRequests = fakePullRequests();
-    const result = new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: ` ${NEEDER} ` });
+    const result = await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: ` ${NEEDER} ` });
     expect(result.url).toBe("https://github.com/o/r/pull/1");
     const args = pullRequests.calls[0]!;
     expect(args[args.indexOf("--body") + 1]).toContain(`Opened before the topic is done: ${NEEDER} needs this code now.`);
@@ -158,22 +159,22 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "pr_open", needed_by: NEEDER });
   });
 
-  test("the body names the preset's merge style after the caller's body and the needed_by line, before tmb's review line", () => {
+  test("the body names the preset's merge style after the caller's body and the needed_by line, before tmb's review line", async () => {
     addOrigin();
     startTask(["src/c"]);
     waive();
     const pullRequests = fakePullRequests();
-    new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body: "What it does.", needed_by: NEEDER });
+    await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body: "What it does.", needed_by: NEEDER });
     const args = pullRequests.calls[0]!;
     const parts = args[args.indexOf("--body") + 1]!.split("\n\n");
     expect(parts.slice(0, 3)).toEqual(["What it does.", `Opened before the topic is done: ${NEEDER} needs this code now.`, "Merge with: squash (Feature branch)."]);
     expect(parts).toHaveLength(4);
   });
 
-  test("with no remote, needed_by makes the branch ready and stays in the record", () => {
+  test("with no remote, needed_by makes the branch ready and stays in the record", async () => {
     startTask(["src/c"]);
     waive();
-    expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context()).url).toBeNull();
+    expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context())).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "approved", needed_by: NEEDER });
   });
@@ -183,12 +184,12 @@ describe("feature_pr while a task on the branch is open", () => {
     commitFile(closed.worktree, "src/a/one.ts");
     await taskClose(store, WORKER, { id: closed.id }, context());
     waive();
-    expect(featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()).url).toBeNull();
+    expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context())).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
   });
 
-  test("a bare record id in the title or body is refused, naming it and how to name it instead, before any push or record write", () => {
+  test("a bare record id in the title or body is refused, naming it and how to name it instead, before any push or record write", async () => {
     const origin = addOrigin();
     startTask(["src/c"]);
     waive();
@@ -196,7 +197,7 @@ describe("feature_pr while a task on the branch is open", () => {
     const pullRequests = fakePullRequests();
     const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
     for (const given of [{ title: `Fixes ${id}` }, { title: "The goal", body: `Review ${id.toLowerCase()} passed.` }]) {
-      const error = refusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, needed_by: NEEDER, ...given }));
+      const error = await asyncRefusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, needed_by: NEEDER, ...given }));
       expect(error.code).toBe("refused");
       expect(error.message).toContain(id);
       expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
@@ -207,13 +208,13 @@ describe("feature_pr while a task on the branch is open", () => {
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "open", prUrl: null });
   });
 
-  test("an id inside a dashboard link is not bare: the pull request opens", () => {
+  test("an id inside a dashboard link is not bare: the pull request opens", async () => {
     addOrigin();
     startTask(["src/c"]);
     waive();
     const pullRequests = fakePullRequests();
     const body = "Local only: http://localhost:7477/#/issues/01M9XVA5B5T2183QBHN0BNTTPJ";
-    expect(new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body, needed_by: NEEDER }).url).toBe("https://github.com/o/r/pull/1");
+    expect((await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body, needed_by: NEEDER })).url).toBe("https://github.com/o/r/pull/1");
   });
 });
 
@@ -262,13 +263,13 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     }
   };
 
-  test("with issue_remote naming another repository, it opens there with the head on origin's owner, and records both sides", () => {
+  test("with issue_remote naming another repository, it opens there with the head on origin's owner, and records both sides", async () => {
     const { origin } = useFork();
     writeSetting(store, HUMAN, "issue_remote", "upstream");
     const upstream = store.mirror.remoteOf({ kind: "tmb", source: "syncer" }, "github.com/up/r");
     const fake = targetedPullRequests("https://github.com/Up/R/pull/5");
 
-    expect(openIt(fake.pullRequests).url).toBe("https://github.com/Up/R/pull/5");
+    expect((await openIt(fake.pullRequests)).url).toBe("https://github.com/Up/R/pull/5");
     const [call] = fake.opened;
     expect(call!.target).toEqual({ repo: UP, headOwner: "me" });
     expect(call!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${FEATURE}`]);
@@ -278,22 +279,22 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     expect(pullRequestRows()).toEqual([{ url: "https://github.com/Up/R/pull/5", remote: upstream, head_remote: "github.com/me/r" }]);
   });
 
-  test("on a fork, a pull request already open is found on the upstream, by origin's owner", () => {
+  test("on a fork, a pull request already open is found on the upstream, by origin's owner", async () => {
     useFork();
     writeSetting(store, HUMAN, "issue_remote", "upstream");
     const fake = targetedPullRequests("https://github.com/Up/R/pull/6", false);
-    expect(openIt(fake.pullRequests).url).toBe("https://github.com/Up/R/pull/6");
+    expect((await openIt(fake.pullRequests)).url).toBe("https://github.com/Up/R/pull/6");
     expect(fake.listed).toEqual([{ branch: FEATURE, target: { repo: UP, headOwner: "me" } }]);
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open", prUrl: "https://github.com/Up/R/pull/6" });
   });
 
-  test("with issue_remote unset, or naming origin's own repository in another case, the arguments are as before", () => {
+  test("with issue_remote unset, or naming origin's own repository in another case, the arguments are as before", async () => {
     useFork();
     for (const issueRemote of [null, "ME/r"]) {
       if (issueRemote !== null) writeSetting(store, HUMAN, "issue_remote", issueRemote);
       const fake = targetedPullRequests("https://github.com/me/r/pull/1", false);
       store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "open" });
-      openIt(fake.pullRequests);
+      await openIt(fake.pullRequests);
       expect(fake.opened[0]!.target).toEqual({});
       expect(fake.opened[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", FEATURE]);
       expect(fake.listed).toEqual([{ branch: FEATURE, target: {} }]);

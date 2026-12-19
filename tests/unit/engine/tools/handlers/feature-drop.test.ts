@@ -108,7 +108,7 @@ describe("feature_abandon", () => {
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/merged", reason: "x" }, context())).message).toContain("is merged");
   });
 
-  test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", () => {
+  test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", async () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still in progress or in review (${task.id} in_progress)`);
     store.updateTask(HUMAN, task.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "dropped by hand" } });
@@ -117,7 +117,12 @@ describe("feature_abandon", () => {
     const start = { issue_id: issueId, kind: "code", feature: FEATURE, intent: "More", files: ["src/a"], criteria: ["SC1: x"] };
     expect(refusal(() => taskStart(store, PLANNER, start, context())).message).toContain("is abandoned");
     expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("is abandoned");
-    expect(refusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context())).message).toContain("is abandoned");
+    const pr = await featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context()).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(pr).toBeInstanceOf(HandlerError);
+    expect((pr as HandlerError).message).toContain("is abandoned");
   });
 
   test("is an operation of both entry points", () => {

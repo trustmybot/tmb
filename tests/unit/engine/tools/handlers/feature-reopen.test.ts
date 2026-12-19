@@ -9,7 +9,7 @@ import { FeatureReviewService, featureDrop, featureStart, featureWaive, reviewRe
 import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { branches, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { branches, commitFile, context, FEATURE, HUMAN, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -245,19 +245,19 @@ describe("after a reopen, the previous round's end", () => {
     await taskClose(store, WORKER, { id: started.id }, context());
     const oldTip = tip();
     store.appendReview(PLANNER, { featureId: id, commitSha: oldTip, verdict: "pass" });
-    expect(service.pr({ feature: FEATURE, title: "Round one" }).url).toBe(OLD_PR);
+    expect((await service.pr({ feature: FEATURE, title: "Round one" })).url).toBe(OLD_PR);
     git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);
     git(project, "push", "-q", "origin", "main");
     expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBe("merged");
 
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).not.toBe(oldTip);
-    const refused = refusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
+    const refused = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
     expect(refused.message).toContain(`its newest review was at ${oldTip}, and the branch has moved since`);
     expect(calls).toHaveLength(1);
 
     featureWaive(store, HUMAN, { feature: FEATURE, reason: "the second round is a test" }, context());
-    const opened = service.pr({ feature: FEATURE, title: "Round two" });
+    const opened = await service.pr({ feature: FEATURE, title: "Round two" });
     expect(opened.url).toBe(NEW_PR);
     expect(calls).toHaveLength(2);
     expect(store.getFeature(id)).toMatchObject({ state: "pr_open", prUrl: NEW_PR });
@@ -329,7 +329,7 @@ describe("feature_start reopens a squash-merged feature branch", () => {
     expect(error.message).toContain("conflicts in:\nsrc/round1.ts\n");
   });
 
-  test("review_feature records a verdict at the moved tip, and feature_pr pushes it over the old round on origin", () => {
+  test("review_feature records a verdict at the moved tip, and feature_pr pushes it over the old round on origin", async () => {
     const origin = path.join(scratch, "origin.git");
     git(scratch, "init", "-q", "--bare", origin);
     git(project, "remote", "add", "origin", origin);
@@ -347,12 +347,12 @@ describe("feature_start reopens a squash-merged feature branch", () => {
     expect(passFeature(base).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
 
-    const opened = service.pr({ feature: FEATURE, title: "Round two" });
+    const opened = await service.pr({ feature: FEATURE, title: "Round two" });
     expect(opened).toMatchObject({ url: NEW_PR, tip: base });
     expect(git(origin, "rev-parse", FEATURE)).toBe(base);
   });
 
-  test("feature_pr after the move does not overwrite a branch someone else moved on origin", () => {
+  test("feature_pr after the move does not overwrite a branch someone else moved on origin", async () => {
     const origin = path.join(scratch, "origin.git");
     git(scratch, "init", "-q", "--bare", origin);
     git(project, "remote", "add", "origin", origin);
@@ -369,7 +369,7 @@ describe("feature_start reopens a squash-merged feature branch", () => {
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).toBe(base);
     passFeature(base);
-    const error = refusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
+    const error = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
     expect(error.message).toContain("the push did not happen");
     expect(git(origin, "rev-parse", FEATURE)).toBe(other);
   });

@@ -11,7 +11,10 @@ import { CHECK_TIMEOUT_MS, runCheck } from "./checks.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
 export type TestOutcome = "passed" | "failed" | "skipped";
-/** Each test's outcome by its key: its enclosing suites' names, its classname and its name, joined by " > ". */
+/**
+ * Each test's outcome by its key: its enclosing suites' names, its classname unless the suites
+ * already name each part of it, and its name, joined by " > ".
+ */
 export type TestOutcomes = Record<string, TestOutcome>;
 
 /** The most regressions a refusal names one by one; the rest it counts. */
@@ -82,7 +85,10 @@ export function parseJunitReport(xml: string): TestOutcomes {
     const frame: Frame = { tag: opening, name: opening === "testsuite" ? (attributes.name ?? "") : null };
     if (opening === "testcase") {
       const suites = stack.filter((each) => each.tag === "testsuite").map((each) => each.name!);
-      const parts = [...suites, attributes.classname ?? "", attributes.name ?? ""].filter((part) => part !== "");
+      // bun's classname repeats the enclosing describe names, which the suites already give.
+      const classname = attributes.classname ?? "";
+      const repeats = classname.split(" > ").every((part) => suites.includes(part));
+      const parts = [...suites, repeats ? "" : classname, attributes.name ?? ""].filter((part) => part !== "");
       frame.testcase = { key: parts.join(" > "), outcome: "passed" };
     }
     if (parent?.testcase !== undefined) {

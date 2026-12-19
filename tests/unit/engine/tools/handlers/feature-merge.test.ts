@@ -59,7 +59,7 @@ async function openPullRequest(): Promise<void> {
   commitFile(task.worktree, "src/a/one.ts");
   await taskClose(store, WORKER, { id: task.id }, context());
   featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
-  new FeatureReviewService(store, PLANNER, context(), opener).pr({ feature: FEATURE, title: "The goal" });
+  await new FeatureReviewService(store, PLANNER, context(), opener).pr({ feature: FEATURE, title: "The goal" });
   expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open", prUrl: URL });
 }
 

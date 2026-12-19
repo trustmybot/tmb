@@ -1,0 +1,179 @@
+// The pull request's test gate: a JUnit XML report read per test, as bun, jest, vitest and pytest
+// write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
+// command; and a suite run whose report is missing or unreadable.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { comparePrTests, JunitParseError, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, testRegressions, type TestOutcomes } from "../../../../src/engine/gates/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+let folder: string;
+
+beforeEach(() => {
+  folder = mkdtempSync(path.join(tmpdir(), "tmb-pr-tests-"));
+});
+
+afterEach(() => {
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** A report as bun writes it: a suite per file, nested suites per describe, entities in names. */
+const BUN_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="4" failures="1" skipped="1">
+  <testsuite name="a.test.ts" file="a.test.ts" tests="4">
+    <testsuite name="outer" file="a.test.ts" line="2">
+      <testsuite name="inner &amp; &lt;x&gt;" file="a.test.ts" line="2">
+        <testcase name="ok &quot;q&quot;" classname="inner &amp; &lt;x&gt; &gt; outer" time="0.000005" file="a.test.ts" line="2" assertions="0" />
+        <testcase name="bad" classname="inner &amp; &lt;x&gt; &gt; outer" time="0.002501" file="a.test.ts" line="2" assertions="1">
+          <failure type="AssertionError" message="expect(received).toBe(expected)&#10;">AssertionError: expect(received)&#10;</failure>
+        </testcase>
+      </testsuite>
+      <testcase name="sk" classname="outer" time="0" file="a.test.ts" line="2" assertions="0">
+        <skipped />
+      </testcase>
+    </testsuite>
+    <testcase name="top" classname="" time="0.000004" file="a.test.ts" line="3" assertions="0" />
+  </testsuite>
+</testsuites>
+`;
+
+/** A report as pytest writes it: one testsuite root, the class in classname, an error child. */
+const PYTEST_REPORT = `<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="1" failures="0" skipped="1" tests="3"><testcase classname="tests.test_a.TestA" name="test_ok" time="0.001" /><testcase classname="tests.test_a" name="test_err" time="0.001"><error message="fixture failed">E   boom</error></testcase><testcase classname="tests.test_a" name="test_skip" time="0.000"><skipped type="pytest.skip" message="later">skipped</skipped></testcase></testsuite></testsuites>`;
+
+/** A report as jest-junit writes it: a testsuite root of its own, with CDATA in a failure. */
+const JEST_REPORT = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- jest-junit -->
+<testsuite name="math" tests="2" failures="1">
+  <testcase classname="math adds" name="math adds" time="0.002"></testcase>
+  <testcase classname="math divides" name="math divides" time="0.001"><failure><![CDATA[Error: <expected> 2]]></failure></testcase>
+</testsuite>`;
+
+describe("parseJunitReport", () => {
+  test("reads bun's report: nested suites key each test, its classname left out as it repeats them, failure, skipped and entities read", () => {
+    expect(parseJunitReport(BUN_REPORT)).toEqual({
+      'a.test.ts > outer > inner & <x> > ok "q"': "passed",
+      "a.test.ts > outer > inner & <x> > bad": "failed",
+      "a.test.ts > outer > sk": "skipped",
+      "a.test.ts > top": "passed",
+    });
+  });
+
+  test("reads pytest's report: an error counts as failed", () => {
+    expect(parseJunitReport(PYTEST_REPORT)).toEqual({
+      "pytest > tests.test_a.TestA > test_ok": "passed",
+      "pytest > tests.test_a > test_err": "failed",
+      "pytest > tests.test_a > test_skip": "skipped",
+    });
+  });
+
+  test("reads jest's report, a testsuite root with comments and CDATA", () => {
+    expect(parseJunitReport(JEST_REPORT)).toEqual({ "math > math adds > math adds": "passed", "math > math divides > math divides": "failed" });
+  });
+
+  test("an empty suite reads as no tests", () => {
+    expect(parseJunitReport('<?xml version="1.0"?><testsuites name="none"/>')).toEqual({});
+  });
+
+  test("a test reported twice fails when either run failed", () => {
+    const twice = `<testsuite name="s"><testcase name="t"/><testcase name="t"><failure/></testcase></testsuite>`;
+    expect(parseJunitReport(twice)).toEqual({ "s > t": "failed" });
+  });
+
+  test("refuses what is not a JUnit report: an empty text, another root, an unclosed or mismatched tag", () => {
+    for (const [text, says] of [
+      ["", "no <testsuites> or <testsuite> element"],
+      ["<html><body/></html>", "the root element is <html>"],
+      ['<testsuites><testsuite name="s">', "is never closed"],
+      ["<testsuites><testsuite></testcase></testsuites>", "closes <testsuite>"],
+      ["<testsuites><testcase name=x/></testsuites>", "a malformed tag"],
+      ["not xml at all", "text outside the root element"],
+    ] as const) {
+      expect(() => parseJunitReport(text)).toThrow(JunitParseError);
+      expect(() => parseJunitReport(text)).toThrow(says);
+    }
+  });
+});
+
+describe("testRegressions", () => {
+  const base: TestOutcomes = { kept: "passed", broken: "passed", "always broken": "failed", skippedBefore: "skipped" };
+
+  test("a test failing on the tip that passed on the base, or is new, regresses; one failing on both, or skipped, does not", () => {
+    const tip: TestOutcomes = { kept: "passed", broken: "failed", "always broken": "failed", skippedBefore: "failed", fresh: "failed", "fresh skip": "skipped" };
+    expect(testRegressions(tip, base)).toEqual(["broken", "fresh"]);
+  });
+
+  test("a tip with nothing failing has no regression", () => {
+    expect(testRegressions({ kept: "passed", broken: "skipped" }, base)).toEqual([]);
+  });
+
+  test("the refusal names up to 20, then counts the rest", () => {
+    const many = Array.from({ length: 23 }, (_, i) => `t${i}`);
+    const text = regressionsText(many);
+    expect(text).toContain('"t19"');
+    expect(text).not.toContain('"t20"');
+    expect(text).toEndWith(", and 3 more");
+    expect(regressionsText(["only"])).toBe('"only"');
+  });
+});
+
+describe("comparePrTests", () => {
+  const PR_TESTS = { command: "bun test --reporter=junit --reporter-outfile=out.xml", report: "out.xml" };
+
+  /** A runner that answers from `outcomes` by commit and logs each commit it runs at. */
+  function runner(outcomes: Record<string, SuiteRun>) {
+    const ran: string[] = [];
+    return { ran, runAt: async (commit: string) => (ran.push(commit), outcomes[commit]!) };
+  }
+
+  test("runs the tip and the base, keeps the base's outcomes, and a second compare at that base runs only the tip", async () => {
+    const first = runner({ tip1: { outcomes: { a: "failed", b: "failed" } }, base: { outcomes: { a: "passed", b: "failed" } } });
+    expect(await comparePrTests(PR_TESTS, "tip1", "base", folder, first.runAt)).toEqual({ regressions: ["a"] });
+    expect(first.ran).toEqual(["tip1", "base"]);
+
+    const second = runner({ tip2: { outcomes: { a: "passed", b: "failed" } } });
+    expect(await comparePrTests(PR_TESTS, "tip2", "base", folder, second.runAt)).toEqual({ regressions: [] });
+    expect(second.ran).toEqual(["tip2"]);
+  });
+
+  test("another command, or another base commit, runs the base again", async () => {
+    const outcomes = { tip: { outcomes: { a: "passed" } }, base: { outcomes: { a: "passed" } }, other: { outcomes: { a: "passed" } } } satisfies Record<string, SuiteRun>;
+    await comparePrTests(PR_TESTS, "tip", "base", folder, runner(outcomes).runAt);
+    const otherCommand = runner(outcomes);
+    await comparePrTests({ ...PR_TESTS, command: "bun test --reporter=junit --reporter-outfile=out.xml tests" }, "tip", "base", folder, otherCommand.runAt);
+    expect(otherCommand.ran).toEqual(["tip", "base"]);
+    const otherBase = runner(outcomes);
+    await comparePrTests(PR_TESTS, "tip", "other", folder, otherBase.runAt);
+    expect(otherBase.ran).toEqual(["tip", "other"]);
+  });
+
+  test("a run tmb cannot read names its commit, and a base it cannot read is not kept", async () => {
+    expect(await comparePrTests(PR_TESTS, "tip", "base", folder, runner({ tip: { problem: "no report" } }).runAt)).toEqual({ problem: "no report", commit: "tip" });
+    const broken = runner({ tip: { outcomes: {} }, base: { problem: "bad report" } });
+    expect(await comparePrTests(PR_TESTS, "tip", "base", folder, broken.runAt)).toEqual({ problem: "bad report", commit: "base" });
+    const again = runner({ tip: { outcomes: {} }, base: { outcomes: {} } });
+    await comparePrTests(PR_TESTS, "tip", "base", folder, again.runAt);
+    expect(again.ran).toEqual(["tip", "base"]);
+  });
+});
+
+describe("runTestSuite", () => {
+  test("a command exiting non-zero is fine: its report is read", async () => {
+    const run = await runTestSuite({ command: `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml; exit 1`, report: "out.xml" }, folder);
+    expect(run).toEqual({ outcomes: { "s > t": "failed" } });
+  });
+
+  test("a missing report is a problem naming the exit and the output tail; an old report in the folder is not read", async () => {
+    writeFileSync(path.join(folder, "out.xml"), '<testsuite name="old"/>');
+    const run = await runTestSuite({ command: "echo the suite crashed; exit 3", report: "out.xml" }, folder);
+    expect("problem" in run && run.problem).toContain("exited 3 and wrote no report at out.xml");
+    expect("problem" in run && run.problem).toContain("the suite crashed");
+  });
+
+  test("a report that does not parse is a problem naming why", async () => {
+    const run = await runTestSuite({ command: "echo '<html/>' > out.xml", report: "out.xml" }, folder);
+    expect("problem" in run && run.problem).toContain("does not parse as JUnit XML (the root element is <html>");
+  });
+});
