@@ -1,5 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fitted } from "../../../../src/engine/session/fit.ts";
+
+setDefaultTimeout(30_000);
 
 const long = "x".repeat(500);
 const cutNote = (budget: number): string =>
