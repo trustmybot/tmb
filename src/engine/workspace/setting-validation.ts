@@ -4,7 +4,7 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -281,6 +281,24 @@ function labelList(value: unknown): LabelList {
   return list;
 }
 
+/**
+ * Checks the pr_tests table: a command, and the report's path, relative to the checkout and inside
+ * it. Throws SettingError.
+ */
+function prTests(value: unknown): PrTests {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`pr_tests must be a table of command and report, got ${JSON.stringify(value)}`);
+  const fields = value as Record<string, unknown>;
+  const unknown = Object.keys(fields).filter((key) => key !== "command" && key !== "report");
+  if (unknown.length > 0) throw new SettingError(`pr_tests takes command and report, not ${unknown.join(", ")}`, ["pr_tests", unknown[0]!]);
+  const command = atKey(["pr_tests", "command"], () => nonEmptyText("pr_tests' command", fields.command));
+  const report = atKey(["pr_tests", "report"], () => nonEmptyText("pr_tests' report", fields.report));
+  const parts = report.split(/[\\/]/);
+  if (report.startsWith("/") || /^[A-Za-z]:/.test(report) || parts.includes("..")) {
+    throw new SettingError(`pr_tests' report is a path relative to the checkout and inside it, such as .tmb-pr-tests.xml; got ${JSON.stringify(report)}`, ["pr_tests", "report"]);
+  }
+  return { command, report };
+}
+
 /** Checks a value for a setting and returns it as it is stored: text trimmed. Throws SettingError. */
 export function validateSetting<N extends SettingName>(name: N, value: unknown): SettingValues[N] {
   switch (name) {
@@ -314,6 +332,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "pr_merger":
       if (!PR_MERGERS.includes(value as PrMerger)) throw new SettingError(`pr_merger must be ${PR_MERGERS.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];
+    case "pr_tests":
+      return prTests(value) as SettingValues[N];
   }
   if ((name as string) === STRATEGY_KEY_BEFORE_RENAME) throw new SettingError(`${STRATEGY_RENAMED_TEXT}; set branching_strategy instead`);
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);

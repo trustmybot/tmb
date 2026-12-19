@@ -350,15 +350,14 @@ export class TaskService {
     const dir = taskDir(store, context.projectDir, task);
     const head = committedHead(task, store, context);
     const commands = closeChecks(store, task);
-    const runs = [await checkCommit(store, actor, task, head, commands, context)];
-    // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
-    const findings = await closeFindings(store, task, head, dir, context.projectDir);
     // A task with no mode recorded was started before tasks kept one, when agile was the only mode.
     const reviewMode = task.reviewMode ?? DEFAULT_REVIEW_MODE;
 
     const feature = task.featureId === null ? null : store.getFeature(task.featureId);
     if (feature === null) {
       // A task started before feature branches has nothing to fold into: it closes where it is.
+      const runs = [await checkCommit(store, actor, task, head, commands, context)];
+      const findings = await closeFindings(store, task, head, dir, context.projectDir);
       store.transaction(() => {
         if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, head);
@@ -369,7 +368,11 @@ export class TaskService {
       return closeResult(store, context.projectDir, id, runs, { fold: null, push: null, cleanupProblems: [], ...findings });
     }
 
-    // Fold: fast-forward the feature branch to the task's commit, rebasing it and checking it again first when the feature moved.
+    // Before the fold, which can move the main folder's branch, and on the task's own commit, before any rebase.
+    const findings = await closeFindings(store, task, head, dir, context.projectDir);
+
+    // Fold: fast-forward the feature branch to the task's commit. When the feature moved past the task's
+    // base, the task is rebased onto its tip first, so the checks run once, on the commit the fold adds.
     requireHeadAt(worktree, head);
     const from = featureTip(dir, feature);
     const rebased = !isAncestor(worktree, from, head);
@@ -379,10 +382,12 @@ export class TaskService {
     if (head === from) {
       // The tip is this task's own commit when an earlier close moved the feature branch and stopped before
       // it recorded the task closed. Only another task recording the commit makes it not the task's own.
+      const runs = [await checkCommit(store, actor, task, head, commands, context)];
       if (store.listTasks().some((other) => other.id !== id && other.commitSha === head)) throw alreadyOnFeature();
       return this.finishFold(task, head, reviewMode, feature.name, runs, findings);
     }
     let folded = head;
+    const runs: CheckRunOutcome[] = [];
     if (rebased) {
       folded = rebaseOnto(worktree, feature.name, from, id);
       try {
@@ -392,6 +397,8 @@ export class TaskService {
       } catch (error) {
         undoRebaseAndRethrow(error, worktree, folded, head);
       }
+    } else {
+      runs.push(await checkCommit(store, actor, task, head, commands, context));
     }
 
     const moved: { undo?: () => void } = {};

@@ -5,7 +5,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { HUMAN, PLANNER, REVIEWER, WORKER, FEATURE, project, store, issueId, useTaskProject, context, spec, refusal, commitWork } from "./tasks-fixtures.ts";
+import { HUMAN, PLANNER, REVIEWER, WORKER, FEATURE, project, store, issueId, useTaskProject, context, spec, refusal, asyncRefusal, commitWork } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -32,7 +32,7 @@ describe("the freeze at the tools", () => {
     const at = store.activeFreeze()!.createdAt;
     const before = store.findFeature(FEATURE)!.state;
 
-    const error = refusal(() => OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()));
+    const error = await asyncRefusal(async () => OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("feature_pr is refused and nothing was done");
     expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
@@ -41,7 +41,7 @@ describe("the freeze at the tools", () => {
     expect(git(project, "rev-parse", FEATURE)).toBe(tip);
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
-    OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context());
+    await OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context());
     expect(store.findFeature(FEATURE)!.state).toBe("approved");
   });
 

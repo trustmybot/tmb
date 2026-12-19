@@ -1,7 +1,7 @@
 // settings_get and settings_set: the planner reads the project's settings with what tmb detects,
 // and applies the ones it recommends; each change is an audit entry by the planner.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -142,5 +142,32 @@ describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
     const error = refusal(() => settingsSet(store, PLANNER, { pr_merger: "reviewer" }, context()));
     expect(error.code).toBe("invalid_input");
     expect(readSettings(store).pr_merger).toBeNull();
+  });
+});
+
+describe("settings_set: pr_tests", () => {
+  const PR_TESTS = { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" };
+
+  test("unset, it reads as null; settings_set writes it to config.toml and settings_get shows it", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_tests).toBeNull();
+    const set = settingsSet(store, PLANNER, { pr_tests: PR_TESTS }, context());
+    expect(set.changed).toEqual(["pr_tests"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_tests).toEqual(PR_TESTS);
+    expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).toContain(`pr_tests.command = ${JSON.stringify(PR_TESTS.command)}`);
+    expect(settingsSet(store, PLANNER, { pr_tests: PR_TESTS }, context()).changed).toEqual([]);
+  });
+
+  test("refuses a table without its report, with another key, or with a report outside the checkout, writing nothing", () => {
+    for (const [given, says] of [
+      [{ command: "bun test" }, "pr_tests' report must be a non-empty text"],
+      [{ ...PR_TESTS, format: "junit" }, "pr_tests takes command and report, not format"],
+      [{ ...PR_TESTS, report: "../out.xml" }, "relative to the checkout and inside it"],
+      [{ ...PR_TESTS, report: "/tmp/out.xml" }, "relative to the checkout and inside it"],
+    ] as const) {
+      const error = refusal(() => settingsSet(store, PLANNER, { pr_tests: given }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain(says);
+    }
+    expect(readSettings(store).pr_tests).toBeNull();
   });
 });

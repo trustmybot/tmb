@@ -1,7 +1,7 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
 import { labelListInForce } from "./label-list.ts";
 import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type PrTests, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host: "host",
@@ -18,6 +18,7 @@ const LABELS: Record<SettingName, string> = {
   account: "account",
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
+  pr_tests: "pull request tests",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -79,6 +80,10 @@ export function settingLines(settings: Settings): string[] {
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;
+    if (name === "pr_tests") {
+      const tests = value as PrTests | null;
+      return `${LABELS[name]}: ${tests === null ? "(not set; feature_pr runs no tests)" : `${JSON.stringify(tests.command)}, report ${tests.report}`}`;
+    }
     if (name === "labels") {
       const inForce = labelListInForce(settings);
       const why = inForce.problem !== null ? " (tmb's default: the list set fails the rules)" : inForce.default ? " (tmb's default, not set)" : "";

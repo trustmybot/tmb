@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger"] as const;
+export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -29,6 +29,12 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];
 export const DEFAULT_PR_MERGER: PrMerger = "human";
+
+/**
+ * The project's full test suite feature_pr compares between a feature branch's tip and its base:
+ * `command` runs it and writes a JUnit XML report at `report`, a path relative to the checkout.
+ */
+export type PrTests = { command: string; report: string };
 
 /** A GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (trustmybot/tmb#411). */
 export const ACCOUNT_PATTERN = "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$";
@@ -127,6 +133,8 @@ export type SettingValues = {
   issue_remote: string;
   /** Who merges a feature branch's pull request; unset, the Human. */
   pr_merger: PrMerger;
+  /** The test suite feature_pr runs on the tip and the base; unset, feature_pr runs none. */
+  pr_tests: PrTests;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

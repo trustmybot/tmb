@@ -29,7 +29,7 @@ import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, s
 
 const DIRTY_LINES_SHOWN = 10;
 
-/** How the closed task reached its feature branch: fast-forwarded, or rebased onto a tip that moved and checked again. */
+/** How the closed task reached its feature branch: fast-forwarded, or rebased onto a tip that moved before its one check run. */
 export type FoldResult = { feature: string; from: string; to: string; rebased: boolean };
 
 export type TaskCloseResult = {
@@ -37,7 +37,7 @@ export type TaskCloseResult = {
   /** The check run on the commit that closed, and its commands' results. */
   checkRunId: string;
   checks: CheckCommandResult[];
-  /** Every check run this close recorded, oldest first: two when a rebase made the checks run again. */
+  /** Every check run this close recorded, oldest first; a close runs its checks once, on the commit it folds. */
   checkRunIds: string[];
   /** Null for a task started before feature branches, which closes where it is. */
   fold: FoldResult | null;

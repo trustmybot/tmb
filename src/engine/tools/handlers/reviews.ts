@@ -4,14 +4,17 @@
 // the base branch. The push gate reads the same coverage, so a commit no pass or waiver covers
 // never reaches the base branch by a push either.
 import { existsSync } from "node:fs";
-import { bareIdRefusal, findBareIds, runningName } from "../../platform/index.ts";
+import path from "node:path";
+import { bareIdRefusal, findBareIds, newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { requireNotFrozen } from "../../gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { featureDir, featureTip } from "./feature-branches.ts";
+import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
+import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
+import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, pushFeature } from "./fold.ts";
 import { replacedTip } from "./feature-branch-push.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
@@ -44,7 +47,7 @@ import {
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { validateInput } from "../input.ts";
-import { issueRemoteOf, presetOf, prMergerOf, readSettings } from "../../workspace/index.ts";
+import { issueRemoteOf, presetOf, prMergerOf, type PrTests, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -155,7 +158,7 @@ export class FeatureReviewService {
     return { id, feature: feature.name, commit, reason, by: waiver.createdBy, at: waiver.createdAt, mark };
   }
 
-  pr(input: unknown): FeaturePrResult {
+  async pr(input: unknown): Promise<FeaturePrResult> {
     const { store, actor } = this;
     const given = validateInput<{ feature: string; title: string; body?: string; needed_by?: string }>("feature_pr", featurePrSchema, input);
     requireNotFrozen(store, "feature_pr");
@@ -190,6 +193,8 @@ export class FeatureReviewService {
         `the pull request of ${feature.name} opens only after the reviewer passes the branch at its tip ${brief.tip}, or the Human waives the review: ${why}. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, or ask the Human to run \`${runningName()} feature waive ${feature.name} --reason <text>\`.`,
       );
     }
+    const prTests = readSettings(store).pr_tests;
+    if (prTests !== null) await this.requireNoTestRegressions(feature, dir, brief.tip, prTests);
 
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
@@ -223,6 +228,51 @@ export class FeatureReviewService {
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
     store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+  }
+
+  /**
+   * The pr_tests gate: the project's full test suite runs in throwaway worktrees at the feature tip
+   * and at the base commit the tip holds (its outcomes reused when kept for that commit), and a test
+   * that fails on the tip and passed on the base, or is new, refuses the pull request. A report tmb
+   * cannot read refuses too, and so does a tip that moved while the tests ran.
+   */
+  private async requireNoTestRegressions(feature: Feature, dir: string, tip: string, prTests: PrTests): Promise<void> {
+    const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+    const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
+    const runAt = async (commit: string): Promise<SuiteRun> => {
+      const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);
+      const added = addDetachedWorktree(dir, worktree, commit, shared);
+      if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
+      try {
+        return await runTestSuite(prTests, added.projectFolder, this.context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, this.context.hostCheckVariables);
+      } finally {
+        removeDetachedWorktree(dir, worktree, shared);
+      }
+    };
+    const fileExistsAtTip = (file: string): boolean => runGit(dir, ["cat-file", "-e", `${tip}:./${file}`]).ok;
+    const compared = await comparePrTests(prTests, tip, base, this.store.folder, runAt, fileExistsAtTip);
+    if ("problem" in compared) {
+      throw new HandlerError(
+        "refused",
+        `the pull request of ${feature.name} does not open: tmb cannot compare its tests, since at ${compared.commit} ${compared.problem}\nFix the pr_tests command or report, or ask the Human to; then call feature_pr again. ${PR_NOT_OPENED}`,
+      );
+    }
+    if (compared.regressions.length > 0) {
+      const count = compared.regressions.length;
+      throw new HandlerError(
+        "refused",
+        `the pull request of ${feature.name} does not open: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on its tip ${tip} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there: ${regressionsText(compared.regressions)}. The planner fixes them in a task on ${feature.name}, then calls feature_pr again. ${PR_NOT_OPENED}`,
+      );
+    }
+    if (compared.missing.length > 0) {
+      const count = compared.missing.length;
+      throw new HandlerError(
+        "refused",
+        `the pull request of ${feature.name} does not open: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}, then calls feature_pr again; the Human can unset pr_tests to get past this gate. ${PR_NOT_OPENED}`,
+      );
+    }
+    const now = featureTip(dir, feature);
+    if (now !== tip) throw new HandlerError("refused", `the feature branch ${feature.name} moved from ${tip} to ${now} while its tests ran; call feature_pr again. ${PR_NOT_OPENED}`);
   }
 
   /**
@@ -396,5 +446,5 @@ export function mergeStyleLine(store: Store, repo: string | null): string {
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
 export const reviewRecord = (store: Store, actor: Actor, input: unknown, context: OperationContext): ReviewRecordResult => new FeatureReviewService(store, actor, context).record(input);
 export const featureWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): WaiveResult => new FeatureReviewService(store, actor, context).waive(input);
-export const featurePr = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeaturePrResult => new FeatureReviewService(store, actor, context).pr(input);
+export const featurePr = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeaturePrResult> => new FeatureReviewService(store, actor, context).pr(input);
 export const featureMerge = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureMergeResult => new FeatureReviewService(store, actor, context).merge(input);
