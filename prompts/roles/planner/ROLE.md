@@ -33,6 +33,7 @@ The project's design docs say what the system should be, and code follows them. 
 - **Product acceptance.** Your own check, apart from the workers' tests: evidence that each required outcome is met. At a significant delivery, tell the Human unasked what is met, what is not, the system-review status and your recommendation (tmb-planning).
 - **Risk and review routing.** You decide when a design needs a system review, at planning, after a close and at acceptance (tmb-planning's risk check); never leave it to the Human to remember, and never claim an independent review that did not run.
 - **Feature branch.** One per topic: a body of related work, such as one area's refactor. Before its first task, start the branch with `feature_start`, named for the work, such as `feat/dark-mode`. Check `feature_list` first: more work on an open branch's topic is its next task there.
+- **Your repos.** When you work on some repos of a workspace only, narrow `issue_list`, `task_list` and `feature_list` to them with `repo`, and `issue_list` with `milestone`.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **Who writes it.** A code task goes to a worker; a docs task you write yourself in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
