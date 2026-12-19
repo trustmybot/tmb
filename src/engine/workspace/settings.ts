@@ -24,12 +24,29 @@ function settingsFromRows(store: Store): Settings {
  * The value in force of every setting, from the config file beside the store's record. Once tmb
  * wrote the file, it is the only source: a file deleted since reads as defaults. A record that never
  * had the file reads its newest setting rows, until its first write migrates them into the file. A
- * read never writes the file. Throws SettingError when the file does not parse.
+ * read never writes the file, but one that finds the file before the record marks it as written
+ * marks it, so the file deleted before the next write reads as defaults, not as the old rows. Throws
+ * SettingError when the file does not parse.
  */
 export function readSettings(store: Store): Settings {
   const folder = store.folder;
-  if (existsSync(configFilePath(folder)) || store.configFileWritten()) return readConfigFile(folder);
+  const fileExists = existsSync(configFilePath(folder));
+  const written = store.configFileWritten();
+  if (fileExists && !written) markConfigFileWrittenIfAble(store);
+  if (fileExists || written) return readConfigFile(folder);
   return settingsFromRows(store);
+}
+
+/**
+ * Marks the config file as written; a record that cannot take the write now, as one busy or
+ * read-only, keeps it unmarked, for a later read or write to mark, rather than fail the read.
+ */
+function markConfigFileWrittenIfAble(store: Store): void {
+  try {
+    store.markConfigFileWritten();
+  } catch {
+    // The marker is only a guard for a later deletion of the file; the read does not need it.
+  }
 }
 
 /**

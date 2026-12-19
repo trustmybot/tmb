@@ -134,6 +134,36 @@ describe("the config file and the record's setting rows", () => {
     expect(text).toContain('host = "claude-code"');
   });
 
+  test("a read that finds the file and no marker sets the marker and writes no file, so a file deleted later reads and writes as defaults", () => {
+    store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
+    store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: JSON.stringify(["bun test"]) });
+    const text = 'base_branch = "main"\n';
+    writeFileSync(configFilePath(dir), text);
+    expect(store.configFileWritten()).toBe(false);
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(store.configFileWritten()).toBe(true);
+    expect(readFileSync(configFilePath(dir), "utf8")).toBe(text);
+    rmSync(configFilePath(dir));
+    expect(writeSetting(store, HUMAN, "host", "claude-code")).toBe(true);
+    const written = readFileSync(configFilePath(dir), "utf8");
+    expect(written).not.toContain("develop");
+    expect(written).not.toContain("bun test");
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host: "claude-code" });
+  });
+
+  test("a read whose marker write fails, as on a busy record, still returns the file's settings and leaves the marker for later", () => {
+    writeFileSync(configFilePath(dir), 'base_branch = "main"\n');
+    const mark = store.markConfigFileWritten.bind(store);
+    store.markConfigFileWritten = () => {
+      throw new Error("database is locked");
+    };
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(store.configFileWritten()).toBe(false);
+    store.markConfigFileWritten = mark;
+    readSettings(store);
+    expect(store.configFileWritten()).toBe(true);
+  });
+
   test("a write that rolls back leaves the record as never having had the file", () => {
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
     expect(() =>
