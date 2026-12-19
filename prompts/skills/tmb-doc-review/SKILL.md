@@ -38,7 +38,7 @@ A focused check or an audit is **report-only** when the Human asks for a report,
 |---|---|---|
 | `retired_name` | The line uses a name the vocabulary lists as retired | Use the current name. A line that explains the rename is not reported |
 | `missing_path` | A path or link on the line leads to no file at the commit | Correct the path, or drop it |
-| `unknown_tool` | A step "Call MCP tool: `name`" calls a name that is no tool of tmb; tmb's own repo also counts the tools its commit defines | Take the name from the tool list; a retired tool's name goes in the vocabulary |
+| `unknown_tool` | A tool-call step names a tool tmb does not have; tmb's own repo also counts the tools its commit defines | Take the name from the tool list; a retired tool's name goes in the vocabulary |
 | `planned_closed_issue` | The line marks as planned an issue that is closed | Say what shipped, or name the open issue |
 | `count_mismatch` | The line says a number and the list or table under it holds another | Count again and correct the one that is wrong |
 
