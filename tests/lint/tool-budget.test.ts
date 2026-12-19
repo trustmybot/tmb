@@ -19,9 +19,9 @@ setDefaultTimeout(30_000);
 const DESCRIPTION_BUDGET = 600;
 /**
  * The most characters a description of a code-graph tool tmb serves may hold: code-graph writes them,
- * and the longest, code_graph_symbol's with tmb's sentence on issues, is 794 (code-graph 0.1.0-dev.7.gh30).
+ * and the longest, code_graph_symbol's with tmb's sentence on issues, is 817 (code-graph 0.1.0-dev.15.gh47).
  */
-const CODE_GRAPH_DESCRIPTION_BUDGET = 794;
+const CODE_GRAPH_DESCRIPTION_BUDGET = 817;
 /** The most characters a role may load at session start, counting only the tools the role can reach. */
 const SESSION_START_BUDGET: Readonly<Record<string, number>> = { planner: 8_000, worker: 4_000, reviewer: 4_000 };
 /** The most tools pinned to load up front; Anthropic advises keeping 3–5 most-used tools non-deferred. */
