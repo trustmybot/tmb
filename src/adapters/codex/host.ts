@@ -25,7 +25,7 @@ export const toolName = (tool: string): string => `mcp__${SERVER_KEY}__${tool}`;
 
 /**
  * How long a hook's start or renew holds the session listener's lease. Codex has no session timeout
- * a hook can read, so the lease is tmb's own guess, the same as Claude Code's, kept here in the adapter.
+ * a hook can read, so the lease is tmb's own guess, kept here in the adapter.
  */
 export const LISTENER_LEASE_MS = 30 * 60_000;
 

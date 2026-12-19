@@ -118,7 +118,7 @@ describe("remove", () => {
     writeHuman({});
     hooksFile.install(project, COMMAND);
     expect(hooksFile.remove(project).fileDeleted).toBe(false);
-    expect(read()).toEqual({});
+    expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({});
   });
 
   test("deletes the file tmb created once its hooks are out, and keeps it when the Human added to it", () => {

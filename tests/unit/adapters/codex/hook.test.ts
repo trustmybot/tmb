@@ -97,7 +97,7 @@ describe("a tool call", () => {
       ["worker-in-folder", "allow"],
       ["worker-in-folder", "allow"],
     ]);
-    expect(decisions.every((row) => row.createdBy.host === "codex")).toBe(true);
+    for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: "codex" });
     expect(decisions[0]!.sessionId).toBe(withStore((store) => store.sessionOf("codex", SESSION)!.id));
   });
 

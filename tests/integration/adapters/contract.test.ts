@@ -115,9 +115,23 @@ for (const harness of HARNESSES) {
     const call = harness.hookCall(project, event);
     if (!call) throw new Error(`${adapter.name} raises no ${event.type} event`);
     const result = spawnSync(call.command, { shell: true, cwd: project, env: { ...env, ...call.env }, input: call.input, encoding: "utf8", timeout: 30_000 });
-    expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
-    return harness.readAnswer(event, result.stdout);
+    const answer = harness.readAnswer(event, { status: result.status, stdout: result.stdout, stderr: result.stderr });
+    // Whatever form a host's deny takes, an allow is a clean run: exit 0 and nothing on stderr.
+    if (answer.deny === null) {
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+    }
+    return answer;
+  }
+
+  /**
+   * A guarded call the host raises, which a record tmb cannot read denies: an agent's start, else a
+   * worker's close of its task; null when the host raises neither.
+   */
+  function guardedEvent(project: string): ContractEvent | null {
+    if (adapter.limits.events.includes("before-agent-start")) return { type: "before-agent-start", role: "Explore", prompt: "look" };
+    if (adapter.limits.events.includes("worker-in-folder")) return { type: "worker-in-folder", task: "01ARZ3NDEKTSV4RRFFQ69G5FAV", folder: project, closing: true };
+    return null;
   }
 
   function setUp(project: string, role = "planner"): string {
@@ -222,6 +236,8 @@ for (const harness of HARNESSES) {
 
     test("a worker's close from inside another open task's worktree is denied in the host's own terms; from its own it goes through", () => {
       if (!adapter.limits.events.includes("worker-in-folder")) return;
+      // A host that names no agent on a call cannot tell a worker's close from its main agent's, which the engine judges as the host's role.
+      if (!adapter.limits.namesAgentOnToolCall) return;
       const project = newProject();
       setUp(project);
       const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
@@ -234,6 +250,20 @@ for (const harness of HARNESSES) {
       expect(denied).toContain(b!.id);
       expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: b!.worktree }).deny).toBeNull();
       expect(raise(project, { type: "worker-in-folder", task: a!.id, folder: a!.worktree, closing: true }).deny).toBeNull();
+    });
+
+    test("a worker naming its task from the task's own folder goes through, and the gate's decision is recorded under this host", () => {
+      if (!adapter.limits.events.includes("worker-in-folder")) return;
+      const project = newProject();
+      setUp(project);
+      const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
+      const worktree = mkdtempSync(path.join(project, "wt-"));
+      const task = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "t" }), title: "t", spec: "{}", state: "in_progress", worktree }));
+      expect(raise(project, { type: "worker-in-folder", task, folder: worktree }).deny).toBeNull();
+      expect(raise(project, { type: "worker-in-folder", task, folder: worktree, closing: true }).deny).toBeNull();
+      const decisions = withStore(project, (store) => store.listGateDecisions());
+      expect(decisions.map((row) => row.decision)).toEqual(["allow", "allow"]);
+      for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
 
     test("a reviewer started and stopped through the host is recorded as one run of this host", () => {
@@ -266,13 +296,13 @@ for (const harness of HARNESSES) {
     });
 
     test("a record tmb cannot read denies, and bad input never breaks the host's session", () => {
-      if (!adapter.limits.events.includes("before-agent-start")) return;
       const project = newProject();
+      const event = guardedEvent(project);
+      if (event === null) return;
       setUp(project);
       const dbFile = projectDbPath(project);
       for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
       writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
-      const event: ContractEvent = { type: "before-agent-start", role: "Explore", prompt: "look" };
       if (adapter.limits.canDenyToolCall) expect(raise(project, event).deny).toContain("cannot read the project's record");
 
       const call = harness.hookCall(project, event)!;
