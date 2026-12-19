@@ -135,6 +135,12 @@ export interface HostAdapter {
    */
   toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
   /**
+   * The host's own id for the session that made one tool call, from that tools/call's
+   * `params._meta`; null when the call carries none. The tool server asks it only when
+   * `toolServerSessionId` found none. Absent when the host passes no session id in its calls.
+   */
+  toolCallSessionId?(meta: unknown): string | null;
+  /**
    * The host's environment variables a project's check must not inherit from tmb, such as one that
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */
