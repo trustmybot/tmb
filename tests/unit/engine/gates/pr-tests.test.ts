@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { comparePrTests, JunitParseError, missingTests, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, testRegressions, type TestOutcomes } from "../../../../src/engine/gates/index.ts";
+import { comparePrTests, JunitParseError, missingTests, parseJunit, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -120,20 +120,55 @@ describe("testRegressions", () => {
 });
 
 describe("missingTests", () => {
-  const base: TestOutcomes = { "a.test.ts > one": "passed", "a.test.ts > two": "failed", "gone.test.ts > x": "passed", "crash.test.ts > y": "passed", "crash.test.ts > z": "skipped" };
+  const bun = (...tests: Array<[string, TestOutcome]>): TestReport => ({
+    outcomes: Object.fromEntries(tests.map(([key, outcome]) => [key, outcome])),
+    origins: Object.fromEntries(tests.map(([key]) => [key, { suite: key.split(" > ")[0]! }])),
+  });
+  const pytest = (...tests: Array<[string, string]>): TestReport => ({
+    outcomes: Object.fromEntries(tests.map(([key]) => [key, "passed" as const])),
+    origins: Object.fromEntries(tests.map(([key, classname]) => [key, { classname, suite: "pytest" }])),
+  });
+  const base = bun(["crash.test.ts > y", "passed"], ["crash.test.ts > z", "skipped"], ["gone.test.ts > x", "passed"], ["a.test.ts > one", "passed"], ["a.test.ts > two", "passed"]);
 
-  test("a base-passing test absent from the tip is missing when its file still exists, or its suite reports other tests", () => {
-    const tip: TestOutcomes = { "a.test.ts > other": "passed" };
-    expect(missingTests(tip, base, (suite) => suite === "crash.test.ts")).toEqual(["a.test.ts > one", "crash.test.ts > y"]);
+  test("a file on the tip that reports no test, though its tests passed on the base, yields them as missing", () => {
+    const tip = bun(["a.test.ts > one", "passed"]);
+    expect(missingTests(tip, base, (file) => file === "crash.test.ts" || file === "a.test.ts")).toEqual(["crash.test.ts > y"]);
   });
 
-  test("a test whose file the branch deleted does not block; one reported on the tip is not missing", () => {
-    expect(missingTests({ "a.test.ts > one": "passed" }, base, () => false)).toEqual([]);
+  test("a bun test deleted or renamed in a file that still reports tests is not missing", () => {
+    const tip = bun(["a.test.ts > renamed", "passed"]);
+    expect(missingTests(tip, base, (file) => file === "a.test.ts")).toEqual([]);
   });
 
-  test("comparePrTests returns the missing tests", async () => {
-    const run = async (commit: string): Promise<SuiteRun> => (commit === "tip" ? { outcomes: {} } : { outcomes: { "crash.test.ts > y": "passed", "gone.test.ts > x": "passed" } });
-    expect(await comparePrTests({ command: "c", report: "r" }, "tip", "base", folder, run, (suite) => suite === "crash.test.ts")).toEqual({ regressions: [], missing: ["crash.test.ts > y"] });
+  test("a bun test whose file the branch deleted is not missing", () => {
+    expect(missingTests(bun(["a.test.ts > one", "passed"]), base, (file) => file === "a.test.ts")).toEqual([]);
+  });
+
+  test("a pytest test's file comes from its classname when that path exists at the tip", () => {
+    const pyBase = pytest(["test_a", "tests.test_x.TestY"], ["test_b", "tests.test_gone.TestZ"], ["test_c", "tests.test_other"]);
+    const tip = pytest(["test_c", "tests.test_other"]);
+    expect(missingTests(tip, pyBase, (file) => file === "tests/test_x.py" || file === "tests/test_other.py")).toEqual(["test_a"]);
+  });
+
+  test("a pytest test whose file the branch deleted is not missing, though every report's suite is named pytest", () => {
+    const pyBase = pytest(["test_a", "tests.test_x.TestY"]);
+    expect(missingTests({ outcomes: {}, origins: {} }, pyBase, () => false)).toEqual([]);
+  });
+
+  test("the testcase's file attribute wins, and a test whose file cannot be worked out is never missing", () => {
+    const withFile: TestReport = { outcomes: { t: "passed" }, origins: { t: { file: "src/t.py", classname: "x.y", suite: "pytest" } } };
+    expect(missingTests({ outcomes: {}, origins: {} }, withFile, (file) => file === "src/t.py")).toEqual(["t"]);
+    expect(missingTests({ outcomes: {}, origins: {} }, { outcomes: { t: "passed" } }, () => true)).toEqual([]);
+  });
+
+  test("a parsed bun report and a parsed pytest report carry the origins the rule reads", () => {
+    expect(parseJunit('<testsuites><testsuite name="a.test.ts"><testsuite name="d"><testcase name="t" classname="d"/></testsuite></testsuite></testsuites>').origins).toEqual({ "a.test.ts > d > t": { classname: "d", suite: "a.test.ts" } });
+    expect(parseJunit('<testsuites><testsuite name="pytest"><testcase classname="tests.test_x.TestY" name="test_a" file="tests/test_x.py"/></testsuite></testsuites>').origins).toEqual({ "pytest > tests.test_x.TestY > test_a": { file: "tests/test_x.py", classname: "tests.test_x.TestY", suite: "pytest" } });
+  });
+
+  test("comparePrTests returns the missing tests, and a base kept without origins runs again", async () => {
+    const run = async (commit: string): Promise<SuiteRun> => (commit === "tip" ? { outcomes: {}, origins: {} } : bun(["crash.test.ts > y", "passed"], ["gone.test.ts > x", "passed"]));
+    expect(await comparePrTests({ command: "c", report: "r" }, "tip", "base", folder, run, (file) => file === "crash.test.ts")).toEqual({ regressions: [], missing: ["crash.test.ts > y"] });
   });
 });
 

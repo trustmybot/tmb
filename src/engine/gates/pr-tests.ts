@@ -16,6 +16,10 @@ export type TestOutcome = "passed" | "failed" | "skipped";
  * already name each part of it, and its name, joined by " > ".
  */
 export type TestOutcomes = Record<string, TestOutcome>;
+/** Where a report says a test lives: its testcase `file` and `classname` attributes and its outermost testsuite's name. */
+export type TestOrigin = { file?: string; classname?: string; suite?: string };
+/** A report: each test's outcome and, by the same key, where the report says it lives. */
+export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin> };
 
 /** The most regressions a refusal names one by one; the rest it counts. */
 export const REGRESSIONS_NAMED = 20;
@@ -47,7 +51,7 @@ function worse(a: TestOutcome | undefined, b: TestOutcome): TestOutcome {
   return "skipped";
 }
 
-type Frame = { tag: string; name: string | null; testcase?: { key: string; outcome: TestOutcome } };
+type Frame = { tag: string; name: string | null; testcase?: { key: string; outcome: TestOutcome; origin: TestOrigin } };
 
 /**
  * Each test's outcome in a JUnit XML report, as bun, jest, vitest and pytest write it: testsuites
@@ -56,7 +60,17 @@ type Frame = { tag: string; name: string | null; testcase?: { key: string; outco
  * well-formed XML or holds no testsuites or testsuite root.
  */
 export function parseJunitReport(xml: string): TestOutcomes {
+  return parseJunit(xml).outcomes;
+}
+
+/** Like parseJunitReport, and keeps where each test lives, for the missing-test rule. */
+export function parseJunit(xml: string): Required<TestReport> {
   const outcomes: TestOutcomes = {};
+  const origins: Record<string, TestOrigin> = {};
+  const record = (testcase: NonNullable<Frame["testcase"]>): void => {
+    outcomes[testcase.key] = worse(outcomes[testcase.key], testcase.outcome);
+    origins[testcase.key] = testcase.origin;
+  };
   const stack: Frame[] = [];
   let root: string | null = null;
   const token = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/([^\s>]+)\s*>|<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|<|[^<]+/g;
@@ -66,7 +80,7 @@ export function parseJunitReport(xml: string): TestOutcomes {
     if (closing !== undefined) {
       const frame = stack.pop();
       if (frame === undefined || frame.tag !== closing) throw new JunitParseError(`</${closing}> at character ${match.index} closes ${frame === undefined ? "nothing" : `<${frame.tag}>`}`);
-      if (frame.testcase !== undefined) outcomes[frame.testcase.key] = worse(outcomes[frame.testcase.key], frame.testcase.outcome);
+      if (frame.testcase !== undefined) record(frame.testcase);
       continue;
     }
     if (opening === undefined) {
@@ -89,21 +103,25 @@ export function parseJunitReport(xml: string): TestOutcomes {
       const classname = attributes.classname ?? "";
       const repeats = classname.split(" > ").every((part) => suites.includes(part));
       const parts = [...suites, repeats ? "" : classname, attributes.name ?? ""].filter((part) => part !== "");
-      frame.testcase = { key: parts.join(" > "), outcome: "passed" };
+      const origin: TestOrigin = {};
+      if (attributes.file) origin.file = attributes.file;
+      if (classname !== "") origin.classname = classname;
+      if (suites[0] !== undefined && suites[0] !== "") origin.suite = suites[0];
+      frame.testcase = { key: parts.join(" > "), outcome: "passed", origin };
     }
     if (parent?.testcase !== undefined) {
       if (opening === "failure" || opening === "error") parent.testcase.outcome = "failed";
       else if (opening === "skipped" && parent.testcase.outcome !== "failed") parent.testcase.outcome = "skipped";
     }
     if (selfClosing === "/") {
-      if (frame.testcase !== undefined) outcomes[frame.testcase.key] = worse(outcomes[frame.testcase.key], frame.testcase.outcome);
+      if (frame.testcase !== undefined) record(frame.testcase);
       continue;
     }
     stack.push(frame);
   }
   if (root === null) throw new JunitParseError("no <testsuites> or <testsuite> element");
   if (stack.length > 0) throw new JunitParseError(`<${stack.at(-1)!.tag}> is never closed`);
-  return outcomes;
+  return { outcomes, origins };
 }
 
 /**
@@ -116,25 +134,43 @@ export function testRegressions(tip: TestOutcomes, base: TestOutcomes): string[]
     .map(([key]) => key);
 }
 
-/** The suite a test key belongs to: its outermost suite, which bun names by the test's file. */
-function suiteOf(key: string): string {
-  return key.split(" > ")[0]!;
+/** The file a test lives in: its `file` attribute; else the module its pytest classname names, when that path exists; else its outermost suite's name, which bun and jest set to the file. */
+function fileOf(origin: TestOrigin | undefined, exists: (file: string) => boolean): string | null {
+  if (origin === undefined) return null;
+  if (origin.file !== undefined) return origin.file;
+  if (origin.classname !== undefined) {
+    const parts = origin.classname.split(".");
+    for (let length = parts.length; length > 0; length--) {
+      const candidate = `${parts.slice(0, length).join("/")}.py`;
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return origin.suite ?? null;
 }
 
 /**
- * The tests that passed on `base` and are absent from `tip`'s report while their suite still exists
- * at the tip: the suite reports other tests there, or `fileExistsAtTip` finds it as a file. A test
- * whose file the branch deleted is none. Without `fileExistsAtTip`, only the report shows a suite.
+ * The tests that passed on `base` whose file exists at the tip yet reports no test at all in the
+ * tip's report: a file that crashes on load. A file reporting any test on the tip never yields
+ * one, so a test deleted or renamed there is none, nor is a test whose file the branch deleted, or
+ * whose file cannot be worked out. Without `fileExistsAtTip`, no file exists.
  */
-export function missingTests(tip: TestOutcomes, base: TestOutcomes, fileExistsAtTip: (suite: string) => boolean = () => false): string[] {
-  const reported = new Set(Object.keys(tip).map(suiteOf));
-  return Object.entries(base)
-    .filter(([key, outcome]) => outcome === "passed" && tip[key] === undefined && (reported.has(suiteOf(key)) || fileExistsAtTip(suiteOf(key))))
+export function missingTests(tip: TestReport, base: TestReport, fileExistsAtTip: (file: string) => boolean = () => false): string[] {
+  const reported = new Set<string>();
+  for (const key of Object.keys(tip.outcomes)) {
+    const file = fileOf(tip.origins?.[key], fileExistsAtTip);
+    if (file !== null) reported.add(file);
+  }
+  return Object.entries(base.outcomes)
+    .filter(([key, outcome]) => {
+      if (outcome !== "passed" || tip.outcomes[key] !== undefined) return false;
+      const file = fileOf(base.origins?.[key], fileExistsAtTip);
+      return file !== null && !reported.has(file) && fileExistsAtTip(file);
+    })
     .map(([key]) => key);
 }
 
 /** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
-export type SuiteRun = { outcomes: TestOutcomes } | { problem: string };
+export type SuiteRun = TestReport | { problem: string };
 
 /**
  * Runs the pr_tests command in `folder` and reads its report there. A command that exits non-zero
@@ -150,7 +186,7 @@ export async function runTestSuite(prTests: PrTests, folder: string, timeoutMs: 
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
   try {
-    return { outcomes: parseJunitReport(readFileSync(report, "utf8")) };
+    return parseJunit(readFileSync(report, "utf8"));
   } catch (error) {
     if (!(error instanceof JunitParseError)) throw error;
     return { problem: `${ran}, and its report ${prTests.report} does not parse as JUnit XML (${error.message}); ${tail}` };
@@ -164,24 +200,26 @@ function baseOutcomesFile(folder: string, base: string, command: string): string
 }
 
 /** The base's outcomes kept for `base` and `command`, or null when none are kept or the file is unreadable. */
-export function keptBaseOutcomes(folder: string, base: string, command: string): TestOutcomes | null {
+export function keptBaseOutcomes(folder: string, base: string, command: string): TestReport | null {
   const file = baseOutcomesFile(folder, base, command);
   if (!existsSync(file)) return null;
   try {
-    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; outcomes?: unknown };
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; outcomes?: unknown; origins?: unknown };
     if (kept.base !== base || kept.command !== command || typeof kept.outcomes !== "object" || kept.outcomes === null) return null;
-    return kept.outcomes as TestOutcomes;
+    // A file kept before origins were recorded has none; the base then runs again.
+    if (typeof kept.origins !== "object" || kept.origins === null) return null;
+    return { outcomes: kept.outcomes as TestOutcomes, origins: kept.origins as Record<string, TestOrigin> };
   } catch {
     return null;
   }
 }
 
 /** Keeps the base's outcomes for `base` and `command`; written whole, through a temp file. */
-export function keepBaseOutcomes(folder: string, base: string, command: string, outcomes: TestOutcomes): void {
+export function keepBaseOutcomes(folder: string, base: string, command: string, report: TestReport): void {
   const file = baseOutcomesFile(folder, base, command);
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(temp, JSON.stringify({ base, command, outcomes }));
+  writeFileSync(temp, JSON.stringify({ base, command, outcomes: report.outcomes, origins: report.origins ?? {} }));
   renameSync(temp, file);
 }
 
@@ -193,17 +231,17 @@ export type PrTestsComparison = { regressions: string[]; missing: string[] } | {
  * outcomes kept in `folder` for that commit and command are reused, else the base suite runs and
  * its outcomes are kept.
  */
-export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>, fileExistsAtTip?: (suite: string) => boolean): Promise<PrTestsComparison> {
+export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>, fileExistsAtTip?: (file: string) => boolean): Promise<PrTestsComparison> {
   const atTip = await runAt(tip);
   if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
-  let baseOutcomes = keptBaseOutcomes(folder, base, prTests.command);
-  if (baseOutcomes === null) {
+  let baseReport = keptBaseOutcomes(folder, base, prTests.command);
+  if (baseReport === null) {
     const atBase = await runAt(base);
     if ("problem" in atBase) return { problem: atBase.problem, commit: base };
-    keepBaseOutcomes(folder, base, prTests.command, atBase.outcomes);
-    baseOutcomes = atBase.outcomes;
+    keepBaseOutcomes(folder, base, prTests.command, atBase);
+    baseReport = atBase;
   }
-  return { regressions: testRegressions(atTip.outcomes, baseOutcomes), missing: missingTests(atTip.outcomes, baseOutcomes, fileExistsAtTip) };
+  return { regressions: testRegressions(atTip.outcomes, baseReport.outcomes), missing: missingTests(atTip, baseReport, fileExistsAtTip) };
 }
 
 /** The regressed tests as a refusal names them: up to REGRESSIONS_NAMED, then how many more. */
