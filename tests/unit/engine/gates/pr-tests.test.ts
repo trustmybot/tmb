@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { comparePrTests, JunitParseError, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, testRegressions, type TestOutcomes } from "../../../../src/engine/gates/index.ts";
+import { comparePrTests, JunitParseError, missingTests, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, testRegressions, type TestOutcomes } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -119,6 +119,24 @@ describe("testRegressions", () => {
   });
 });
 
+describe("missingTests", () => {
+  const base: TestOutcomes = { "a.test.ts > one": "passed", "a.test.ts > two": "failed", "gone.test.ts > x": "passed", "crash.test.ts > y": "passed", "crash.test.ts > z": "skipped" };
+
+  test("a base-passing test absent from the tip is missing when its file still exists, or its suite reports other tests", () => {
+    const tip: TestOutcomes = { "a.test.ts > other": "passed" };
+    expect(missingTests(tip, base, (suite) => suite === "crash.test.ts")).toEqual(["a.test.ts > one", "crash.test.ts > y"]);
+  });
+
+  test("a test whose file the branch deleted does not block; one reported on the tip is not missing", () => {
+    expect(missingTests({ "a.test.ts > one": "passed" }, base, () => false)).toEqual([]);
+  });
+
+  test("comparePrTests returns the missing tests", async () => {
+    const run = async (commit: string): Promise<SuiteRun> => (commit === "tip" ? { outcomes: {} } : { outcomes: { "crash.test.ts > y": "passed", "gone.test.ts > x": "passed" } });
+    expect(await comparePrTests({ command: "c", report: "r" }, "tip", "base", folder, run, (suite) => suite === "crash.test.ts")).toEqual({ regressions: [], missing: ["crash.test.ts > y"] });
+  });
+});
+
 describe("comparePrTests", () => {
   const PR_TESTS = { command: "bun test --reporter=junit --reporter-outfile=out.xml", report: "out.xml" };
 
@@ -130,11 +148,11 @@ describe("comparePrTests", () => {
 
   test("runs the tip and the base, keeps the base's outcomes, and a second compare at that base runs only the tip", async () => {
     const first = runner({ tip1: { outcomes: { a: "failed", b: "failed" } }, base: { outcomes: { a: "passed", b: "failed" } } });
-    expect(await comparePrTests(PR_TESTS, "tip1", "base", folder, first.runAt)).toEqual({ regressions: ["a"] });
+    expect(await comparePrTests(PR_TESTS, "tip1", "base", folder, first.runAt)).toEqual({ regressions: ["a"], missing: [] });
     expect(first.ran).toEqual(["tip1", "base"]);
 
     const second = runner({ tip2: { outcomes: { a: "passed", b: "failed" } } });
-    expect(await comparePrTests(PR_TESTS, "tip2", "base", folder, second.runAt)).toEqual({ regressions: [] });
+    expect(await comparePrTests(PR_TESTS, "tip2", "base", folder, second.runAt)).toEqual({ regressions: [], missing: [] });
     expect(second.ran).toEqual(["tip2"]);
   });
 

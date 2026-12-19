@@ -249,7 +249,8 @@ export class FeatureReviewService {
         removeDetachedWorktree(dir, worktree, shared);
       }
     };
-    const compared = await comparePrTests(prTests, tip, base, this.store.folder, runAt);
+    const fileExistsAtTip = (suite: string): boolean => runGit(dir, ["cat-file", "-e", `${tip}:./${suite}`]).ok;
+    const compared = await comparePrTests(prTests, tip, base, this.store.folder, runAt, fileExistsAtTip);
     if ("problem" in compared) {
       throw new HandlerError(
         "refused",
@@ -261,6 +262,13 @@ export class FeatureReviewService {
       throw new HandlerError(
         "refused",
         `the pull request of ${feature.name} does not open: ${count} test${count === 1 ? "" : "s"} fail${count === 1 ? "s" : ""} on its tip ${tip} and passed on its base ${feature.baseBranch} at ${base}, or did not exist there: ${regressionsText(compared.regressions)}. The planner fixes them in a task on ${feature.name}, then calls feature_pr again. ${PR_NOT_OPENED}`,
+      );
+    }
+    if (compared.missing.length > 0) {
+      const count = compared.missing.length;
+      throw new HandlerError(
+        "refused",
+        `the pull request of ${feature.name} does not open: ${count} test${count === 1 ? " is" : "s are"} missing from the tip ${tip}'s report though ${count === 1 ? "it" : "they"} passed on the base ${feature.baseBranch} at ${base} and the file still exists on the tip (a test file that crashes on load drops its tests from the report): ${regressionsText(compared.missing)}. The planner fixes them in a task on ${feature.name}, then calls feature_pr again. ${PR_NOT_OPENED}`,
       );
     }
     const now = featureTip(dir, feature);

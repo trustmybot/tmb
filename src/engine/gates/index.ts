@@ -8,4 +8,4 @@ export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffL
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./human-only.ts";
 export { installPushGate, installPushGates, otherProjectInRepo, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./push-gate-hooks.ts";
 export { repoTopOf } from "./pre-push-hook.ts";
-export { comparePrTests, JunitParseError, parseJunitReport, type PrTestsComparison, regressionsText, REGRESSIONS_NAMED, runTestSuite, type SuiteRun, testRegressions, type TestOutcome, type TestOutcomes } from "./pr-tests.ts";
+export { comparePrTests, JunitParseError, missingTests, parseJunitReport, type PrTestsComparison, regressionsText, REGRESSIONS_NAMED, runTestSuite, type SuiteRun, testRegressions, type TestOutcome, type TestOutcomes } from "./pr-tests.ts";

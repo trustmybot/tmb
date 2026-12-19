@@ -116,6 +116,23 @@ export function testRegressions(tip: TestOutcomes, base: TestOutcomes): string[]
     .map(([key]) => key);
 }
 
+/** The suite a test key belongs to: its outermost suite, which bun names by the test's file. */
+function suiteOf(key: string): string {
+  return key.split(" > ")[0]!;
+}
+
+/**
+ * The tests that passed on `base` and are absent from `tip`'s report while their suite still exists
+ * at the tip: the suite reports other tests there, or `fileExistsAtTip` finds it as a file. A test
+ * whose file the branch deleted is none. Without `fileExistsAtTip`, only the report shows a suite.
+ */
+export function missingTests(tip: TestOutcomes, base: TestOutcomes, fileExistsAtTip: (suite: string) => boolean = () => false): string[] {
+  const reported = new Set(Object.keys(tip).map(suiteOf));
+  return Object.entries(base)
+    .filter(([key, outcome]) => outcome === "passed" && tip[key] === undefined && (reported.has(suiteOf(key)) || fileExistsAtTip(suiteOf(key))))
+    .map(([key]) => key);
+}
+
 /** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
 export type SuiteRun = { outcomes: TestOutcomes } | { problem: string };
 
@@ -169,14 +186,14 @@ export function keepBaseOutcomes(folder: string, base: string, command: string, 
 }
 
 /** The comparison's result: the regressed tests, or why tmb could not compare at which commit. */
-export type PrTestsComparison = { regressions: string[] } | { problem: string; commit: string };
+export type PrTestsComparison = { regressions: string[]; missing: string[] } | { problem: string; commit: string };
 
 /**
  * Compares the suite at `tip` with the suite at `base`: `runAt` runs it at a commit. The base's
  * outcomes kept in `folder` for that commit and command are reused, else the base suite runs and
  * its outcomes are kept.
  */
-export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>): Promise<PrTestsComparison> {
+export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>, fileExistsAtTip?: (suite: string) => boolean): Promise<PrTestsComparison> {
   const atTip = await runAt(tip);
   if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
   let baseOutcomes = keptBaseOutcomes(folder, base, prTests.command);
@@ -186,7 +203,7 @@ export async function comparePrTests(prTests: PrTests, tip: string, base: string
     keepBaseOutcomes(folder, base, prTests.command, atBase.outcomes);
     baseOutcomes = atBase.outcomes;
   }
-  return { regressions: testRegressions(atTip.outcomes, baseOutcomes) };
+  return { regressions: testRegressions(atTip.outcomes, baseOutcomes), missing: missingTests(atTip.outcomes, baseOutcomes, fileExistsAtTip) };
 }
 
 /** The regressed tests as a refusal names them: up to REGRESSIONS_NAMED, then how many more. */
