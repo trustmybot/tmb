@@ -73,7 +73,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 - **Example 1.** Claude Code starts tmb's tool server for a session. The adapter reads the session id from the environment, and every call is recorded under it.
 - **Example 2. Planned.** Codex starts tmb's tool server with no session in its environment. The first tool call carries the session id in its metadata. The adapter reads it there, and that call and each later one are recorded under it.
-- **Edge case 1.** A host gives the id in neither place. The adapter names no source, and the server records its calls under a session of tmb's own making, as it does today.
+- **Edge case 1.** A host gives the id in neither place. The adapter names no source, and tmb cannot tie a call to a session of the host.
 - **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries.
 
 ## What a host needs before its first session
