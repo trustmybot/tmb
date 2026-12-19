@@ -53,11 +53,12 @@ export function issueFormList(store: Store, _actor: Actor, input: unknown, conte
 }
 
 /**
- * One form, by its file name as issue_form_list gives it, read from the main repo's base branch tip
- * for issue_create; refuses a form not there, naming the ones that are, and one that does not parse.
+ * One form, by its file name as issue_form_list gives it, read from the base branch tip of the repo
+ * `repo` names (resolved as issue_form_list resolves it) for issue_create; refuses a form not there,
+ * naming the ones that are, and one that does not parse.
  */
-export function issueFormAtBase(store: Store, projectDir: string, file: string): IssueForm {
-  const base = formsAtBase(store, projectDir, undefined);
+export function issueFormAtBase(store: Store, projectDir: string, file: string, repo: string | undefined): IssueForm {
+  const base = formsAtBase(store, projectDir, repo);
   if (!base.files.includes(file)) {
     const there = base.files.length === 0 ? "it has no forms, so write the body free-form instead" : `its forms are ${base.files.join(", ")}`;
     throw new HandlerError("invalid_input", `no issue form ${JSON.stringify(file)} on the base branch ${base.baseBranch} at ${base.commit}: ${there}; issue_form_list lists them`);
@@ -97,5 +98,5 @@ function readForm(dir: string, commit: string, file: string): ListedIssueForm {
 }
 
 function unreadable(file: string, error: string): ListedIssueForm {
-  return { file, error, name: null, description: null, title: null, labels: [], fields: [] };
+  return { file, error, name: null, description: null, title: null, labels: [], type: null, fields: [] };
 }

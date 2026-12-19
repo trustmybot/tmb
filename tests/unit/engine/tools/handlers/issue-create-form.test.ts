@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueCreate, issueList, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, issueCreate, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { formIssueBody, parseIssueForm } from "../../../../../src/engine/feedback/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
@@ -47,6 +47,8 @@ body:
 
 const BROKEN_FORM = "name: Broken\nlabels: [x]\n";
 
+const SINGLE_FORM = "name: Single\nbody:\n  - type: dropdown\n    id: pick\n    attributes:\n      label: Pick\n      options: [One, Two]\n";
+
 let project: string;
 let store: Store;
 
@@ -62,7 +64,7 @@ function commitFiles(files: Record<string, string>): void {
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-create-form-")));
   git(project, "init", "-q", "-b", "main");
-  commitFiles({ "README.md": "x", ".github/ISSUE_TEMPLATE/bug.yml": BUG_FORM, ".github/ISSUE_TEMPLATE/broken.yml": BROKEN_FORM });
+  commitFiles({ "README.md": "x", ".github/ISSUE_TEMPLATE/bug.yml": BUG_FORM, ".github/ISSUE_TEMPLATE/broken.yml": BROKEN_FORM, ".github/ISSUE_TEMPLATE/single.yml": SINGLE_FORM });
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   store = opened.store;
@@ -112,11 +114,62 @@ describe("issue_create with a form", () => {
   });
 });
 
+describe("the form's type and repo in a single-repo project", () => {
+  const TYPED_FORM = BUG_FORM.replace("labels:", "type: Bug\nlabels:");
+
+  test("a form's type is the issue's when the call gives none; the call's own type wins", () => {
+    commitFiles({ ".github/ISSUE_TEMPLATE/typed.yml": TYPED_FORM });
+    expect(create({ title: "x", form: "typed.yml", fields: ANSWERS, priority: "high", labels: ["area/tests"] }).type).toBe("Bug");
+    expect(create({ title: "x", form: "typed.yml", fields: ANSWERS, type: "feature" }).type).toBe("feature");
+    expect(create({ title: "x", form: "bug.yml", fields: ANSWERS }).type).toBeNull();
+  });
+
+  test("the form's type counts as set for the triage mark", () => {
+    commitFiles({ ".github/ISSUE_TEMPLATE/typed.yml": TYPED_FORM });
+    expect(create({ title: "x", form: "typed.yml", fields: ANSWERS, priority: "high", labels: ["area/tests"] }).labels).not.toContain("status/triage");
+    expect(create({ title: "x", form: "bug.yml", fields: ANSWERS, priority: "high", labels: ["area/tests"] }).labels).toContain("status/triage");
+  });
+
+  test("repo \".\" files the issue as a call with no repo does", () => {
+    const named = create({ title: "x", form: "bug.yml", fields: ANSWERS, repo: "." });
+    const unnamed = create({ title: "x", form: "bug.yml", fields: ANSWERS });
+    expect(named.body).toBe(unnamed.body);
+    expect(named.repoId).toBe(unnamed.repoId);
+    expect(create({ title: "Plain", repo: "." }).body).toBe("");
+  });
+
+  test("a repo the project does not have is refused as issue_form_list refuses it, and no issue is filed", () => {
+    const error = refusal({ title: "x", repo: "web" });
+    expect(error.code).toBe("not_found");
+    expect(error.message).toContain("its one repo is .");
+    expect(issueCount()).toBe(0);
+  });
+});
+
 describe("the triage mark", () => {
   test("a required field left empty files the issue and marks it status/triage", () => {
     const issue = create({ title: "x", form: "bug.yml", fields: { severity: "Annoys me" }, type: "bug", priority: "high", labels: ["area/tests"] });
     expect(issue.body).toContain("### What happened\n\n_No response_");
     expect(issue.labels).toEqual(["area/tests", "theme/regression", "status/triage"]);
+  });
+
+  test("the mark set for an empty required field survives an issue_update of the title, body, state, milestone or links", async () => {
+    const issue = create({ title: "x", form: "bug.yml", fields: { severity: "Annoys me" }, type: "bug", priority: "high", labels: ["area/tests"] });
+    const other = create({ title: "other" });
+    const marked = ["area/tests", "theme/regression", "status/triage"];
+    const edits: Record<string, unknown>[] = [
+      { title: "renamed" },
+      { body: "rewritten" },
+      { milestone: "v1" },
+      { link: [{ kind: "blocked_by", target: other.id }] },
+      { state: "closed" },
+    ];
+    for (const edit of edits) {
+      const updated = await issueUpdate(store, PLANNER, { id: issue.id, ...edit }, { projectDir: project });
+      expect(updated.changed.length).toBeGreaterThan(0);
+      expect(updated.changed).not.toContain("labels");
+      expect(updated.issue.labels).toEqual(marked);
+    }
   });
 
   test("a form with every required field answered and the facts set gets no mark", () => {
@@ -133,10 +186,11 @@ describe("refusals record no issue", () => {
   const cases: [string, Record<string, unknown>, string[]][] = [
     ["form with body", { title: "x", form: "bug.yml", body: "mine" }, ["form or body, not both", "bug.yml", "drop body"]],
     ["fields without form", { title: "x", fields: { "what-happened": "x" } }, ["what-happened", "no form", "issue_form_list"]],
-    ["a form not on the base branch", { title: "x", form: "nope.yml" }, ['"nope.yml"', "base branch main", "broken.yml, bug.yml", "issue_form_list"]],
+    ["a form not on the base branch", { title: "x", form: "nope.yml" }, ['"nope.yml"', "base branch main", "broken.yml, bug.yml, single.yml", "issue_form_list"]],
     ["a form that does not parse", { title: "x", form: "broken.yml" }, ["broken.yml", "does not parse", "not an issue form", "write the body"]],
     ["an unknown field id", { title: "x", form: "bug.yml", fields: { nope: "x" } }, ['"nope"', '"what-happened", "severity", "terms"', "issue_form_list"]],
     ["an unknown option", { title: "x", form: "bug.yml", fields: { severity: "Mild" } }, ['"Mild"', '"Blocks me", "Annoys me"']],
+    ["two options for a single-choice dropdown", { title: "x", form: "single.yml", fields: { pick: ["One", "Two"] } }, ['the dropdown "pick" takes one option', "issue_form_list"]],
     ["an unknown box", { title: "x", form: "bug.yml", fields: { terms: ["Ticked"] } }, ['"Ticked"', '"I searched the open issues"']],
     ["an answer that is not text", { title: "x", form: "bug.yml", fields: { severity: 3 } }, ['"severity"', "got 3"]],
   ];

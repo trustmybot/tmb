@@ -406,6 +406,27 @@ describe("the triage mark", () => {
     expect(history(store, HUMAN, { id: created.id })).toHaveLength(3);
   });
 
+  test("issue_update recomputes the mark when it changes the type: clearing it adds the mark, setting it back removes it", async () => {
+    const created = create({ title: "x", type: "bug", priority: "high", labels: ["area/tests"] });
+    expect(created.labels).toEqual(["area/tests"]);
+    const cleared = await update({ id: created.id, type: "" });
+    expect(cleared.changed).toEqual(["type", "labels"]);
+    expect(cleared.issue.labels).toEqual(["area/tests", "status/triage"]);
+    const typed = await update({ id: created.id, type: "feature" });
+    expect(typed.changed).toEqual(["type", "labels"]);
+    expect(typed.issue.labels).toEqual(["area/tests"]);
+  });
+
+  test("an issue missing a type with no mark keeps no mark after a title-only issue_update", async () => {
+    const created = create({ title: "x", type: "bug", priority: "high", labels: ["area/tests"] });
+    // The type goes without a recompute, as a write outside issue_update would leave it.
+    store.updateIssue(HUMAN, created.id, { type: null });
+    expect(issueGet(store, HUMAN, { id: created.id }).issue).toMatchObject({ type: null, labels: ["area/tests"] });
+    const renamed = await update({ id: created.id, title: "renamed" });
+    expect(renamed.changed).toEqual(["title"]);
+    expect(renamed.issue.labels).toEqual(["area/tests"]);
+  });
+
   test("an update that changes no field writes nothing, even on an issue whose mark is out of date", async () => {
     const created = create({ title: "x" });
     writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing." } } } });
