@@ -1,6 +1,6 @@
 # The host adapter
 
-How tmb fits Claude Code: what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
+How tmb fits a host, the program that runs the agents: Claude Code today, and Codex as planned. The page says what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
 
 ```mermaid
 flowchart LR
@@ -52,6 +52,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
+| Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
 | Remove | Undoes exactly what setup added. |
 
 The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
@@ -59,6 +60,34 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | Support | Tools | Roles |
 |---|---|---|---|
 | Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project |
+| Codex, command line | Planned | Tool server from the project's `.codex/config.toml`, pre-approved | Planned with Codex as planner |
+
+## The tool server learns its session the host's way
+
+**Every record names the session that made it, so the tool server needs the host's own session id. The adapter says where the host puts it: in the server's environment, or in each tool call's metadata.**
+
+| Host | Where the session id is | When the server knows it |
+|---|---|---|
+| Claude Code | The server process's environment | At its start |
+| Codex. Planned | Each tool call's metadata: `sessionId`, with the turn and the model beside it | At the first call |
+
+- **Example 1.** Claude Code starts tmb's tool server for a session. The adapter reads the session id from the environment, and every call is recorded under it.
+- **Example 2. Planned.** Codex starts tmb's tool server with no session in its environment. The first tool call carries the session id in its metadata. The adapter reads it there, and that call and each later one are recorded under it.
+- **Edge case 1.** A host gives the id in neither place. The adapter names no source, and the server records its calls under a session of tmb's own making, as it does today.
+- **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries.
+
+## What a host needs before its first session
+
+**Some hosts run a project's tool server and hooks only after the Human allowed them. Setup writes what it can, and names the rest as the Human's steps.**
+
+| Host | What setup writes | What is left to the Human |
+|---|---|---|
+| Claude Code | The tool server and the hooks in the project's settings | Trusting the project, when the host asks |
+| Codex. Planned | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path, and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path |
+
+- **Example. Planned.** `tmb init` runs in a project with Codex installed. It writes both files and prints two steps: trust this folder in Codex, and review the hooks there.
+- **Edge case 1. Planned.** Codex runs with no one to ask, as a worker does. A tool that needs approval is cancelled there, which is why setup marks tmb's server as approved: without it no headless agent can call a tmb tool.
+- **Edge case 2.** The Human has not trusted the project. Codex loads neither the tool server nor the hooks, so no gate is asked. The close and the push still check every change.
 
 ## The session listener follows the host's session
 
@@ -67,6 +96,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | Starts | Renews | Stops | Lease |
 |---|---|---|---|---|
 | Claude Code | SessionStart | UserPromptSubmit, PreToolUse, SubagentStop | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter: Claude Code has no session timeout setting a hook can read |
+| Codex. Planned | SessionStart | UserPromptSubmit, PreToolUse | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter |
 
 - **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
 - **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
@@ -168,12 +198,12 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 
 **What the host cannot raise or deny, a later gate catches.** The adapter reports the limit and nothing switches over.
 
-| Question | Claude Code |
-|---|---|
-| Can it deny an action? | Yes, from the project's settings, inside subagents too |
-| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) |
-| Does it name the agent that makes a call? | Yes |
-| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does |
+| Question | Claude Code | Codex. Planned |
+|---|---|---|
+| Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run too. Inside its subagents: not tested yet |
+| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools |
+| Does it name the agent that makes a call? | Yes | It names the session and the model. An agent's name: not tested yet |
+| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does | The `cwd` in the event's input: Codex sets no variable that names the project. tmb walks up from it the same way |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.
 - **Edge case 1.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
