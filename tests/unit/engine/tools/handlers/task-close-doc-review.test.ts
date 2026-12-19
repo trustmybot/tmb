@@ -44,7 +44,7 @@ function startWith(change: Record<string, string>, kind = "code") {
   return started;
 }
 
-const DEFECTS = `${GUIDE}\nThe watcher reads [the plan](plan.md).\nCall \`task_gone\` next.\n`;
+const DEFECTS = `${GUIDE}\nThe watcher reads [the plan](plan.md).\nCall MCP tool: \`task_gone\`\n`;
 
 describe("the close's doc review", () => {
   test("refuses a code task whose commit adds doc lines with defects, keeps it in progress, and names each finding and both ways out", async () => {
@@ -116,7 +116,7 @@ describe("the close's doc review", () => {
 
   test("through the operation table, the close gets the tool catalog with no load order: on a skill page a known tool passes, an unknown one refuses", async () => {
     seedDocs();
-    const started = startWith({ "docs/skills/x/SKILL.md": "# X\n\nCall `task_close` and then `task_gone`.\n" });
+    const started = startWith({ "docs/skills/x/SKILL.md": "# X\n\nCall MCP tool: `task_close`, then Call MCP tool: `task_gone`\n" });
     const refused = await asyncRefusal(() => Promise.resolve(OPERATIONS.task_close.run(store, WORKER, { id: started.id }, bareContext())));
     expect(refused.message).toContain("unknown_tool: task_gone at docs/skills/x/SKILL.md:3");
     expect(refused.message).not.toContain("task_close at");

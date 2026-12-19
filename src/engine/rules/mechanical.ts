@@ -41,6 +41,11 @@ const OTHER_PACKAGE = /(?<![\w.])@[a-z0-9][\w.-]*\/[\w.-]+|\b(?:package|reposito
 const SENTENCE_BREAK = /[.!?][*_)]*\s+\S/;
 /** A colon followed by more text: the things a count before it names follow on its own line. */
 const INLINE_LIST = /:[*_]*\s*[^\s*_]/;
+/** The skills' step form that calls a tool, such as "Call MCP tool: `task_close`": the only place a name is a tool call. */
+const TOOL_CALL = /Call MCP tool:\s*`([^`]+)`/g;
+
+/** The names a line's steps call as tools; a tool-shaped name anywhere else on the line is no call. */
+const calledTools = (line: string) => new Set([...line.matchAll(TOOL_CALL)].map((call) => call[1]!));
 
 class Findings {
   private readonly byId = new Map<string, Finding>();
@@ -177,13 +182,14 @@ export function mechanicalFindings(pages: ReadonlyMap<string, LineFacts[]>, text
       const lineText = lines[fact.row.line - 1]!;
       // Paths on an example page or line, or of another package, are not this repo's files.
       const pathsAreElsewhere = context.isExamplePage(page) || EXAMPLE_LINE.test(lineText) || OTHER_PACKAGE.test(lineText);
+      const called = calledTools(lineText);
       for (const span of fact.backticked) {
         if (isPathLike(span)) {
           if (pathsAreElsewhere || isPlanned) continue;
           const bare = span.replace(/^\.\//, "").replace(/\/$/, "");
           const fromPage = path.posix.normalize(path.posix.join(path.posix.dirname(page), bare));
           if (topLevel.has(bare.split("/")[0]!) && !exists(bare) && !exists(fromPage)) missing.push({ file: bare, site });
-        } else if (!fact.explainsRename && isUnknownTool(span)) {
+        } else if (called.has(span) && !fact.explainsRename && isUnknownTool(span)) {
           findings.add("unknown_tool", span, "", site);
         }
       }

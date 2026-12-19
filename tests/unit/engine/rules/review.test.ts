@@ -69,11 +69,45 @@ describe("reviewChange", () => {
   test("raises unknown_tool only on prompt and skill pages: a README or docs page naming a tool-shaped name finds nothing", () => {
     const head = commit({
       "README.md": "# Readme\n\nRun `task_server` with `task_flags`.\n",
-      "docs/c.md": `${PAGES["docs/c.md"]}Call \`task_gone\`.\n`,
-      "skills/x/SKILL.md": "# X\n\nCall `task_gone`.\n",
-      "prompts/p.md": "# P\n\nCall `task_gone`.\n",
+      "docs/c.md": `${PAGES["docs/c.md"]}Call MCP tool: \`task_gone\`\n`,
+      "skills/x/SKILL.md": "# X\n\nCall MCP tool: `task_gone`\n",
+      "prompts/p.md": "# P\n\nCall MCP tool: `task_gone`\n",
     });
     expect(review(head)).toEqual([{ type: "unknown_tool", subject: "task_gone", detail: "", sites: [{ page: "prompts/p.md", line: 3 }, { page: "skills/x/SKILL.md", line: 3 }] }]);
+  });
+
+  test("a tool-shaped name outside a Call MCP tool: step, such as a project's own tool or a value, gives no unknown_tool", () => {
+    const head = commit({
+      "skills/x/SKILL.md": "# X\n\nRun `task_mail_threads` on each inbox.\nSet the field to `task_submission`.\nCall `task_gone` next.\n",
+      "prompts/p.md": "# P\n\nCall MCP tool: `task_close`, then read `task_gone`.\n",
+    });
+    expect(review(head)).toEqual([]);
+  });
+
+  test("a Call MCP tool: step naming an unknown tool gives unknown_tool, and one naming a known tool does not", () => {
+    const head = commit({ "skills/x/SKILL.md": "# X\n\nCall MCP tool: `task_bogus`\n\nCall MCP tool: `task_close`\n" });
+    expect(review(head)).toEqual([{ type: "unknown_tool", subject: "task_bogus", detail: "", sites: [{ page: "skills/x/SKILL.md", line: 3 }] }]);
+  });
+
+  describe("in tmb's own source", () => {
+    const TABLE = "src/engine/tools/handlers/operation-table.ts";
+    const table = ["const DEFINITIONS = {", "  task_close: {", "    title: \"Close\",", "  },", "  task_merge: {", "    nested: {", "      task_inner: 1,", "    },", "  },", "} as const;", ""].join("\n");
+    const step = { "skills/x/SKILL.md": "# X\n\nCall MCP tool: `task_merge`\n\nCall MCP tool: `task_inner`\n" };
+    const unknownAt = (head: string) => review(head)!.filter((finding) => finding.type === "unknown_tool").map((finding) => finding.subject);
+
+    test("a step naming an operation the commit's operation table defines but the running catalog lacks gives no unknown_tool", () => {
+      const head = commit({ "package.json": '{ "name": "tmb" }\n', [TABLE]: table, ...step });
+      expect(unknownAt(head)).toEqual(["task_inner"]);
+    });
+
+    test("another project's operation table, or none that parses, leaves the running catalog alone", () => {
+      commit({ "package.json": '{ "name": "other" }\n', [TABLE]: table });
+      base = git(dir, "rev-parse", "HEAD").trim();
+      expect(unknownAt(commit(step))).toEqual(["task_inner", "task_merge"]);
+      commit({ "package.json": '{ "name": "tmb" }\n', [TABLE]: "export const nothing = 1;\n", "skills/x/SKILL.md": "# X\n" });
+      base = git(dir, "rev-parse", "HEAD").trim();
+      expect(unknownAt(commit(step))).toEqual(["task_inner", "task_merge"]);
+    });
   });
 
   test("a vocabulary the parser refuses does not refuse the review: it runs with no vocabulary, so no retired names", () => {
@@ -84,7 +118,7 @@ describe("reviewChange", () => {
   });
 
   test("a line inside a fenced code block, ``` or ~~~, raises no finding", () => {
-    const fenced = ["", "```", "The watcher reads [the plan](plan.md) and `src/gone.ts`.", "Call `task_gone`.", "The two steps:", "", "- one", "- two", "- three", "```", "", "~~~text", "The watcher again.", "~~~", ""];
+    const fenced = ["", "```", "The watcher reads [the plan](plan.md) and `src/gone.ts`.", "Call MCP tool: `task_gone`", "The two steps:", "", "- one", "- two", "- three", "```", "", "~~~text", "The watcher again.", "~~~", ""];
     const head = commit({ "docs/b.md": `${PAGES["docs/b.md"]}${fenced.join("\n")}`, "skills/x/SKILL.md": `# X\n${fenced.join("\n")}` });
     expect(review(head)).toEqual([]);
   });
