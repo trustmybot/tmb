@@ -65,8 +65,8 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const project = newBunProject();
     expect(tmb(["init"], project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
     writeSettings(project, { base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run lint", "bun run test"] });
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null });
-    expect(tmb(["config"], project)).toBe("host: claude-code\nhost roles: claude-code planner\nbase branch: trunk\nbranching strategy: Feature branch (feature-branch)\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nissue sync: open (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nissue remote: origin (not set)\npull request merger: human (not set)\n");
+    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null });
+    expect(tmb(["config"], project)).toBe("host: claude-code\nhost roles: claude-code planner\nbase branch: trunk\nbranching strategy: Feature branch (feature-branch)\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nissue sync: open (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; feature_pr runs no tests)\n");
   });
 
   test("a re-run of init keeps the settings and changes no file", () => {
@@ -76,8 +76,22 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const files = [".mcp.json", ".claude/settings.local.json", ".gitignore", ".tmb/config.toml"].map((file) => path.join(project, file));
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null });
+    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null });
     expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
+  }, 30_000);
+
+  test("pr_tests written by hand in config.toml is what tmb config shows, and a bad report path names its line", () => {
+    const project = newBunProject();
+    tmb(["init", "--host", "claude-code"], project);
+    const file = path.join(project, ".tmb", "config.toml");
+    const kept = readFileSync(file, "utf8");
+    writeFileSync(file, `${kept}\n[pr_tests]\ncommand = "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml"\nreport = ".tmb-pr-tests.xml"\n`);
+    expect(config(project).pr_tests).toEqual({ command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" });
+    expect(tmb(["config"], project)).toContain('pull request tests: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report .tmb-pr-tests.xml\n');
+    writeFileSync(file, `${kept}\n[pr_tests]\ncommand = "bun test"\nreport = "../out.xml"\n`);
+    const refused = run(["config"], project);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("pr_tests' report is a path relative to the checkout and inside it");
   }, 30_000);
 
   test("init with no host installed exits non-zero naming the supported hosts and writes nothing", () => {

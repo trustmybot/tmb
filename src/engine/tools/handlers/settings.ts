@@ -150,6 +150,12 @@ export const settingsSetSchema: InputSchema = {
       description: "Only on the Human's word: who merges a feature branch's pull request. human (default): the Human, on GitHub; planner: the planner, with feature_merge.",
       enum: PR_MERGERS,
     },
+    pr_tests: {
+      type: "object",
+      description:
+        "Only on the Human's word: {command, report}, the full test suite feature_pr runs on the feature tip and the base, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
+      additionalProperties: { type: "string", pattern: NOT_BLANK },
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -177,8 +183,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 

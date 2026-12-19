@@ -337,6 +337,7 @@ describe("TOML", () => {
       account: "octo-cat",
       issue_remote: "upstream",
       pr_merger: "planner",
+      pr_tests: { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);
