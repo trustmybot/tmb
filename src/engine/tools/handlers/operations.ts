@@ -55,7 +55,7 @@ const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
-const UPDATABLE = [...FIELDS, "repo", "link", "unlink"] as const;
+const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
