@@ -160,6 +160,7 @@ flowchart LR
 - **Example 2.** A teammate's pull request closes the user's issue. It is a pull request row with an author, no task and no feature branch.
 - **Edge case 1.** An issue is assigned only to a teammate. The account is not the user's, which is a setting, so session start and `issue_list` mark the issue. It is not hidden.
 - **Edge case 2.** The repo is renamed or moved on the remote. Each item keeps its remote id, so each row is kept and only its address changes.
+- **Edge case 3.** A repo folder is renamed or moved inside the workspace. `tmb init` run again knows it by its root commit, so the repo keeps its `repos` row, and every record that names it by id; only the row's `path` and the repo's stored policy take the new name ([`repos`](#repos)).
 
 | The project is | What the record does | Planned |
 |---|---|---|
@@ -442,7 +443,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 39` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 40` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -622,11 +623,13 @@ One row per milestone, made by the syncer, or by issue_create or issue_update na
 
 - **Example.** "Every task and pull request of this milestone's repo" is one join on `repo_id`.
 - **Edge case.** A repo leaves the workspace. Its row stays, because its tasks still point at it.
+- **Edge case.** A repo folder is renamed or moved inside the workspace. At `tmb init` run again, a new folder whose root commit is that of exactly one repo gone from the scan is that repo: its row's `path` takes the new name by one `updated` event, keeping its id, and the repo's policy moves to the new name in the `repos` setting. A repo still in the scan is never renamed, so a second clone of it is a new repo; a new folder that matches no gone repo, or several, is a new repo too.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
-| `path` | TEXT | NOT NULL | UNIQUE. Relative to the project folder; `.` is the folder itself |
+| `path` | TEXT | NOT NULL | UNIQUE. Relative to the project folder; `.` is the folder itself. Follows a rename or a move of the repo's folder inside the workspace, by an `updated` event |
+| `root_commit` | TEXT | nullable | The lexicographically smallest sha `git rev-list --max-parents=0 HEAD` prints in the repo's folder, by which `tmb init` knows a renamed folder. Not unique: two clones of one project share it. Set by an `updated` event at `tmb init` while NULL and the folder has a commit. NULL on rows from before version 40 until then, and while the folder has no commit |
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 #### `remotes`

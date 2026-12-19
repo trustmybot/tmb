@@ -95,7 +95,7 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
 
     const s = upgrade();
     const rows = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
       const columns = (d.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name);
       expect(columns).not.toContain("milestone");
       expect(columns).toContain("milestone_id");

@@ -11,7 +11,7 @@ import { git } from "../../lib/git.ts";
 import { init, output, project, settings, setUpEachTest } from "./setup-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 setUpEachTest();
 
 /** Makes a repo with one empty commit in the workspace folder `name`, and returns its root commit. */

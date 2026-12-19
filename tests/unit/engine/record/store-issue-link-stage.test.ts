@@ -41,7 +41,7 @@ describe("an upgrade from v37 to issue_links.stage", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
       expect(snapshot(d)).toEqual(expected);
       expect(d.query("SELECT kind, stage FROM issue_links ORDER BY id").all()).toEqual([
         { kind: "blocked_by", stage: null },

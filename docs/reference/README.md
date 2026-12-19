@@ -122,7 +122,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 
 In a workspace init also:
 
-- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks found in it. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. It prints a line for each repo or folder it added, with where a base branch came from, and for each one it dropped because it is gone. A repo's policy set before is kept.
+- Finds the repos up to two folders down and stores them in the `repos` setting, each with the base branch its own git points at and the checks found in it. It records each top-level folder that is not a repo as `{"git": false}`, and leaves it alone. It prints a line for each repo or folder it added, with where a base branch came from, and for each one it dropped because it is gone. A repo's policy set before is kept. A repo folder renamed or moved inside the workspace is the same repo when its first commit is that of exactly one repo gone from the scan: init prints `Renamed repo <old> to <new>: the same first commit <short sha>.` in place of the drop and add lines, the repo keeps its record and its policy moves to the new name. A new folder that matches several gone repos is added, and init names the ones that matched; a second clone of a repo still there is always a new repo.
 - Writes git's pre-push hook into each repo that is not exempt, and `tmb remove` deletes each. The hook is shared by every worktree of that repo, so a session already working there meets the gate at its next push.
 - Indexes each repo's code graph from its own base branch.
 

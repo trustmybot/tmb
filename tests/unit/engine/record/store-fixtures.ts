@@ -75,10 +75,23 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 39 stored: a repo row has no `root_commit`, in its row or
+ * in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeRepoRootToV39(db: Database): void {
+  db.run("ALTER TABLE repos DROP COLUMN root_commit");
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'repo' AND type = 'updated' AND json_type(data, '$.root_commit') IS NOT NULL AND json_type(data, '$.path') IS NULL");
+    db.run("UPDATE events SET data = json_remove(data, '$.root_commit') WHERE record_kind = 'repo'");
+  });
+}
+
+/**
  * Turns a current database back into the shape version 38 stored: `repo_id` of issues, tasks and features
  * is nullable again, each table rebuilt with every row and index. The caller sets the user_version.
  */
 export function downgradeRepoRequiredToV38(db: Database): void {
+  downgradeRepoRootToV39(db);
   for (const table of ["issues", "tasks", "features"]) {
     const { sql } = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string };
     const indexes = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table) as { sql: string }[]).map((row) => row.sql);

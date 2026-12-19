@@ -223,6 +223,6 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the Human's dec
 **Init and the planner's onboarding can both run again. A re-run fills only empty settings and never overwrites a stored one.**
 
 - **Example 1.** The planner's re-run asks only for what is empty and overwrites no stored value.
-- **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each.
+- **Example 2.** Init run again keeps every stored setting and, in a multi-repo workspace, each repo's policy. It adds repos that appeared and drops those that are gone, one line each; a repo folder renamed or moved is known by its first commit and keeps its record ([One repo or a workspace of several](../reference/README.md#one-repo-or-a-workspace-of-several)).
 - **Example 3.** The same answers change no file and record nothing.
 - **Edge case.** Init run again keeps a host's stored role unless `--role` names another.

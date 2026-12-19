@@ -28,7 +28,7 @@ describe("openStore", () => {
     open();
     expect(SCHEMA_VERSION).toBe(40);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;
