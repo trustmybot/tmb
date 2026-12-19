@@ -17,7 +17,7 @@ const { scratch, git, tmbJson, setUpProject, commitFile, connect, cleanup, tool 
 afterAll(cleanup);
 
 describe("concurrent sibling tasks: each folds into the feature branch as it stands", () => {
-  test("two tasks on one feature branch; each close folds, the second rebased and checked again", async () => {
+  test("two tasks on one feature branch; each close folds, the second rebased onto the tip and checked once there", async () => {
     const project = setUpProject("true");
     const base = git(project, "rev-parse", "main");
     const issue = tool(project, "issue_create", { title: "Two independent changes" });
@@ -63,8 +63,8 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(bClosed.fold).toEqual({ feature: FEATURE, from: aHead, to: folded, rebased: true });
       expect(git(project, "rev-parse", `${folded}^`)).toBe(aHead);
       expect(git(project, "show", "-s", "--format=%s", folded)).toBe("add b");
-      expect(bClosed.checkRunIds).toHaveLength(2);
-      expect(bClosed.checkRunId).toBe(bClosed.checkRunIds[1]);
+      expect(bClosed.checkRunIds).toHaveLength(1);
+      expect(bClosed.checkRunId).toBe(bClosed.checkRunIds[0]);
       expect(readFileSync(checkedLog, "utf8").trim().split("\n")).toEqual([bHead, folded]);
       expect(bClosed.brief).toMatchObject({ state: "done", commitSha: folded });
 

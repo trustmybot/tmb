@@ -1,4 +1,4 @@
-// A task's close folds the task into its feature branch, rebasing and checking again when it moved.
+// A task's close folds the task into its feature branch, rebasing it onto the tip first when it moved.
 // This file is long because folding is one subject: the fast-forward, the rebase, its conflicts and failed checks,
 // and the cleanup of the task's branch and worktree after it. Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -57,7 +57,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(store.listCheckRuns(started.id).map((run) => [run.commitSha, run.result])).toEqual([[head, "passed"]]);
   });
 
-  test("when the feature moved, rebases the task onto it, checks the rebased commit and folds it", async () => {
+  test("when the feature moved, rebases the task onto it, checks only the rebased commit and folds it", async () => {
     const first = startTask(["src/a"]);
     const second = startTask(["src/b"]);
     const firstHead = commitFile(first.worktree, "src/a/one.ts");
@@ -72,12 +72,9 @@ describe("folding a closed task into its feature branch", () => {
     expect(closed.fold).toEqual({ feature: FEATURE, from: firstHead, to: folded, rebased: true });
     expect(store.getTask(second.id)).toMatchObject({ state: "done", commitSha: folded });
     const runs = store.listCheckRuns(second.id);
-    expect(runs.map((run) => [run.commitSha, run.result])).toEqual([
-      [secondHead, "passed"],
-      [folded, "passed"],
-    ]);
-    expect(closed.checkRunIds).toEqual(runs.map((run) => run.id));
-    expect(closed.checkRunId).toBe(runs[1]!.id);
+    expect(runs.map((run) => [run.commitSha, run.result])).toEqual([[folded, "passed"]]);
+    expect(closed.checkRunIds).toEqual([runs[0]!.id]);
+    expect(closed.checkRunId).toBe(runs[0]!.id);
     expect(existsSync(second.worktree)).toBe(false);
     expect(branches()).toEqual([FEATURE, "main"]);
   });
@@ -97,10 +94,24 @@ describe("folding a closed task into its feature branch", () => {
     expect(git(second.worktree, "rev-parse", "HEAD")).toBe(secondHead);
     expect(git(second.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(second.branch);
     expect(git(second.worktree, "status", "--porcelain")).toBe("");
-    expect(store.listCheckRuns(second.id).map((run) => [run.commitSha === secondHead, run.result])).toEqual([
-      [true, "passed"],
-      [false, "failed"],
-    ]);
+    expect(store.listCheckRuns(second.id).map((run) => [run.commitSha === secondHead, run.result])).toEqual([[false, "failed"]]);
+  });
+
+  test("a task cut before a fix landed on the feature branch, whose check needs that fix, closes with no hand rebase", async () => {
+    const fix = startTask(["src/a"]);
+    // The check fails on the task's own commit, which lacks the fix, and passes once the fix is under it.
+    const task = startTask(["src/b"], { checks: ["test -f src/a/fix.ts"] });
+    const fixHead = commitFile(fix.worktree, "src/a/fix.ts");
+    const taskHead = commitFile(task.worktree, "src/b/two.ts");
+    await taskClose(store, WORKER, { id: fix.id }, context());
+
+    const closed = await taskClose(store, WORKER, { id: task.id }, context());
+    const folded = tip();
+    expect(git(project, "rev-parse", `${folded}^`)).toBe(fixHead);
+    expect(closed.fold).toEqual({ feature: FEATURE, from: fixHead, to: folded, rebased: true });
+    expect(store.getTask(task.id)).toMatchObject({ state: "done", commitSha: folded });
+    expect(store.listCheckRuns(task.id).map((run) => [run.commitSha, run.result])).toEqual([[folded, "passed"]]);
+    expect(folded).not.toBe(taskHead);
   });
 
   // The second task holds the first's change again: as a commit of its own, which the rebase drops, or as the first's very commit.
@@ -134,7 +145,8 @@ describe("folding a closed task into its feature branch", () => {
       expect(git(second.worktree, "rev-parse", "HEAD")).toBe(secondHead);
       expect(git(second.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(second.branch);
       expect(git(second.worktree, "status", "--porcelain")).toBe("");
-      expect(store.listCheckRuns(second.id).map((run) => run.commitSha)).toEqual([secondHead]);
+      // The rebase leaves nothing of the task's own before any check runs; an unmoved tip checks the task's commit first.
+      expect(store.listCheckRuns(second.id).map((run) => run.commitSha)).toEqual(rebased ? [] : [secondHead]);
     });
   }
 
@@ -171,7 +183,8 @@ describe("folding a closed task into its feature branch", () => {
     expect(git(second.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(second.branch);
     expect(git(second.worktree, "status", "--porcelain")).toBe("");
     expect(existsSync(git(second.worktree, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"))).toBe(false);
-    expect(store.listCheckRuns(second.id).map((run) => run.commitSha)).toEqual([secondHead]);
+    // The rebase comes before the checks, so a conflict refuses with no check run.
+    expect(store.listCheckRuns(second.id)).toEqual([]);
   });
 
   test("a feature branch checked out in a clean worktree is fast-forwarded there; a dirty one refuses the close", async () => {
