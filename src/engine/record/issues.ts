@@ -62,8 +62,11 @@ export type IssueMilestone = { title: string; description: string };
 export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
 export type IssueOrder = "id" | "priority";
-/** One page of a list of issues, newest first, and how many issues the whole list holds. */
-export type IssuePage = { issues: IssueSummary[]; total: number };
+/**
+ * One page of a list of issues, newest first, and how many issues the whole list holds; `noRepo`, on
+ * a list narrowed to one repo, how many issues it left out because they name no repo.
+ */
+export type IssuePage = { issues: IssueSummary[]; total: number; noRepo?: number };
 
 /** A comment on an issue, or on a pull request in its place (trustmybot/tmb#411): exactly one of the two is set. */
 export type Comment = {
@@ -317,7 +320,11 @@ export class IssueRepository {
     this.log.transaction(() => {
       const data: Record<string, unknown> = { ...rest, ...facts };
       if (milestone === null) data.milestone_id = null;
-      else if (milestone !== undefined) {
+      else if (milestone === undefined && repoId !== undefined) {
+        // An issue given a repo takes that repo's milestone of its milestone's title, made if none.
+        const held = this.milestoneOf(id);
+        if (held !== null) data.milestone_id = this.milestoneIdOf(actor, repoId, held.title);
+      } else if (milestone !== undefined) {
         const held = this.log.db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string | null } | null;
         if (held === null) throw new ValueError(`no issue ${id} in the record`);
         data.milestone_id = this.milestoneIdOf(actor, repoId === undefined ? held.repo_id : repoId, milestone);
@@ -362,15 +369,46 @@ export class IssueRepository {
     return this.summaries(rows);
   }
 
-  /** One page of the issues in the state given, or all, newest first, or by priority and then newest first when `order` says so. */
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder }): IssuePage {
-    const where = filter.state === undefined ? "" : "WHERE issues.state = ?";
-    const parameters = filter.state === undefined ? [] : [filter.state];
-    const { n } = this.log.db.query(`SELECT count(*) AS n FROM ${ISSUES_FROM} ${where}`).get(...parameters) as { n: number };
+  /**
+   * One page of the issues in the state given, or all, newest first, or by priority and then newest
+   * first when `order` says so. `repo` keeps only the issues of the repo it names as tools name it (its
+   * workspace name, null for the project folder), and the page then counts, as `noRepo`, the issues it leaves out because they name no repo;
+   * `milestone` keeps only those whose milestone has that title, of that repo when `repo` is given.
+   */
+  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage {
+    const conditions: string[] = [];
+    const parameters: string[] = [];
+    if (filter.state !== undefined) {
+      conditions.push("issues.state = ?");
+      parameters.push(filter.state);
+    }
+    if (filter.milestone !== undefined) {
+      conditions.push("milestones.title = ?");
+      parameters.push(filter.milestone);
+    }
+    const whereOf = (extra: string[], extraParameters: string[]) => {
+      const all = [...conditions, ...extra];
+      return { where: all.length === 0 ? "" : `WHERE ${all.join(" AND ")}`, parameters: [...parameters, ...extraParameters] };
+    };
+    const scoped =
+      filter.repo === undefined
+        ? whereOf([], [])
+        : whereOf(
+            [
+              "issues.repo_id IN (SELECT id FROM repos WHERE path = ?)",
+              ...(filter.milestone === undefined ? [] : ["milestones.repo_id = issues.repo_id"]),
+            ],
+            [filter.repo ?? PROJECT_FOLDER_PATH],
+          );
+    const { n } = this.log.db.query(`SELECT count(*) AS n FROM ${ISSUES_FROM} ${scoped.where}`).get(...scoped.parameters) as { n: number };
     const rows = this.log.db
-      .query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${where} ORDER BY ${orderBy(filter.order ?? "id", "DESC")} LIMIT ? OFFSET ?`)
-      .all(...parameters, filter.limit, filter.offset) as SummaryRow[];
-    return { issues: this.summaries(rows), total: n };
+      .query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${scoped.where} ORDER BY ${orderBy(filter.order ?? "id", "DESC")} LIMIT ? OFFSET ?`)
+      .all(...scoped.parameters, filter.limit, filter.offset) as SummaryRow[];
+    const page: IssuePage = { issues: this.summaries(rows), total: n };
+    if (filter.repo === undefined) return page;
+    const unnamed = whereOf(["issues.repo_id IS NULL"], []);
+    const { left } = this.log.db.query(`SELECT count(*) AS left FROM ${ISSUES_FROM} ${unnamed.where}`).get(...unnamed.parameters) as { left: number };
+    return { ...page, noRepo: left };
   }
 
   /**

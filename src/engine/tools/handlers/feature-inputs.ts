@@ -54,7 +54,10 @@ export const featureUpdateSchema: InputSchema = {
 
 export const featureListSchema: InputSchema = {
   type: "object",
-  properties: { order: { type: "boolean", description: "True for the integration order of the open branches instead." } },
+  properties: {
+    order: { type: "boolean", description: "True for the integration order of the open branches instead." },
+    repo: { type: "string", description: "Only branches cut in this repo, by its workspace name; left out, every repo's.", pattern: NOT_BLANK },
+  },
   required: [],
   additionalProperties: false,
 };

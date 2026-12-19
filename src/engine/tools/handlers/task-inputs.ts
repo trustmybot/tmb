@@ -132,6 +132,7 @@ export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
     state: { type: "string", description: "Default in_progress; in_review: truest, awaiting review or pull request; approved: local merge.", enum: TASK_LIST_STATES },
+    repo: { type: "string", description: "Only tasks cut in this repo, by its workspace name; left out, every repo's.", pattern: NOT_BLANK },
   },
   required: [],
   additionalProperties: false,

@@ -25,9 +25,10 @@ export class IssueCommand extends RecordCommand {
   }
 
   usage(): string {
-    return `  tmb issue list [--state open|closed|all] [--limit <n>] [--offset <n>]
+    return `  tmb issue list [--state open|closed|all] [--limit <n>] [--offset <n>] [--repo <name>] [--milestone <title>]
                             List issues, newest first: the open ones unless --state
-                            names others, one page at a time
+                            names others, one page at a time; --repo keeps one repo's,
+                            --milestone those in the milestone of that title
   tmb issue show <id>       Show an issue with its notes and decisions
   tmb issue publish <id>    Publish a local issue to its repo's remote and print its address
                             (the Human only, on a terminal)
@@ -74,9 +75,15 @@ ${JSON_NOTE}`;
     const [action, ...rest] = args;
     switch (action) {
       case "list": {
-        const { values, positionals } = parseWithJson(rest, { state: { type: "string" }, limit: { type: "string" }, offset: { type: "string" } });
+        const { values, positionals } = parseWithJson(rest, {
+          state: { type: "string" },
+          limit: { type: "string" },
+          offset: { type: "string" },
+          repo: { type: "string" },
+          milestone: { type: "string" },
+        });
         if (positionals.length > 0) throw new UsageError(`issue list takes no arguments, got ${positionals.join(" ")}`);
-        const input = { state: values.state, limit: count(values.limit, "--limit"), offset: count(values.offset, "--offset") };
+        const input = { state: values.state, limit: count(values.limit, "--limit"), offset: count(values.offset, "--offset"), repo: values.repo, milestone: values.milestone };
         return { operation: "issue_list", input, json: values.json === true, format: formatList };
       }
       case "show": {
@@ -99,9 +106,10 @@ function count(value: string | undefined, flag: string): number | undefined {
   return Number(value);
 }
 
-function formatList({ issues, total, nextOffset }: IssueList): string {
+function formatList({ issues, total, nextOffset, noRepo }: IssueList): string {
   const lines = issues.length === 0 ? ["No issues."] : issues.map(issueLine);
   if (nextOffset !== undefined) lines.push(`…and ${total - nextOffset} more; run it again with --offset ${nextOffset} for the next ones.`);
+  if (noRepo !== undefined) lines.push(noRepo.replace("issue_list without repo", "`tmb issue list` without --repo"));
   return lines.join("\n");
 }
 

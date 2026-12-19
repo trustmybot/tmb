@@ -11,9 +11,9 @@ export class TaskCommand extends RecordCommand {
   override readonly actions = ["list", "brief", "waive"] as const;
 
   usage(): string {
-    return `  tmb task list [--state in_progress|in_review|approved|failed|done|abandoned|all]
+    return `  tmb task list [--state in_progress|in_review|approved|failed|done|abandoned|all] [--repo <name>]
                             List the tasks in progress, or those in review, approved,
-                            failed, done, abandoned or all
+                            failed, done, abandoned or all; --repo keeps those cut in one repo
   tmb task brief <id>       Show a task's spec, worktree, branch and checks
   tmb task waive <id> --reason <text>
                             Waive the review of a truest task at its commit (the Human only, on a terminal)
@@ -24,9 +24,9 @@ ${JSON_NOTE}`;
     const [action, ...rest] = args;
     switch (action) {
       case "list": {
-        const { values, positionals } = parseWithJson(rest, { state: { type: "string" } });
+        const { values, positionals } = parseWithJson(rest, { state: { type: "string" }, repo: { type: "string" } });
         if (positionals.length > 0) throw new UsageError(`task list takes no arguments, got ${positionals.join(" ")}`);
-        return { operation: "task_list", input: { state: values.state }, json: values.json === true, format: formatTasks(values.state) };
+        return { operation: "task_list", input: { state: values.state, repo: values.repo }, json: values.json === true, format: formatTasks(values.state) };
       }
       case "brief": {
         const { values, positionals } = parseWithJson(rest, {});

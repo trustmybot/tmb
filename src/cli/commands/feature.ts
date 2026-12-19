@@ -12,7 +12,9 @@ export class FeatureCommand extends RecordCommand {
   override readonly actions = ["list", "order", "brief", "waive"] as const;
 
   usage(): string {
-    return `  tmb feature list          List the feature branches with their base, state and tasks
+    return `  tmb feature list [--repo <name>]
+                            List the feature branches with their base, state and tasks;
+                            --repo keeps those cut in one repo
   tmb feature order         Show the open feature branches in integration order, ready or why not, and the next candidate
   tmb feature brief <name>  Show a feature branch's tip, its task groups, reviews and waivers
   tmb feature waive <name> --reason <text>
@@ -24,10 +26,10 @@ ${JSON_NOTE}`;
     const [action, ...rest] = args;
     switch (action) {
       case "list": {
-        const { values, positionals } = parseWithJson(rest, {});
+        const { values, positionals } = parseWithJson(rest, { repo: { type: "string" } });
         if (positionals.length > 0) throw new UsageError(`feature list takes no arguments, got ${positionals.join(" ")}`);
         const format = (features: FeatureSummary[]) => (features.length === 0 ? "No feature branches." : features.map(featureLine).join("\n"));
-        return { operation: "feature_list", input: {}, json: values.json === true, format };
+        return { operation: "feature_list", input: values.repo === undefined ? {} : { repo: values.repo }, json: values.json === true, format };
       }
       case "order": {
         const { values, positionals } = parseWithJson(rest, {});

@@ -12,6 +12,7 @@ import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS
 import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
+import { namedRepoOf } from "./operations.ts";
 import { featureDir, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
 import { removeReviewWorktree } from "./review-brief.ts";
 import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
@@ -250,10 +251,12 @@ export class FeatureService {
   }
 
   list(input: unknown): FeatureSummary[] {
-    validateInput("feature_list", featureListSchema, input);
+    const { repo } = validateInput<{ repo?: string }>("feature_list", featureListSchema, input);
+    const repoName = repo === undefined ? undefined : namedRepoOf(this.store, this.context?.projectDir, "feature_list", repo);
     // A feature whose pull request merged or closed moves on first (trustmybot/tmb#131); a read that fails changes nothing.
     if (this.context !== undefined) refreshPullRequestStates(this.store, this.actor, this.context.projectDir);
-    return this.store.listFeatures().map((feature) => summaryOf(this.store, feature));
+    const features = this.store.listFeatures();
+    return (repoName === undefined ? features : features.filter((feature) => feature.repo === repoName)).map((feature) => summaryOf(this.store, feature));
   }
 
   /**
