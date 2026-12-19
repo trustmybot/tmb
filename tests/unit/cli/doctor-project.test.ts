@@ -186,7 +186,7 @@ describe("the project", () => {
     git(project, "worktree", "add", "-q", "-b", "task/1", worktree);
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
-      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/1", worktree });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/1", worktree, commitSha: git(worktree, "rev-parse", "HEAD") });
     });
     const [kept] = of(runChecks(env()), "done tasks");
     expect(kept!.status).toBe("warn");

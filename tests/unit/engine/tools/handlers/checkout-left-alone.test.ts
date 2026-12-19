@@ -97,7 +97,7 @@ describe("removeTaskCheckout, the one way tmb removes a task's checkout", () => 
     expect(removeTaskCheckout(store, task, project, worktree, task.branch).leftAlone).toContain("was migrated from the plugin");
     expect(existsSync(worktree)).toBe(true);
 
-    const other = store.getTask(store.appendTask(PLANNER, { issueId, title: "Made by tmb", branch: "tmb/by-hand", worktree, state: "done" }))!;
+    const other = store.getTask(store.appendTask(PLANNER, { issueId, title: "Made by tmb", branch: "tmb/by-hand", worktree, state: "done", commitSha: git(worktree, "rev-parse", "HEAD") }))!;
     expect(removeTaskCheckout(store, other, project, worktree, other.branch)).toEqual({ problems: [], dropped: [] });
     expect(existsSync(worktree)).toBe(false);
     expect(branches()).not.toContain("tmb/by-hand");
