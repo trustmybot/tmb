@@ -2,7 +2,7 @@
 // code-graph's GraphSession in process, so a tool code-graph adds reaches tmb's agents on a version
 // bump. tmb adds what only it knows: the task, feature and repo a read is for, the role's permission,
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
-import { GraphSession, type Tool, type ToolName, TOOLS } from "@trustmybot/code-graph/mcp";
+import { GraphSession, type JsonValue, type Tool, type ToolName, TOOLS } from "@trustmybot/code-graph/mcp";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { graphDbPath, PROGRAM_NAME, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
@@ -48,6 +48,21 @@ const READ_PERMISSION: Permission = "code_graph.read";
 /** tmb's fields on every served tool: which code the read is for. The role field is the server's. */
 const VIEW_FIELDS = { task_id: TASK_ID, feature: FEATURE, repo: REPO } as const;
 const VIEW_SCHEMA: InputSchema = { type: "object", properties: VIEW_FIELDS, required: [], additionalProperties: false };
+
+/**
+ * A schema as the JSON value code-graph's tool listing types it: tmb's schemas hold read-only
+ * arrays, which JsonValue's mutable arrays do not accept. A key whose value is undefined is left out,
+ * as JSON leaves it out.
+ */
+function asJsonValue(value: unknown): JsonValue {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.map(asJsonValue);
+  if (typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, asJsonValue(item)]));
+  throw new TypeError(`a tool's input schema holds only JSON values, got a ${typeof value}`);
+}
+
+/** VIEW_FIELDS as the JSON each served tool's input schema carries. */
+const VIEW_FIELDS_JSON: Record<string, JsonValue> = Object.fromEntries(Object.entries(VIEW_FIELDS).map(([key, field]) => [key, asJsonValue(field)]));
 
 /** The sentence code_graph_symbol's description gains: tmb joins each card's issues from the record. */
 const SYMBOL_ISSUES_NOTE = "Each card also lists the issues whose tasks changed its file.";
@@ -95,7 +110,7 @@ export function codeGraphTools(listing: CodeGraphListing, roleField: object): To
       ...tool,
       ...(tool.title === undefined && Object.hasOwn(CODE_GRAPH_TITLES, tool.name) ? { title: CODE_GRAPH_TITLES[tool.name] } : {}),
       ...(tool.name === "code_graph_symbol" ? { description: `${tool.description ?? ""} ${SYMBOL_ISSUES_NOTE}`.trim() } : {}),
-      inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...VIEW_FIELDS, role: roleField } },
+      inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...VIEW_FIELDS_JSON, role: asJsonValue(roleField) } },
     }));
 }
 
