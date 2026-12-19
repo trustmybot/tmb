@@ -8,12 +8,14 @@ import type { OperationContext } from "./common.ts";
 import { baseHeldReader, featureTipReader } from "./feature-branches.ts";
 import { featureListSchema, type FeatureSummary } from "./feature-inputs.ts";
 import { featureList } from "./features.ts";
+import { namedRepoOf } from "./operations.ts";
 
 /** feature_list's run: the integration order when `order` is true, the feature branches otherwise. */
 export function featureListOrOrder(store: Store, actor: Actor, input: unknown, context?: OperationContext): FeatureSummary[] | IntegrationGroup[] {
-  const given = validateInput<{ order?: boolean }>("feature_list", featureListSchema, input);
+  const given = validateInput<{ order?: boolean; repo?: string }>("feature_list", featureListSchema, input);
   if (given.order !== true) return featureList(store, actor, input, context);
-  if (context === undefined) return integrationOrder(store);
-  return integrationOrder(store, featureTipReader(store, context.projectDir), baseHeldReader(store, context.projectDir));
+  const repoName = given.repo === undefined ? undefined : namedRepoOf(store, context?.projectDir, "feature_list", given.repo);
+  const groups = context === undefined ? integrationOrder(store) : integrationOrder(store, featureTipReader(store, context.projectDir), baseHeldReader(store, context.projectDir));
+  return repoName === undefined ? groups : groups.filter((group) => group.repo === repoName);
 }
 

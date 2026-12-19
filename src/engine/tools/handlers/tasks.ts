@@ -17,7 +17,7 @@ import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts"
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
-import { resolveIssueRef } from "./operations.ts";
+import { namedRepoOf, resolveIssueRef } from "./operations.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
@@ -277,13 +277,15 @@ export class TaskService {
 
   list(input: unknown): TaskSummary[] {
     const { store } = this;
-    const { state = IN_PROGRESS } = validateInput<{ state?: TaskListState }>("task_list", taskListSchema, input);
+    const { state = IN_PROGRESS, repo } = validateInput<{ state?: TaskListState; repo?: string }>("task_list", taskListSchema, input);
+    const repoName = repo === undefined ? undefined : namedRepoOf(store, this.context?.projectDir, "task_list", repo);
     // A ready task the Human merged locally moves on first (trustmybot/tmb#183).
     if (this.context !== undefined) refreshLocalMerges(store, this.actor, this.context.projectDir);
     // Over every task in review, whatever the state asked for, so a task's group number never depends on the filter;
     // its git diffs run only when the filter can show a task in review.
     const queue = state === IN_REVIEW || state === "all" ? this.reviewQueue() : new Map<string, { changedFiles: string[]; reviewGroup: number }>();
-    return store.listTasks(state === "all" ? undefined : state).map((task) => ({
+    const listed = store.listTasks(state === "all" ? undefined : state);
+    return (repoName === undefined ? listed : listed.filter((task) => task.repo === repoName)).map((task) => ({
       id: task.id,
       issueId: task.issueId,
       state: task.state,

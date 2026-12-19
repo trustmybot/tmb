@@ -25,10 +25,12 @@ export function listSizes(): ListSizes[] {
 /**
  * The first text, longest first, within the budget. When even the shortest is over, tmb cuts it
  * at the budget and says so, so the host never cuts it and the agent knows which tools list the rest.
+ * When the budget is shorter than that note, the answer is empty: the budget is a hard limit.
  */
 export function fitted(texts: readonly string[], budget: number | undefined): string {
   const fit = budget === undefined ? texts[0] : texts.find((text) => text.length <= budget);
   if (fit !== undefined || budget === undefined) return fit ?? "";
   const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and code_graph_map show the rest.\n`;
-  return `${texts[0]!.slice(0, Math.max(0, budget - note.length)).trimEnd()}${note}`;
+  if (note.length > budget) return "";
+  return `${texts[0]!.slice(0, budget - note.length).trimEnd()}${note}`;
 }

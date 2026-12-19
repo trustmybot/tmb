@@ -55,7 +55,7 @@ const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
-const UPDATABLE = [...FIELDS, "link", "unlink"] as const;
+const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
@@ -90,6 +90,8 @@ function noneIfBlank(text: string | undefined): string | null {
 }
 
 const TEXTS = { type: "string", pattern: NOT_BLANK } as const;
+/** How issue_create's `repo` describes itself. */
+const REPO_NAMED = "The repo's workspace name; needed only in a workspace of several repos.";
 /** How a field that names an issue describes itself: by its id or its reference. */
 const ISSUE_NAMED = "Issue id or owner/repo#N.";
 const UNLINKS_ITEM = {
@@ -117,9 +119,19 @@ type IssueUpdateRequest = {
   type?: string;
   labels?: string[];
   assignees?: string[];
+  repo?: string;
   link?: IssueLinkInput[];
   unlink?: IssueLinkInput[];
 };
+
+/**
+ * The workspace name of the repo a tool's `repo` names, null for the project folder, resolved as
+ * resolveRepo resolves it: a repo the workspace does not hold is refused, naming its repos.
+ */
+export function namedRepoOf(store: Store, projectDir: string | undefined, tool: string, named: string): string | null {
+  if (projectDir === undefined) throw new HandlerError("refused", `${tool} cannot find the repo ${JSON.stringify(named)} without the project folder; leave repo out`);
+  return resolveRepo(store, projectDir, named).name;
+}
 
 /** Thrown inside a transaction to roll back a trial run of writes. */
 class TrialRollback extends Error {}
@@ -135,7 +147,7 @@ export const issueCreateSchema: InputSchema = {
     labels: { type: "array", description: "From the project's labels.", items: TEXTS },
     assignees: { type: "array", description: "Remote accounts.", items: TEXTS },
     form: { type: "string", description: "An issue form's file, as issue_form_list gives it; tmb writes the body from fields. Not with body.", pattern: NOT_BLANK },
-    repo: { type: "string", description: "The repo's workspace name; needed only in a workspace of several repos.", pattern: NOT_BLANK },
+    repo: { type: "string", description: REPO_NAMED, pattern: NOT_BLANK },
     fields: {
       type: "object",
       description: "Needs form: answers by field id, as issue_form_list lists them; text, or a list for a multi-select dropdown or checkboxes. A field left out is empty.",
@@ -157,6 +169,8 @@ export const issueListSchema: InputSchema = {
     order: { type: "string", description: "Default id, newest first.", enum: ISSUE_ORDERS },
     limit: { type: "integer", description: `Default ${ISSUE_PAGE_DEFAULT}.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
     offset: { type: "integer", description: "To skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    repo: { type: "string", description: "Only this repo's issues, by its workspace name; left out, every repo's.", pattern: NOT_BLANK },
+    milestone: { type: "string", description: "Only issues in the milestone of this title; left out, any or none.", pattern: NOT_BLANK },
   },
   required: [],
   additionalProperties: false,
@@ -171,7 +185,8 @@ export type ListedIssue = IssueSummary & { assignedTo?: string[] };
 
 const withAssignedTo = (issue: IssueSummary, others: string[] | null): ListedIssue => (others === null ? issue : { ...issue, assignedTo: others });
 
-export type IssueList = { issues: ListedIssue[]; total: number; more?: string; nextOffset?: number };
+/** `noRepo`, on a list narrowed by repo, says how many issues it left out because they name no repo. */
+export type IssueList = { issues: ListedIssue[]; total: number; more?: string; nextOffset?: number; noRepo?: string };
 
 export const issueGetSchema: InputSchema = {
   type: "object",
@@ -192,6 +207,7 @@ export const issueUpdateSchema: InputSchema = {
     type: { type: "string", description: "\"\" clears it." },
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
     assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
+    repo: { type: "string", description: "Its repo's workspace name, for an issue that names none; an issue keeps the repo it names.", pattern: NOT_BLANK },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
   },
@@ -355,10 +371,9 @@ export class IssueService {
     return this.requireIssue(id);
   }
 
-  /** The workspace name of the repo issue_create's `repo` names (null for the project folder), refused as issue_form_list refuses it. */
-  private namedRepo(named: string): string | null {
-    if (this.projectDir === undefined) throw new HandlerError("refused", `issue_create cannot find the repo ${JSON.stringify(named)} without the project folder; leave repo out`);
-    return resolveRepo(this.store, this.projectDir, named).name;
+  /** The workspace name of the repo a tool's `repo` names (null for the project folder), refused as issue_form_list refuses it. */
+  private namedRepo(named: string, tool = "issue_create"): string | null {
+    return namedRepoOf(this.store, this.projectDir, tool, named);
   }
 
   /**
@@ -386,17 +401,32 @@ export class IssueService {
   }
 
   list(input: unknown): IssueList {
-    const { state = "open", order = "id", limit = ISSUE_PAGE_DEFAULT, offset = 0 } = validateInput<{ state?: IssueListState; order?: IssueOrder; limit?: number; offset?: number }>(
-      "issue_list",
-      issueListSchema,
-      input,
-    );
-    const found = this.store.pageIssues({ state: state === "all" ? undefined : state, order, limit, offset });
+    const {
+      state = "open",
+      order = "id",
+      limit = ISSUE_PAGE_DEFAULT,
+      offset = 0,
+      repo,
+      milestone,
+    } = validateInput<{ state?: IssueListState; order?: IssueOrder; limit?: number; offset?: number; repo?: string; milestone?: string }>("issue_list", issueListSchema, input);
+    const repoName = repo === undefined ? undefined : this.namedRepo(repo, "issue_list");
+    const { noRepo: unnamed, ...found } = this.store.pageIssues({
+      state: state === "all" ? undefined : state,
+      order,
+      limit,
+      offset,
+      ...(repoName === undefined ? {} : { repo: repoName }),
+      ...(milestone === undefined ? {} : { milestone }),
+    });
     const { account } = readSettings(this.store);
-    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))) };
+    const kind = state === "all" ? "issues" : `${state} issues`;
+    const noRepo =
+      unnamed === undefined || unnamed === 0
+        ? {}
+        : { noRepo: `${unnamed} ${kind}${milestone === undefined ? "" : ` in that milestone`} name no repo and are left out; issue_list without repo lists them.` };
+    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))), ...noRepo };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
-    const kind = state === "all" ? "issues" : `${state} issues`;
     return { ...page, more: `${page.total - next} more ${kind} are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
   }
 
@@ -437,6 +467,7 @@ export class IssueService {
     const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
     const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
     const current = this.requireIssue(request.id);
+    const repoId = request.repo === undefined ? undefined : this.repoGiven(current, request.repo);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     let list: LabelList | undefined;
@@ -483,16 +514,23 @@ export class IssueService {
     const isLive = (link: IssueLinkInput) =>
       current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
-    const changed: IssueUpdateResult["changed"] = [...FIELDS.filter((field) => changes[field] !== undefined), ...(linksChanged ? (["links"] as const) : [])];
+    const changed: IssueUpdateResult["changed"] = [
+      ...FIELDS.filter((field) => changes[field] !== undefined),
+      ...(repoId === undefined ? [] : (["repoId"] as const)),
+      ...(linksChanged ? (["links"] as const) : []),
+    ];
     if (changed.length === 0) return { issue: current, changed };
+    // The repo is the record's own, never the remote's, so a mirrored issue's is written with its links.
     const writeLinks = () => {
+      if (repoId !== undefined && mirrored !== null) this.store.updateIssue(this.actor, current.id, { repoId });
       for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {
+      const local: IssueChanges = repoId === undefined ? changes : { ...changes, repoId };
       recordWrite(() =>
         this.store.transaction(() => {
-          if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
+          if (Object.keys(local).length > 0) this.store.updateIssue(this.actor, current.id, local);
           writeLinks();
         }),
       );
@@ -538,6 +576,21 @@ export class IssueService {
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * The `repos` row issue_update's `repo` gives an issue that names none; undefined when the issue
+   * names that repo already. An issue that names another repo keeps it, so that is refused.
+   */
+  private repoGiven(current: Issue, named: string): string | undefined {
+    const name = this.namedRepo(named, "issue_update");
+    const repoId = this.store.registerRepo(this.actor, name);
+    if (current.repoId === null) return repoId;
+    if (current.repoId === repoId) return undefined;
+    throw new HandlerError(
+      "refused",
+      `issue ${current.id} names another repo and keeps it: an issue's repo is given once, to an issue that names none; leave repo out, or record the work as a new issue in ${name ?? "the project folder"} with issue_create. Nothing was written.`,
+    );
   }
 
   /**
@@ -709,7 +762,8 @@ function recordWrite<T>(write: () => T): T {
 // The operations as the operation table and the command line call them.
 export const issueCreate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Issue =>
   new IssueService(store, actor, undefined, context?.projectDir).create(input);
-export const issueList = (store: Store, actor: Actor, input: unknown): IssueList => new IssueService(store, actor).list(input);
+export const issueList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): IssueList =>
+  new IssueService(store, actor, undefined, context?.projectDir).list(input);
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
   new IssueService(store, actor, context?.remoteIssues, context?.projectDir).update(input);
