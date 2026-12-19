@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import pkg from "../../../package.json" with { type: "json" };
-import { LOCAL_OUTFILE, localVersion } from "../../../scripts/build.ts";
+import { codeGraphExternals, LOCAL_OUTFILE, localVersion } from "../../../scripts/build.ts";
 import { defaultBinDir, installBuilt } from "../../../scripts/install-local.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -50,6 +50,31 @@ describe("the local build's version", () => {
 
   test("the build writes tmb-local, not tmb", () => {
     expect(path.basename(LOCAL_OUTFILE)).toBe(WINDOWS ? "tmb-local.exe" : "tmb-local");
+  });
+});
+
+describe("a release target's compile", () => {
+  const ALL = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc", "linux-x64-musl"].map((t) => `@trustmybot/code-graph-${t}`);
+  const OWN: Record<string, string> = {
+    "darwin-arm64": "darwin-arm64",
+    "darwin-x64": "darwin-x64",
+    "linux-x64": "linux-x64-gnu",
+    "linux-arm64": "linux-arm64-gnu",
+    "windows-x64": "win32-x64-msvc",
+  };
+
+  for (const [target, own] of Object.entries(OWN)) {
+    test(`${target} marks every code-graph platform package external but ${own}`, () => {
+      expect(codeGraphExternals(target).sort()).toEqual(ALL.filter((name) => name !== `@trustmybot/code-graph-${own}`).sort());
+    });
+  }
+
+  test("linux-x64-musl is always external", () => {
+    for (const target of Object.keys(OWN)) expect(codeGraphExternals(target)).toContain("@trustmybot/code-graph-linux-x64-musl");
+  });
+
+  test("an unknown target is refused", () => {
+    expect(() => codeGraphExternals("plan9-x64")).toThrow(/unknown target: plan9-x64/);
   });
 });
 

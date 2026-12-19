@@ -12,6 +12,26 @@ import pkg from "../package.json" with { type: "json" };
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
+/** Each release target's code-graph platform package suffix. */
+const CODE_GRAPH_TARGET: Record<string, string> = {
+  "darwin-arm64": "darwin-arm64",
+  "darwin-x64": "darwin-x64",
+  "linux-x64": "linux-x64-gnu",
+  "linux-arm64": "linux-arm64-gnu",
+  "windows-x64": "win32-x64-msvc",
+};
+/** Every code-graph platform build; linux-x64-musl is no release target's, so always external. */
+const CODE_GRAPH_PLATFORMS = [...Object.values(CODE_GRAPH_TARGET), "linux-x64-musl"];
+
+/**
+ * The code-graph platform packages a release target's compile marks external, so its binary
+ * embeds only its own addon: every one but the target's own.
+ */
+export function codeGraphExternals(target: string): string[] {
+  const own = CODE_GRAPH_TARGET[target];
+  if (!own) throw new Error(`unknown target: ${target}; known: ${TARGETS.join(", ")}`);
+  return CODE_GRAPH_PLATFORMS.filter((platform) => platform !== own).map((platform) => `@trustmybot/code-graph-${platform}`);
+}
 const root = path.resolve(import.meta.dir, "..");
 
 function gitSha(): string {
@@ -46,6 +66,7 @@ async function compile(outfile: string, version: string | undefined, target?: st
       compile: { outfile: path.join(root, outfile), ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
       minify: true,
       define,
+      ...(target ? { external: codeGraphExternals(target) } : {}),
       plugins: [tailwind],
       throw: false,
     }),

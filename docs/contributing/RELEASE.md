@@ -136,3 +136,13 @@ flowchart LR
 - **Edge case.** The generate-notes API fails. The release gets the one-line note instead: `tmb X.Y.Z (stable) from trustmybot/tmb@<sha>.`
 - **Edge case.** `main` has commits the stable tag does not. The `move-main` job cannot fast-forward, fails with that message and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
 - **Edge case.** `main` is protected, so GitHub refuses the workflow's push. The `move-main` job fails with a message saying `main` is protected and pushes nothing; the release stays published, and the maintainer settles `main` by hand.
+
+## 9. tmb pins one code-graph release
+
+**tmb takes code-graph from [code-graph's GitHub releases](https://github.com/trustmybot/code-graph/releases), never from npm. `package.json` pins one exact release: the main package and the platform package of each target tmb compiles, each a regular dependency named by its release tarball's URL. A stable release ships the code-graph version that `dev` last passed with.**
+
+- **Raise the pin.** Run `bun scripts/code-graph-release.ts pin <version>`, then `bun install` to write the tarballs' sha512 into `bun.lock`, and commit both files in a pull request. `pin` rewrites only the six `@trustmybot/code-graph*` dependencies.
+- **Checks.** `bun install --frozen-lockfile` fails when a tarball's sha512 is not the one `bun.lock` records. Then `bun scripts/code-graph-release.ts verify`, run by `ci.yml`, `dev-release.yml` and `release.yml`, downloads the pinned release's `SHA256SUMS` and each pinned tarball. It fails and names the file when a tarball's SHA-256 is not in `SHA256SUMS` or does not match it, or when its sha512 is not the one `bun.lock` records.
+- **One addon per binary.** `scripts/build.ts` marks every other target's code-graph platform package `external`, so each release binary embeds only its own native addon.
+- **Example 1.** code-graph publishes `v0.2.0`. A maintainer runs `pin 0.2.0` and `bun install`. Once that pull request merges, the next `dev` build carries code-graph 0.2.0.
+- **Edge case.** While `package.json` still names a registry version rather than a release URL, `verify` prints that it skips and exits 0. Remove that skip once the pin moves to a release URL.
