@@ -56,7 +56,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(git(b.worktree, "rev-parse", "HEAD")).toBe(bHead);
       expect(git(project, "worktree", "list", "--porcelain")).toContain(`branch refs/heads/${b.branch}`);
 
-      // Closing the second rebases it onto the moved feature branch, checks the rebased commit again and folds it.
+      // Closing the second rebases it onto the moved feature branch, checks only the rebased commit and folds it.
       const bClosed = await callJson(client, "task_close", { id: b.id, role: "worker" });
       const folded = git(project, "rev-parse", FEATURE);
       expect(folded).not.toBe(bHead);
@@ -65,7 +65,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(git(project, "show", "-s", "--format=%s", folded)).toBe("add b");
       expect(bClosed.checkRunIds).toHaveLength(1);
       expect(bClosed.checkRunId).toBe(bClosed.checkRunIds[0]);
-      expect(readFileSync(checkedLog, "utf8").trim().split("\n")).toEqual([bHead, folded]);
+      expect(readFileSync(checkedLog, "utf8").trim().split("\n")).toEqual([folded]);
       expect(bClosed.brief).toMatchObject({ state: "done", commitSha: folded });
 
       expect(git(project, "rev-list", `${base}..${FEATURE}`).split("\n")).toEqual([folded, aHead]);
