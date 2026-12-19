@@ -185,8 +185,7 @@ export type ListedIssue = IssueSummary & { assignedTo?: string[] };
 
 const withAssignedTo = (issue: IssueSummary, others: string[] | null): ListedIssue => (others === null ? issue : { ...issue, assignedTo: others });
 
-/** `noRepo`, on a list narrowed by repo, says how many issues it left out because they name no repo. */
-export type IssueList = { issues: ListedIssue[]; total: number; more?: string; nextOffset?: number; noRepo?: string };
+export type IssueList = { issues: ListedIssue[]; total: number; more?: string; nextOffset?: number };
 
 export const issueGetSchema: InputSchema = {
   type: "object",
@@ -207,7 +206,7 @@ export const issueUpdateSchema: InputSchema = {
     type: { type: "string", description: "\"\" clears it." },
     labels: { type: "array", description: "Replaces the list.", items: TEXTS },
     assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
-    repo: { type: "string", description: "Its repo's workspace name, for an issue that names none; an issue keeps the repo it names.", pattern: NOT_BLANK },
+    repo: { type: "string", description: "Its repo's workspace name; an issue keeps the repo it names, so only that one is taken.", pattern: NOT_BLANK },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
   },
@@ -355,8 +354,10 @@ export class IssueService {
       hasPriority: fields.priority !== undefined,
       emptyRequiredField: (filled?.missingRequired.length ?? 0) > 0,
     });
-    // The project folder's repo is left to the record, which names its only repo (repoIdOfNamed's null).
-    const repoId = "name" in repo && repo.name !== null ? this.store.registerRepo(this.actor, repo.name) : undefined;
+    // With no repo named, the record names its only repo, or the project folder's in a record with none
+    // yet; in a record of several, the workspace says which, refusing as other tools do when it has several.
+    const repoName = "name" in repo ? repo.name : this.unnamedRepo();
+    const repoId = repoName === undefined ? undefined : this.store.registerRepo(this.actor, repoName);
     const id = recordWrite(() =>
       this.store.createIssue(this.actor, {
         title,
@@ -369,6 +370,16 @@ export class IssueService {
       }),
     );
     return this.requireIssue(id);
+  }
+
+  /**
+   * The workspace name of the repo of an issue_create call that names none, when the record holds
+   * several repos: the workspace's one repo, else refused naming its repos. Undefined when the record
+   * holds at most one repo, or without the project folder: the record decides then.
+   */
+  private unnamedRepo(): string | null | undefined {
+    if (this.projectDir === undefined || this.store.repoCount() < 2) return undefined;
+    return resolveRepo(this.store, this.projectDir, undefined).name;
   }
 
   /** The workspace name of the repo a tool's `repo` names (null for the project folder), refused as issue_form_list refuses it. */
@@ -410,7 +421,7 @@ export class IssueService {
       milestone,
     } = validateInput<{ state?: IssueListState; order?: IssueOrder; limit?: number; offset?: number; repo?: string; milestone?: string }>("issue_list", issueListSchema, input);
     const repoName = repo === undefined ? undefined : this.namedRepo(repo, "issue_list");
-    const { noRepo: unnamed, ...found } = this.store.pageIssues({
+    const found = this.store.pageIssues({
       state: state === "all" ? undefined : state,
       order,
       limit,
@@ -420,11 +431,7 @@ export class IssueService {
     });
     const { account } = readSettings(this.store);
     const kind = state === "all" ? "issues" : `${state} issues`;
-    const noRepo =
-      unnamed === undefined || unnamed === 0
-        ? {}
-        : { noRepo: `${unnamed} ${kind}${milestone === undefined ? "" : ` in that milestone`} name no repo and are left out; issue_list without repo lists them.` };
-    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))), ...noRepo };
+    const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
     return { ...page, more: `${page.total - next} more ${kind} are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
@@ -467,7 +474,7 @@ export class IssueService {
     const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
     const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
     const current = this.requireIssue(request.id);
-    const repoId = request.repo === undefined ? undefined : this.repoGiven(current, request.repo);
+    if (request.repo !== undefined) this.refuseOtherRepo(current, request.repo);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     let list: LabelList | undefined;
@@ -516,21 +523,17 @@ export class IssueService {
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [
       ...FIELDS.filter((field) => changes[field] !== undefined),
-      ...(repoId === undefined ? [] : (["repoId"] as const)),
       ...(linksChanged ? (["links"] as const) : []),
     ];
     if (changed.length === 0) return { issue: current, changed };
-    // The repo is the record's own, never the remote's, so a mirrored issue's is written with its links.
     const writeLinks = () => {
-      if (repoId !== undefined && mirrored !== null) this.store.updateIssue(this.actor, current.id, { repoId });
       for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {
-      const local: IssueChanges = repoId === undefined ? changes : { ...changes, repoId };
       recordWrite(() =>
         this.store.transaction(() => {
-          if (Object.keys(local).length > 0) this.store.updateIssue(this.actor, current.id, local);
+          if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
           writeLinks();
         }),
       );
@@ -579,17 +582,15 @@ export class IssueService {
   }
 
   /**
-   * The `repos` row issue_update's `repo` gives an issue that names none; undefined when the issue
-   * names that repo already. An issue that names another repo keeps it, so that is refused.
+   * Refuses issue_update's `repo` when it names a repo other than the issue's own: an issue keeps the
+   * repo it names. The issue's own repo changes nothing. Decided before any write, so nothing is.
    */
-  private repoGiven(current: Issue, named: string): string | undefined {
+  private refuseOtherRepo(current: Issue, named: string): void {
     const name = this.namedRepo(named, "issue_update");
-    const repoId = this.store.registerRepo(this.actor, name);
-    if (current.repoId === null) return repoId;
-    if (current.repoId === repoId) return undefined;
+    if (this.store.findRepo(name) === current.repoId) return;
     throw new HandlerError(
       "refused",
-      `issue ${current.id} names another repo and keeps it: an issue's repo is given once, to an issue that names none; leave repo out, or record the work as a new issue in ${name ?? "the project folder"} with issue_create. Nothing was written.`,
+      `issue ${current.id} names another repo and keeps it: an issue's repo is given when it is made; leave repo out, or record the work as a new issue in ${name ?? "the project folder"} with issue_create. Nothing was written.`,
     );
   }
 

@@ -75,10 +75,31 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into the shape version 38 stored: `repo_id` of issues, tasks and features
+ * is nullable again, each table rebuilt with every row and index. The caller sets the user_version.
+ */
+export function downgradeRepoRequiredToV38(db: Database): void {
+  for (const table of ["issues", "tasks", "features"]) {
+    const { sql } = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string };
+    const indexes = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table) as { sql: string }[]).map((row) => row.sql);
+    db.run(
+      sql
+        .replace(/^CREATE TABLE ("?)\w+\1/, `CREATE TABLE ${table}_v38`)
+        .replace("repo_id TEXT NOT NULL DEFAULT '' REFERENCES repos(id) DEFERRABLE INITIALLY DEFERRED", "repo_id TEXT REFERENCES repos(id)"),
+    );
+    db.run(`INSERT INTO ${table}_v38 SELECT * FROM ${table}`);
+    db.run(`DROP TABLE ${table}`);
+    db.run(`ALTER TABLE ${table}_v38 RENAME TO ${table}`);
+    for (const index of indexes) db.run(index);
+  }
+}
+
+/**
  * Turns a current database back into what version 37 stored: an issue link has no `stage`, in its row
  * or in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeIssueLinkStageToV37(db: Database): void {
+  downgradeRepoRequiredToV38(db);
   db.run("ALTER TABLE issue_links DROP COLUMN stage");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.stage') WHERE record_kind = 'issue_link'");

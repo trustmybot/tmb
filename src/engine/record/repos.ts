@@ -17,6 +17,12 @@ export function repoIdOfName(log: EventLog, actor: Actor, name: string | null): 
   return repoIdOfPath(log, actor, name ?? PROJECT_FOLDER_PATH);
 }
 
+/** The repo row for a repo named as tools name it, null for the project folder; null when the record holds no such row, and none is made. */
+export function findRepoIdOfName(log: EventLog, name: string | null): string | null {
+  const row = log.db.query("SELECT id FROM repos WHERE path = ?").get(name ?? PROJECT_FOLDER_PATH) as { id: string } | null;
+  return row?.id ?? null;
+}
+
 /** The repo row for a repo a setting change or an import names, null when it names none: no row is made then. */
 export function repoIdOfNamed(log: EventLog, actor: Actor, name: string | null): string | null {
   return name === null ? null : repoIdOfPath(log, actor, name);

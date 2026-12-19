@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 38 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 39 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: null, milestone_id: milestone === null ? null : levelOne.id }));
@@ -82,8 +82,9 @@ describe("an issue's priority, type, labels, assignees and repo (trustmybot/tmb#
     const repoId = s.registerRepo(HUMAN, "web");
     const id = s.createIssue(PLANNER, { title: "Goal", priority: "high", type: "bug", labels: ["ui"], assignees: ["octocat"], repoId });
     expect(s.getIssue(id)).toMatchObject({ priority: "high", type: "bug", labels: ["ui"], assignees: ["octocat"], repoId });
-    s.updateIssue(HUMAN, id, { priority: "low", type: "feature", labels: [], assignees: ["a", "b"], repoId: null });
-    expect(s.getIssue(id)).toMatchObject({ priority: "low", type: "feature", labels: [], assignees: ["a", "b"], repoId: null });
+    const api = s.registerRepo(HUMAN, "api");
+    s.updateIssue(HUMAN, id, { priority: "low", type: "feature", labels: [], assignees: ["a", "b"], repoId: api });
+    expect(s.getIssue(id)).toMatchObject({ priority: "low", type: "feature", labels: [], assignees: ["a", "b"], repoId: api });
     s.updateIssue(HUMAN, id, { priority: null, type: null });
     expect(s.getIssue(id)).toMatchObject({ priority: null, type: null });
     expect(s.listIssues()[0]).toMatchObject({ priority: null, type: null, labels: [], assignees: ["a", "b"] });

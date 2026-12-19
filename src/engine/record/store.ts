@@ -44,7 +44,7 @@ import {
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
-import { repoIdOfName } from "./repos.ts";
+import { findRepoIdOfName, repoIdOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
@@ -227,6 +227,10 @@ export class Store {
 
   /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
   registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
+  /** The repo row of a repo by its workspace name, or null for the project folder; null when the record holds none, and none is made. */
+  findRepo(name: string | null): string | null { return findRepoIdOfName(this.log, name); }
+  /** How many repos the record holds. */
+  repoCount(): number { return (this.db.query("SELECT count(*) AS n FROM repos").get() as { n: number }).n; }
 
   // --- design documents -------------------------------------------------------------------
 

@@ -221,11 +221,18 @@ export class MirrorRepository {
 
   /**
    * Creates a mirrored row; its `remote`, as text, names the `remotes` row found or made for it. A
-   * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411).
+   * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411). An issue
+   * given no repo names its remote's, as every issue names a repo (trustmybot/tmb#466).
    */
   createMirrored(actor: Actor, kind: MirrorKind, data: Record<string, unknown>): string {
     if (kind === "comment") assertCommentParent(this.log, data);
-    return this.log.transaction(() => this.log.create(actor, kind, this.withRemoteId(actor, data)));
+    return this.log.transaction(() => {
+      const row = this.withRemoteId(actor, data);
+      if (kind === "issue" && row.repo_id === undefined && typeof row.remote === "string") {
+        row.repo_id = (this.log.db.query("SELECT repo_id FROM remotes WHERE id = ?").get(row.remote) as { repo_id: string }).repo_id;
+      }
+      return this.log.create(actor, kind, row);
+    });
   }
 
   /**
