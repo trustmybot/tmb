@@ -38,11 +38,11 @@ function sentences(text: string): string[] {
 }
 
 describe("onboard's questionnaire", () => {
-  test("is one list of every question, each with a lead-in, a question, and options with the recommended one first and its reason", () => {
+  test("is one list of every question, each a question with options, the recommended one first and its reason; a terminal question has a lead-in", () => {
     const all = questions();
     expect(all.map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync"]);
     for (const question of all) {
-      expect(question.leadIn.length).toBeGreaterThan(40);
+      if (question.asked === "terminal") expect(question.leadIn.length).toBeGreaterThan(40);
       expect(question.question.endsWith("?")).toBe(true);
       for (const option of question.options) expect(option.detail.length).toBeGreaterThan(10);
     }
@@ -139,54 +139,47 @@ describe("in a workspace", () => {
   });
 });
 
-// trustmybot/tmb#441: one test per rule, over every card a session shows.
+// trustmybot/tmb#441, as the Human's decision of 2026-12-18 shortens it: one test per rule, over every card a session shows.
 describe("every card", () => {
-  test("opens with what tmb does here, in one or two sentences", () => {
+  test("asks in one line, with no lead-in and no list of what tmb found", () => {
     for (const question of sessionCards()) {
-      expect(question.leadIn).toStartWith("tmb ");
-      expect(sentences(question.leadIn).length).toBeLessThanOrEqual(2);
+      expect(question.leadIn).toBe("");
+      expect(question.found).toEqual([]);
+      expect(sentences(question.question)).toHaveLength(1);
+      expect(question.question).not.toContain("\n");
+      expect(question.question.length).toBeLessThanOrEqual(60);
     }
   });
 
-  test("says once what each of tmb's own names on it means", () => {
-    const cardsShown = sessionCards();
-    const once = (text: string, phrase: string) => expect(text.split(phrase).length - 1).toBe(1);
-    for (const question of cardsShown) {
-      const text = shown(question).join("\n");
-      if (question.id === "issue_sync") once(text, "what tmb calls issue sync");
-      if (question.id === "role_model:worker") once(text, "the worker, a separate agent");
-      if (question.id === "role_model:reviewer") once(text, "the reviewer, a separate agent");
-    }
-    expect(cardsShown.some((question) => question.id.startsWith("role_model:"))).toBe(true);
+  test("names no GitHub repo, even when origin names one", () => {
+    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/me/app.git"]);
+    expect(card("issue_sync").found).toEqual([]);
+    expect(shown(card("issue_sync")).join("\n")).not.toContain("me/app");
   });
 
-  test("gives each option one short line of its benefit and one of its risk or cost", () => {
+  test("gives each option one short clause, with no reason for the recommended one in it", () => {
     for (const question of sessionCards()) {
       for (const option of question.options) {
-        for (const line of [option.benefit, option.cost]) {
-          expect(line).toBeDefined();
-          expect(sentences(line!)).toHaveLength(1);
-          expect(line!.length).toBeLessThanOrEqual(100);
-          expect(option.detail).toContain(line!);
-        }
+        expect(option.detail.length).toBeLessThanOrEqual(50);
+        expect(option.detail).not.toMatch(/[.;:]/);
+        expect(option.detail).not.toContain("Recommended because");
       }
     }
   });
 
-  test("shows the actual values: the GitHub repo origin names", () => {
-    expect(card("issue_sync").found).toEqual([]);
-    execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/me/app.git"]);
-    expect(card("issue_sync").found).toEqual(["the GitHub repo me/app"]);
+  test("keeps the worker's and the reviewer's model as two separate questions", () => {
+    const models = sessionQuestions(cards()).questions.filter((question) => question.id.startsWith("role_model:"));
+    expect(models.map((question) => [question.id, question.question])).toEqual([
+      ["role_model:worker", "Model and effort for the worker?"],
+      ["role_model:reviewer", "Model and effort for the reviewer?"],
+    ]);
   });
 
-  test("is in plain short sentences, with no setting name or file format", () => {
+  test("is in plain short words, with no setting name or file format", () => {
     for (const question of sessionCards()) {
       const text = shown(question).join("\n");
       for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
       expect(text).not.toMatch(/\b(toml|json|yaml|config)\b|\.tmb\b/i);
-      for (const piece of [question.leadIn, question.question, ...question.options.flatMap((option) => [option.benefit!, option.cost!])]) {
-        for (const sentence of sentences(piece)) expect(sentence.split(/\s+/).length).toBeLessThanOrEqual(30);
-      }
     }
   });
 });

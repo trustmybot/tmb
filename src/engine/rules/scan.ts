@@ -167,6 +167,33 @@ function pinnedDecisions(refs: readonly string[], record: RulesRecord, committed
   return { rows, issues: issues.size, dropped, unresolved: unresolved.sort() };
 }
 
+/** The file that defines tmb's operations, the tools its server publishes. */
+export const OPERATION_TABLE = "src/engine/tools/handlers/operation-table.ts";
+/** The object literal the operations are defined in, up to its closing brace at the line's start. */
+const OPERATIONS_BLOCK = /^(?:export )?const (?:DEFINITIONS|OPERATIONS) = \{\n([\s\S]*?)^\}/m;
+const OPERATION_KEY = /^ {2}([a-z][a-z0-9_]*): \{/gm;
+
+/**
+ * `tools` with the operations the commit defines added, when the commit is tmb's own source: its
+ * package.json names `tmb` and it holds OPERATION_TABLE. A branch that adds a tool then names it
+ * before the running build knows it. Elsewhere, or when no operation parses, `tools` alone.
+ */
+function toolsAtCommit(dir: string, commit: string, files: readonly string[], tools: ToolCatalog): ToolCatalog {
+  if (!files.includes(OPERATION_TABLE) || !files.includes("package.json")) return tools;
+  const texts = readFilesAt(dir, commit, ["package.json", OPERATION_TABLE]);
+  let name: unknown;
+  try {
+    name = (JSON.parse(texts.get("package.json") ?? "") as { name?: unknown }).name;
+  } catch {
+    return tools;
+  }
+  if (name !== "tmb") return tools;
+  const block = OPERATIONS_BLOCK.exec(texts.get(OPERATION_TABLE) ?? "")?.[1] ?? "";
+  const defined = new Set([...block.matchAll(OPERATION_KEY)].map((key) => key[1]!));
+  if (defined.size === 0) return tools;
+  return { ...tools, isToolName: (tool) => defined.has(tool) || tools.isToolName(tool) };
+}
+
 /** Reads and classifies the pages at the commit; writes nothing. */
 export function scanRules(input: RulesScanInput): RulesScanResult {
   const tree = readCommitTree(input.dir, input.commit);
@@ -197,7 +224,7 @@ export function scanRules(input: RulesScanInput): RulesScanResult {
   const vocabularyNames = new Set(terms.filter((term) => !term.retired).map((term) => term.term.toLowerCase()));
   const examples = (input.examples ?? DEFAULT_EXAMPLES).map(globPattern);
   const isExamplePage = (page: string) => examples.some((pattern) => pattern.test(page));
-  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: input.tools, vocabularyNames, recordNames: record.schemaNames, isExamplePage, closedAt, ignoredAmong: (paths) => ignoredPaths(input.dir, paths) });
+  const mechanical = mechanicalFindings(facts, texts, { files: tree.files, tools: toolsAtCommit(input.dir, tree.commit, tree.files, input.tools), vocabularyNames, recordNames: record.schemaNames, isExamplePage, closedAt, ignoredAmong: (paths) => ignoredPaths(input.dir, paths) });
   const { tables, total, tabled } = claimTables(lines);
   const refs = [...new Set([...facts.values()].flat().flatMap((fact) => fact.issues))].sort();
   const decisions = pinnedDecisions(refs, record, tree.committedAt);

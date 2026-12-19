@@ -37,6 +37,11 @@ export function normalisedSettings(stored: Record<string, unknown>): Settings {
   return settings as Settings;
 }
 
+/** Every setting unset: what a project reads with no config file, so each reader takes its own default. */
+export function defaultSettings(): Settings {
+  return normalisedSettings({});
+}
+
 // Bun.TOML.parse names no line, while Bun's loader does; a file that fails to load is not cached.
 function parseErrorLine(file: string): number | null {
   try {
@@ -98,7 +103,7 @@ function checkStoredSettings(file: string, text: string, stored: Record<string, 
  */
 export function readConfigFile(folder: string): Settings {
   const file = configFilePath(folder);
-  if (!existsSync(file)) return normalisedSettings({});
+  if (!existsSync(file)) return defaultSettings();
   const text = readFileSync(file, "utf8");
   let stored: Record<string, unknown>;
   try {

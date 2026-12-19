@@ -202,13 +202,14 @@ flowchart TD
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
-Every card follows these rules (trustmybot/tmb#441), each held by a unit test:
+Every card follows these rules (trustmybot/tmb#441, shortened by the Human's decision of 2026-12-18), each held by a unit test:
 
-- **The feature comes first.** The question opens by saying what tmb does here, in one or two sentences, and then asks.
-- **tmb's own names.** A card uses the name tmb uses everywhere, such as issue sync or the reviewer, and says once what it means.
-- **Each option says its benefit and its risk or cost**, one short line each.
-- **The card shows the actual values.** Repos and the GitHub repo appear on the card, shortened with a count when the list is long: five shown, then "and 3 more".
-- **Plain, short sentences.** Setting names and file formats stay off the card.
+- **One-line question.** The card asks in one line, such as "Model and effort for the worker?", with no lead-in and no list of repos.
+- **One short clause per option.** Each option's description is one short clause; the recommended option is marked in its label, with no "Recommended because…".
+- **One card per decision.** The worker's model and the reviewer's model are two cards.
+- **Plain words.** Setting names and file formats stay off the card.
+
+`settings_answer` takes each answer under its question's text or its stable id, such as `issue_sync` or `role_model:worker`, so an answer still matches when a card's text changes.
 
 ## Settings live in the config file
 

@@ -324,7 +324,8 @@ describe("the session start's tidy of done tasks' kept worktrees", () => {
     withStore((store) => {
       const issueId = store.createIssue({ kind: "human" }, { title: "done" });
       const id = store.appendTask({ kind: "human" }, { issueId, title: "old", state: "in_progress", worktree, branch: "tmb/old" });
-      store.updateTask({ kind: "human" }, id, { state: "done", move: { cause: "folded", causeRef: null } });
+      // A done task records the commit it folded; its branch holds nothing past it, so the tidy removes both.
+      store.updateTask({ kind: "human" }, id, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: git(worktree, "rev-parse", "HEAD") });
     });
     return worktree;
   }

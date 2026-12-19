@@ -2,12 +2,12 @@
 // This file is long because folding is one subject: the fast-forward, the rebase, its conflicts and failed checks,
 // and the cleanup of the task's branch and worktree after it. Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureStart, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { adoptWorktree } from "../../../../../src/engine/tools/handlers/adopt.ts";
 import { moveFeature } from "../../../../../src/engine/tools/handlers/fold.ts";
-import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
+import { removeTaskCheckout, retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -267,6 +267,50 @@ describe("folding a closed task into its feature branch", () => {
     expect(branches()).toEqual([FEATURE, "main"]);
   });
 
+  test("a close that keeps files a check left says a commit made in the worktree is not folded", async () => {
+    writeSetting(store, HUMAN, "checks", ["echo built > app.tsbuildinfo"]);
+    const started = startTask(["src/a"]);
+    commitFile(started.worktree, "src/a/one.ts");
+
+    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    expect(closed.cleanupProblems[0]).not.toContain("Commit or ignore them");
+    expect(closed.cleanupProblems[0]).toContain("Ignore them or remove them");
+    expect(closed.cleanupProblems[0]).toContain(`A commit made in that worktree stays on the branch ${started.branch} and is not folded into the feature branch`);
+  });
+
+  test("a commit made in a done task's kept worktree keeps its branch and worktree at a session start with no task open", async () => {
+    writeSetting(store, HUMAN, "checks", ["echo built > app.tsbuildinfo"]);
+    const started = startTask(["src/a"]);
+    const folded = commitFile(started.worktree, "src/a/one.ts");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    const followUp = commitFile(started.worktree, "app.tsbuildinfo", "built\n");
+
+    sessionStartContext(project, false);
+    expect(existsSync(started.worktree)).toBe(true);
+    expect(git(project, "branch", "--contains", followUp, "--format=%(refname:short)")).toBe(started.branch);
+
+    const task = store.getTask(started.id)!;
+    const cleanup = removeTaskCheckout(store, task, project, started.worktree, started.branch);
+    expect(cleanup.problems).toEqual([
+      `the worktree ${started.worktree} and the branch ${started.branch} were kept: the branch holds 1 commit past the task's commit ${folded}, not folded into the feature branch. ` +
+        `Carry them into a task, or delete them with: git worktree remove --force ${started.worktree} && git branch -D ${started.branch}`,
+    ]);
+    expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);
+    expect(branches()).toContain(started.branch);
+  });
+
+  test("a done task whose branch holds nothing past its commit is still removed at the next session start", async () => {
+    writeSetting(store, HUMAN, "checks", ["echo built > app.tsbuildinfo"]);
+    const started = startTask(["src/a"]);
+    commitFile(started.worktree, "src/a/one.ts");
+    await taskClose(store, WORKER, { id: started.id }, context());
+    rmSync(path.join(started.worktree, "app.tsbuildinfo"));
+
+    sessionStartContext(project, false);
+    expect(existsSync(started.worktree)).toBe(false);
+    expect(branches()).toEqual([FEATURE, "main"]);
+  });
+
   test("changes to tracked files keep the worktree and the branch, naming the files (#132)", async () => {
     writeSetting(store, HUMAN, "checks", ["echo changed >> README.md"]);
     const started = startTask(["src/a"]);
@@ -310,8 +354,10 @@ describe("folding a closed task into its feature branch", () => {
     sessionStartContext(project, false);
     expect(existsSync(started.worktree)).toBe(true);
 
+    const otherHead = git(other.worktree, "rev-parse", "HEAD");
     git(project, "worktree", "remove", other.worktree);
-    store.updateTask(HUMAN, other.id, { state: "done", move: { cause: "folded", causeRef: null } });
+    // A done task records the commit it folded; a branch past it, or one with none recorded, is kept.
+    store.updateTask(HUMAN, other.id, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: otherHead });
     sessionStartContext(project, false);
     expect(existsSync(started.worktree)).toBe(false);
     expect(branches()).toEqual([FEATURE, "main"]);

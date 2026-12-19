@@ -94,7 +94,7 @@ describe("lines.jsonl", () => {
     expect(keysOf("docs/b.md", "Run `cmd:sync` before the ledger always closes.")).toEqual(["listener", "ledger"]);
     expect(keysOf("docs/c.md", "The watcher, now the sync command, never stops.")).toEqual(["listener"]);
     expect(keysOf("docs/c.md", "The LISTENER never reads ledgers.")).toEqual(["listener"]);
-    expect(keysOf("docs/a.md", "Call `task_close` then `task_nope` with `task_id`.")).toEqual(["task_close", "task_nope", "task_id"]);
+    expect(keysOf("docs/a.md", "Call MCP tool: `task_close`, then Call MCP tool: `task_nope` with `task_id`.")).toEqual(["task_close", "task_nope", "task_id"]);
     expect(keysOf("docs/a.md", "- post-merge")).toEqual([]);
   });
 });

@@ -4,7 +4,6 @@
 // applies the one branching_strategy_scan recommends (docs/flows/2_ONBOARD.md).
 import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
-import { githubRepoOf } from "../platform/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
@@ -20,12 +19,6 @@ export type OnboardInputs = {
   models?: ModelAdvice;
 };
 
-/** The GitHub repo, as owner/name, that a folder's origin names; null for none or another host. */
-function githubRepoIn(dir: string): string | null {
-  const repo = githubRepoOf(dir);
-  return repo === null || !/(^|\.)github\./.test(repo.host) ? null : `${repo.owner}/${repo.name}`;
-}
-
 /**
  * Onboard's whole questionnaire for the project as `settings` holds it. In a workspace each repo
  * tmb works in has its own base branch, checks and shared folders. Reads the project's git and
@@ -34,13 +27,10 @@ function githubRepoIn(dir: string): string | null {
 export function onboardQuestionnaire(projectDir: string, settings: Settings, inputs: OnboardInputs = {}): Questionnaire {
   const questions: Question[] = [];
   const repos = settings.repos;
-  let dirs: string[];
   if (repos === null) {
-    dirs = [projectDir];
     questions.push(baseBranchQuestion(projectDir, null, settings.base_branch, null), checksQuestion(projectDir, null, settings.checks), sharedFoldersQuestion(null, settings.shared_folders));
   } else {
     const working = workingRepos(repos);
-    dirs = working.map((repo) => repoDirOf(projectDir, repo));
     for (const repo of working) {
       const policy = repos[repo]!;
       const dir = repoDirOf(projectDir, repo);
@@ -51,8 +41,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
       );
     }
   }
-  const githubRepos = [...new Set(dirs.flatMap((dir) => githubRepoIn(dir) ?? []))];
-  questions.push(issueSyncQuestion(settings.issue_sync, githubRepos), ...roleModelQuestions(inputs.models, settings.role_models));
+  questions.push(issueSyncQuestion(settings.issue_sync), ...roleModelQuestions(inputs.models, settings.role_models));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };
