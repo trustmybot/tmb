@@ -8,10 +8,11 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
 import { AWAITING_REVIEW_HEADING, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
+import { codexHarness } from "./codex.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { writeSettings } from "../../lib/config.ts";
@@ -20,7 +21,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HARNESSES: readonly HostHarness[] = [claudeCodeHarness];
+const HARNESSES: readonly HostHarness[] = [claudeCodeHarness, codexHarness];
 
 const ROOT = REPO_ROOT;
 const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -134,9 +135,10 @@ for (const harness of HARNESSES) {
       expect(found.version).toMatch(/^\d+\.\d+\.\d+/);
     });
 
-    test("limits name only tmb events, always the session start, and the harness raises exactly those", () => {
+    test("limits name only tmb events, the session start on every supported host, and the harness raises exactly those", () => {
       expect(adapter.limits.events.every((type) => (TMB_EVENT_TYPES as readonly string[]).includes(type))).toBe(true);
-      expect(adapter.limits.events).toContain("session-start");
+      // A host set up only to be tried may wire no hook yet; a supported one always raises the session start.
+      if (SUPPORTED_HOST_IDS.includes(adapter.id)) expect(adapter.limits.events).toContain("session-start");
       const project = newProject();
       setUp(project);
       const samples: Record<string, ContractEvent> = {
@@ -179,6 +181,7 @@ for (const harness of HARNESSES) {
     });
 
     test("the session start the host raises is answered with the planner's role and the open work", () => {
+      if (!adapter.limits.events.includes("session-start")) return;
       const project = newProject();
       setUp(project);
       const answer = raise(project, { type: "session-start" });
@@ -249,6 +252,7 @@ for (const harness of HARNESSES) {
     });
 
     test("set up as the reviewer, the host's main agent is briefed and run as the reviewer", () => {
+      if (!adapter.limits.events.includes("session-start")) return;
       const project = newProject();
       setUp(project, "reviewer");
       const started = raise(project, { type: "session-start" });
@@ -262,6 +266,7 @@ for (const harness of HARNESSES) {
     });
 
     test("a record tmb cannot read denies, and bad input never breaks the host's session", () => {
+      if (!adapter.limits.events.includes("before-agent-start")) return;
       const project = newProject();
       setUp(project);
       const dbFile = projectDbPath(project);
