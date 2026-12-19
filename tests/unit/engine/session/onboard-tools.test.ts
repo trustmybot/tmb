@@ -84,6 +84,16 @@ describe("settings_answer", () => {
     expect(readSettings(store).issue_sync).toBe("off");
   });
 
+  test("through the question UI, takes a card's answer under its question's stable id as well as under its text", () => {
+    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+    const text = layout.cards[0]!.questions[0]!.question;
+    expect(layout.ids[text]).toBe("issue_sync");
+    expect(onboardAnswer(store, PLANNER, { answers: { issue_sync: "All issues" } }, context())).toEqual({ stored: ["Issue sync"], unchanged: [] });
+    expect(readSettings(store).issue_sync).toBe("all");
+    expect(onboardAnswer(store, PLANNER, { answers: { [text]: "None" } }, context())).toEqual({ stored: ["Issue sync"], unchanged: [] });
+    expect(readSettings(store).issue_sync).toBe("off");
+  });
+
   test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing and naming settings_set", () => {
     for (const id of ["workflow", "workflow:api", "review_mode", "review_mode:api"]) {
       const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "all" } }, context({ ui: false })));

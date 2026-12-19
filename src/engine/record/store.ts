@@ -68,6 +68,11 @@ export * from "./tasks.ts";
 export const SHAPE_WRITER_KEY = "shape_writer";
 /** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */
 export const PLANNER_TOLD_KEY = "planner_told_through";
+/**
+ * The key under which the record remembers that tmb wrote the project's config file once, so a
+ * file deleted since reads as defaults instead of bringing the old setting rows back.
+ */
+export const CONFIG_FILE_WRITTEN_KEY = "config_file_written";
 
 /** A tmb as it signs a shape it wrote: its version and the program it ran as. */
 export type ShapeWriter = { version: string; program: string };
@@ -138,6 +143,19 @@ export class Store {
   /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
     this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId));
+  }
+
+  /** Whether tmb wrote the project's config file once from this record. */
+  configFileWritten(): boolean {
+    return this.db.query("SELECT 1 FROM meta WHERE key = ?").get(CONFIG_FILE_WRITTEN_KEY) !== null;
+  }
+
+  /**
+   * Remembers that tmb wrote the project's config file. Not an event: a meta row, so a transaction
+   * around it that rolls back forgets it with the file it put back.
+   */
+  markConfigFileWritten(): void {
+    this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CONFIG_FILE_WRITTEN_KEY, JSON.stringify(true));
   }
 
   /** The pull requests tasks and feature branches opened, by their URLs. */

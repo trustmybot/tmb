@@ -16,6 +16,8 @@ export type AskUserQuestionLayout = {
   cards: Card[];
   /** Questions with no option to offer: asked in a plain message, each answered with what the Human types. */
   in_a_message: { question: string }[];
+  /** Each question's text on the cards or in the message, and its stable id, which keys its answer even when the text changes. */
+  ids: Record<string, string>;
 };
 
 /** The option a part of a split question adds, for an answer that is in another part or not on the card. */
@@ -31,10 +33,6 @@ function clip(text: string, length: number): string {
 function labelOf(option: QuestionOption): string {
   const mark = option.stored && option.recommended ? " (stored now, recommended)" : option.stored ? " (stored now)" : option.recommended ? " (Recommended)" : "";
   return `${clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
-}
-
-function descriptionOf(option: QuestionOption): string {
-  return option.reason === undefined ? option.detail : `${option.detail} Recommended because ${option.reason}.`;
 }
 
 function header(topic: string, part: number, parts: number): string {
@@ -64,7 +62,7 @@ function partsOf(question: Question): Part[] {
     const options = group.map((option) => {
       const label = labelOf(option);
       values.set(label.toLowerCase(), option.value);
-      return { label, description: descriptionOf(option) };
+      return { label, description: option.detail };
     });
     if (padded) options.push({ label: NOT_HERE, description: split ? "The answer is in another part of this question, or is not listed." : "Leave this as it is." });
     return {
@@ -97,6 +95,19 @@ function picked(part: Part, given: unknown): string[] {
   });
 }
 
+/**
+ * The card question an answer's key names: by its text, or by its question's id, which still
+ * matches when the text changed since the cards were laid out. An id names every part of a split
+ * question, so its labels are read across all of them.
+ */
+function cardPartFor(parts: Part[], key: string): Part | undefined {
+  const byText = parts.find((candidate) => candidate.card.question === key);
+  if (byText !== undefined) return byText;
+  const byId = parts.filter((candidate) => candidate.id === key);
+  if (byId.length === 0) return undefined;
+  return { id: key, card: byId[0]!.card, values: new Map(byId.flatMap((candidate) => [...candidate.values])) };
+}
+
 export const askUserQuestion: QuestionUi = {
   layOut(questionnaire: Questionnaire): AskUserQuestionLayout {
     const { parts, typed } = layOutParts(questionnaire);
@@ -104,9 +115,10 @@ export const askUserQuestion: QuestionUi = {
     for (let at = 0; at < parts.length; at += ASK_TOOL.maxQuestions) cards.push({ questions: parts.slice(at, at + ASK_TOOL.maxQuestions).map((part) => part.card) });
     return {
       tool: ASK_TOOL.name,
-      how: `Call ${ASK_TOOL.name} once per card, in order, with the card's questions exactly as they are. Its answers come back by question text.`,
+      how: `Call ${ASK_TOOL.name} once per card, in order, with the card's questions exactly as they are. Its answers come back by question text; pass each under that text or under the question's id in ids.`,
       cards,
       in_a_message: typed.map(({ question }) => ({ question })),
+      ids: Object.fromEntries([...parts.map((part) => [part.card.question, part.id]), ...typed.map(({ id, question }) => [question, id])]),
     };
   },
 
@@ -115,7 +127,7 @@ export const askUserQuestion: QuestionUi = {
     const kinds = new Map(questionnaire.questions.map((question) => [question.id, question.kind]));
     const lists = new Map<string, string[]>();
     for (const [key, answer] of Object.entries(given)) {
-      const part = parts.find((candidate) => candidate.card.question === key);
+      const part = cardPartFor(parts, key);
       if (part !== undefined) {
         const values = picked(part, answer)
           .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
@@ -124,7 +136,7 @@ export const askUserQuestion: QuestionUi = {
         continue;
       }
       const id = typed.find((candidate) => candidate.question === key)?.id ?? (kinds.has(key) ? key : undefined);
-      if (id === undefined) throw new AnswerError(`${JSON.stringify(clip(key, 80))} is not the text of a question on the cards; pass each answer under its question's text, exactly as the card had it.`);
+      if (id === undefined) throw new AnswerError(`${JSON.stringify(clip(key, 80))} is neither the text nor the id of a question on the cards; pass each answer under its question's text, exactly as the card had it, or under its id.`);
       const texts = Array.isArray(answer) ? answer : [answer];
       lists.set(id, [...(lists.get(id) ?? []), ...texts.map((text) => (typeof text === "string" ? text : JSON.stringify(text)))]);
     }

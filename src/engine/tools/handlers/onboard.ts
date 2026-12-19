@@ -85,7 +85,7 @@ export function onboardQuestions(store: Store, _actor: Actor, input: unknown, co
     ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
     then:
       "Show the Human every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
-      (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it") +
+      (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
       ". An answer is the Human's own: never answer for them, and leave out a question they did not answer.",
     recommended,
     ...noQuestion,

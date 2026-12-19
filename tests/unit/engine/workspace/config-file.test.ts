@@ -146,22 +146,24 @@ describe("writes go through tmb", () => {
 });
 
 describe("an existing project's settings move into the file once", () => {
-  test("the first read writes the file from the newest rows and records nothing", () => {
+  test("a read takes the newest rows and writes no file; the first write writes the file from them plus its own value", () => {
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: '"main"' });
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: '"main"', newValue: '"develop"' });
     store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: JSON.stringify({ "apps/web": { base_branch: "main", checks: ["bun test"] } }) });
-    expect(existsSync(configFilePath(tmbDir))).toBe(false);
 
     const settings = readSettings(store);
     expect(settings.base_branch).toBe("develop");
     expect(settings.repos).toEqual({ "apps/web": { base_branch: "main", checks: ["bun test"] } });
-    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nbase_branch = "develop"\nrepos."apps/web".base_branch = "main"\nrepos."apps/web".checks = ["bun test"]\n`);
-    expect(store.listSettingChanges()).toHaveLength(3);
+    expect(existsSync(configFilePath(tmbDir))).toBe(false);
+
+    writeSetting(store, HUMAN, "checks", ["bun test"]);
+    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nbase_branch = "develop"\nchecks = ["bun test"]\nrepos."apps/web".base_branch = "main"\nrepos."apps/web".checks = ["bun test"]\n`);
+    expect(store.listSettingChanges()).toHaveLength(4);
   });
 
   test("after that, the rows are never read", () => {
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: '"main"' });
-    readSettings(store);
+    writeSetting(store, HUMAN, "checks", ["bun test"]);
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: '"main"', newValue: '"develop"' });
     expect(readSettings(store).base_branch).toBe("main");
   });

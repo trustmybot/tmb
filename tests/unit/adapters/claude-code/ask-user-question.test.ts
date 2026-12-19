@@ -64,13 +64,13 @@ describe("laying a questionnaire out for AskUserQuestion", () => {
     expect(new Set(texts).size).toBe(texts.length);
   });
 
-  test("a question's text is the lead-in, what tmb found, then the question; the recommended option is marked with its reason", () => {
+  test("a question's text is the lead-in, what tmb found, then the question; the recommended option is marked, its description the detail alone", () => {
     const first = cardQuestions()[0]!;
     expect(first.question).toBe("What tmb does about one. tmb found: the branch main; the branch dev. Which one?");
     expect(first.header).toBe("Topic one");
     expect(first.multiSelect).toBe(false);
     expect(first.options).toEqual([
-      { label: "Label a (Recommended)", description: "What a gives and costs. Recommended because it is the usual one." },
+      { label: "Label a (Recommended)", description: "What a gives and costs." },
       { label: "Label b", description: "What b gives and costs." },
     ]);
     expect(cardQuestions()[1]!.header).toBe("A topic far…");
@@ -114,6 +114,27 @@ describe("reading AskUserQuestion's answers", () => {
     expect(answers).toEqual({ several: ["a", "c", "f", "make lint"], five: "e" });
     // "None of these" in every part is no answer: what is stored stays.
     expect(askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "None of these", [textOf("Topic lone")]: "None of these" })).toEqual({});
+  });
+
+  test("takes an answer under its question's stable id, a label as its option's value, across every part of a split question", () => {
+    const answers = askUserQuestion.readAnswers(LONG, {
+      one: "Label a (Recommended)",
+      several: ["Label a", "Label f", "make lint"],
+      five: "Label e",
+      typed: "something typed",
+    });
+    expect(answers).toEqual({ one: "a", several: ["a", "f", "make lint"], five: "e", typed: "something typed" });
+    // A key is the text or the id: both for one question still take one answer.
+    expect(() => askUserQuestion.readAnswers(LONG, { one: "Label a", [textOf("Topic one")]: "Label b" })).toThrow("the question takes one answer");
+  });
+
+  test("names each question's stable id beside its text on the cards and in the message", () => {
+    const { ids, in_a_message } = layout();
+    expect(ids[textOf("Topic one")]).toBe("one");
+    expect(ids[textOf("Checks 1/2")]).toBe("several");
+    expect(ids[textOf("Checks 2/2")]).toBe("several");
+    expect(ids[in_a_message[0]!.question]).toBe("typed");
+    expect(Object.keys(ids)).toHaveLength(9);
   });
 
   test("refuses a question that is not on the cards, and two answers to a pick-one question", () => {

@@ -26,10 +26,10 @@ describe("the questions on each role's model", () => {
     expect(worker.options.map((option) => option.value)).toEqual(["model-a:mid", "model-b", "session"]);
     expect(worker.options[0]).toMatchObject({ label: "Model A, mid effort", recommended: true, reason: "it suits this work" });
     expect(worker.options[2]!.label).toBe("Same as this session");
-    expect(worker.leadIn).toContain("the worker, a separate agent");
-    expect(worker.question).toBe("Which model and effort should the worker run on?");
-    expect(worker.other).toContain("a colon and an effort");
-    expect(modelQuestion("reviewer").leadIn).toContain("the reviewer, a separate agent");
+    expect(worker.leadIn).toBe("");
+    expect(worker.question).toBe("Model and effort for the worker?");
+    expect(worker.other).toBe("a model, or model:effort");
+    expect(modelQuestion("reviewer").question).toBe("Model and effort for the reviewer?");
     // Enter takes the recommended pair; no one to ask leaves the setting as it is.
     expect(defaultAnswer(worker)).toBe("model-a:mid");
     expect(worker.humanOnly).toBe(true);

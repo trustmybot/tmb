@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -419,6 +420,10 @@ describe("the case scaffold", () => {
       if (!opened.ok) throw new Error(opened.error.message);
       opened.store.recordSettingChange(HUMAN, { key: "repos", oldValue: JSON.stringify(REPOS), newValue: JSON.stringify({ ...REPOS, "libs/ui": {} }), how: null });
       opened.store.close();
+      // Without the marker the missing file reads as one that never existed, as in such a record.
+      const db = new Database(path.join(workspace, ".tmb", "trajectory.db"));
+      db.query("DELETE FROM meta WHERE key = 'config_file_written'").run();
+      db.close();
       rmSync(path.join(workspace, ".tmb", "config.toml"));
       expect(() => evaluator.start({ projectDir: workspace, skillDir: workspaceSkill })).toThrow(/the workspace repo libs\/ui has no base branch set; ask the planner to set it with settings_set/);
     });

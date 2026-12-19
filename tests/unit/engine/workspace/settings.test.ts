@@ -1,6 +1,6 @@
 // The project's settings: the config file holds the value in force, and each write is also a setting change in the record.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueRemoteOf, issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
@@ -65,6 +65,115 @@ describe("settings in the record", () => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     store.rebuildProjections();
     expect(readSettings(store).branching_strategy).toBe("feature-branch");
+  });
+});
+
+describe("the config file and the record's setting rows", () => {
+  const openSecond = (): Store => {
+    const opened = openStore(path.join(dir, "tmb.db"), { create: false });
+    if (!opened.ok) throw opened.error;
+    return opened.store;
+  };
+
+  test("two writers of different settings on two connections both land in the file, though both were about to read before either wrote", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const other = openSecond();
+    try {
+      // The other connection's whole write lands in the window between this write's start and its
+      // read; before the fix, this write read before that window and wrote over the other's value.
+      const transaction = store.transaction.bind(store);
+      let interleaved = false;
+      store.transaction = <T>(work: () => T): T => {
+        if (!interleaved) {
+          interleaved = true;
+          writeSetting(other, HUMAN, "checks", ["bun test"]);
+        }
+        return transaction(work);
+      };
+      const before = readSettings(store);
+      expect(before.checks).toBeNull();
+      writeSetting(store, HUMAN, "host", "claude-code");
+      expect(interleaved).toBe(true);
+    } finally {
+      other.close();
+    }
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('checks = ["bun test"]');
+    expect(text).toContain('host = "claude-code"');
+    expect(readSettings(store)).toMatchObject({ base_branch: "main", checks: ["bun test"], host: "claude-code" });
+  });
+
+  test("once the file was written, deleting it makes every read return defaults and write no file", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: JSON.stringify(["bun test"]) });
+    rmSync(configFilePath(dir));
+    expect(readSettings(store)).toEqual(NO_SETTINGS_FOR_SYNC);
+    expect(existsSync(configFilePath(dir))).toBe(false);
+    // Another connection, as a later command opens the record, reads defaults too.
+    const other = openSecond();
+    try {
+      expect(readSettings(other)).toEqual(NO_SETTINGS_FOR_SYNC);
+    } finally {
+      other.close();
+    }
+    expect(existsSync(configFilePath(dir))).toBe(false);
+    // The next write starts from the defaults, not from the old rows.
+    writeSetting(store, HUMAN, "host", "claude-code");
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host: "claude-code" });
+  });
+
+  test("a record that never had the file reads its rows and writes no file; its first write writes the rows' values plus the new one", () => {
+    store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
+    store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: JSON.stringify(["bun test"]) });
+    expect(readSettings(store)).toMatchObject({ base_branch: "develop", checks: ["bun test"] });
+    expect(existsSync(configFilePath(dir))).toBe(false);
+    expect(writeSetting(store, HUMAN, "host", "claude-code")).toBe(true);
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('base_branch = "develop"');
+    expect(text).toContain('checks = ["bun test"]');
+    expect(text).toContain('host = "claude-code"');
+  });
+
+  test("a read that finds the file and no marker sets the marker and writes no file, so a file deleted later reads and writes as defaults", () => {
+    store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
+    store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: JSON.stringify(["bun test"]) });
+    const text = 'base_branch = "main"\n';
+    writeFileSync(configFilePath(dir), text);
+    expect(store.configFileWritten()).toBe(false);
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(store.configFileWritten()).toBe(true);
+    expect(readFileSync(configFilePath(dir), "utf8")).toBe(text);
+    rmSync(configFilePath(dir));
+    expect(writeSetting(store, HUMAN, "host", "claude-code")).toBe(true);
+    const written = readFileSync(configFilePath(dir), "utf8");
+    expect(written).not.toContain("develop");
+    expect(written).not.toContain("bun test");
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host: "claude-code" });
+  });
+
+  test("a read whose marker write fails, as on a busy record, still returns the file's settings and leaves the marker for later", () => {
+    writeFileSync(configFilePath(dir), 'base_branch = "main"\n');
+    const mark = store.markConfigFileWritten.bind(store);
+    store.markConfigFileWritten = () => {
+      throw new Error("database is locked");
+    };
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(store.configFileWritten()).toBe(false);
+    store.markConfigFileWritten = mark;
+    readSettings(store);
+    expect(store.configFileWritten()).toBe(true);
+  });
+
+  test("a write that rolls back leaves the record as never having had the file", () => {
+    store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
+    expect(() =>
+      store.transaction(() => {
+        writeSetting(store, HUMAN, "host", "claude-code");
+        throw new Error("undo");
+      }),
+    ).toThrow("undo");
+    expect(existsSync(configFilePath(dir))).toBe(false);
+    expect(readSettings(store).base_branch).toBe("develop");
   });
 });
 
@@ -264,9 +373,10 @@ describe("issue sync", () => {
     expect(issueSyncOn({ ...NO_SETTINGS_FOR_SYNC, issue_sync: "off" })).toBe(false);
   });
 
-  test("a record that says on reads as all, which is what on did, and the file takes all", () => {
+  test("a record that says on reads as all, which is what on did, and the file its first write makes takes all", () => {
     store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("on"), how: null });
     expect(readSettings(store).issue_sync).toBe("all");
+    writeSetting(store, HUMAN, "base_branch", "main");
     expect(readFileSync(configFilePath(dir), "utf8")).toContain('issue_sync = "all"');
     writeSetting(store, HUMAN, "issue_sync", "open");
     expect(readSettings(store).issue_sync).toBe("open");
@@ -302,16 +412,17 @@ describe("shared folders (trustmybot/tmb#286)", () => {
 describe("graph resolution under its old name", () => {
   const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 
-  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the file takes the new names", () => {
+  test("a record holding graph_links: built-in reads as graph_resolution: name-based, and the file its first write makes takes the new names", () => {
     store.recordSettingChange(HUMAN, { key: "graph_links", oldValue: null, newValue: '"built-in"' });
     expect(readSettings(store).graph_resolution).toBe("name-based");
     expect(settingLines(readSettings(store))).toContain("graph resolution: name-based");
-    const text = readFileSync(configFilePath(dir), "utf8");
-    expect(text).toContain('graph_resolution = "name-based"');
-    expect(text).not.toContain("graph_links");
     // The value in force is already the new name, so saving it again writes and records nothing.
     expect(writeSetting(store, HUMAN, "graph_resolution", "name-based")).toBe(false);
     expect(store.listSettingChanges()).toHaveLength(1);
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const text = readFileSync(configFilePath(dir), "utf8");
+    expect(text).toContain('graph_resolution = "name-based"');
+    expect(text).not.toContain("graph_links");
   });
 
   test("language-tool reads as type-based, and a graph_resolution set later wins over the old row", () => {
@@ -321,11 +432,12 @@ describe("graph resolution under its old name", () => {
     expect(readSettings(store).graph_resolution).toBe("name-based");
   });
 
-  test("a repo's policy holding graph_links reads as graph_resolution, and the next save of repos writes the new names", () => {
+  test("a repo's policy holding graph_links reads as graph_resolution, and the file its first write makes takes the new names", () => {
     store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: JSON.stringify({ web: { base_branch: "main", graph_links: "language-tool" }, api: { base_branch: "main" } }) });
     const repos = readSettings(store).repos!;
     expect(repos).toEqual({ web: { base_branch: "main", graph_resolution: "type-based" }, api: { base_branch: "main" } });
 
+    writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).not.toContain("graph_links");
     expect(text).toContain('repos.web.graph_resolution = "type-based"');
@@ -377,12 +489,13 @@ describe("the branching strategy under its old name", () => {
     expect(() => readSettings(store)).toThrow(/config\.toml:2: branching strategy must be feature-branch, github-flow, trunk-based, got "fast"/);
   });
 
-  test("a record holding review_mode rows reads as branching_strategy, workspace and per repo, and the file takes the new names", () => {
+  test("a record holding review_mode rows reads as branching_strategy, workspace and per repo, and the file its first write makes takes the new names", () => {
     store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: '"truest"', how: "planner" });
     store.recordSettingChange(HUMAN, { key: "repos", oldValue: null, newValue: JSON.stringify({ web: { base_branch: "main", review_mode: "agile" } }) });
     const settings = readSettings(store);
     expect(settings.branching_strategy).toBe("github-flow");
     expect(settings.repos).toEqual({ web: { base_branch: "main", branching_strategy: "feature-branch" } });
+    writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).toContain('branching_strategy = "github-flow"');
     expect(text).not.toContain("review_mode");
