@@ -569,7 +569,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
 | `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Set in the record or mirrored from the remote |  |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it belongs to: a mirrored issue names the repo the syncer polls, set once when it first comes in; a local issue made with no repo names the record's only `repos` row when it holds exactly one, else NULL; the first task started on an issue with none gives it the task's repo, by one `updated` event in the task's transaction; issue_update's `repo` gives an issue that names none its repo, moving its milestone to that repo's milestone of the same title. An issue that names a repo keeps it. The upgrade to version 30 filled an older issue that named none by the same rules, in order: a mirrored issue its remote's repo, else the record's only repo when it holds exactly one, else the repo of its oldest task that names one, each by one `updated` event stamped at the issue's own last change. NULL stays on a local issue of a record with several repos and no task naming a repo |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it belongs to, given when it is made and kept: a mirrored issue names the repo the syncer polls; a local issue the repo issue_create names, else the record's only `repos` row, else the project folder's (`.`), made for it when the record holds none; in a record of several repos issue_create refuses an issue that names none. issue_update's `repo` takes only the repo the issue names. The upgrade to version 30 filled an older issue that named none by the rules of then, in order: a mirrored issue its remote's repo, else the record's only repo when it holds exactly one, else the repo of its oldest task that names one, each by one `updated` event stamped at the issue's own last change. The upgrade to version 39 gives every issue still naming none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the issue's own last change, and makes the column NOT NULL (trustmybot/tmb#466) |  |
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a local issue |  |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote, so its age is the remote's, not the time it came in. NULL for a local issue |  |
@@ -720,7 +720,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `base_commit` | TEXT | NOT NULL | The commit the branch was cut from. It never changes |  |
 | `base_merged_commit` | TEXT | nullable | The base branch's commit last brought into the branch |  |
 | `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)) |  |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start sets it, and a reopen of a branch that had none; NULL on branches started before version 36 or where the repo had no areas. One open branch per area ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -742,7 +742,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `state` | TEXT | NOT NULL | `in_progress`, `in_review`, `approved`, `done`, `failed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)). An event an older tmb wrote keeps the old name and is read by the new one |  |
 | `kind` | TEXT | nullable |  |  |
 | `review_mode` | TEXT | nullable |  |  |
-| `repo_id` | TEXT | nullable | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.` |  |
+| `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `branch` | TEXT | nullable |  |  |
 | `worktree` | TEXT | nullable |  |  |
 | `base_commit` | TEXT | nullable |  |  |

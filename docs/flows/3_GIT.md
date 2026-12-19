@@ -284,7 +284,7 @@ flowchart TD
 |---|---|
 | Policy | Each repo has its own base branch and checks, taken from its own git at setup: origin's default branch, else the current branch. A policy set before is kept. The project-wide base branch and checks are not read in a multi-repo workspace ([CONFIG.md](../architecture/CONFIG.md)) |
 | Origin | Each repo pushes to its own origin and opens pull requests on its own remote repo |
-| The record | One. Task worktrees stay under the workspace, so a worker finds the shared record. Feature names are unique in the record. Issues live in the record and name no repo |
+| The record | One. Task worktrees stay under the workspace, so a worker finds the shared record. Feature names are unique in the record. Issues live in the record, each naming its repo |
 | The gate | Setup writes the pre-push hook into every managed repo. The hook names the workspace's folder: the gate reads the record there and judges the push against that repo's base branch |
 | The code graph | One per repo, built from its own base branch, with paths relative to that repo |
 | Branching strategy | One per repo, [below](#each-repo-has-a-branching-strategy) |
