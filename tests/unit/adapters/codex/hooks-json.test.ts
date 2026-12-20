@@ -30,7 +30,7 @@ const read = () => JSON.parse(readFileSync(file(), "utf8")) as { hooks: Record<s
 /** tmb's hooks as setup writes them with `command`, one group per event. */
 function tmbHooks(command: readonly string[]) {
   const group = (name: Parameters<typeof hookCommand>[1]) => [{ hooks: [{ type: "command", command: hookCommand(command, name) }] }];
-  return { SessionStart: group("session-start"), UserPromptSubmit: group("user-prompt-submit"), PreToolUse: group("pre-tool-use"), SessionEnd: group("session-end") };
+  return { SessionStart: group("session-start"), UserPromptSubmit: group("user-prompt-submit"), PreToolUse: group("pre-tool-use"), SubagentStart: group("subagent-start"), SubagentStop: group("subagent-stop"), SessionEnd: group("session-end") };
 }
 
 /** The Human's own hooks file. */
@@ -66,9 +66,9 @@ describe("the hook lines", () => {
 });
 
 describe("setup", () => {
-  test("on a project with no hooks file creates it with tmb's four hooks, and a second setup changes nothing", () => {
+  test("on a project with no hooks file creates it with tmb's six hooks, and a second setup changes nothing", () => {
     const result = hooksFile.install(project, COMMAND);
-    expect(result).toMatchObject({ hooksAdded: ["SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"], created: true });
+    expect(result).toMatchObject({ hooksAdded: ["SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"], created: true });
     expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
     expect(hooksFile.wiresTmb(project)).toBe(true);
 
@@ -88,7 +88,7 @@ describe("setup", () => {
 
   test("a tmb hook wired by another tmb command is replaced, not added twice", () => {
     hooksFile.install(project, SOURCE);
-    expect(hooksFile.install(project, COMMAND).hooksAdded).toEqual(["SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"]);
+    expect(hooksFile.install(project, COMMAND).hooksAdded).toEqual(["SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"]);
     expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
   });
 
@@ -109,7 +109,7 @@ describe("remove", () => {
   test("gives the Human's file back byte for byte", () => {
     const text = writeHuman();
     hooksFile.install(project, COMMAND);
-    expect(hooksFile.remove(project)).toEqual({ file: file(), hooksRemoved: ["SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"], fileDeleted: false });
+    expect(hooksFile.remove(project)).toEqual({ file: file(), hooksRemoved: ["SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"], fileDeleted: false });
     expect(readFileSync(file(), "utf8")).toBe(text);
     expect(hooksFile.wiresTmb(project)).toBe(false);
   });

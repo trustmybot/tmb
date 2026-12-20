@@ -2,7 +2,7 @@
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
@@ -50,7 +50,7 @@ const sessionStart = () =>
 const sessionEnd = () => JSON.stringify({ session_id: SESSION, transcript_path: null, cwd: project, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" });
 const userPrompt = () =>
   JSON.stringify({ session_id: SESSION, turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6", transcript_path: null, cwd: project, hook_event_name: "UserPromptSubmit", model: "gpt-6-luna", permission_mode: "default", prompt: "go on" });
-const toolCall = (toolName: string, toolInput: Record<string, unknown>) =>
+const toolCall = (toolName: string, toolInput: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     session_id: SESSION,
     turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6",
@@ -62,6 +62,7 @@ const toolCall = (toolName: string, toolInput: Record<string, unknown>) =>
     tool_name: toolName,
     tool_input: toolInput,
     tool_use_id: "exec-d8240d65",
+    ...extra,
   });
 
 describe("the session start", () => {
@@ -135,7 +136,7 @@ describe("the turn and the end", () => {
   });
 
   test("an unknown hook or input that is no JSON throws, for `tmb hook` to report", () => {
-    expect(() => adapter.answerHook("subagent-stop", sessionEnd(), RUN)).toThrow("unknown hook event 'subagent-stop'");
+    expect(() => adapter.answerHook("post-tool-use", sessionEnd(), RUN)).toThrow("unknown hook event 'post-tool-use'");
     expect(() => adapter.answerHook("pre-tool-use", "{not json", RUN)).toThrow();
   });
 });
@@ -153,5 +154,121 @@ describe("what the command line reads from Codex's input", () => {
   test("a tool call's session is its _meta's sessionId, none when the call names none", () => {
     expect(adapter.toolCallSessionId({ sessionId: SESSION, turnId: "t", model: "gpt-6-luna" })).toBe(SESSION);
     for (const meta of [undefined, null, "x", { sessionId: "  " }, { sessionId: 7 }, { progressToken: 1 }]) expect(adapter.toolCallSessionId(meta)).toBeNull();
+  });
+});
+
+// Inside a subagent codex-cli 0.179.0 adds agent_type, the agent file's name, and agent_id, its thread id.
+const AGENT_ID = "019b4c2e-5f1a-7d30-a8e1-3c4d5e6f7a8b";
+const inSubagent = (role: string) => ({ agent_type: role, agent_id: AGENT_ID });
+const subagentHook = (hookEventName: string, role: string) =>
+  JSON.stringify({ session_id: SESSION, turn_id: "t2", transcript_path: null, cwd: project, hook_event_name: hookEventName, model: "gpt-6-luna", permission_mode: "default", ...inSubagent(role) });
+const spawn = (toolInput: Record<string, unknown>) => toolCall("collaborationspawn_agent", { task_name: "work", fork_turns: 0, ...toolInput });
+const PLANNER = { kind: "agent", role: "planner", host: "codex" } as const;
+
+/** A task in progress whose worktree folder exists. */
+function openTask(): string {
+  const worktree = path.join(project, ".tmb", "worktrees", "a");
+  mkdirSync(worktree, { recursive: true });
+  return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+}
+
+const lastEvent = () => JSON.parse(withStore((store) => store.listGateDecisions()).at(-1)!.event) as Record<string, unknown>;
+
+describe("a subagent's tool call", () => {
+  test("is judged as its agent_type's role, and the main session's as the main agent's", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }, inSubagent("worker")), RUN)).toBe("");
+    const [subagent] = withStore((store) => store.listGateDecisions());
+    expect(subagent!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "codex" });
+    expect(JSON.parse(subagent!.event)).toMatchObject({ type: "worker-in-folder", role: "worker", task });
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }), RUN)).toBe("");
+    // The main agent takes the host's role in the record, the planner's by default.
+    expect(lastEvent()).toMatchObject({ type: "worker-in-folder", role: "planner" });
+  });
+
+  test("passes the subagent's agent_id on, so a resumed reviewer's tmb call reopens the run its stop ended", () => {
+    withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", message: "feature=feat/x\nReview it." }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "reviewer"), RUN);
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "feat/x" }, inSubagent("reviewer")), RUN)).toBe("");
+    expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer" });
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
+  });
+
+  test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
+    withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", message: "feature=feat/x" }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "reviewer"), RUN);
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: TASK }, inSubagent("reviewer")), RUN)).toBe("");
+    expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__task_brief" });
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
+  });
+});
+
+describe("a subagent's start", () => {
+  test("with no task_id line is denied with exit code 2 and the reason on stderr", () => {
+    const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: "Do the task." }), RUN);
+    expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("names no task"), exitCode: 2 });
+    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: "Do the task." });
+  });
+
+  test("under Codex's source name spawn_agent is gated the same way", () => {
+    expect(adapter.answerHook("pre-tool-use", toolCall("spawn_agent", { agent_type: "worker", message: "Do it." }), RUN)).toMatchObject({ exitCode: 2 });
+  });
+
+  test("with its task_id line opens the worker's run, the stop ends it and names the subagent", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN)).toBe("");
+    expect(adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN)).toBe("");
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+    expect(adapter.answerHook("subagent-stop", subagentHook("SubagentStop", "worker"), RUN)).toBe("");
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+    const ended = withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_ID));
+    expect(ended).toMatchObject({ taskId: task, cost: null });
+  });
+
+  test("naming no agent_type is judged as Codex's default agent, which no role rule gates", () => {
+    expect(adapter.answerHook("pre-tool-use", spawn({ message: "Look around." }), RUN)).toBe("");
+    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "default" });
+  });
+
+  test("a stop or start that names no agent raises nothing", () => {
+    const bare = JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SubagentStop" });
+    expect(adapter.answerHook("subagent-stop", bare, RUN)).toBe("");
+    expect(adapter.answerHook("subagent-start", bare, RUN)).toBe("");
+    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+  });
+});
+
+describe("a subagent's edit", () => {
+  test("is denied Codex's apply_patch when its role's tools have no edit right, naming the role", () => {
+    const reply = adapter.answerHook("pre-tool-use", toolCall("apply_patch", { command: "*** Begin Patch" }, inSubagent("reviewer")), RUN);
+    expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("The reviewer role may not edit files"), exitCode: 2 });
+  });
+
+  test("is allowed for a role with the edit right, the main agent and a role tmb does not know", () => {
+    for (const extra of [inSubagent("worker"), {}, inSubagent("explorer")]) {
+      expect(adapter.answerHook("pre-tool-use", toolCall("apply_patch", { command: "*** Begin Patch" }, extra), RUN)).toBe("");
+    }
+  });
+
+  test("shell commands are not judged, even for a role with no edit right", () => {
+    expect(adapter.answerHook("pre-tool-use", toolCall("shell", { command: ["touch", "x"] }, inSubagent("reviewer")), RUN)).toBe("");
+    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+  });
+
+  test("is denied when the record cannot be read, as the gates fail closed", () => {
+    breakRecord();
+    expect(adapter.answerHook("pre-tool-use", toolCall("apply_patch", {}, inSubagent("worker")), RUN)).toMatchObject({ exitCode: 2 });
+  });
+});
+
+describe("the planner's session start", () => {
+  test("carries the host note on starting a subagent with Codex's spawn tool", () => {
+    const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
+    expect(text).toContain("spawn_agent");
+    expect(text).toContain("`task_id=<id>`");
+    expect(text).toContain("wait_agent");
   });
 });

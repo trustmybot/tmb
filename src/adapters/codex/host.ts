@@ -72,11 +72,36 @@ export const MARKERS = {
 export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /**
- * The Codex models a role may name, which its agent file then sets with its effort. Empty: no Codex model
- * slug has a source in tmb yet, so every role runs on the parent session's model. A role that names another
- * model, such as the one in tmb's shipped role headers, gets no model in its agent file.
+ * The Codex models a role may name, which its agent file then sets with its effort: the model a real run
+ * of codex-cli 0.179.0 used (research note, fifth pass, on issue 01MA7YWZN2XSBK52XG99ABJA7R). A role that
+ * names another model, such as the one in tmb's shipped role headers, gets no model in its agent file.
  */
-export const CODEX_MODELS: readonly string[] = [];
+export const CODEX_MODELS: readonly string[] = ["gpt-6-luna"];
+
+/**
+ * The `tool_name` a PreToolUse hook gets for the main agent's start of a subagent: `collaborationspawn_agent`
+ * in a real codex-cli 0.179.0 run (research note, fifth pass), `spawn_agent` as Codex's source names it
+ * (codex-rs/core/src/tools/hook_names.rs, `HookToolName::spawn_agent`, tag rust-v0.179.0). Both are gated.
+ */
+export const SPAWN_AGENT_TOOLS: readonly string[] = ["collaborationspawn_agent", "spawn_agent"];
+
+/** The spawn tool's input fields: the agent file's `name` it starts, its first message, and the model for this start alone. */
+export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model" } as const;
+
+/** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
+export const DEFAULT_SUBAGENT = "default";
+
+/**
+ * Codex's file-edit tool as a PreToolUse hook names it: `apply_patch` (codex-rs/core/src/tools/hook_names.rs,
+ * `HookToolName::apply_patch`, tag rust-v0.179.0; `Write` and `Edit` are only matcher aliases, never the
+ * `tool_name` the hook reads). Shell commands are not judged: tmb relies on Codex's own sandbox for them.
+ */
+export const EDIT_TOOL = "apply_patch";
+
+/** The planner's line on starting a subagent in Codex, for its session start. */
+export const START_SUBAGENT_NOTE =
+  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name, such as `worker` or `reviewer`, " +
+  "and a `message` whose first line is the brief's `task_id=<id>` or `feature=<name>` line; then wait for it with the wait_agent tool.";
 
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and

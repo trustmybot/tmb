@@ -60,7 +60,7 @@ export class CodexAdapter implements HostAdapter {
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,
-    namesAgentOnToolCall: false,
+    namesAgentOnToolCall: true,
     events: CODEX_EVENTS,
   };
 

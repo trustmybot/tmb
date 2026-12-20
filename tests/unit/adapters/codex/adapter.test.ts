@@ -62,7 +62,7 @@ describe("setup and remove", () => {
   test("setup creates the record and the config with tmb's table, and a second setup changes nothing", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Created .codex/config.toml with the tmb tool server.");
-    expect(lines).toContain("Created .codex/hooks.json with the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks.");
+    expect(lines).toContain("Created .codex/hooks.json with the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks.");
     expect(existsSync(path.join(dir, ".tmb"))).toBe(true);
     const config = Bun.TOML.parse(readFileSync(path.join(dir, ".codex", "config.toml"), "utf8"));
     expect(config).toEqual({ mcp_servers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "codex"], default_tools_approval_mode: "approve" } } });
@@ -85,7 +85,7 @@ describe("setup and remove", () => {
 
     const removed = adapter.remove(dir);
     expect(removed).toContain("Removed the tmb tool server from .codex/config.toml.");
-    expect(removed).toContain("Removed the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks and the now-empty .codex/hooks.json.");
+    expect(removed).toContain("Removed the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks and the now-empty .codex/hooks.json.");
     expect(removed.some((line) => line.startsWith("Kept the record at"))).toBe(true);
     expect(snapshot(dir)).toEqual(before);
     expect(adapter.ownFiles(dir)).toEqual([]);
@@ -95,7 +95,7 @@ describe("setup and remove", () => {
     adapter.setup(dir, COMMAND);
     expect(adapter.remove(dir)).toEqual(
       expect.arrayContaining([
-        "Removed the SessionStart, UserPromptSubmit, PreToolUse and SessionEnd hooks and the now-empty .codex/hooks.json.",
+        "Removed the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks and the now-empty .codex/hooks.json.",
         "Removed the tmb tool server and the now-empty .codex/config.toml.",
         "Removed the now-empty .codex/ tmb created.",
       ]),
@@ -124,8 +124,13 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(steps[1]).toContain("Review the project's hooks in Codex");
   });
 
-  test("limits: denies tool calls, a model per role, no agent named; the session start and the main agent's tmb tool calls are its events", () => {
-    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: false, events: ["session-start", "worker-in-folder", "agent-tool-call"] });
+  test("limits: denies tool calls, a model per role, names the agent; the session start, a subagent's start and stop and tmb tool calls are its events", () => {
+    expect(adapter.limits).toEqual({
+      canDenyToolCall: true,
+      modelPerRole: true,
+      namesAgentOnToolCall: true,
+      events: ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"],
+    });
   });
 
   test("the session listener starts at the session start, renews on a prompt or a tool call, stops at the session's end, on a 30-minute lease", () => {

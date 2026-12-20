@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles, namesCodexModel } from "../../../../src/adapters/codex/role-files.ts";
 import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
 
@@ -56,6 +57,11 @@ describe("role files", () => {
       expect(parsed).not.toHaveProperty("model_reasoning_effort");
       expect(namesCodexModel(role({ model }), codexModels)).toBe(false);
     }
+  });
+
+  test("tmb's Codex models are the one a real codex-cli 0.179.0 run used, which a role's agent file then names", () => {
+    expect(CODEX_MODELS).toEqual(["gpt-6-luna"]);
+    expect(Bun.TOML.parse(agentFileText(role({ model: "gpt-6-luna", effort: "medium" })))).toMatchObject({ model: "gpt-6-luna", model_reasoning_effort: "medium" });
   });
 
   test("the role files write the model only from the Codex models they are given", () => {
