@@ -462,11 +462,13 @@ class EventRules {
    */
   private runStop(role: RoleName): Decision {
     const { event } = this;
-    // A stop whose subagent's start was bound to a run that is still open ends that run, whatever else is open.
-    const own = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
-    if (own !== null && own.endedAt === null) return this.endStoppedRun(role, own);
     const target = this.stopTarget(role);
     const named = target.taskId !== undefined || target.featureId !== undefined;
+    // A stop whose subagent's start was bound to a still open run ends that run, whatever else is open: the
+    // binding tells the runs apart, as the several-open refusal and the ended-with-task guard cannot. Only
+    // a start's bind counts, never a stop's naming, and a stop naming something else keeps the rules below.
+    const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
+    if (own !== null && own.endedAt === null && this.stopNames(target, own)) return this.endStoppedRun(role, own);
     let untargeted = false;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
@@ -501,6 +503,11 @@ class EventRules {
       }
     }
     return this.endStoppedRun(role, run);
+  }
+
+  /** True when `run` is on what the stop names (stopTarget), or the stop names nothing. */
+  private stopNames(target: { taskId?: string; featureId?: string }, run: Run): boolean {
+    return (target.taskId === undefined || run.taskId === target.taskId) && (target.featureId === undefined || run.featureId === target.featureId);
   }
 
   /** Ends the run a stop is found to be of, with the stop's cost and its subagent. */

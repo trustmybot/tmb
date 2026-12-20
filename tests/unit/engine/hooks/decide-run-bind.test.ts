@@ -75,3 +75,58 @@ describe("a subagent's start binds its run", () => {
     expect(openTasks()).toEqual([a, b]);
   });
 });
+
+describe("a resumed Claude Code subagent's second stop takes the stop rules it had", () => {
+  // Claude Code raises no binding start: its stop names the subagent on the run, its resume reopens the run.
+  const AGENT = "agent-7";
+  const claudeStop = (prompt?: string) =>
+    decide(event({ type: "after-agent-stop", role: "worker", action: "worker", hostAgentId: AGENT, ...(prompt === undefined ? {} : { prompt }), cost: null }));
+  const runOn = (taskId: string) => withStore((store) => store.listTaskRuns(taskId).at(-1)!.id);
+
+  /** Starts a worker on `a`, ends its run by a stop naming AGENT, reopens it by AGENT's tool call; returns the run. */
+  function reopenedRun(a: string): string {
+    spawn(a);
+    const runId = runOn(a);
+    expect(claudeStop(`task_id=${a}`).reason).toBe(`worker run ${runId} ended, stopped`);
+    expect(decide(event({ type: "agent-tool-call", role: "worker", action: "mcp__tmb__task_brief", hostAgentId: AGENT })).reason).toContain(`worker run ${runId} reopened`);
+    expect(withStore((store) => store.boundAgentRun("worker", "host-a", AGENT))).toBeNull();
+    return runId;
+  }
+
+  test("with another run open and a stop naming no task, the several-open refusal ends neither", () => {
+    const [a, b] = seedTasks(2) as [string, string];
+    reopenedRun(a);
+    spawn(b);
+    expect(claudeStop().reason).toBe("2 worker runs are open and the stop names no task, so none was ended");
+    expect(openTasks()).toEqual([a, b]);
+  });
+
+  test("a stop naming the other run's task ends that run, by stopTarget", () => {
+    const [a, b] = seedTasks(2) as [string, string];
+    reopenedRun(a);
+    spawn(b);
+    const runB = runOn(b);
+    expect(claudeStop(`task_id=${b}`).reason).toBe(`worker run ${runB} ended, stopped`);
+    expect(openTasks()).toEqual([a]);
+  });
+
+  test("a run that ended with its task while the reopened run was open makes a stop naming no task end none", () => {
+    const [a, c] = seedTasks(2) as [string, string];
+    const runA = reopenedRun(a);
+    spawn(c);
+    const runC = runOn(c);
+    withStore((store) => {
+      store.updateTask(PLANNER, c, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+      store.endRun(PLANNER, runC, { outcome: "finished", cost: null });
+    });
+    expect(claudeStop().reason).toBe(`worker run ${runC} ended with its task while run ${runA} was open, and the stop names no task, so none was ended`);
+    expect(openTasks()).toEqual([a]);
+  });
+
+  test("alone and naming its task, it ends its reopened run as before", () => {
+    const [a] = seedTasks(1) as [string];
+    const runA = reopenedRun(a);
+    expect(claudeStop(`task_id=${a}`).reason).toBe(`worker run ${runA} ended, stopped`);
+    expect(openTasks()).toEqual([]);
+  });
+});
