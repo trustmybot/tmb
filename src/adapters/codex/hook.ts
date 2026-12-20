@@ -4,7 +4,7 @@ import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectS
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_FIELDS, START_SUBAGENT_NOTE, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -131,14 +131,18 @@ export class CodexHookTranslator {
 
   /**
    * The main agent's start of a subagent: the gate judges it under the agent it names, Codex's default
-   * agent when it names none, from its message, so a worker's start needs its task_id line at the head.
-   * An allowed start of a tmb role opens its run.
+   * agent when it names none, from the start line its `task_name` stands for, as Codex encrypts its
+   * message. An allowed start of a tmb role opens its run; a denied one says how to set `task_name`.
    */
   private spawn(input: JsonObject, toolInput: JsonObject): string | HookReply {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
     const model = stringField(toolInput, SPAWN_FIELDS.model);
-    const event = { ...eventOf(input, "before-agent-start", stringField(toolInput, SPAWN_FIELDS.prompt) ?? "", role), runner: role, ...(model === undefined ? {} : { model }) };
-    return denyReply(decide(event));
+    const name = stringField(toolInput, SPAWN_FIELDS.name);
+    const nameLine = name === undefined ? null : startLineOfSpawnName(name);
+    // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
+    const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
+    const answer = decide({ ...eventOf(input, "before-agent-start", action, role), runner: role, ...(model === undefined ? {} : { model }) });
+    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE}` } : answer);
   }
 
   /** A subagent's edit, denied when its role's tools have no edit right; the main agent's edits are not judged. */

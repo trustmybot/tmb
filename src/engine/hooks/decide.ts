@@ -387,7 +387,8 @@ class EventRules {
    */
   private reviewTarget(prompt: string = this.event.action): { featureId?: string; taskId?: string } {
     const name = featureNameInPrompt(prompt);
-    const feature = name === null ? null : this.store.findFeature(name);
+    // A host that cannot pass a feature's name, as Codex's task_name cannot hold `/`, names its record id instead.
+    const feature = name === null ? null : (this.store.findFeature(name) ?? this.store.getFeature(name.toUpperCase()));
     // A truest task's review line names its task as a worker's start line does.
     const taskId = reviewTaskIdInPrompt(prompt) ?? taskIdInPrompt(prompt);
     const task = taskId === null ? null : this.store.getTask(taskId);

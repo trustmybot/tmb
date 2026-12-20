@@ -228,6 +228,49 @@ describe("a subagent's start", () => {
     expect(ended).toMatchObject({ taskId: task, cost: null });
   });
 
+  // codex-cli 0.179.0 encrypts a spawn's message before the hook sees it; only task_name is plain.
+  const CIPHER = "gAAAAABpZ3x0T1d2cXlKbm9fZ2lYa0xwR3Z6UWJfT2ZrZ3dKc0pQN0VfX1lqVnNlRk5mR2tqT0x6c0dHZ0pB";
+
+  test("with an encrypted message and task_name task_<id in lowercase> opens the worker's run on that task", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
+    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: `task_id=${task}` });
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+  });
+
+  test("task_name wins over a plain message that names another task", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: `task_id=${TASK}` }), RUN)).toBe("");
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+  });
+
+  test("an encrypted message with a task_name naming no task, or an unknown one, is denied with how to set task_name", () => {
+    for (const taskName of ["work", `task_${TASK.toLowerCase()}`]) {
+      const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName, message: CIPHER }), RUN);
+      expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("`task_name` to `task_<task id in lowercase>`"), exitCode: 2 });
+    }
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+  });
+
+  test("review_task_<id> starts a reviewer's run on that task, as a review_task= line does", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `review_task_${task.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
+    expect(lastEvent()).toMatchObject({ action: `review_task=${task}` });
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => [run.taskId, run.featureId]))).toEqual([[task, null]]);
+  });
+
+  test("feature_<feature id> starts a reviewer's run on that feature branch, as a feature= line does; an unknown id names none", () => {
+    const feature = withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `feature_${feature.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature]);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `feature_${TASK.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
+    expect(withStore((store) => store.openRuns("reviewer").map((run) => run.featureId))).toEqual([feature, null]);
+  });
+
+  test("Codex's own agents with any task_name are allowed, as no role rule gates them", () => {
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "explorer", task_name: "look_around", message: CIPHER }), RUN)).toBe("");
+  });
+
   test("naming no agent_type is judged as Codex's default agent, which no role rule gates", () => {
     expect(adapter.answerHook("pre-tool-use", spawn({ message: "Look around." }), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "default" });
@@ -269,6 +312,9 @@ describe("the planner's session start", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
     expect(text).toContain("spawn_agent");
     expect(text).toContain("`task_id=<id>`");
+    expect(text).toContain("`task_name` to `task_<task id in lowercase>`");
+    expect(text).toContain("`feature_<feature id in lowercase>`");
+    expect(text).toContain("encrypts the `message`");
     expect(text).toContain("wait_agent");
   });
 });

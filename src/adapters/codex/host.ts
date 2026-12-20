@@ -85,8 +85,34 @@ export const CODEX_MODELS: readonly string[] = ["gpt-6-luna"];
  */
 export const SPAWN_AGENT_TOOLS: readonly string[] = ["collaborationspawn_agent", "spawn_agent"];
 
-/** The spawn tool's input fields: the agent file's `name` it starts, its first message, and the model for this start alone. */
-export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model" } as const;
+/**
+ * The spawn tool's input fields: the agent file's `name` it starts, its first message, the model for this
+ * start alone, and the subagent's name. Codex encrypts `message` before any hook sees it
+ * (codex-rs/core/src/tools/handlers/multi_agents_spec.rs, `.with_encrypted()`, tag rust-v0.179.0), so
+ * the start gate reads the task from the plain `task_name`, which holds lowercase letters, digits and underscores.
+ */
+export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model", name: "task_name" } as const;
+
+const RECORD_ID_PART = "[0-7][0-9a-hjkmnp-tv-z]{25}";
+const SPAWN_NAME = new RegExp(`^(task|review_task|feature)_(${RECORD_ID_PART})$`, "iu");
+const START_LINE_KEYS = { task: "task_id", review_task: "review_task", feature: "feature" } as const;
+
+/**
+ * The engine's start line a spawn's `task_name` stands for: `task_<id>` a worker's `task_id=<ID>`,
+ * `review_task_<id>` a reviewer's `review_task=<ID>`, `feature_<id>` a reviewer's `feature=<ID>`, a
+ * feature branch named by its record id since a name's `/` cannot be in task_name. Null for any other name.
+ */
+export function startLineOfSpawnName(taskName: string): string | null {
+  const match = SPAWN_NAME.exec(taskName.trim());
+  if (match === null) return null;
+  const kind = match[1]!.toLowerCase() as keyof typeof START_LINE_KEYS;
+  return `${START_LINE_KEYS[kind]}=${match[2]!.toUpperCase()}`;
+}
+
+/** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
+const SPAWN_TASK_NAME =
+  "set `task_name` to `task_<task id in lowercase>` for a worker, and `review_task_<task id in lowercase>` or `feature_<feature id in lowercase>` for a reviewer, " +
+  "because Codex encrypts the `message` before tmb's hook sees it, so tmb reads the task from `task_name`";
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
 export const DEFAULT_SUBAGENT = "default";
@@ -100,8 +126,12 @@ export const EDIT_TOOL = "apply_patch";
 
 /** The planner's line on starting a subagent in Codex, for its session start. */
 export const START_SUBAGENT_NOTE =
-  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name, such as `worker` or `reviewer`, " +
-  "and a `message` whose first line is the brief's `task_id=<id>` or `feature=<name>` line; then wait for it with the wait_agent tool.";
+  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name, such as `worker` or `reviewer`; " +
+  `${SPAWN_TASK_NAME}; and put the brief's \`task_id=<id>\` or \`feature=<name>\` line at the head of \`message\` for the subagent itself. ` +
+  "Then wait for it with the wait_agent tool.";
+
+/** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
+export const SPAWN_DENY_NOTE = `In Codex, ${SPAWN_TASK_NAME}.`;
 
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and
