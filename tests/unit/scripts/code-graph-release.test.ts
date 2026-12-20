@@ -9,6 +9,7 @@ import path from "node:path";
 import {
   type Fetch,
   isReleaseUrl,
+  lockedCodeGraphPackages,
   lockIntegrity,
   main,
   MAIN_PACKAGE,
@@ -28,7 +29,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const VERSION = "0.2.0";
 const BASE = `https://github.com/trustmybot/code-graph/releases/download/v${VERSION}`;
-const PLATFORM_NAMES = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc"].map((t) => `@trustmybot/code-graph-${t}`);
+const PLATFORM_NAMES = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "win32-x64-msvc"].map((t) => `@trustmybot/code-graph-${t}`);
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const sha512 = (bytes: Uint8Array) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
@@ -56,12 +57,12 @@ function fixture() {
 }
 
 describe("releaseUrls", () => {
-  test("names the main package, the five platform packages tmb compiles for and SHA256SUMS", () => {
+  test("names the main package, the six platform packages code-graph lists, musl included, and SHA256SUMS", () => {
     const urls = releaseUrls(VERSION);
     expect(urls.main).toBe(`${BASE}/trustmybot-code-graph-${VERSION}.tgz`);
     expect(urls.checksums).toBe(`${BASE}/SHA256SUMS`);
     expect(urls.platforms).toEqual(Object.fromEntries(PLATFORM_NAMES.map((name) => [name, `${BASE}/trustmybot-code-graph-${name.slice("@trustmybot/code-graph-".length)}-${VERSION}.tgz`])));
-    expect(Object.keys(urls.platforms)).not.toContain("@trustmybot/code-graph-linux-x64-musl");
+    expect(Object.keys(urls.platforms)).toContain("@trustmybot/code-graph-linux-x64-musl");
   });
 
   test("refuses a version that is no X.Y.Z", () => {
@@ -70,7 +71,7 @@ describe("releaseUrls", () => {
 });
 
 describe("pin", () => {
-  test("writes the main package and the five platform packages as regular dependencies by their release URLs", async () => {
+  test("writes the main package and the six platform packages as regular dependencies by their release URLs", async () => {
     const root = path.join(scratch, "pin");
     await Bun.write(path.join(root, "package.json"), JSON.stringify({ name: "tmb", dependencies: { "@trustmybot/code-graph": "0.1.0-dev.7.gh30", react: "19.3.1" }, devDependencies: { x: "1" } }, null, 2));
     expect(await main(["pin", VERSION], root)).toBe(0);
@@ -114,6 +115,32 @@ describe("verify", () => {
     const result = await verify(pkg, lock(), fetchFn);
     expect(result.messages.join("\n")).not.toMatch(/differs|missing|no integrity/);
     expect(result.ok).toBe(true);
+  });
+
+  test("fails, naming the file, when the musl tarball differs from SHA256SUMS: musl is verified like the others", async () => {
+    const f = fixture();
+    const file = f.file(f.pkg.dependencies!["@trustmybot/code-graph-linux-x64-musl"]!);
+    f.sums.set(file, "2".repeat(64));
+    const result = await verify(f.pkg, f.lock(), f.fetchFn);
+    expect(result.ok).toBe(false);
+    expect(result.messages.find((m) => m.includes("differs"))).toContain(`${file}: SHA-256`);
+  });
+
+  test("fails, naming the package, when bun.lock resolves a code-graph package package.json does not pin", async () => {
+    const f = fixture();
+    const name = "@trustmybot/code-graph-linux-arm64-musl";
+    f.lockEntries.set(name, { url: `${BASE}/trustmybot-code-graph-linux-arm64-musl-${VERSION}.tgz`, integrity: sha512(new TextEncoder().encode("x")) });
+    expect(lockedCodeGraphPackages(f.lock())).toContain(name);
+    const result = await verify(f.pkg, f.lock(), f.fetchFn);
+    expect(result.ok).toBe(false);
+    expect(result.messages.find((m) => m.startsWith(name))).toContain("is in bun.lock but not pinned and verified");
+  });
+
+  test("the repo's bun.lock resolves only the code-graph packages package.json pins", () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { dependencies: Record<string, string> };
+    const pinned = Object.keys(pkg.dependencies).filter((name) => name === MAIN_PACKAGE || name.startsWith(`${MAIN_PACKAGE}-`)).sort();
+    expect(lockedCodeGraphPackages(readFileSync(path.join(REPO_ROOT, "bun.lock"), "utf8"))).toEqual(pinned);
+    expect(pinned).toContain("@trustmybot/code-graph-linux-x64-musl");
   });
 
   test("fails, naming the file, when a tarball's SHA-256 differs from SHA256SUMS", async () => {
