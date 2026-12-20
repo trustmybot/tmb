@@ -3,13 +3,13 @@
 // prints the plan, then runs it only on a terminal after a typed yes. Projects keep their wiring
 // and their record: tmb keeps no list of them, so each is undone there with `tmb remove`.
 import { spawn } from "node:child_process";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { runningName } from "../../engine/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
-import { isProcessRunning, keptBuilds } from "../updates/index.ts";
+import { buildsDir, isProcessRunning, keptBuilds, unknownStateEntries } from "../updates/index.ts";
 
 /** What an uninstall deletes: the program file and the state folder, which holds the kept builds. */
 export type UninstallPlan = {
@@ -20,25 +20,67 @@ export type UninstallPlan = {
   readonly builds: readonly string[];
 };
 
-/** The plan for this tmb, or why it cannot uninstall itself. */
+const NOTHING_DELETED = "nothing was deleted";
+
+/** The plan for this tmb, or why it cannot uninstall itself. Every refusal comes before the yes. */
 export function uninstallPlan(runtime: Runtime): { ok: true; plan: UninstallPlan } | { ok: false; reason: string } {
   const program = runtime.installed;
-  if (program === null) return { ok: false, reason: "this tmb runs from source, so there is no installed program to remove; nothing was deleted" };
+  if (program === null) return { ok: false, reason: `this tmb runs from source, so there is no installed program to remove; ${NOTHING_DELETED}` };
+  const name = runningName();
   const stateDir = path.resolve(runtime.updaterOptions().stateDir);
-  // A state folder named by TMB_STATE_DIR could be one a person keeps other things in.
+  // Bun gives the program's path through symlinks resolved, so every side is compared as a real path:
+  // a home reached through a symlink must not slip past as some other folder.
+  const realState = realPath(stateDir);
   const home = runtime.env.HOME || runtime.env.USERPROFILE || homedir();
-  if (stateDir === path.parse(stateDir).root || stateDir === path.resolve(home)) {
-    return { ok: false, reason: `the state folder is ${stateDir}, which tmb does not delete; set TMB_STATE_DIR to tmb's own folder or remove it by hand; nothing was deleted` };
+  if (realState === path.parse(realState).root) {
+    return { ok: false, reason: `the state folder ${stateDir} is the root folder, which tmb never deletes; point TMB_STATE_DIR at tmb's own state folder, or unset it; ${NOTHING_DELETED}` };
   }
-  if (isInside(program, stateDir)) {
-    return { ok: false, reason: `${program} is a build kept in the state folder ${stateDir}; run the installed program's uninstall instead; nothing was deleted` };
+  if (realState === realPath(home)) {
+    return { ok: false, reason: `the state folder ${stateDir} is the home folder, which tmb never deletes; point TMB_STATE_DIR at tmb's own state folder, or unset it; ${NOTHING_DELETED}` };
+  }
+  const realProgram = realPath(program);
+  if (isInside(realProgram, realPath(buildsDir(stateDir)))) {
+    return {
+      ok: false,
+      reason: `${program} is a build kept in the state folder ${stateDir}, not an installed program; run \`${name} uninstall\` with the installed program, which deletes the kept builds with the state folder, or delete ${stateDir} by hand when no installed program is left; ${NOTHING_DELETED}`,
+    };
+  }
+  if (isInside(realProgram, realState)) {
+    return {
+      ok: false,
+      reason: `the state folder ${stateDir} holds the program's own folder ${path.dirname(program)}, so deleting it would delete more than tmb's state; point TMB_STATE_DIR at a folder of tmb's own, or remove the program and its state by hand; ${NOTHING_DELETED}`,
+    };
+  }
+  const unknown = unknownStateEntries(stateDir);
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      reason: `the state folder ${stateDir} holds ${unknown.join(", ")}, which tmb does not write there, so it may not be tmb's state folder; point TMB_STATE_DIR at tmb's own state folder, or move those out of it first; ${NOTHING_DELETED}`,
+    };
   }
   const present = existsSync(stateDir);
-  return { ok: true, plan: { program, stateDir: present ? stateDir : null, builds: present ? keptBuilds(stateDir, isProcessRunning).map((build) => build.dir) : [] } };
+  const builds = present ? keptBuilds(stateDir, isProcessRunning) : [];
+  const inUse = builds.filter((build) => build.usedBy.length > 0);
+  if (inUse.length > 0) {
+    const uses = inUse.map((build) => `${build.version} by ${build.usedBy.map((entry) => `session ${entry.pid} in ${entry.project}`).join(", ")}`);
+    return { ok: false, reason: `running sessions use builds kept in ${stateDir} (${uses.join("; ")}); end those sessions first, then run \`${name} uninstall\` again; ${NOTHING_DELETED}` };
+  }
+  return { ok: true, plan: { program, stateDir: present ? stateDir : null, builds: builds.map((build) => build.dir) } };
+}
+
+/** `file` with every symlink resolved; for a path not on disk, its nearest existing folder's real path with the rest joined on. */
+function realPath(file: string): string {
+  const absolute = path.resolve(file);
+  try {
+    return realpathSync(absolute);
+  } catch {
+    const parent = path.dirname(absolute);
+    return parent === absolute ? absolute : path.join(realPath(parent), path.basename(absolute));
+  }
 }
 
 function isInside(file: string, dir: string): boolean {
-  const relative = path.relative(dir, path.resolve(file));
+  const relative = path.relative(dir, file);
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
@@ -69,23 +111,46 @@ export function windowsDeferredDelete(program: string, pid: number): { aside: st
   };
 }
 
-/** Starts `command` apart from this process, so it outlives it. */
-export type Detach = (command: string, args: readonly string[]) => void;
+/** Starts `command` apart from this process, so it outlives it; resolves to the error when it could not start, else null. */
+export type Detach = (command: string, args: readonly string[]) => Promise<Error | null>;
 
-const detach: Detach = (command, args) => {
-  spawn(command, [...args], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-};
+const detach: Detach = (command, args) =>
+  new Promise((resolve) => {
+    try {
+      const child = spawn(command, [...args], { detached: true, stdio: "ignore", windowsHide: true });
+      child.once("error", (error) => resolve(error));
+      child.once("spawn", () => {
+        child.unref();
+        resolve(null);
+      });
+    } catch (error) {
+      resolve(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
 
-/** Deletes the program file; on Windows, renames it aside and leaves its deletion to a detached process. Returns what it did. */
-export function removeProgram(program: string, platform: NodeJS.Platform, pid: number, start: Detach = detach): string {
+/**
+ * Deletes the program file; on Windows, renames it aside and leaves its deletion to a detached process,
+ * renaming it back when that process cannot start. Returns what it did; throws, saying what is left, on failure.
+ */
+export async function removeProgram(program: string, platform: NodeJS.Platform, pid: number, start: Detach = detach): Promise<string> {
   if (platform !== "win32") {
     rmSync(program, { force: true });
     return `Deleted ${program}.`;
   }
   const plan = windowsDeferredDelete(program, pid);
   renameSync(program, plan.aside);
-  start(plan.command, plan.args);
-  return `Moved ${program} to ${plan.aside}; it is deleted once this tmb exits.`;
+  const failed = await start(plan.command, plan.args);
+  if (failed === null) return `Moved ${program} to ${plan.aside}; it is deleted once this tmb exits.`;
+  try {
+    renameSync(plan.aside, program);
+  } catch (error) {
+    throw new Error(`PowerShell could not start to delete it (${failed.message}), and renaming ${plan.aside} back failed (${messageOf(error)}); delete ${plan.aside} by hand`);
+  }
+  throw new Error(`PowerShell could not start to delete it (${failed.message}); it was put back, so delete it by hand once this tmb exits`);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export class UninstallCommand extends ParsedCommand<void> {
@@ -95,7 +160,10 @@ export class UninstallCommand extends ParsedCommand<void> {
   /** It removes the installed program itself, never a kept build. */
   override readonly handsOver = false;
 
-  constructor(private readonly runtime: Runtime) {
+  constructor(
+    private readonly runtime: Runtime,
+    private readonly start: Detach = detach,
+  ) {
     super();
   }
 
@@ -109,18 +177,30 @@ export class UninstallCommand extends ParsedCommand<void> {
     parseArgs({ args: [...args], options: {}, allowPositionals: false, strict: true });
   }
 
-  protected execute(): number {
+  /** The program first, then the state folder; a step that fails is reported, and the other still runs. */
+  protected async execute(): Promise<number> {
     const found = uninstallPlan(this.runtime);
     if (!found.ok) {
       this.runtime.err(`tmb uninstall: ${found.reason}`);
       return 1;
     }
     const { plan } = found;
-    if (plan.stateDir !== null) {
-      rmSync(plan.stateDir, { recursive: true, force: true });
-      this.runtime.out(`Deleted ${plan.stateDir}.`);
+    const left: string[] = [];
+    try {
+      this.runtime.out(await removeProgram(plan.program, this.runtime.ports.platform, this.runtime.ports.pid, this.start));
+    } catch (error) {
+      left.push(`  ${plan.program} (the program): ${messageOf(error)}`);
     }
-    this.runtime.out(removeProgram(plan.program, this.runtime.ports.platform, this.runtime.ports.pid));
-    return 0;
+    if (plan.stateDir !== null) {
+      try {
+        rmSync(plan.stateDir, { recursive: true, force: true });
+        this.runtime.out(`Deleted ${plan.stateDir}.`);
+      } catch (error) {
+        left.push(`  ${plan.stateDir} (the state folder, perhaps in part): ${messageOf(error)}`);
+      }
+    }
+    if (left.length === 0) return 0;
+    this.runtime.err(["tmb uninstall: could not delete everything; still on disk:", ...left, "Fix the cause named, then delete what is left by hand."].join("\n"));
+    return 1;
   }
 }
