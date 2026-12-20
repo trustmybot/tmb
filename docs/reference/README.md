@@ -82,6 +82,7 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
+| `tmb uninstall` | Removes this program from the machine, with its state folder and kept builds; projects keep their wiring and record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
@@ -448,7 +449,19 @@ It keeps the record in `.tmb/`, because that is your data. It does not remove th
 
 **`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 
-**Removing tmb from the machine** is Planned (trustmybot/tmb#498). Until then, delete the program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder ([Channels and updates](#channels-and-updates)).
+### Remove tmb from the machine
+
+```sh
+tmb uninstall
+```
+
+**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the code-graph copy and the kept builds ([Channels and updates](#channels-and-updates)). Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
+
+- **It lists first.** Before its question it prints each path it deletes. tmb keeps no list of the projects wired to the program, so it says how to undo one instead: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
+- **It is yours alone.** It runs only on a terminal, once you type yes; anything else deletes nothing.
+- **It refuses a run from source,** where there is no installed program, and deletes nothing.
+- **On Windows** a running program cannot be deleted, so it is renamed aside in its folder and a hidden PowerShell deletes it once tmb exits.
+- **Projects keep their wiring and their record.** Package managers' installs are not removed (trustmybot/tmb#91).
 
 ## Tools
 
@@ -501,7 +514,7 @@ Each role holds the permissions in tmb's [permission table](../architecture/PERM
 
 ## Steps only you may take
 
-Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may change the branching strategy through tmb's tools when you ask it to, but it never waives: tmb refuses an agent's waiver. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
+Some commands are rows of yours in the [permission table](../architecture/PERMISSIONS.md): `tmb feature waive`, `tmb task waive`, `tmb role grant`, `tmb role revoke`, `tmb issue publish`, with or without `--note`, `tmb skill install`, `tmb skill remove`, `tmb remove`, `tmb purge`, `tmb uninstall`, `tmb freeze` and `tmb unfreeze`. `tmb update` is not one. The planner may change the branching strategy through tmb's tools when you ask it to, but it never waives: tmb refuses an agent's waiver. The rule is in [ENGINE.md](../architecture/ENGINE.md#ways-into-the-engine).
 
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.

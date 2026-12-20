@@ -1,7 +1,7 @@
 // The Human's own steps from the command line: the rows of the permission table the Human may
 // take that change something (both waivers, granting or revoking a role's permission, publishing a
-// local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze` and
-// `tmb unfreeze`). The branching strategy is set through settings_set, or in .tmb/config.toml.
+// local issue, installing or removing a project skill, `tmb remove`, `tmb purge`, `tmb freeze`,
+// `tmb unfreeze` and `tmb uninstall`). The branching strategy is set through settings_set, or in .tmb/config.toml.
 // The command line records its caller as the Human, so it runs one only on a terminal, after the
 // Human types yes, as an agent's shell has none. tmb reads no shell command.
 import { type Permission, PERMISSIONS } from "./permissions.ts";
@@ -37,6 +37,7 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   if (command === "skill" && (action === "install" || action === "remove")) return step(`extension.${action}`, `tmb skill ${action}`);
   if (command === "remove") return step("project.remove", "tmb remove");
   if (command === "purge") return step("project.purge", "tmb purge");
+  if (command === "uninstall") return step("tmb.uninstall", "tmb uninstall");
   if (command === "freeze" || command === "unfreeze") return step("project.freeze", `tmb ${command}`);
   return null;
 }

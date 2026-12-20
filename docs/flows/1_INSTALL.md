@@ -228,6 +228,12 @@ After `tmb remove`, three things stay:
 - the lines init added to `.gitignore`;
 - the repo from `git init` in a folder that had none.
 
+**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), and that program's state folder with its kept builds. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
+
+- **Example.** tmb keeps no list of the projects wired to the program. Each keeps its wiring and its record, so run `tmb remove <project-name>` in each before you uninstall.
+- **Edge case 1.** Run from source, there is no installed program: it refuses and deletes nothing.
+- **Edge case 2.** Windows cannot delete a running program. It is renamed aside, and a hidden PowerShell deletes it once tmb exits.
+
 ## Bug reports
 
 **No report is sent without the Human's yes, on any channel.** While drafting, the search for a matching issue sends only the cleaned first line of the error to GitHub's issue search. This is flow 5.1. How to use it is in the [reference](../reference/README.md#report-a-bug-in-tmb).

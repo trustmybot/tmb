@@ -72,6 +72,11 @@ export class Runtime {
     return new Paint(colourOn(this.ports.stderr, this.ports.env));
   }
 
+  /** The installed file this tmb runs from; null when it runs from source. */
+  get installed(): string | null {
+    return this.compiled ? this.ports.execPath : null;
+  }
+
   /** Whether a person is at both ends: stdin and stdout are a terminal. */
   get attended(): boolean {
     return this.ports.stdin.isTTY === true && this.ports.stdout.isTTY === true;
@@ -169,7 +174,7 @@ export class Runtime {
     return {
       program: options.program!,
       version,
-      installed: this.compiled ? this.ports.execPath : null,
+      installed: this.installed,
       stateDir: options.stateDir,
       tmbCommand: this.tmbCommand(),
       adapters: HOST_ADAPTERS,

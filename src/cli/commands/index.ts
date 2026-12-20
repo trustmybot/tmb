@@ -22,4 +22,5 @@ export { SkillCommand } from "./skill.ts";
 export { SyncCommand } from "./sync.ts";
 export { TaskCommand } from "./task.ts";
 export { ToolsCommand } from "./tools.ts";
+export { UninstallCommand, uninstallPlan, uninstallPlanLines } from "./uninstall.ts";
 export { UpdateCommand } from "./update.ts";

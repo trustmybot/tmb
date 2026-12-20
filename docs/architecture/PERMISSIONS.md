@@ -19,7 +19,7 @@ flowchart LR
 
 | Permission | Does | Human | Planner | Worker | Reviewer |
 |---|---|---|---|---|---|
-| `tmb.uninstall` | Remove tmb from the machine. Planned (trustmybot/tmb#498) | ✓ | | | |
+| `tmb.uninstall` | Remove tmb from the machine, with `tmb uninstall` | ✓ | | | |
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
 | `issue.publish` | Publish a local issue to its repo's remote, with `tmb issue publish` | ✓ | | | |
