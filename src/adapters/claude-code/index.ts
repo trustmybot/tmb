@@ -6,7 +6,7 @@ import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../co
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODELS, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
@@ -222,6 +222,16 @@ export class ClaudeCodeAdapter implements HostAdapter {
 }
 
 export const adapter = new ClaudeCodeAdapter();
+
+/**
+ * Whether the model is one Claude Code names: one of its aliases, `inherit`, or a full Claude model id,
+ * which starts with `claude-`. Another host reads it to tell a Claude model from its own, as tmb's
+ * shipped roles name a Claude Code alias. Case is ignored.
+ */
+export function isClaudeCodeModel(model: string): boolean {
+  const name = model.trim().toLowerCase();
+  return (MODELS.aliases as readonly string[]).includes(name) || name === MODELS.inherit || name.startsWith("claude-");
+}
 
 /** The shipped adapter's own parts, for code that works on one of Claude Code's files alone. */
 export const { toolServer, settings: settingsFile, roleFiles, skillFiles } = adapter.parts;
