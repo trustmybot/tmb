@@ -49,7 +49,7 @@ describe("linking shared folders into a worktree", () => {
     const { main, wt, done } = fixture();
     try {
       new SharedFolders(noGit).link(main, wt, ["node_modules"]);
-      for (const entry of ["left-pad", "@types", ".bin"]) {
+      for (const entry of ["left-pad", "@types/node", ".bin"]) {
         expect(realpathSync(path.join(wt, "node_modules", entry))).toBe(realpathSync(path.join(main, "node_modules", entry)));
       }
       expect(realpathSync(path.join(wt, "node_modules/@types/node"))).toBe(path.join(main, "node_modules/@types/node"));
