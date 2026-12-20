@@ -155,7 +155,7 @@ One pull request per topic: when the topic is done and a pass, or a waiver the H
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
-Then, only when `settings_get` shows `pr_merger` as `planner`, merge it; otherwise the Human merges it:
+Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check. On a pass, only when `settings_get` shows `pr_merger` as `planner`, merge it; otherwise the Human merges it:
 Call MCP tool: `feature_merge`
 Parameters: feature
 Wait for: the feature merged; a refusal names what to settle first (an uncovered head, a failing or pending check, a pull request GitHub does not report clean)
