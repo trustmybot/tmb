@@ -8,6 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Channel, CHANNELS, programName } from "../../src/engine/platform/program.ts";
+import { codexNotInstalledFolder } from "../lib/fake-host.ts";
 import { IS_WINDOWS, pathOf, run, runToFile, tempDir, withEnv } from "../lib/driver.ts";
 
 const channel = process.argv[2] || process.env.TMB_CHANNEL || "dev";
@@ -91,14 +92,15 @@ async function smoke(): Promise<void> {
   else pass(`tmb --version: ${versionLine}`);
 
   // Init needs an installed host, and a clean machine has none: a copy of tmb named claude
-  // stands in, since init only needs `claude --version` to answer.
+  // stands in, since init only needs `claude --version` to answer. A Codex that is not installed
+  // comes next, so init never runs a real Codex on the machine.
   const fakeHost = path.join(work, "fake-host");
   mkdirSync(fakeHost, { recursive: true });
   copyFileSync(tmb, path.join(fakeHost, IS_WINDOWS ? "claude.exe" : "claude"));
   const initLog = path.join(work, "init.log");
   const gitInit = run("git", ["init", "-q"], { cwd: project, env: homeEnv });
   const initStatus =
-    gitInit.status === 0 ? runToFile(tmb, ["init"], initLog, { cwd: project, env: withEnv({ PATH: `${fakeHost}${path.delimiter}${pathOf(homeEnv)}` }, homeEnv) }) : -1;
+    gitInit.status === 0 ? runToFile(tmb, ["init"], initLog, { cwd: project, env: withEnv({ PATH: [fakeHost, codexNotInstalledFolder(work), pathOf(homeEnv)].join(path.delimiter) }, homeEnv) }) : -1;
   // A session start is two hooks, the role and then the project's state, and init wires both.
   const settings = path.join(project, ".claude", "settings.local.json");
   const wired = initStatus === 0 && existsSync(settings) ? sessionStartHooks(readFileSync(settings, "utf8")) : [];
