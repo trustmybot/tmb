@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { findContainerEngine } from "../lib/container-engine.ts";
 import { buildTmb, chainVersions, ROOT } from "./release.ts";
 
 const IMAGE = "tmb-chain";
@@ -29,7 +30,7 @@ const { values } = parseArgs({
   },
 });
 
-const engine = process.env.TMB_CHAIN_ENGINE ?? ["docker", "podman"].find((name) => Bun.which(name) !== null);
+const engine = findContainerEngine(process.env.TMB_CHAIN_ENGINE);
 if (!engine) {
   console.error("The chain's container needs Docker or Podman, and neither is on the PATH.");
   process.exit(2);

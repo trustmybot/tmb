@@ -172,6 +172,11 @@ export const settingsSetSchema: InputSchema = {
           },
           graph_resolution: { type: "string", description: "Left out, it follows the workspace's.",enum: RESOLUTION_STRATEGIES },
           issue_remote: { type: "string", description: "As issue_remote, for this repo alone. Left out, it follows the workspace's.", pattern: ISSUE_REMOTE_PATTERN },
+          pr_tests: {
+            type: "object",
+            description: "Only on the Human's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
+            additionalProperties: { type: "string", pattern: NOT_BLANK },
+          },
           exempt: { type: "boolean" },
         },
         required: [],
