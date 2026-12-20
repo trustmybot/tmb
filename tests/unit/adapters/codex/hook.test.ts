@@ -1,0 +1,157 @@
+// Codex's hooks through the adapter: the session start's plain text and the session it opens, the
+// gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
+// session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import { ToolSession } from "../../../../src/engine/tools/server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const SESSION = "01a2902c-829e-7a10-b197-8ff1ca60190c";
+const TASK = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const RUN = { unattended: false };
+
+let project: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-hook-")));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  opened.store.close();
+});
+
+afterEach(() => {
+  rmSync(project, { recursive: true, force: true });
+});
+
+function withStore<T>(read: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return read(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+function breakRecord(): void {
+  const dbFile = projectDbPath(project);
+  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
+  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
+}
+
+const sessionStart = () =>
+  JSON.stringify({ session_id: SESSION, transcript_path: null, cwd: project, hook_event_name: "SessionStart", model: "gpt-6-luna", permission_mode: "default", source: "startup" });
+const sessionEnd = () => JSON.stringify({ session_id: SESSION, transcript_path: null, cwd: project, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" });
+const userPrompt = () =>
+  JSON.stringify({ session_id: SESSION, turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6", transcript_path: null, cwd: project, hook_event_name: "UserPromptSubmit", model: "gpt-6-luna", permission_mode: "default", prompt: "go on" });
+const toolCall = (toolName: string, toolInput: Record<string, unknown>) =>
+  JSON.stringify({
+    session_id: SESSION,
+    turn_id: "01a2902c-82ac-70e0-9875-26c1341939a6",
+    transcript_path: null,
+    cwd: project,
+    hook_event_name: "PreToolUse",
+    model: "gpt-6-luna",
+    permission_mode: "default",
+    tool_name: toolName,
+    tool_input: toolInput,
+    tool_use_id: "exec-d8240d65",
+  });
+
+describe("the session start", () => {
+  test("prints the role and the project's state as plain text and opens the record's session under Codex's session_id", () => {
+    const text = adapter.answerHook("session-start", sessionStart(), RUN);
+    expect(typeof text).toBe("string");
+    expect(text as string).toContain("bro");
+    expect(text as string).toContain(OPEN_WORK_HEADING);
+    expect(() => JSON.parse(text as string)).toThrow();
+    expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ host: "codex", hostSessionId: SESSION, endedAt: null });
+  });
+
+  test("a tool call whose _meta names the same sessionId is recorded under the session the start opened", async () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    const opened = withStore((store) => store.sessionOf("codex", SESSION)!.id);
+    const tools = new ToolSession(project, "codex", false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, (meta) => adapter.toolCallSessionId(meta));
+    try {
+      const result = await tools.call("issue_create", { title: "From Codex" }, { sessionId: SESSION, turnId: "t1" });
+      const issue = JSON.parse((result.content[0] as { text: string }).text) as { id: string };
+      expect(withStore((store) => store.getIssue(issue.id)?.createdBy)).toMatchObject({ kind: "agent", host: "codex", session: opened });
+    } finally {
+      tools.close();
+    }
+  });
+});
+
+describe("a tool call", () => {
+  test("of a tmb tool a worker names its task with is asked of the gate under the session and allowed with no output", () => {
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: TASK }), RUN)).toBe("");
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: TASK.toLowerCase(), role: "worker" }), RUN)).toBe("");
+    const decisions = withStore((store) => store.listGateDecisions());
+    expect(decisions.map((row) => [JSON.parse(row.event).type, row.decision])).toEqual([
+      ["worker-in-folder", "allow"],
+      ["worker-in-folder", "allow"],
+    ]);
+    for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: "codex" });
+    expect(decisions[0]!.sessionId).toBe(withStore((store) => store.sessionOf("codex", SESSION)!.id));
+  });
+
+  test("the engine denies ends with exit code 2 and the engine's reason on stderr", () => {
+    breakRecord();
+    const reply = adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: TASK }), RUN);
+    expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("cannot read the project's record"), exitCode: 2 });
+  });
+
+  test("of a tmb tool that needs a run open asks the engine, which finds no run of the main agent to reopen", () => {
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "x" }), RUN)).toBe("");
+    breakRecord();
+    expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "x" }), RUN)).toMatchObject({ exitCode: 2 });
+  });
+
+  test("of any other tool, or a naming call with no task id, raises nothing", () => {
+    for (const input of [toolCall("shell", { command: ["ls"] }), toolCall("mcp__tmb__issue_list", {}), toolCall("mcp__tmb__task_close", {}), JSON.stringify({ cwd: project, hook_event_name: "PreToolUse" })]) {
+      expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
+    }
+    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+  });
+});
+
+describe("the turn and the end", () => {
+  test("a prompt answers with what changed outside the chat as plain text, nothing when nothing did", () => {
+    expect(adapter.answerHook("user-prompt-submit", userPrompt(), RUN)).toBe("");
+  });
+
+  test("the session's end ends the record's session, with no cost, and says nothing", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    expect(adapter.answerHook("session-end", sessionEnd(), RUN)).toBe("");
+    const session = withStore((store) => store.sessionOf("codex", SESSION));
+    expect(session!.endedAt).not.toBeNull();
+    expect(session!.cost).toBeNull();
+  });
+
+  test("an unknown hook or input that is no JSON throws, for `tmb hook` to report", () => {
+    expect(() => adapter.answerHook("subagent-stop", sessionEnd(), RUN)).toThrow("unknown hook event 'subagent-stop'");
+    expect(() => adapter.answerHook("pre-tool-use", "{not json", RUN)).toThrow();
+  });
+});
+
+describe("what the command line reads from Codex's input", () => {
+  // Under a test run tmb does not walk up from the cwd, so the cwd here is the project's own folder.
+  test("the project is the input's cwd, and the session is its session_id", () => {
+    expect(adapter.sessionProject(JSON.stringify({ cwd: project }))).toBe(project);
+    expect(adapter.sessionId(sessionStart())).toBe(SESSION);
+    expect(adapter.sessionId(JSON.stringify({ cwd: project }))).toBeNull();
+    expect(adapter.sessionProject("{not json")).toBeNull();
+    expect(adapter.sessionId("{not json")).toBeNull();
+  });
+
+  test("a tool call's session is its _meta's sessionId, none when the call names none", () => {
+    expect(adapter.toolCallSessionId({ sessionId: SESSION, turnId: "t", model: "gpt-6-luna" })).toBe(SESSION);
+    for (const meta of [undefined, null, "x", { sessionId: "  " }, { sessionId: 7 }, { progressToken: 1 }]) expect(adapter.toolCallSessionId(meta)).toBeNull();
+  });
+});

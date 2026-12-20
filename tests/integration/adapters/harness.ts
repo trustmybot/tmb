@@ -25,6 +25,9 @@ export type HookCall = { command: string; input: string; env?: Record<string, st
 /** tmb's answer as the host reads it. */
 export type HookAnswer = { deny: string | null; context: string | null };
 
+/** What the hook's process left for the host: its exit code, stdout and stderr. */
+export type HookOutput = { status: number | null; stdout: string; stderr: string };
+
 export type HostHarness = {
   adapter: HostAdapter;
   /** Makes a program that answers --version as the host does, in a new folder under `dir`; returns that folder. */
@@ -33,8 +36,8 @@ export type HostHarness = {
   seedHumanFiles(project: string): void;
   /** How the host runs the hook setup wired for the event, or null when the host raises no such event. */
   hookCall(project: string, event: ContractEvent): HookCall | null;
-  /** Reads the hook's stdout as the host would. */
-  readAnswer(event: ContractEvent, stdout: string): HookAnswer;
+  /** Reads the hook's output as the host would; throws on output the host would not take as an answer. */
+  readAnswer(event: ContractEvent, output: HookOutput): HookAnswer;
   /** The tool server command setup registered. */
   toolServer(project: string): { command: string; args: string[] };
 };

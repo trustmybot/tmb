@@ -64,6 +64,27 @@ describe("a host this release does not support yet", () => {
     expect(output.join("\n")).not.toContain("Warning:");
   });
 
+  test("without --host, is never detected, chosen or named: the one supported host installed is found", async () => {
+    await init({ adapters: [A, B], supportedHostIds: ["a"] });
+    expect(output[0]).toBe("Found Host A, the one supported host installed; setting tmb up for it.");
+    expect(setUpWith).toEqual(["a"]);
+  });
+
+  test("without --host, with only it installed, stops with the no-supported-host error naming supported hosts only", async () => {
+    await expect(init({ adapters: [MISSING, B], supportedHostIds: ["c"] })).rejects.toThrow(
+      new SetupError("no supported host is installed; tmb supports Host C (c). Install one, then run tmb init again."),
+    );
+    expect(setUpWith).toEqual([]);
+  });
+
+  test("without --host, a stored host that is not supported is not chosen", async () => {
+    await init({ adapters: [A, B], flags: { host: "b" }, supportedHostIds: ["a"] });
+    output.length = 0;
+    await init({ adapters: [A, B], supportedHostIds: ["a"] });
+    expect(output[0]).toBe("Found Host A, the one supported host installed; setting tmb up for it.");
+    expect(setUpWith).toEqual(["b", "a"]);
+  });
+
   test("in this release, only Claude Code is supported", () => {
     expect(SUPPORTED_HOST_IDS).toEqual(["claude-code"]);
   });

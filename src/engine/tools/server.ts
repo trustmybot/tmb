@@ -124,8 +124,8 @@ function describe(error: unknown): string {
 /** Answers tool calls for one project, acting as an agent of the given host. */
 export class ToolSession {
   private store: Store | null = null;
-  /** The `sessions` row of `hostSessionId`, once a call has found or opened it. */
-  private sessionId: string | null = null;
+  /** The `sessions` row of each host session id a call named, once a call has found or opened it. */
+  private readonly sessionIds = new Map<string, string>();
 
   constructor(
     readonly projectDir: string,
@@ -151,6 +151,11 @@ export class ToolSession {
     private readonly hostOwnFiles?: (projectDir: string) => string[],
     /** The host's variables a check must not inherit: the command line hands it the adapter's. */
     private readonly hostCheckVariables?: readonly string[],
+    /**
+     * Reads the host's own session id from one tools/call's `params._meta`, for a host that puts none
+     * in the server's environment: the command line hands it the adapter's. Null when the call carries none.
+     */
+    private readonly hostSessionOf?: (meta: unknown) => string | null,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -171,19 +176,33 @@ export class ToolSession {
 
   /**
    * The session each call acts in: the row the host's session start opened, or one opened now with
-   * the host's role when no hook has opened it yet (trustmybot/tmb#63). Null with no host session id.
+   * the host's role when no hook has opened it yet (trustmybot/tmb#63). The id from the server's
+   * environment wins; else the one the call's `meta` carries, so two calls naming two ids act in two
+   * sessions. Null with neither.
    */
-  private session(store: Store): string | null {
-    if (this.hostSessionId === null) return null;
-    this.sessionId ??= store.sessionOf(this.host, this.hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId: this.hostSessionId, role: hostRole(store, this.host) });
-    return this.sessionId;
+  private session(store: Store, meta: unknown): string | null {
+    const hostSessionId = this.hostSessionId ?? this.metaSessionId(meta);
+    if (hostSessionId === null) return null;
+    let id = this.sessionIds.get(hostSessionId);
+    if (id === undefined) {
+      id = store.sessionOf(this.host, hostSessionId)?.id ?? store.openSession({ host: this.host, hostSessionId, role: hostRole(store, this.host) });
+      this.sessionIds.set(hostSessionId, id);
+    }
+    return id;
+  }
+
+  /** The host session id the reader finds in a call's `meta`; null with no reader, or no id or a blank one. */
+  private metaSessionId(meta: unknown): string | null {
+    if (this.hostSessionOf === undefined || meta === undefined) return null;
+    const id = this.hostSessionOf(meta)?.trim();
+    return id === undefined || id === "" ? null : id;
   }
 
   /**
    * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
    */
-  async call(name: string, args: Record<string, unknown> | undefined): Promise<CallToolResult> {
+  async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
@@ -192,7 +211,7 @@ export class ToolSession {
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     try {
       const store = this.openStore();
-      const session = this.session(store);
+      const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models) : null;
@@ -273,7 +292,7 @@ export function toolServer(session: ToolSession, version: string): Server {
     ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
   });
   server.setRequestHandler("tools/list", async () => ({ tools: listTools(session.listing()) }));
-  server.setRequestHandler("tools/call", async (request) => server.projectCallToolResult(await session.call(request.params.name, request.params.arguments), undefined));
+  server.setRequestHandler("tools/call", async (request) => server.projectCallToolResult(await session.call(request.params.name, request.params.arguments, request.params._meta), undefined));
   return server;
 }
 
@@ -295,6 +314,8 @@ export async function serveTools(options: {
   hostOwnFiles?: (projectDir: string) => string[];
   /** The host's own id for the session this server serves, which its adapter reads; none when not given. */
   hostSessionId?: string | null;
+  /** Reads the host's own session id from a tool call's `_meta`, which its adapter does; none when not given. The environment's id wins. */
+  hostSessionOf?: (meta: unknown) => string | null;
   /** The host's environment variables a check must not inherit, which its adapter names; none when not given. */
   hostCheckVariables?: readonly string[];
 }): Promise<void> {
@@ -313,6 +334,7 @@ export async function serveTools(options: {
     options.hostSessionId ?? null,
     options.hostOwnFiles,
     options.hostCheckVariables,
+    options.hostSessionOf,
   );
   // serveStdio may build more than one server for a connection while it settles the protocol
   // revision, so each is built here; all answer from the one session.
