@@ -53,7 +53,10 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * the pull request that ended is the feature's current one: the same row, found by `remoteId`, the
  * pull request's id on the remote, so a url changed by a rename or a transfer still settles it. A
  * current row with no remote id yet, or a caller that has none, falls back to `url`, compared as
- * stored. Returns the state it moved to, or null when it stayed or the record does not hold it.
+ * stored. A merge at an older commit of the branch than its tip (trustmybot/tmb#548) keeps the
+ * feature open instead: the event names the merged head, the tip and the commits not delivered
+ * (`undelivered`), and the tasks the merged head holds close as after any merge. Returns the state
+ * it moved to, or null when it stayed or the record does not hold it.
  * `eventData` goes into the update's event, as feature_merge names the merge it made there.
  * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
  * feature_merge once its own merge succeeded (trustmybot/tmb#570).
@@ -74,12 +77,18 @@ export function settleFeatureByPullRequest(
   const currentRemoteId = typeof current?.remote_id === "string" && current.remote_id !== "" ? current.remote_id : null;
   const same = remoteId !== null && currentRemoteId !== null ? currentRemoteId === remoteId : feature.prUrl === url;
   if (!same || endsEarlierRound(store, feature.id)) return null;
-  const next = featureStateAfterPullRequest(feature.state, pullRequest);
+  let next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
-  store.updateFeature(actor, feature.id, { state: next }, eventData);
-  if (next === MERGED) {
-    const head = current ?? store.mirror.pullRequestAt(url);
-    const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
+  const head = current ?? store.mirror.pullRequestAt(url);
+  const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
+  // A merge at an older commit than the tip delivers only part of the branch (trustmybot/tmb#548): it stays open for a new pull request.
+  const stranded = next === MERGED && headCommit !== null ? undeliveredCommits(store, feature, headCommit) : null;
+  if (stranded !== null) {
+    if (feature.state === FEATURE_OPEN) return null;
+    next = FEATURE_OPEN;
+  }
+  store.updateFeature(actor, feature.id, { state: next }, stranded === null ? eventData : { ...eventData, merged_head: headCommit, tip: stranded.tip, undelivered: stranded.commits });
+  if (next === MERGED || stranded !== null) {
     // The merged head holds the task's commit; when git does not have that head, the local feature branch stands in for it.
     closeHeldTasks(store, actor, feature, head?.id ?? null, null, (dir, task) => {
       const merged = headCommit !== null && runGit(dir, ["cat-file", "-e", `${headCommit}^{commit}`]).ok ? headCommit : branchRef(feature.name);
@@ -87,6 +96,28 @@ export function settleFeatureByPullRequest(
     });
   }
   return next;
+}
+
+/**
+ * The commits of the feature branch `feature` that a pull request merged at `head` did not deliver:
+ * the feature's tip and the commits between `head` and it, oldest first, when `head` is an older
+ * commit of the branch. Null when the merge delivered the tip, or git cannot tell (the head or the
+ * branch unknown to it, or a head the tip does not descend from), so the merge counts as whole.
+ */
+function undeliveredCommits(store: Store, feature: Feature, head: string): { tip: string; commits: string[] } | null {
+  let dir: string;
+  try {
+    // The record sits in the project folder's .tmb folder.
+    dir = featureDir(store, path.dirname(store.folder), feature);
+  } catch {
+    return null;
+  }
+  const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
+  if (!tip.ok || tip.stdout === head || !runGit(dir, ["cat-file", "-e", `${head}^{commit}`]).ok || !isAncestor(dir, head, tip.stdout)) return null;
+  const listed = runGit(dir, ["rev-list", "--reverse", `${head}..${tip.stdout}`]);
+  if (!listed.ok) return null;
+  const commits = listed.stdout.split("\n").filter((line) => line !== "");
+  return commits.length === 0 ? null : { tip: tip.stdout, commits };
 }
 
 /**
@@ -376,9 +407,23 @@ function movedTo(store: Store, id: string, state: string): StoredEvent | null {
 }
 
 /**
+ * What a feature branch's partial merge left out, from the event that kept it open: the merged head,
+ * the tip and the commits not delivered, and how to deliver them.
+ */
+function partialMergeLine(feature: Feature, data: Record<string, unknown>): string {
+  const commits = (data.undelivered as unknown[]).map(String);
+  const pullRequest = feature.prUrl === null ? "its pull request" : `its pull request ${feature.prUrl}`;
+  return (
+    `${feature.name}: ${pullRequest} merged at ${String(data.merged_head)}, an older commit than its tip ${String(data.tip)}, so ${commits.length} commit${commits.length === 1 ? " was" : "s were"} not delivered: ${commits.join(", ")}. ` +
+    `The feature branch stays ${FEATURE_OPEN}: open a new pull request for its tip with feature_pr.`
+  );
+}
+
+/**
  * The pull request ends the record holds in `window`, read from the record and never from GitHub:
- * each feature that moved to merged or closed, and each truest task that closed with cause
- * `merged` or `merged_unreviewed`, as the syncer or a local merge recorded them. One line each, features first.
+ * each feature that moved to merged or closed, each feature a merge at an older commit than its tip
+ * kept open, with the commits not delivered, and each truest task that closed with cause `merged`
+ * or `merged_unreviewed`, as the syncer or a local merge recorded them. One line each, features first.
  */
 export function recordedPullRequestEnds(store: Store, window: PullRequestEndWindow): string[] {
   const lines: string[] = [];
@@ -391,6 +436,11 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
         ? `${feature.name}:${pullRequest === "" ? " its work" : pullRequest} merged, so the feature branch is ${MERGED}`
         : `${feature.name}:${pullRequest === "" ? " its pull request" : pullRequest} was closed without a merge, so the feature branch is ${CLOSED_UNMERGED}. Start a task on it to rework it, or open a new pull request with feature_pr.`,
     );
+  }
+  for (const feature of store.listFeatures(FEATURE_OPEN)) {
+    const event = movedTo(store, feature.id, FEATURE_OPEN);
+    if (event === null || !Array.isArray(event.data.undelivered) || !inWindow(event, window)) continue;
+    lines.push(partialMergeLine(feature, event.data));
   }
   for (const task of store.listTasks(DONE)) {
     const event = movedTo(store, task.id, DONE);

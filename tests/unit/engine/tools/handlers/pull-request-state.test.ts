@@ -412,9 +412,10 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
 
   test("by the syncer: a task whose commit the merged head holds closes, merged_unreviewed with no pass and merged with one; the rest stay", () => {
     const { featureId, a, b, c, commits } = featureWithTasks();
-    // The pull request merged at a: c came to feat/y after, so the merge does not hold it.
+    // The pull request merged at a: c came to feat/y after, so the merge does not hold it, and the feature stays open (trustmybot/tmb#548).
     store.updateFeature(HUMAN, featureId, { state: "pr_open", prUrl: FEATURE_PR, prHeadCommit: commits.a! });
-    expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe(MERGED);
+    expect(settleFeatureByPullRequest(store, MERGER, featureId, FEATURE_PR, "merged")).toBe("open");
+    expect(store.history(featureId).at(-1)).toMatchObject({ data: { state: "open", merged_head: commits.a, tip: commits.c, undelivered: [commits.c] } });
     const row = store.mirror.pullRequestAt(FEATURE_PR)!;
     expect(store.getTask(a)!.state).toBe("done");
     expect(store.history(a).at(-1)).toMatchObject({ actor: MERGER, data: { state: "done", cause: "merged_unreviewed", cause_ref: row.id } });

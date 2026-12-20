@@ -211,8 +211,10 @@ export class FeatureReviewService {
         ? `Reviewed by the tmb reviewer: pass at ${brief.tip}.`
         : waivedLine(brief.tip, brief.waivers.filter((waiver) => waiver.commit === brief.tip).at(-1));
     const markRequired = markRequiredOn(dir, feature.baseBranch);
-    // Its pull request is open: the push of the reviewed tip is what updates it (trustmybot/tmb#168).
-    if (feature.state === PR_OPEN && feature.prUrl !== null) {
+    // Its pull request is open: the push of the reviewed tip is what updates it (trustmybot/tmb#168). One the
+    // record holds as merged or closed takes the tip no more, so a new one opens (trustmybot/tmb#548).
+    const storedState = feature.prUrl === null ? null : store.mirror.pullRequestAt(feature.prUrl)?.state;
+    if (feature.state === PR_OPEN && feature.prUrl !== null && storedState !== "merged" && storedState !== "closed") {
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
