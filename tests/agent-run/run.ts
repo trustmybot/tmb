@@ -23,7 +23,7 @@ try {
 } catch {
   fail(`git init failed in ${project}`);
 }
-tmb.shown(["init"], `tmb init failed in ${project}`);
+tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
 // The project's branch is its base, as the Human would set it.
 writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), branching_strategy: "feature-branch" });
 

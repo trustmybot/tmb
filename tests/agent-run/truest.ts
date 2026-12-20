@@ -29,7 +29,7 @@ const tmb = new Tmb(tmbBin, project);
 fixtureProject(fixture, project, { base, name: "tmb truest run", email: "truest-run@example.com", message: "Add the math project" });
 const origin = path.join(work, "origin.git");
 bareOrigin(project, origin, base);
-tmb.shown(["init"], `tmb init failed in ${project}`);
+tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
 writeSettings(project, { base_branch: base, branching_strategy: "github-flow", checks: [check] });
 
 // A fake gh: it logs its arguments and prints a pull request address, as `gh pr create` does.
