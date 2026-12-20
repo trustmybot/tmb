@@ -1,7 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
-import { hasNoCommit } from "../../graph/index.ts";
+import { hasNoCommit } from "../../platform/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";

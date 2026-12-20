@@ -1,8 +1,8 @@
 // The project's layout a new session is told, from the code graph as it was last indexed:
 // the base branch's directories, or in a workspace its repos, and the areas and concepts the index flagged.
 import { existsSync } from "node:fs";
-import { runningName } from "../platform/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, hasNoCommit, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
+import { hasNoCommit, runningName } from "../platform/index.ts";
+import { type AreaFlags, areaFlags, BASE_LAYER, codeGraphUnavailable, graphDbPath, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
 import { BRANCHING_STRATEGIES, presetLabel, readSettings, repoDirOf, type RepoPolicies, type Settings, WORKFLOW_PRESETS, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
@@ -12,6 +12,9 @@ const PROJECT_MAP_DEPTH = 2;
 const MAP_SUMMARY_MAX = 120;
 /** A repo with no commit has no graph and takes no work until the Human makes its first commit (trustmybot/tmb#464). */
 const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the Human makes, and its code graph is built then";
+
+/** Why the session start shows no graph, with the loader's reason and fix; tmb's own work goes on without it. */
+const unavailableText = (reason: string): string => `The code graph is unavailable, so this start shows no layout and the code_graph_ tools answer with the reason; tmb's own tools work. ${oneLineText(reason)}.`;
 
 /** Text from the project's files on one line, so a path or summary cannot forge a heading of this context. */
 export const oneLineText = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -27,6 +30,7 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
   const settings = readSettings(store);
   if (repos !== null) return workspaceSection(projectDir, repos, settings);
   if (hasNoCommit(projectDir)) return `\n\n${PROJECT_MAP_HEADING}\n\nThe project's repo has ${NO_COMMIT_TEXT}.`;
+  if (codeGraphUnavailable !== null) return `\n\n${PROJECT_MAP_HEADING}\n\n${unavailableText(codeGraphUnavailable)}`;
   if (!existsSync(graphDbPath(projectDir))) return "";
   try {
     const db = openGraphDb(projectDir);
@@ -87,6 +91,7 @@ export function areaLine(flags: AreaFlags, brokenConcepts: string[]): string | n
 /** A repo's graph as last indexed, in a few words, without bringing it forward. */
 function indexedLine(projectDir: string, repo: string): string {
   if (hasNoCommit(repoDirOf(projectDir, repo))) return NO_COMMIT_TEXT;
+  if (codeGraphUnavailable !== null) return "no code graph, as code-graph is unavailable";
   if (!existsSync(graphDbPath(projectDir, repo))) return "not indexed yet";
   try {
     const db = openGraphDb(projectDir, repo);
@@ -136,6 +141,7 @@ function workspaceSection(projectDir: string, repos: RepoPolicies, settings: Set
     `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
     "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
     `Each repo follows its own branching strategy, below: a repo on ${TASK_BRANCH_PRESETS.join(" or ")} has no feature branches. ` +
-    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
+    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}` +
+    (codeGraphUnavailable === null ? "" : `\n\n${unavailableText(codeGraphUnavailable)}`)
   );
 }

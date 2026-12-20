@@ -3,8 +3,7 @@
 // branch are still there (trustmybot/tmb#69). The session start and tmb doctor tell the planner, who
 // decides. It reads the record and git only, never GitHub, and changes no task.
 import { existsSync } from "node:fs";
-import { baseCommit, resolveCommit } from "../graph/index.ts";
-import { runGit, version as runningVersion } from "../platform/index.ts";
+import { baseCommit, resolveCommit, runGit, version as runningVersion } from "../platform/index.ts";
 import { clip, sessionOfActor, type Store, type Task } from "../record/index.ts";
 import { readSettings, repoOfRow, reviewModeOf } from "../workspace/index.ts";
 

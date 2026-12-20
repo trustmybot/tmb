@@ -61,6 +61,37 @@ export function rootCommit(dir: string): string | null {
   return roots[0] ?? null;
 }
 
+/**
+ * The commit a ref names in the repo at `repoDir`, or null when it names none. tmb's own reader, the
+ * same as code-graph's, so tmb's work reads git with code-graph unavailable.
+ */
+export function resolveCommit(repoDir: string, ref: string): string | null {
+  const result = runGit(repoDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return result.ok && result.stdout !== "" ? result.stdout : null;
+}
+
+/**
+ * Whether the git repository at `repoDir` has no commit yet: HEAD names none (trustmybot/tmb#464).
+ * False for a folder that is no git repository, which keeps its own refusal: there git says so,
+ * while in a repo with no commit the quiet check fails without a word.
+ */
+export function hasNoCommit(repoDir: string): boolean {
+  const result = runGit(repoDir, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  return !result.ok && typeof result.status === "number" && result.stderr === "";
+}
+
+/**
+ * The newest commit of the base branch: the local branch or origin's copy of it, whichever holds
+ * the other; the local branch when they have diverged. Null when neither exists.
+ */
+export function baseCommit(repoDir: string, baseBranch: string): string | null {
+  const local = resolveCommit(repoDir, `refs/heads/${baseBranch}`);
+  const remote = resolveCommit(repoDir, `refs/remotes/origin/${baseBranch}`);
+  if (local === null || remote === null) return local ?? remote;
+  if (local !== remote && runGit(repoDir, ["merge-base", "--is-ancestor", local, remote]).ok) return remote;
+  return local;
+}
+
 /** How the engine runs git: a service takes one, so a test can pass a fake instead of patching this module. */
 export interface Git {
   run(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult;

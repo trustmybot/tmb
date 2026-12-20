@@ -6,7 +6,7 @@ import path from "node:path";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { buildLayer } from "../../../src/engine/graph/index.ts";
 import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/index.ts";
-import { baseCommit } from "../../../src/engine/graph/index.ts";
+import { baseCommit } from "../../../src/engine/platform/index.ts";
 import { git } from "../../lib/git.ts";
 import { env, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
