@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { GraphReads, type GraphStatus } from "../../../src/dashboard/graph/index.ts";
+import { GraphReads, type GraphStatus, STATUS_CACHE_MS } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { openProjectStore, openView, writeSetting } from "../../../src/engine/index.ts";
@@ -58,9 +58,9 @@ describe("the graph's status", () => {
     const plain = getter(new GraphReads(project, store, guard), guard);
     const first = git(project, "rev-parse", "HEAD");
     // Never built yet: the graph is at no commit, and no rebuild runs.
-    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: null, rebuilding: false, target: first });
+    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: null, rebuilding: false, target: first, due: true });
     expect((await plain("/api/graph/tree")).status).toBe(200);
-    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: false, target: first });
+    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: false, target: first, due: false });
 
     // The base branch moves on: the next read rebuilds the graph, held open here until the test lets it go on.
     write(project, "src/b.ts", "export function b(): number {\n  return 2;\n}\n");
@@ -81,10 +81,10 @@ describe("the graph's status", () => {
     );
     const read = get("/api/graph/tree");
     await inRead;
-    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: true, target: second });
+    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: true, target: second, due: true });
     release();
     expect((await read).status).toBe(200);
-    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: second, rebuilding: false, target: second });
+    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: second, rebuilding: false, target: second, due: false });
   });
 
   test("a read of a graph already at the base branch is no rebuild", async () => {
@@ -100,5 +100,65 @@ describe("the graph's status", () => {
     expect(res.status).toBe(200);
     expect(seen).not.toBeNull();
     expect(seen!.rebuilding).toBe(false);
+  });
+
+  /** GET /api/graph/status of `reads`. */
+  const statusOf = async (reads: GraphReads) =>
+    (await reads.status(Object.assign(new Request(`http://${HOST}:${PORT}/api/graph/status`, { headers: { host: `${HOST}:${PORT}` } }), { params: {} })).json()) as GraphStatus;
+
+  test("a change of resolution strategy at the same commit is a rebuild coming, and a read of it reports the rebuild while it runs", async () => {
+    const guard = new RequestGuard();
+    guard.listenOn(PORT);
+    const head = git(project, "rev-parse", "HEAD");
+    expect((await getter(new GraphReads(project, store, guard), guard)("/api/graph/tree")).status).toBe(200);
+    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: false });
+
+    writeSetting(store, HUMAN, "graph_resolution", "type-based");
+    try {
+      expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: true });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let entered = () => {};
+      const inRead = new Promise<void>((resolve) => (entered = resolve));
+      const reads = new GraphReads(project, store, guard, async (...args) => {
+        entered();
+        await held;
+        return openView(...args);
+      });
+      const read = getter(reads, guard)("/api/graph/tree");
+      await inRead;
+      expect(await statusOf(reads)).toEqual({ commit: head, rebuilding: true, target: head, due: true });
+      // Back to the strategy the graph was built by before the read goes on, so the read builds nothing.
+      writeSetting(store, HUMAN, "graph_resolution", "name-based");
+      release();
+      expect((await read).status).toBe(200);
+    } finally {
+      writeSetting(store, HUMAN, "graph_resolution", "name-based");
+    }
+    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: false });
+  });
+
+  test("status requests within the cache window share one read of git and the graph file; a later one, or one after a read, reads them again", async () => {
+    const guard = new RequestGuard();
+    guard.listenOn(PORT);
+    let clock = 1_000_000;
+    const reads = new GraphReads(project, store, guard, openView, () => clock);
+    expect((await getter(reads, guard)("/api/graph/tree")).status).toBe(200);
+    const before = git(project, "rev-parse", "HEAD");
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: before, due: false });
+
+    write(project, "src/c.ts", "export function c(): number {\n  return 3;\n}\n");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "third");
+    const after = git(project, "rev-parse", "HEAD");
+    // Inside the window: the answer read before the base branch moved, so git ran once.
+    clock += STATUS_CACHE_MS - 1;
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: before, due: false });
+    // The window over: git and the graph file are read again.
+    clock += 1;
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: after, due: true });
+    // A read brings the graph forward and drops the cached answer, so the next status sees it at once.
+    expect((await getter(reads, guard)("/api/graph/tree")).status).toBe(200);
+    expect(await statusOf(reads)).toEqual({ commit: after, rebuilding: false, target: after, due: false });
   });
 });

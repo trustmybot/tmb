@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null };
+type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null; due: boolean };
 type Client = {
   graphMoved(seen: GraphStatus | null, now: GraphStatus): boolean;
   refetchRecordReads(client: QueryClient): Promise<void>;
@@ -38,13 +38,14 @@ const due = (queries: QueryClient) =>
     .map((q) => q.queryKey[0] as string)
     .sort();
 
-const at = (commit: string | null, target: string | null, rebuilding = false): GraphStatus => ({ commit, rebuilding, target });
+const at = (commit: string | null, target: string | null, rebuilding = false, due = false): GraphStatus => ({ commit, rebuilding, target, due });
 
 describe("the page's refetches", () => {
-  test("a change to the record refetches the record's reads, and no graph read", async () => {
+  test("a change to the record refetches the record's reads and the workspace's repo list, and no other graph read", async () => {
     const queries = filled();
     await client.refetchRecordReads(queries);
-    expect(due(queries)).toEqual([...RECORD].sort());
+    // A repo added to the workspace is a change to the record's settings: the Code page lists it without a reload.
+    expect(due(queries)).toEqual([...RECORD, "graph/repos"].sort());
   });
 
   test("a move of the graph refetches every graph read but the status poll", async () => {
@@ -60,5 +61,11 @@ describe("the page's refetches", () => {
     expect(client.graphMoved(at("a", "a"), at("a", "b"))).toBe(true);
     expect(client.graphMoved(at("a", "b", true), at("b", "b"))).toBe(true);
     expect(client.graphMoved(at(null, "a"), at("a", "a"))).toBe(true);
+  });
+
+  test("a rebuild that was due at the same commit, as after a change of resolution strategy, moves the graph once it is done", () => {
+    expect(client.graphMoved(at("a", "a", false, true), at("a", "a", true, true))).toBe(false);
+    expect(client.graphMoved(at("a", "a", true, true), at("a", "a"))).toBe(true);
+    expect(client.graphMoved(at("a", "a"), at("a", "a", false, true))).toBe(false);
   });
 });
