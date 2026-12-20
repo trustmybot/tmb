@@ -691,7 +691,7 @@ export class IssueService {
       if (milestone === null) refuse(`the remote has no milestone named ${JSON.stringify(changes.milestone)} that the record knows of; make it on the remote first, or pick one it has`);
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
-    const answer = await this.remoteIssues!({ remote, url }, edit);
+    const answer = await this.remoteIssues!({ remote, url, remoteUpdatedAt: row.remote_updated_at === null || row.remote_updated_at === undefined ? null : String(row.remote_updated_at) }, edit);
     if (!answer.ok) return refuse(answer.why);
     const held = answer.issue;
     const after: Record<string, unknown> = {};
