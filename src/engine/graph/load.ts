@@ -42,7 +42,10 @@ export type CodeGraphModules = {
 /** Why the graph is unavailable: CODE_GRAPH_ADDON_MISSING is AddonMissingError's code. */
 export type CodeGraphUnavailableCode = "CODE_GRAPH_NOT_INSTALLED" | "CODE_GRAPH_OUT_OF_RANGE" | typeof ADDON_MISSING | "CODE_GRAPH_DID_NOT_LOAD";
 
-export type CodeGraphLoad = { ok: true; modules: CodeGraphModules } | { ok: false; code: CodeGraphUnavailableCode; message: string };
+/** A failed load: `message` is `reason`, why it failed, then `fix`, the one step that makes code-graph load. */
+export type CodeGraphLoad = { ok: true; modules: CodeGraphModules } | { ok: false; code: CodeGraphUnavailableCode; message: string; reason: string; fix: string };
+
+const unavailable = (code: CodeGraphUnavailableCode, reason: string, fix: string): CodeGraphLoad => ({ ok: false, code, message: `${reason}; ${fix}`, reason, fix });
 
 /** The code-graph tmb is built with (in a compiled binary, the embedded one). Temporary: the installer task removes it. */
 export type CodeGraphFallback = () => Promise<Omit<CodeGraphModules, "from">>;
@@ -75,8 +78,8 @@ function versionOf(dir: string): string | null {
 /** An error code-graph threw while it loaded, as a reason: its addon missing, or anything else. */
 function reasonOf(error: unknown, fix: string): CodeGraphLoad {
   const message = error instanceof Error ? error.message : String(error);
-  if ((error as { code?: unknown } | null)?.code === ADDON_MISSING) return { ok: false, code: ADDON_MISSING, message: `${message}; ${fix}` };
-  return { ok: false, code: "CODE_GRAPH_DID_NOT_LOAD", message: `code-graph did not load (${message}); ${fix}` };
+  if ((error as { code?: unknown } | null)?.code === ADDON_MISSING) return unavailable(ADDON_MISSING, message, fix);
+  return unavailable("CODE_GRAPH_DID_NOT_LOAD", `code-graph did not load (${message})`, fix);
 }
 
 /**
@@ -108,16 +111,16 @@ export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback
       }
     }
     const where = named ? `${dir}, which ${CODE_GRAPH_DIR_ENV} names,` : dir;
-    return { ok: false, code: "CODE_GRAPH_NOT_INSTALLED", message: `code-graph is not installed: ${where} holds no copy (no package.json); ${fix}` };
+    return unavailable("CODE_GRAPH_NOT_INSTALLED", `code-graph is not installed: ${where} holds no copy (no package.json)`, fix);
   }
   const found = versionOf(dir);
   if (found === null || !Bun.semver.satisfies(found, range)) {
     const shown = found ?? "no version";
-    return { ok: false, code: "CODE_GRAPH_OUT_OF_RANGE", message: `code-graph ${shown} at ${dir} is outside the range ${range} that ${program} ${tmbVersion} works with; ${fix.replace("to reinstall code-graph", "to install a code-graph in range")}` };
+    return unavailable("CODE_GRAPH_OUT_OF_RANGE", `code-graph ${shown} at ${dir} is outside the range ${range} that ${program} ${tmbVersion} works with`, fix.replace("to reinstall code-graph", "to install a code-graph in range"));
   }
   if (!env[CODE_GRAPH_ADDON_ENV]) {
     const addon = addonIn(dir);
-    if (addon === null) return { ok: false, code: ADDON_MISSING, message: `code-graph's native addon is not there: ${dir} holds no code-graph.<platform>.node; ${fix}` };
+    if (addon === null) return unavailable(ADDON_MISSING, `code-graph's native addon is not there: ${dir} holds no code-graph.<platform>.node`, fix);
     env[CODE_GRAPH_ADDON_ENV] = addon;
     // code-graph reads it for the life of the process (its addon's environment, the TypeScript reader
     // beside the addon at each build), so it stays set here and no program tmb starts inherits it.

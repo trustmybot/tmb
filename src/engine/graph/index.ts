@@ -24,6 +24,9 @@ const { main: cg, mcp } = loaded.ok ? loaded.modules : unavailableCodeGraph(load
 /** Why code-graph is unavailable, naming the fix; null when it loaded. */
 export const codeGraphUnavailable: string | null = loaded.ok ? null : loaded.message;
 
+/** codeGraphUnavailable in its two parts: why code-graph did not load, and the one step that makes it load; null when it loaded. */
+export const codeGraphUnavailableParts: { reason: string; fix: string } | null = loaded.ok ? null : { reason: loaded.reason, fix: loaded.fix };
+
 /** The folder code-graph loaded from; null for the code-graph tmb is built with, or none. */
 export const codeGraphFrom: string | null = loaded.ok ? loaded.modules.from : null;
 

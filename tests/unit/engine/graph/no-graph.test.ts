@@ -1,6 +1,7 @@
 // tmb's own work without code-graph: with TMB_CODE_GRAPH_DIR naming an empty folder, `tmb init`,
 // feature_start, task_start and session start work, as they read git with tmb's own readers, not
-// code-graph's; session start keeps the record's state and says why the graph part is missing.
+// code-graph's; session start keeps the record's state and says why the graph part is missing, and
+// doctor names the loader's reason and fix.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -57,5 +58,15 @@ describe("tmb without code-graph", () => {
     expect(told).toContain("Keep the state");
     expect(told).toContain("## The project, from the code graph");
     expect(told).toContain(NOT_INSTALLED);
+  });
+
+  test("tmb doctor names the loader's reason and its fix, not an index to run", () => {
+    const project = processes.setUpProject("true");
+    const result = processes.run(["doctor"], project);
+    const output = `${result.stdout}${result.stderr}`;
+    expect(output).toContain(`the code graph is unavailable: ${NOT_INSTALLED}`);
+    expect(output).toContain("point TMB_CODE_GRAPH_DIR at a code-graph copy, or unset it and run `tmb update` to reinstall code-graph");
+    expect(output).not.toContain("not indexed yet");
+    expect(result.stderr).toBe("");
   });
 });
