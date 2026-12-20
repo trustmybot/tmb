@@ -1,7 +1,7 @@
 // A task worktree is handed over ready: the folders the project shares, its dependency folders,
 // are linked from the repo's main folder rather than installed again per task (trustmybot/tmb#286).
 // The links are kept out of git's view, so a worktree with them still reads as clean.
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Git, SYSTEM_GIT } from "../platform/index.ts";
 
@@ -50,8 +50,51 @@ export class SharedFolders {
       }
       if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) continue;
       mkdirSync(path.dirname(target), { recursive: true });
-      symlinkSync(source, target, process.platform === "win32" ? "junction" : "dir");
+      if (path.basename(source) === "node_modules") this.linkNodeModules(mainDir, worktreeDir, source, target);
+      else symlinkDir(source, target);
     }
     return missing;
   }
+
+  /**
+   * Gives the worktree a real node_modules whose entries link to the main folder's, so a workspace
+   * package imported by name resolves to the worktree's own copy and not the main folder's
+   * (trustmybot/tmb#548). A workspace package is an entry that is a link resolving inside the main
+   * folder, outside any node_modules; scoped entries are read one level down.
+   */
+  private linkNodeModules(mainDir: string, worktreeDir: string, source: string, target: string): void {
+    const mainReal = realpathSync(mainDir);
+    const linkEntry = (from: string, to: string): void => {
+      const own = this.workspacePackageIn(mainReal, from);
+      const inWorktree = own === undefined ? undefined : path.join(worktreeDir, own);
+      symlinkDir(inWorktree !== undefined && existsSync(inWorktree) ? inWorktree : from, to);
+    };
+    mkdirSync(target);
+    for (const entry of readdirSync(source)) {
+      const from = path.join(source, entry);
+      const to = path.join(target, entry);
+      if (entry.startsWith("@") && lstatSync(from).isDirectory()) {
+        mkdirSync(to);
+        for (const inner of readdirSync(from)) linkEntry(path.join(from, inner), path.join(to, inner));
+      } else linkEntry(from, to);
+    }
+  }
+
+  /** The path relative to the main folder that the link at `entry` resolves to when it is a workspace package, else undefined. */
+  private workspacePackageIn(mainReal: string, entry: string): string | undefined {
+    if (!lstatSync(entry).isSymbolicLink()) return undefined;
+    let resolved: string;
+    try {
+      resolved = realpathSync(entry);
+    } catch {
+      return undefined;
+    }
+    const relative = path.relative(mainReal, resolved);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
+    return relative.split(path.sep).includes("node_modules") ? undefined : relative;
+  }
+}
+
+function symlinkDir(source: string, target: string): void {
+  symlinkSync(source, target, process.platform === "win32" ? "junction" : "dir");
 }

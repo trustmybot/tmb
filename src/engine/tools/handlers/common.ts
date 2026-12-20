@@ -55,8 +55,12 @@ export type SkillEvaluator = {
   read(runId: string): SkillEvalState | Promise<SkillEvalState>;
 };
 
-/** Which remote issue a write is for: the remote repository as host/owner/name, and the issue's address there. */
-export type RemoteIssueTarget = { remote: string; url: string };
+/**
+ * Which remote issue a write is for: the remote repository as host/owner/name, the issue's address
+ * there, and the `updated_at` the remote showed at the last sync (null when the record holds none),
+ * which the writer compares with the remote before it writes.
+ */
+export type RemoteIssueTarget = { remote: string; url: string; remoteUpdatedAt: string | null };
 
 /** A change to a mirrored issue as the remote takes it. A milestone is named by the remote's own id; null removes it. */
 export type RemoteIssueEdit = { title?: string; body?: string; state?: "open" | "closed"; milestone?: { remoteId: string } | null };

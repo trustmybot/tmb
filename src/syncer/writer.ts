@@ -92,9 +92,22 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if ("why" in found) return { ok: false, why: found.why };
     fields.milestone = found.number;
   }
+  const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
+  if (target.remoteUpdatedAt !== null) {
+    const current = await ask({ host: repo.host, path });
+    const unread = refusalOf(current, repo, now);
+    if (unread !== null) return { ok: false, why: unread };
+    let heldNow: unknown;
+    try {
+      heldNow = (JSON.parse((current as Sent).body) as { updated_at?: unknown }).updated_at;
+    } catch {
+      return { ok: false, why: "GitHub's answer could not be read, so it is not known whether the issue changed there; try again" };
+    }
+    if (heldNow !== target.remoteUpdatedAt) return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
+  }
   let answer: Answer;
   try {
-    answer = await send({ host: repo.host, path: `repos/${repo.owner}/${repo.name}/issues/${number}`, method: "PATCH", fields });
+    answer = await send({ host: repo.host, path, method: "PATCH", fields });
   } catch (error) {
     return { ok: false, why: `gh failed: ${error instanceof Error ? error.message : String(error)}` };
   }

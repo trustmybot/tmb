@@ -211,8 +211,12 @@ export class FeatureReviewService {
         ? `Reviewed by the tmb reviewer: pass at ${brief.tip}.`
         : waivedLine(brief.tip, brief.waivers.filter((waiver) => waiver.commit === brief.tip).at(-1));
     const markRequired = markRequiredOn(dir, feature.baseBranch);
-    // Its pull request is open: the push of the reviewed tip is what updates it (trustmybot/tmb#168).
-    if (feature.state === PR_OPEN && feature.prUrl !== null) {
+    // Its pull request is open: the push of the reviewed tip is what updates it (trustmybot/tmb#168). One the
+    // record holds as merged or closed takes the tip no more, so a new one opens (trustmybot/tmb#548).
+    const storedState = feature.prUrl === null ? null : store.mirror.pullRequestAt(feature.prUrl)?.state;
+    if (feature.state === PR_OPEN && feature.prUrl !== null && storedState !== "merged" && storedState !== "closed") {
+      // The stored head follows the push, so a merge settled from the row sees the tip GitHub now holds.
+      store.updateFeature(actor, feature.id, { prUrl: feature.prUrl, prHeadCommit: brief.tip }, early);
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
@@ -341,7 +345,7 @@ export class FeatureReviewService {
     const merged = this.merges.squash(dir, url, head);
     if (!merged.ok) throw new HandlerError("refused", `gh did not merge the pull request ${url} at ${head}, and nothing was recorded: ${merged.why}`);
     // The merge is recorded as a merge the syncer learns of is: the feature moves to merged and its held tasks close.
-    settleFeatureByPullRequest(store, actor, feature.id, url, "merged", null, { merged_with: "feature_merge", head });
+    settleFeatureByPullRequest(store, actor, feature.id, url, "merged", null, { merged_with: "feature_merge", head }, head);
     const state = store.getFeature(feature.id)?.state ?? MERGED;
     return { feature: feature.name, url, base: feature.baseBranch, head, coveredBy, state };
   }

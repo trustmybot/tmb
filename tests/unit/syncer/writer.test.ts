@@ -99,7 +99,7 @@ function mirrored(): string {
 function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[] } {
   const sent: Change[] = [];
   const asked: string[] = [];
-  let issue = rawIssue();
+  let issue = rawIssue({ updated_at: "2026-11-26T00:00:00Z" });
   const send: Send = async (change) => {
     sent.push(change);
     const fields = change.fields as Record<string, unknown>;
@@ -110,6 +110,7 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
     return printed(200, issue);
   };
   const ask: Ask = async (request) => {
+    if (request.path.endsWith("/issues/1")) return printed(200, issue);
     asked.push(request.path);
     return printed(200, [
       { node_id: "M1", number: 1, title: "Level 1" },
@@ -227,6 +228,59 @@ describe("a change to a mirrored issue", () => {
     expect((await refusal(update(HUMAN, { id, state: "closed" }, writerOf(remote)))).message).toContain("gone from the remote");
     expect(remote.sent).toEqual([]);
     expect(store.getIssue(id)!.state).toBe("open");
+  });
+});
+
+describe("a change to a mirrored issue that a teammate changed on GitHub since the last sync", () => {
+  const target = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z" };
+  const now = new Date("2026-11-28T00:00:00Z");
+  const asking = (issue: Record<string, unknown>, paths: string[] = []): Ask => async (request) => (paths.push(request.path), printed(200, issue));
+
+  test("reads the remote issue first and sends no PATCH when its updated_at differs from the record's", async () => {
+    const sent: Change[] = [];
+    const paths: string[] = [];
+    const send: Send = async (change) => (sent.push(change), printed(200, rawIssue()));
+    const answer = await writeIssue({ ask: asking(rawIssue({ updated_at: "2026-11-27T12:00:00Z" }), paths), send, target, edit: { body: "mine" }, now });
+    expect(answer).toEqual({ ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" });
+    expect(paths).toEqual(["repos/trustmybot/tmb/issues/1"]);
+    expect(sent).toEqual([]);
+  });
+
+  test("writes as before when the remote is unchanged since the last sync", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (sent.push(change), printed(200, rawIssue({ body: "mine", updated_at: "2026-11-28T00:00:00Z" })));
+    const answer = await writeIssue({ ask: asking(rawIssue()), send, target, edit: { body: "mine" }, now });
+    expect(answer).toMatchObject({ ok: true, issue: { body: "mine" } });
+    expect(sent.map((change) => change.fields)).toEqual([{ body: "mine" }]);
+  });
+
+  test("a remote the read cannot reach keeps the usual refusal and sends nothing", async () => {
+    const sent: Change[] = [];
+    const send: Send = async (change) => (sent.push(change), printed(200, rawIssue()));
+    const ask: Ask = async () => printed(404, { message: "Not Found" });
+    const answer = await writeIssue({ ask, send, target, edit: { body: "mine" }, now });
+    expect(answer).toMatchObject({ ok: false, why: expect.stringContaining("deleted, or your account cannot see it") });
+    expect(sent).toEqual([]);
+  });
+
+  test("a record with no remote time to compare writes without reading the issue", async () => {
+    const paths: string[] = [];
+    const send: Send = async () => printed(200, rawIssue());
+    const answer = await writeIssue({ ask: asking(rawIssue(), paths), send, target: { ...target, remoteUpdatedAt: null }, edit: { body: "mine" }, now });
+    expect(answer.ok).toBe(true);
+    expect(paths).toEqual([]);
+  });
+
+  test("through the engine, the record keeps its text and its time", async () => {
+    const id = mirrored();
+    const before = store.history(id).length;
+    const remote = takingRemote();
+    const ask: Ask = async () => printed(200, rawIssue({ updated_at: "2026-11-27T12:00:00Z" }));
+    const refused = await refusal(update(HUMAN, { id, body: "mine" }, writerOf({ send: remote.send, ask })));
+    expect(refused.code).toBe("refused");
+    expect(refused.message).toContain("changed on GitHub since the last sync");
+    expect(remote.sent).toEqual([]);
+    expect(store.history(id)).toHaveLength(before);
   });
 });
 
