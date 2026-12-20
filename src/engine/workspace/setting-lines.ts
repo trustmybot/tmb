@@ -48,7 +48,8 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
   const strategy = policy.graph_resolution === undefined ? "" : `, graph resolution ${policy.graph_resolution}`;
   const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}`;
+  const prTests = policy.pr_tests === undefined ? "" : `, pull request tests ${JSON.stringify(policy.pr_tests.command)}, report ${policy.pr_tests.report}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}${prTests}`;
 }
 
 /** A label list in a line: each group with its limit and labels, then the mapping when there is one. */

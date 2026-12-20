@@ -67,7 +67,8 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
  * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
  * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own branching strategy; one
  * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
- * are linked from its main folder into every task worktree (trustmybot/tmb#286).
+ * are linked from its main folder into every task worktree (trustmybot/tmb#286). Its own pr_tests
+ * wins over the workspace's for its feature branches' pull requests.
  */
 export type RepoPolicy = {
   base_branch?: string;
@@ -76,13 +77,14 @@ export type RepoPolicy = {
   branching_strategy?: BranchingStrategy;
   graph_resolution?: ResolutionStrategy;
   issue_remote?: string;
+  pr_tests?: PrTests;
   exempt?: boolean;
   git?: false;
 };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
-export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
 // A RepoPolicy field missing from the list fails here: the excluded keys must be none.
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;

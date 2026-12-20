@@ -3,11 +3,12 @@
 // unless the tip holds the base; the tip must be one tmb made at review, waiver and pull request,
 // a branch with no fold yet included; and the reviewer wrote none of the branch's tasks.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { featurePr, featureStart, featureUpdate, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openProjectStore, type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
@@ -306,5 +307,83 @@ describe("feature_pr runs pr_tests on the tip and the base", () => {
     expect(readSettings(store).pr_tests).toBeNull();
     expect((await openPr()).url).toBeNull();
     expect(runs()).toBe(0);
+  });
+});
+
+describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's repo", () => {
+  /**
+   * A workspace of the repos api and web, each committing `results.xml` with one passing test; the
+   * pr_tests command copies it to the report and logs each run, with the repo's name, in `runs.log`.
+   */
+  function workspace(): { dir: string; own: Store; command: (repo: string) => PrTests; runs: () => string[] } {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-pr-tests-repos-")));
+    for (const name of ["api", "web"]) {
+      const repoDir = path.join(dir, name);
+      mkdirSync(repoDir);
+      git(repoDir, "init", "-q", "-b", "main");
+      git(repoDir, "config", "user.name", "t");
+      git(repoDir, "config", "user.email", "t@example.com");
+      writeFileSync(path.join(repoDir, "results.xml"), report({ greets: "passed" }));
+      git(repoDir, "add", ".");
+      git(repoDir, "commit", "-q", "-m", "first");
+    }
+    const opened = openProjectStore(dir, { create: true });
+    if (!opened.ok) throw opened.error;
+    const log = path.join(dir, "runs.log");
+    return {
+      dir,
+      own: opened.store,
+      command: (repo) => ({ command: `cp results.xml out.xml && echo ${repo} >> '${log}'`, report: "out.xml" }),
+      runs: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : []),
+    };
+  }
+
+  /** Opens the pull request of a waived feature branch cut in `repo`. */
+  async function prIn(own: Store, dir: string, repo: string) {
+    featureStart(own, HUMAN, { name: FEATURE, repo }, { projectDir: dir });
+    featureWaive(own, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, { projectDir: dir });
+    return await featurePr(own, PLANNER, { feature: FEATURE, title: "The goal" }, { projectDir: dir });
+  }
+
+  test("per-repo pr_tests: a branch of a repo with its own pr_tests runs that repo's command, not the project-wide one", async () => {
+    const { dir, own, command, runs } = workspace();
+    try {
+      writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
+      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
+      writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
+      expect((await prIn(own, dir, "api")).url).toBeNull();
+      expect(runs()).toEqual(["api", "api"]);
+    } finally {
+      own.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("per-repo pr_tests: a branch of a repo with none, with the project-wide one unset, runs no tests", async () => {
+    const { dir, own, command, runs } = workspace();
+    try {
+      writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
+      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
+      expect((await prIn(own, dir, "web")).url).toBeNull();
+      expect(own.findFeature(FEATURE)!.state).toBe("approved");
+      expect(runs()).toEqual([]);
+    } finally {
+      own.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("per-repo pr_tests: a branch of a repo with none runs the project-wide one when it is set", async () => {
+    const { dir, own, command, runs } = workspace();
+    try {
+      writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
+      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
+      writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
+      expect((await prIn(own, dir, "web")).url).toBeNull();
+      expect(runs()).toEqual(["project-wide", "project-wide"]);
+    } finally {
+      own.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

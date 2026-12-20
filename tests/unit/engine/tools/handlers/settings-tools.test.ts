@@ -171,3 +171,34 @@ describe("settings_set: pr_tests", () => {
     expect(readSettings(store).pr_tests).toBeNull();
   });
 });
+
+describe("settings_set: per-repo pr_tests", () => {
+  const PR_TESTS = { command: "bun run test:container", report: ".tmb-pr-tests.xml" };
+
+  test("per-repo pr_tests: settings_set stores a repo's pr_tests, settings_get shows it, and config.toml holds it as dotted keys", () => {
+    writeSetting(store, PLANNER, "repos", { tmb: { base_branch: "main" }, web: { base_branch: "main" } });
+    const set = settingsSet(store, PLANNER, { repos: { tmb: { base_branch: "main", pr_tests: PR_TESTS } } }, context());
+    expect(set.changed).toEqual(["repos"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.repos).toEqual({ tmb: { base_branch: "main", pr_tests: PR_TESTS }, web: { base_branch: "main" } });
+    expect(settingsGet(store, PLANNER, {}, context()).settings.pr_tests).toBeNull();
+    const file = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    expect(file).toContain(`pr_tests.command = ${JSON.stringify(PR_TESTS.command)}`);
+    expect(file).toContain(`pr_tests.report = ${JSON.stringify(PR_TESTS.report)}`);
+    expect(readSettings(store).repos!.tmb!.pr_tests).toEqual(PR_TESTS);
+  });
+
+  test("per-repo pr_tests: a report outside the checkout or an unknown field is refused naming the repo's key, writing nothing", () => {
+    writeSetting(store, PLANNER, "repos", { tmb: { base_branch: "main" } });
+    for (const [given, says] of [
+      [{ ...PR_TESTS, report: "../out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
+      [{ ...PR_TESTS, report: "/tmp/out.xml" }, "the repo tmb's pr_tests' report is a path relative to the checkout and inside it"],
+      [{ ...PR_TESTS, format: "junit" }, "the repo tmb's pr_tests takes command and report, not format"],
+      [{ command: "bun test" }, "the repo tmb's pr_tests' report must be a non-empty text"],
+    ] as const) {
+      const error = refusal(() => settingsSet(store, PLANNER, { repos: { tmb: { base_branch: "main", pr_tests: given } } }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain(says);
+    }
+    expect(readSettings(store).repos).toEqual({ tmb: { base_branch: "main" } });
+  });
+});
