@@ -1,7 +1,7 @@
 import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, SyncIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { type GraphStatus, useApi, useGraphStatus } from '../../api/index.ts';
-import { Loading, hrefWith, useHashParam, Subhead } from '../../shared/index.ts';
+import { Loading, useHashParam, Subhead } from '../../shared/index.ts';
 import { DatabasesView } from './DatabasesView.tsx';
 import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
@@ -30,13 +30,13 @@ export function CodeView({ part }: { part?: string }) {
           ) : (
             part === DATABASES ? (
               <>
-                <PartNav databases />
+                <PartNav databases repo={repo} />
                 <Subhead>{repo === null ? 'Databases' : `Databases of ${repo}`}</Subhead>
                 <GraphPart repo={repo}>{() => <DatabasesView repo={repo} />}</GraphPart>
               </>
             ) : (
               <>
-                <PartNav databases={false} />
+                <PartNav databases={false} repo={repo} />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Subhead>Code Graph</Subhead>
                   <Search key={repo} repo={repo} />
@@ -62,10 +62,13 @@ export function CodeView({ part }: { part?: string }) {
 }
 
 /** The links between the code graph and the databases' diagrams, in the repo the address names. */
-function PartNav({ databases }: { databases: boolean }) {
+/** A part's link: it opens the part afresh, carrying only the repo, never what the current page has open or filters by. */
+const partHref = (path: string, repo: string | null) => `#/${path}${repo === null ? '' : `?${new URLSearchParams({ repo })}`}`;
+
+function PartNav({ databases, repo }: { databases: boolean; repo: string | null }) {
   const parts = [
-    { label: 'Code graph', icon: GitBranchIcon, current: !databases, href: hrefWith({ db: null, nodb: null }, 'code') },
-    { label: 'Databases', icon: DatabaseIcon, current: databases, href: hrefWith({ dir: null, file: null, fn: null }, `code/${DATABASES}`) },
+    { label: 'Code graph', icon: GitBranchIcon, current: !databases, href: partHref('code', repo) },
+    { label: 'Databases', icon: DatabaseIcon, current: databases, href: partHref(`code/${DATABASES}`, repo) },
   ];
   return (
     <nav aria-label="Code page" className="flex gap-1 text-sm">
@@ -94,7 +97,7 @@ function RepoList({ names, part }: { names: string[]; part: string | undefined }
       <ul aria-label="Repos" className="divide-y divide-border-default rounded-md border border-border-default">
         {names.map((name) => (
           <li key={name}>
-            <a className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-(--bgColor-muted)" href={hrefWith({ repo: name, dir: null, file: null, fn: null }, part === DATABASES ? `code/${DATABASES}` : 'code')}>
+            <a className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-(--bgColor-muted)" href={partHref(part === DATABASES ? `code/${DATABASES}` : 'code', name)}>
               <FileDirectoryIcon size={16} className="text-fg-muted" aria-hidden="true" />
               <span className="font-semibold text-fg-link">{name}</span>
             </a>

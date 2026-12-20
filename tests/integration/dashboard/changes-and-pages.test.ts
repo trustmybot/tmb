@@ -237,7 +237,9 @@ describe("every page shows its data", () => {
   });
 
   test("audit", async () => {
-    await show("#/audit", SEED.auditWhat, SEED.auditDetail);
+    await show("#/audit", SEED.auditWhat, JSON.parse(SEED.auditDetail) as string);
+    // The value as text, never as raw JSON.
+    expect(root.textContent).not.toContain(SEED.auditDetail);
   });
 
   test("code: folders, then a file's functions, then one function", async () => {

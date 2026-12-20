@@ -89,7 +89,9 @@ export function seedRecord(projectDir: string): SeededIds {
     });
     store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-01T09:00:00.000Z" });
     const reviewer: Actor = { kind: "agent", role: "reviewer", host: "claude-code", session: sessionId };
-    store.appendRun(reviewer, { role: "reviewer", startedAt: SEED.reviewerStarted, endedAt: SEED.reviewerEnded, outcome: "passed", cost: { ...SEED.flatCost } });
+    const reviewerRunId = store.appendRun(reviewer, { role: "reviewer", startedAt: SEED.reviewerStarted, endedAt: SEED.reviewerEnded, outcome: "passed", cost: { ...SEED.flatCost } });
+    // The reviewer's run names no feature branch itself: only the review it wrote does.
+    store.appendReview(reviewer, { verdict: "pass", findings: [], featureId, commitSha: SEED.commit, runId: reviewerRunId });
     store.endSession("claude-code", SEED.hostSessionId, SEED.sessionCost.map((usage) => ({ ...usage })));
     const checkId = store.appendCheckRun(WORKER, { taskId, commitSha: SEED.commit, startedAt: "2026-01-01T10:04:00.000Z" });
     store.endCheckRun(WORKER, checkId, {

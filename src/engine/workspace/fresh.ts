@@ -3,12 +3,13 @@
 // tip, each in a layer of its own brought forward the same way (trustmybot/tmb#182). Bringing a
 // layer forward reparses only the files whose content changed; anything else is a rebuild of it.
 import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -80,6 +81,40 @@ function currentBaseCommit(projectDir: string, baseBranch: string): string {
  */
 const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strategy === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
 
+/**
+ * Whether a read leaves `held` as it is: the layer is at `commit`, built by this reader with `strategy`,
+ * and with a checker and packages unchanged since. Anything else, a read rebuilds or brings forward.
+ */
+function layerIsCurrent(held: LayerRow | null, repoDir: string, commit: string, strategy: ResolutionStrategy): boolean {
+  return held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy && held.commit_sha === commit && !toolChangedSince(held, repoDir);
+}
+
+/**
+ * The commit a repo's base layer is at, and whether the next read of the base branch at `commit`
+ * leaves it as it is, by the same test the read makes before it builds: so a caller can say a rebuild
+ * is coming without running one. Null when the graph holds no base layer, or its file cannot be read
+ * as it is, which an ordinary open then upgrades. Opens the graph read only, so it never waits on a build.
+ */
+export function baseLayerState(projectDir: string, store: Store, repo: Repo, commit: string | null): { commit: string; current: boolean } | null {
+  if (!existsSync(graphDbPath(projectDir, repo.name))) return null;
+  let db: Database;
+  try {
+    db = openGraphDbReadOnly(projectDir, repo.name);
+  } catch {
+    return null;
+  }
+  try {
+    const held = layerRow(db, BASE_LAYER);
+    if (held === null) return null;
+    return { commit: held.commit_sha, current: commit !== null && layerIsCurrent(held, repo.dir, commit, resolutionStrategyOf(readSettings(store), repo.name)) };
+  } catch {
+    // A graph file made but never built has no layers table yet.
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
 /** Brings one layer to `commit` unless it is there already; returns the commit it held before, or null when current. */
 async function bringForward(
   db: Database,
@@ -89,9 +124,9 @@ async function bringForward(
   strategy: ResolutionStrategy,
 ): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null }> {
   const held = layerRow(db, layer);
+  if (layerIsCurrent(held, projectDir, commit, strategy)) return { from: null, readerChanged: false, toolChanged: false, stats: null };
   const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy;
   const toolChanged = sameReader && toolChangedSince(held, projectDir);
-  if (sameReader && held.commit_sha === commit && !toolChanged) return { from: null, readerChanged: false, toolChanged: false, stats: null };
   const stats = await buildLayer(db, projectDir, commit, layer, { strategy });
   // A graph at this commit already, built by an older reader, or by the strategy another setting asks, or
   // with a tool or packages that changed since, was rebuilt, not brought forward.

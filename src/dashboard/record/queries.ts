@@ -78,12 +78,16 @@ FROM tasks t
 JOIN issues i ON i.id = t.issue_id
 LEFT JOIN features f ON f.id = t.feature_id`;
 
+// A run's feature branch: its own, else its task's, else, for a reviewer run that names neither, the
+// branch its first review judged, or that review's task's branch.
 const RUN_SQL = `
-SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id) AS feature_id, f.name AS feature_name,
+SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name,
   r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at
 FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
-LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id)`;
+LEFT JOIN reviews v ON v.id = (SELECT id FROM reviews WHERE run_id = r.id ORDER BY id LIMIT 1)
+LEFT JOIN tasks vt ON vt.id = v.task_id
+LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id)`;
 
 const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
@@ -156,6 +160,13 @@ function runRow(r: Row): Row {
 }
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
+/** A task as every read answers it: its spec through `specOf`. */
+function taskRow(r: Row): Row {
+  const out = shape(r);
+  if ("spec" in out) out.spec = specOf(out.spec);
+  return out;
+}
+
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
   constructor(private readonly db: Database) {}
@@ -182,22 +193,20 @@ export class RecordQueries {
       issue: shape(issue),
       comments,
       decision_in_force: decision?.id ?? null,
-      tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map((r) => shape(r)),
+      tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
 
   tasks(): Row[] {
-    return this.all(`${TASK_SQL} ORDER BY t.id`).map((r) => shape(r));
+    return this.all(`${TASK_SQL} ORDER BY t.id`).map(taskRow);
   }
 
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
-    const shaped = shape(task);
-    if ("spec" in shaped) shaped.spec = specOf(shaped.spec);
     return {
-      task: shaped,
+      task: taskRow(task),
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
     };
@@ -275,19 +284,21 @@ export class RecordQueries {
 
   /**
    * The feed of what the audit trail held before it went (trustmybot/tmb#408): setting changes,
-   * waivers, review marks, freezes, feedback reports and imports, newest first, each as what and detail.
+   * waivers, review marks, freezes, feedback reports and imports, newest first, each as what and detail;
+   * a setting change also as `value`, its new value parsed from JSON (null when it set none).
    */
   audit(limit: number): Row[] {
     return this.all(`SELECT s.id AS id, s.created_by AS created_by, s.created_at AS created_at, 'setting:' || s.key || coalesce(' (' || r.path || ')', '') AS what,
-              coalesce(s.new_value, '') || coalesce(' via ' || s.how, '') AS detail FROM setting_changes s LEFT JOIN repos r ON r.id = s.repo_id
-       UNION ALL SELECT id, created_by, created_at, 'waiver', commit_sha || ': ' || reason FROM waivers
-       UNION ALL SELECT id, created_by, created_at, 'review_mark', kind || ' ' || state || ' on ' || commit_sha || CASE WHEN sent_at IS NULL THEN ', not sent' ELSE '' END FROM review_marks
-       UNION ALL SELECT id, created_by, created_at, 'freeze', reason || CASE WHEN lifted_at IS NULL THEN '' ELSE ', lifted' END FROM freezes
-       UNION ALL SELECT id, created_by, created_at, 'feedback', route || coalesce(' ' || url, '') FROM feedback_reports
-       UNION ALL SELECT i.id, i.created_by, i.created_at, 'import', i.source || coalesce(' ' || r.path, '') FROM imports i LEFT JOIN repos r ON r.id = i.repo_id
+              coalesce('via ' || s.how, '') AS detail, s.new_value AS value FROM setting_changes s LEFT JOIN repos r ON r.id = s.repo_id
+       UNION ALL SELECT id, created_by, created_at, 'waiver', commit_sha || ': ' || reason, NULL FROM waivers
+       UNION ALL SELECT id, created_by, created_at, 'review_mark', kind || ' ' || state || ' on ' || commit_sha || CASE WHEN sent_at IS NULL THEN ', not sent' ELSE '' END, NULL FROM review_marks
+       UNION ALL SELECT id, created_by, created_at, 'freeze', reason || CASE WHEN lifted_at IS NULL THEN '' ELSE ', lifted' END, NULL FROM freezes
+       UNION ALL SELECT id, created_by, created_at, 'feedback', route || coalesce(' ' || url, ''), NULL FROM feedback_reports
+       UNION ALL SELECT i.id, i.created_by, i.created_at, 'import', i.source || coalesce(' ' || r.path, ''), NULL FROM imports i LEFT JOIN repos r ON r.id = i.repo_id
        ORDER BY id DESC LIMIT ?`,
       limit,
-    ).map((r) => shape(r));
+      // A setting's new value is JSON, which the page shows as fields; a value that is no JSON stays as text.
+    ).map((r) => ({ ...shape(r), value: parseJson(r.value, r.value) }));
   }
 
   summary(): Row {

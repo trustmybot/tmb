@@ -64,20 +64,28 @@ const GRAPH_STATUS = 'graph/status';
 /** A read of the code graph: it follows the graph's commit, never the record's version. */
 const isGraphRead = (key: readonly unknown[]) => typeof key[0] === 'string' && key[0].startsWith('graph/');
 
-/** The queries a data_version change refetches: everything but the poll itself, the token and the graph reads. */
-export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version' && key[0] !== 'token' && !isGraphRead(key);
+/** The workspace's repos the Code page lists: kept in the record's settings, so a change to the record refetches them. */
+const GRAPH_REPOS = 'graph/repos';
+
+/** The queries a data_version change refetches: everything but the poll itself, the token and the graph reads, except the repo list. */
+export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version' && key[0] !== 'token' && (!isGraphRead(key) || key[0] === GRAPH_REPOS);
 
 /** The queries a move of the graph refetches: every graph read but the status poll itself. */
 export const graphRefreshes = (key: readonly unknown[]) => isGraphRead(key) && !String(key[0]).startsWith(GRAPH_STATUS);
 
-/** What GET /api/graph/status answers: the commit the graph is at, and whether a read is rebuilding it, to `target`. */
-export type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null };
+/**
+ * What GET /api/graph/status answers: the commit the graph is at, whether a read is rebuilding it, to
+ * `target`, and whether the next read rebuilds it (`due`).
+ */
+export type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null; due: boolean };
 
 /**
  * Whether the graph moved between two status answers: it reached another commit, or the base
- * branch moved, so the next read brings it forward.
+ * branch moved, so the next read brings it forward, or a rebuild that was due is done, as after a
+ * change of resolution strategy, checker or packages at the same commit.
  */
-export const graphMoved = (seen: GraphStatus | null, now: GraphStatus) => seen !== null && (seen.commit !== now.commit || seen.target !== now.target);
+export const graphMoved = (seen: GraphStatus | null, now: GraphStatus) =>
+  seen !== null && (seen.commit !== now.commit || seen.target !== now.target || (seen.due && !now.due));
 
 /** Refetches what a change to the record changes. */
 export const refetchRecordReads = (client: QueryClient) => client.invalidateQueries({ predicate: (q) => liveRefreshes(q.queryKey) });

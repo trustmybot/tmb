@@ -94,10 +94,13 @@ describe("the API reads the record", () => {
     expect(runs.map((r) => r.role).sort()).toEqual(["planner", "reviewer", "worker"]);
     // A worker's run names its feature branch through its task (trustmybot/tmb#135).
     expect(runs.find((r) => r.role === "worker")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
+    // A reviewer's run that names no branch itself names the one its review judged.
+    expect(runs.find((r) => r.role === "reviewer")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed" });
     expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
-    expect((await api<Row[]>("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: SEED.auditDetail, author: "human" });
+    // A setting's new value comes parsed from its JSON, for the page to show as fields.
+    expect((await api<Row[]>("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: "", value: JSON.parse(SEED.auditDetail), author: "human" });
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
   });
 });
