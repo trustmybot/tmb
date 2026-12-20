@@ -180,11 +180,12 @@ export class CodexHookTranslator {
   /**
    * A subagent's first turn, fresh or forked. Its run was opened by the gate at its spawn, the only
    * hook that carries its message; this start names the subagent, so a run its earlier stop ended is
-   * reopened. Codex takes no answer.
+   * reopened, and a fresh one is bound to its run: Codex's stop names no task, so with several runs of
+   * its role open only that binding tells its stop which run to end. Codex takes no answer.
    */
   private subagentStart(input: JsonObject): string {
     if (stringField(input, "agent_type") === undefined || hostAgentIdOf(input) === undefined) return "";
-    decide(eventOf(input, "agent-tool-call", "SubagentStart"));
+    decide({ ...eventOf(input, "agent-tool-call", "SubagentStart"), started: true });
     return "";
   }
 

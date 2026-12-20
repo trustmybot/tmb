@@ -290,6 +290,9 @@ export class Store {
   setRunFeature(actor: Actor, id: string, featureId: string): void { this.runs.setRunFeature(actor, id, featureId); }
   getRun(id: string): Run | null { return this.runs.getRun(id); }
   agentStoppedRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentStoppedRun(role, host, hostAgentId); }
+  agentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentRun(role, host, hostAgentId); }
+  unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string): void { this.runs.bindRunAgent(actor, id, hostAgentId); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
   openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }

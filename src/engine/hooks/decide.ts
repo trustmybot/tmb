@@ -60,6 +60,12 @@ export type TmbEvent = {
    * on the run it ends, and a later tool call of the same subagent reopens that run (trustmybot/tmb#736).
    */
   hostAgentId?: string;
+  /**
+   * For a subagent's tool call: true when it is the subagent's start, raised by a host whose stop
+   * cannot name its run's task. A start that reopens no run binds the subagent to the newest open run of
+   * its role, in its session, that names no subagent yet, so its stop ends that run among several open ones.
+   */
+  started?: boolean;
   /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
   closing?: boolean;
   /**
@@ -113,6 +119,12 @@ export function eventSession(store: Store, host: string, hostSessionId: string |
   } catch {
     return null;
   }
+}
+
+/** The `sessions` row of the session the event came from, read only: null when the host gave no id or no row is open for it. */
+function existingSession(store: Store, event: TmbEvent): string | null {
+  if (event.hostSessionId === undefined || event.hostSessionId.trim() === "") return null;
+  return store.sessionOf(event.host, event.hostSessionId)?.id ?? null;
 }
 
 function recordedEvent(event: TmbEvent): string {
@@ -170,11 +182,14 @@ const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];
  * created role's task must still be in progress; a reviewer's task in progress or in review, and its
  * feature branch open.
  */
+function keepsRuns(store: Store, role: string): boolean {
+  return role === WORKER || role === REVIEWER || (!(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role));
+}
+
 function reopenableRun(store: Store, event: TmbEvent): Run | null {
   if (event.hostAgentId === undefined) return null;
   const role = event.role;
-  const keepsRuns = role === WORKER || role === REVIEWER || (!(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role));
-  if (!keepsRuns) return null;
+  if (!keepsRuns(store, role)) return null;
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
   if (run.taskId !== null) {
@@ -184,6 +199,18 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
   }
   if (run.featureId !== null && store.getFeature(run.featureId)?.state !== OPEN) return null;
   return run;
+}
+
+/**
+ * The run a subagent's start binds it to: the newest open run of its role that the event's session
+ * started on its host and that names no subagent yet. Null when the event is no start, names no
+ * subagent or session, its role keeps no runs, or a run already names the subagent, as on a resume.
+ */
+function bindableRun(store: Store, event: TmbEvent, session: string | null): Run | null {
+  if (event.started !== true || event.hostAgentId === undefined || session === null) return null;
+  if (!keepsRuns(store, event.role)) return null;
+  if (store.agentRun(event.role, event.host, event.hostAgentId) !== null) return null;
+  return store.unboundOpenRun(event.role, event.host, session);
 }
 
 /** Fail reviews since a truest task's newest pass at which no worker starts until a newer decision is recorded (trustmybot/tmb#400). */
@@ -202,7 +229,7 @@ class EventRules {
   constructor(
     private readonly store: Store,
     private readonly event: TmbEvent,
-    session: string | null,
+    private readonly session: string | null,
   ) {
     this.actor = actorOf(event, session);
   }
@@ -217,7 +244,7 @@ class EventRules {
     if (event.role === REVIEWER && event.type === "before-agent-start") return this.reviewerStart();
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "agent-start-failed") return this.startFailed(event.role);
-    if (event.type === "agent-tool-call") return this.reopen() ?? { decision: "allow", reason: "no run of this subagent to reopen" };
+    if (event.type === "agent-tool-call") return this.reopen() ?? this.bind() ?? { decision: "allow", reason: "no run of this subagent to reopen" };
     if (event.role === WORKER && event.type === "worker-in-folder") {
       const reopened = this.reopen();
       const answer = this.workerInFolder();
@@ -241,6 +268,15 @@ class EventRules {
     this.store.reopenRun(this.actor, run.id, this.event.hostAgentId!);
     this.run = run.id;
     return { decision: "allow", reason: `${run.role} run ${run.id} reopened: the host resumed the subagent ${this.event.hostAgentId} whose stop ended it` };
+  }
+
+  /** Binds a starting subagent to its run (bindableRun); null when there is none to bind. */
+  private bind(): { decision: "allow"; reason: string } | null {
+    const run = bindableRun(this.store, this.event, this.session);
+    if (run === null) return null;
+    this.store.bindRunAgent(this.actor, run.id, this.event.hostAgentId!);
+    this.run = run.id;
+    return { decision: "allow", reason: `${run.role} run ${run.id} bound to the subagent ${this.event.hostAgentId} that started for it` };
   }
 
   /** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
@@ -426,6 +462,9 @@ class EventRules {
    */
   private runStop(role: RoleName): Decision {
     const { event } = this;
+    // A stop whose subagent's start was bound to a run that is still open ends that run, whatever else is open.
+    const own = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
+    if (own !== null && own.endedAt === null) return this.endStoppedRun(role, own);
     const target = this.stopTarget(role);
     const named = target.taskId !== undefined || target.featureId !== undefined;
     let untargeted = false;
@@ -461,6 +500,12 @@ class EventRules {
         };
       }
     }
+    return this.endStoppedRun(role, run);
+  }
+
+  /** Ends the run a stop is found to be of, with the stop's cost and its subagent. */
+  private endStoppedRun(role: RoleName, run: Run): Decision {
+    const { event } = this;
     const outcome = this.outcomeOf(run);
     // A model the start did not name comes from the stop's transcript; one already set stays (trustmybot/tmb#411).
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
@@ -601,8 +646,8 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
   if (!opened.ok) return opened.error.failure === "missing" ? { decision: "allow" } : unreadableRecord(opened.error);
   const store = opened.store;
   try {
-    // A subagent's tool call is recorded only when it reopens a run: every other such call is no decision.
-    if (event.type === "agent-tool-call" && reopenableRun(store, event) === null) return { decision: "allow" };
+    // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.
+    if (event.type === "agent-tool-call" && reopenableRun(store, event) === null && bindableRun(store, event, existingSession(store, event)) === null) return { decision: "allow" };
     let asked: string;
     let session: string | null = null;
     try {
