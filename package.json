@@ -53,7 +53,6 @@
     "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.17.gh50/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.17.gh50.tgz",
     "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.17.gh50/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.17.gh50.tgz",
     "bun-plugin-tailwind": "0.1.2",
-    "cytoscape": "3.35.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
