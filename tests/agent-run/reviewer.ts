@@ -28,7 +28,7 @@ const tmb = new Tmb(tmbBin, project);
 fixtureProject(fixture, project, { base, name: "tmb reviewer run", email: "reviewer-run@example.com", message: "Add the math project" });
 // A bare origin that already holds the base branch, so the feature branch's backup push and the review have somewhere to go.
 bareOrigin(project, path.join(work, "origin.git"), base);
-tmb.shown(["init"], `tmb init failed in ${project}`);
+tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
 writeSettings(project, { base_branch: base, branching_strategy: "feature-branch", checks: [check] });
 
 // The fix lands as a task on the feature branch, through the planner's and the worker's tools, so there is a finished branch to review.

@@ -28,7 +28,7 @@ fixtureProject(fixture, project, { base, name: "tmb worker run", email: "worker-
 if (bunTest(project, path.join(work, "base.log"))) {
   fail(`the fixture's tests already pass before any fix, so this run would prove nothing: ${readFileSync(path.join(work, "base.log"), "utf8")}`);
 }
-tmb.shown(["init"], `tmb init failed in ${project}`);
+tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
 writeSettings(project, { base_branch: base, branching_strategy: "feature-branch", checks: [check] });
 
 console.log(`Asking claude (${MODEL}): ${prompt}`);
