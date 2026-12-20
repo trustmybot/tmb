@@ -57,10 +57,10 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
 
-| Host | Support | Tools | Roles |
-|---|---|---|---|
-| Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project |
-| Codex, command line | Planned | Tool server from the project's `.codex/config.toml`, pre-approved | Planned with Codex as planner |
+| Host | Support | Tools | Roles | Skills |
+|---|---|---|---|---|
+| Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project's `.claude/agents/<role>.md` | `.claude/skills/<name>/SKILL.md` in the project |
+| Codex, command line | Planned | Tool server from the project's `.codex/config.toml`, pre-approved | Planned: agent files in the project's `.codex/agents/<role>.toml`, with `name`, `description` and the prompt as `developer_instructions`, and `model` and `model_reasoning_effort` only for a role on a Codex model, of which the adapter lists none yet. The sandbox, approvals and tool servers come from the parent session | Planned: `.agents/skills/<name>/SKILL.md` in the project, in the same format as Claude Code's |
 
 ## The tool server learns its session the host's way
 

@@ -1,5 +1,5 @@
 // A host reads a project's skills from <skills folder>/<name>/SKILL.md, with the skill's reference
-// files beside it, as Claude Code and Codex both do. tmb writes one folder per skill of its own and marks its SKILL.md as its own. A
+// files beside it, as each host tmb writes skills for does. tmb writes one folder per skill of its own and marks its SKILL.md as its own. A
 // reference file carries no marker, so the marked SKILL.md names, on a comment line of its frontmatter,
 // the reference files tmb wrote beside it: those, and no other file in the folder, are tmb's. tmb never
 // touches a file it did not write, and leaves the folder while any other file or folder is in it. A SKILL.md

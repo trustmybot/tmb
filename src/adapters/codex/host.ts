@@ -72,6 +72,13 @@ export const MARKERS = {
 export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /**
+ * The Codex models a role may name, which its agent file then sets with its effort. Empty: no Codex model
+ * slug has a source in tmb yet, so every role runs on the parent session's model. A role that names another
+ * model, such as the one in tmb's shipped role headers, gets no model in its agent file.
+ */
+export const CODEX_MODELS: readonly string[] = [];
+
+/**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and
  * `developer_instructions` are required; `model` and `model_reasoning_effort` are optional. An agent file
  * cannot set the sandbox, the approval policy or the tool servers: those come from the parent session.

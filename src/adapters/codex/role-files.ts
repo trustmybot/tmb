@@ -5,21 +5,17 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { type HostAgentFile, SESSION_MODEL, type SubagentRole } from "../../engine/index.ts";
-import { isClaudeCodeModel } from "../claude-code/index.ts";
+import type { HostAgentFile, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, FILES, MARKERS } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, MARKERS } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
-/**
- * Whether the role names a model Codex runs: one set, other than the session's, which runs the role on the
- * parent session's model, and other than a Claude model, such as the alias tmb's shipped roles name.
- */
-export function namesCodexModel(role: SubagentRole): role is SubagentRole & { model: string } {
-  return role.model !== undefined && role.model.trim() !== "" && role.model !== SESSION_MODEL && !isClaudeCodeModel(role.model);
+/** Whether the role names one of `codexModels`; any other model, the session's included, runs it on the parent session's model. */
+export function namesCodexModel(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): role is SubagentRole & { model: string } {
+  return role.model !== undefined && codexModels.includes(role.model);
 }
 
 /**
@@ -39,9 +35,9 @@ function tomlMultiline(text: string): string {
  * The role as a Codex agent file: the marker and the checksum, then `name`, `description`, the model and
  * its effort only when the role names a Codex model, then `developer_instructions`, the role's prompt.
  */
-export function agentFileText(role: SubagentRole): string {
+export function agentFileText(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): string {
   const lines = [...AGENT_FILE_MARK.head, `${AGENT_KEYS.name} = ${tomlString(role.name)}`, `${AGENT_KEYS.description} = ${tomlString(role.description)}`];
-  if (namesCodexModel(role)) {
+  if (namesCodexModel(role, codexModels)) {
     lines.push(`${AGENT_KEYS.model} = ${tomlString(role.model)}`);
     if (role.effort !== undefined && role.effort.trim() !== "") lines.push(`${AGENT_KEYS.effort} = ${tomlString(role.effort)}`);
   }
@@ -51,7 +47,8 @@ export function agentFileText(role: SubagentRole): string {
 
 /** tmb's agent files in the project's .codex/agents. */
 export class CodexRoleFiles extends MarkedFiles<SubagentRole> {
-  constructor() {
+  /** `codexModels` are the models a role may name, as CODEX_MODELS by default. */
+  constructor(private readonly codexModels: readonly string[] = CODEX_MODELS) {
     super("role");
   }
 
@@ -72,7 +69,7 @@ export class CodexRoleFiles extends MarkedFiles<SubagentRole> {
   }
 
   protected override textOf(): (role: SubagentRole) => string {
-    return agentFileText;
+    return (role) => agentFileText(role, this.codexModels);
   }
 
   protected override isOurs(file: string): boolean {

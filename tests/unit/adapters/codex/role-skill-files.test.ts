@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { agentFileText, namesCodexModel } from "../../../../src/adapters/codex/role-files.ts";
+import { agentFileText, CodexRoleFiles, namesCodexModel } from "../../../../src/adapters/codex/role-files.ts";
 import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -43,18 +43,26 @@ describe("role files", () => {
     }
   });
 
-  test("a role on a Codex model gets model and model_reasoning_effort; the session's or a Claude model gets neither", () => {
-    const parse = (r: SubagentRole) => Bun.TOML.parse(agentFileText(r)) as Record<string, unknown>;
-    expect(parse(role({ model: "gpt-codex-test", effort: "low" }))).toMatchObject({ model: "gpt-codex-test", model_reasoning_effort: "low" });
-    const noEffort = parse(role({ model: "gpt-codex-test" }));
-    expect(noEffort.model).toBe("gpt-codex-test");
+  test("a role on a Codex model gets model and model_reasoning_effort; any other model, the session's included, gets neither", () => {
+    const codexModels = ["codex-test-model"];
+    const parse = (r: SubagentRole) => Bun.TOML.parse(agentFileText(r, codexModels)) as Record<string, unknown>;
+    expect(parse(role({ model: "codex-test-model", effort: "low" }))).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "low" });
+    const noEffort = parse(role({ model: "codex-test-model" }));
+    expect(noEffort.model).toBe("codex-test-model");
     expect(noEffort).not.toHaveProperty("model_reasoning_effort");
-    for (const model of [SESSION_MODEL, "opus", "Sonnet", "claude-opus-4-1", "inherit", undefined]) {
+    for (const model of [SESSION_MODEL, "opus", "another-model", undefined]) {
       const parsed = parse(role({ model, effort: "high" }));
       expect(parsed).not.toHaveProperty("model");
       expect(parsed).not.toHaveProperty("model_reasoning_effort");
-      expect(namesCodexModel(role({ model }))).toBe(false);
+      expect(namesCodexModel(role({ model }), codexModels)).toBe(false);
     }
+  });
+
+  test("the role files write the model only from the Codex models they are given", () => {
+    const files = new CodexRoleFiles(["codex-test-model"]);
+    files.setUp(dir, [role({ model: "codex-test-model", effort: "medium" })]);
+    expect(parsedAgent("helper")).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "medium" });
+    expect(namesCodexModel(role({ model: "codex-test-model" }))).toBe(false);
   });
 
   test("the prompt round-trips through TOML whatever it holds", () => {
