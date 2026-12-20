@@ -56,9 +56,8 @@ jobs:
         with:
           bun-version: "1.4"
       - run: bun install --frozen-lockfile
-      # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock. It skips
-      # with exit 0 while the code-graph pin is not a release URL; remove that skip in
-      # scripts/code-graph-release.ts once the pin moves.
+      # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
+      # when the code-graph pin is not a release URL.
       - run: bun scripts/code-graph-release.ts verify
       - run: bun scripts/build.ts ${{ matrix.targets }}
         env:
