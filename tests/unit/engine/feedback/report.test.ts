@@ -85,7 +85,8 @@ describe("what a report holds", () => {
     await withStore((store) => {
       const id = store.createIssue({ kind: "human" }, { title: "Secret plan", body: "private words" });
       store.updateIssue({ kind: "human" }, id, { state: "closed" });
-      expect(store.recentEventKinds(10)).toEqual(["issue created", "issue updated"]);
+      // The first issue of a record with no repo makes the project folder's row (trustmybot/tmb#466).
+      expect(store.recentEventKinds(10)).toEqual(["repo created", "issue created", "issue updated"]);
       expect(store.recentEventKinds(1)).toEqual(["issue updated"]);
     });
   });

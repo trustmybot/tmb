@@ -168,7 +168,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       const by = JSON.stringify(HUMAN);
       db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, actor_role, actor_host, at) VALUES (?, 'milestone', ?, 'created', '{}', 'agent', 'architect', 'h', ?)").run(newId(), newId(), at);
       const issue = newId();
-      db.query("INSERT INTO issues (id, title, state, created_by, created_at, updated_at) VALUES (?, 't', 'triaged', ?, ?, ?)").run(issue, by, at, at);
+      const repo = newId();
+      db.query("INSERT INTO repos (id, path, created_by, created_at) VALUES (?, '.', ?, ?)").run(repo, by, at);
+      db.query("INSERT INTO issues (id, title, state, repo_id, created_by, created_at, updated_at) VALUES (?, 't', 'triaged', ?, ?, ?, ?)").run(issue, repo, by, at, at);
       db.query("INSERT INTO comments (id, issue_id, kind, body, created_by, created_at) VALUES (?, ?, 'comment', 'b', ?, ?)").run(newId(), issue, by, at);
       db.query("INSERT INTO runs (id, role, started_at, created_by, created_at) VALUES (?, 'architect', ?, ?, ?)").run(newId(), at, by, at);
       db.query("INSERT INTO gate_decisions (id, event, decision, reason, created_by, created_at, updated_at) VALUES (?, '{}', 'ask', 'r', ?, ?, ?)").run(newId(), by, at, at);
@@ -208,7 +210,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     expect(s.history(issueId).map((event) => event.actor)).toEqual([TMB, { kind: "tmb", source: "syncer" }]);
     expect(s.getIssue(issueId)?.createdBy).toEqual(TMB);
     peek((db) => {
+      // The project folder's repo row the first issue made, then the issue's own events (trustmybot/tmb#466).
       expect(db.query("SELECT actor_kind, actor_role, actor_host, actor_source FROM events ORDER BY id").all()).toEqual([
+        { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "upgrade" },
         { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "upgrade" },
         { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "syncer" },
       ]);

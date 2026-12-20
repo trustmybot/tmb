@@ -2,8 +2,8 @@ setDefaultTimeout(30_000);
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // A planner that works on some repos of a workspace narrows issue_list, task_list and feature_list
-// to them with repo, and issue_list by milestone; issue_update's repo gives an issue that names no
-// repo its repo. With none of these passed, each answers as before.
+// to them with repo, and issue_list by milestone; issue_update's repo takes only the issue's own repo.
+// With none of these passed, each answers as before.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,27 +58,26 @@ async function refusal(call: () => unknown): Promise<HandlerError> {
   throw new Error("expected a HandlerError, but the call succeeded");
 }
 
-/** Issues of web, api and none, a task cut in each repo and a feature branch in each. */
-function seed(): { webIssues: [string, string, string]; apiIssue: string; loose: string; tasks: { web: string; api: string } } {
+/** Issues of web and api, a task cut in each repo and a feature branch in each. */
+function seed(): { webIssues: [string, string, string]; apiIssue: string; tasks: { web: string; api: string } } {
   const webIssues: [string, string, string] = [issue("web 1", web, "M1"), issue("web 2", web), issue("web 3", web, "M1")];
   const apiIssue = issue("api 1", api, "M1");
-  const loose = issue("no repo");
   const webFeature = store.createFeature(HUMAN, { name: "feat/web", baseBranch: "main", baseCommit: ZERO, repo: "web" });
   store.createFeature(HUMAN, { name: "feat/api", baseBranch: "dev", baseCommit: ZERO, repo: "api" });
   const tasks = {
     web: store.appendTask(PLANNER, { issueId: webIssues[0], title: "web task", state: "in_progress", repo: "web", featureId: webFeature }),
     api: store.appendTask(PLANNER, { issueId: apiIssue, title: "api task", state: "in_progress", repo: "api" }),
   };
-  return { webIssues, apiIssue, loose, tasks };
+  return { webIssues, apiIssue, tasks };
 }
 
 describe("with no new parameter, each answers as before", () => {
-  test("issue_list lists every repo's issues and those with none, with no noRepo line", () => {
-    const { webIssues, apiIssue, loose } = seed();
+  test("issue_list lists every repo's issues", () => {
+    const { webIssues, apiIssue } = seed();
     const answer = list({});
     expect(answer).toEqual(issueList(store, PLANNER, {}));
-    expect(answer.total).toBe(5);
-    expect(answer.issues.map((listed) => listed.id).sort()).toEqual([...webIssues, apiIssue, loose].sort());
+    expect(answer.total).toBe(4);
+    expect(answer.issues.map((listed) => listed.id).sort()).toEqual([...webIssues, apiIssue].sort());
     expect(Object.keys(answer).sort()).toEqual(["issues", "total"]);
   });
 
@@ -89,20 +88,20 @@ describe("with no new parameter, each answers as before", () => {
   });
 
   test("issue_update without repo leaves the issue's repo as it is", async () => {
-    const { loose } = seed();
-    const result = await update({ id: loose, title: "renamed" });
+    const { apiIssue } = seed();
+    const result = await update({ id: apiIssue, title: "renamed" });
     expect(result.changed).toEqual(["title"]);
-    expect(result.issue.repoId).toBeNull();
+    expect(result.issue.repoId).toBe(api);
   });
 });
 
 describe("issue_list with repo or milestone", () => {
-  test("repo lists only that repo's issues and counts those that name no repo in one line", () => {
+  test("repo lists only that repo's issues, and the answer holds no other key", () => {
     const { webIssues } = seed();
     const answer = list({ repo: "web" });
     expect(answer.issues.map((listed) => listed.id)).toEqual([...webIssues].reverse());
     expect(answer.total).toBe(3);
-    expect(answer.noRepo).toBe("1 open issues name no repo and are left out; issue_list without repo lists them.");
+    expect(Object.keys(answer).sort()).toEqual(["issues", "total"]);
   });
 
   test("total and paging work on the narrowed list", () => {
@@ -117,17 +116,9 @@ describe("issue_list with repo or milestone", () => {
     expect(second.more).toBeUndefined();
   });
 
-  test("no noRepo line when every issue of the asked state names a repo", () => {
-    const { loose } = seed();
-    store.updateIssue(PLANNER, loose, { state: "closed" });
-    expect(list({ repo: "web" }).noRepo).toBeUndefined();
-    expect(list({ repo: "web", state: "closed" })).toMatchObject({ total: 0, noRepo: "1 closed issues name no repo and are left out; issue_list without repo lists them." });
-  });
-
   test("milestone narrows by title alone and within the repo with repo", () => {
     const { webIssues, apiIssue } = seed();
     expect(list({ milestone: "M1" }).issues.map((listed) => listed.id).sort()).toEqual([webIssues[0], webIssues[2], apiIssue].sort());
-    expect(list({ milestone: "M1" }).noRepo).toBeUndefined();
     const scoped = list({ repo: "api", milestone: "M1" });
     expect(scoped.issues.map((listed) => listed.id)).toEqual([apiIssue]);
     expect(scoped.total).toBe(1);
@@ -156,12 +147,12 @@ describe("task_list and feature_list with repo", () => {
 describe("a repo the workspace does not hold", () => {
   const NAMED = 'no repo "mobile" in this workspace; its repos are';
   test("is refused by issue_list, task_list, feature_list and issue_update, naming the repos", async () => {
-    const { loose } = seed();
+    const { apiIssue } = seed();
     const calls: (() => unknown)[] = [
       () => list({ repo: "mobile" }),
       () => taskList({ repo: "mobile" }),
       () => featureList({ repo: "mobile" }),
-      () => update({ id: loose, repo: "mobile" }),
+      () => update({ id: apiIssue, repo: "mobile" }),
     ];
     for (const call of calls) {
       const error = await refusal(call);
@@ -170,21 +161,11 @@ describe("a repo the workspace does not hold", () => {
       expect(error.message).toContain("api");
       expect(error.message).toContain("web");
     }
-    expect(store.getIssue(loose)!.repoId).toBeNull();
+    expect(store.getIssue(apiIssue)!.repoId).toBe(api);
   });
 });
 
 describe("issue_update with repo", () => {
-  test("gives an issue that names no repo that repo, moving its milestone to that repo's milestone of the same title", async () => {
-    const loose = issue("loose", undefined, "M2");
-    const result = await update({ id: loose, repo: "api" });
-    expect(result.changed).toEqual(["repoId"]);
-    expect(result.issue.repoId).toBe(api);
-    expect(result.issue.milestone).toBe("M2");
-    // issue_list with repo and milestone matches only the repo's own milestone, so this shows the milestone moved.
-    expect(list({ repo: "api", milestone: "M2" }).issues.map((listed) => listed.id)).toEqual([loose]);
-  });
-
   test("is a no-op for the repo the issue names", async () => {
     const named = issue("named", web);
     const before = store.history(named).length;
@@ -200,6 +181,19 @@ describe("issue_update with repo", () => {
     expect(error.message).toContain(`issue ${named} names another repo and keeps it`);
     expect(store.getIssue(named)).toMatchObject({ repoId: web, title: "named" });
   });
+
+  test("a refused repo the record holds no row for writes no repos row (review finding on the issue)", async () => {
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: { base_branch: "dev" }, mobile: { base_branch: "main" } });
+    mkdirSync(path.join(workspace, "mobile"));
+    const named = issue("named", web);
+    const repoRows = () => store.history(named).length + JSON.stringify(store.findRepo("mobile"));
+    const before = repoRows();
+    const error = await refusal(() => update({ id: named, repo: "mobile" }));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("Nothing was written.");
+    expect(store.findRepo("mobile")).toBeNull();
+    expect(repoRows()).toBe(before);
+  });
 });
 
 describe("the commands pass the filters through", () => {
@@ -214,13 +208,12 @@ describe("the commands pass the filters through", () => {
     try {
       const issues: string[] = [];
       expect(await run(new IssueCommand(output(issues)), ["list", "--repo", "web", "--milestone", "M1", "--json"], issues)).toBe(0);
-      const listed = JSON.parse(issues.join("\n")) as { issues: { id: string }[]; noRepo?: string };
+      const listed = JSON.parse(issues.join("\n")) as { issues: { id: string }[] };
       expect(listed.issues.map((item) => item.id)).toEqual([webIssues[2], webIssues[0]]);
-      expect(listed.noRepo).toBeUndefined();
       const plain: string[] = [];
       expect(await run(new IssueCommand(output(plain)), ["list", "--repo", "api"], plain)).toBe(0);
       expect(plain.join("\n")).toContain(apiIssue);
-      expect(plain.join("\n")).toContain("1 open issues name no repo and are left out; `tmb issue list` without --repo lists them.");
+      expect(plain.join("\n")).not.toContain("name no repo");
       const taskOut: string[] = [];
       expect(await run(new TaskCommand(output(taskOut)), ["list", "--repo", "api", "--json"], taskOut)).toBe(0);
       expect((JSON.parse(taskOut.join("\n")) as { id: string }[]).map((task) => task.id)).toEqual([tasks.api]);

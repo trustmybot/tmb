@@ -30,10 +30,10 @@ function run(args: string[], cwd: string) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** Records an issue in the workspace's record as the planner does, with its tool. */
+/** Records an issue of the repo api in the workspace's record as the planner does, with its tool; a workspace's issue names its repo. */
 function createIssue(title: string): void {
   const call = path.join(REPO_ROOT, "tests", "lib", "call-tool.ts");
-  const result = spawnSync(process.execPath, [call, CLI, workspace, "issue_create", JSON.stringify({ title })], { cwd: workspace, env, encoding: "utf8", timeout: 60_000 });
+  const result = spawnSync(process.execPath, [call, CLI, workspace, "issue_create", JSON.stringify({ title, repo: "api" })], { cwd: workspace, env, encoding: "utf8", timeout: 60_000 });
   if (result.status !== 0 || (JSON.parse(result.stdout) as { isError: boolean }).isError) throw new Error(`issue_create: ${result.stdout}${result.stderr}`);
 }
 

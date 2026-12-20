@@ -1,5 +1,5 @@
 // The setup the store-*.test.ts files share: a fresh database file per test, the actors they write as, and ways to look at the tables.
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,10 +75,44 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 39 stored: a repo row has no `root_commit`, in its row or
+ * in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeRepoRootToV39(db: Database): void {
+  db.run("ALTER TABLE repos DROP COLUMN root_commit");
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'repo' AND type = 'updated' AND json_type(data, '$.root_commit') IS NOT NULL AND json_type(data, '$.path') IS NULL");
+    db.run("UPDATE events SET data = json_remove(data, '$.root_commit') WHERE record_kind = 'repo'");
+  });
+}
+
+/**
+ * Turns a current database back into the shape version 38 stored: `repo_id` of issues, tasks and features
+ * is nullable again, each table rebuilt with every row and index. The caller sets the user_version.
+ */
+export function downgradeRepoRequiredToV38(db: Database): void {
+  downgradeRepoRootToV39(db);
+  for (const table of ["issues", "tasks", "features"]) {
+    const { sql } = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string };
+    const indexes = (db.query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table) as { sql: string }[]).map((row) => row.sql);
+    db.run(
+      sql
+        .replace(/^CREATE TABLE ("?)\w+\1/, `CREATE TABLE ${table}_v38`)
+        .replace("repo_id TEXT NOT NULL DEFAULT '' REFERENCES repos(id) DEFERRABLE INITIALLY DEFERRED", "repo_id TEXT REFERENCES repos(id)"),
+    );
+    db.run(`INSERT INTO ${table}_v38 SELECT * FROM ${table}`);
+    db.run(`DROP TABLE ${table}`);
+    db.run(`ALTER TABLE ${table}_v38 RENAME TO ${table}`);
+    for (const index of indexes) db.run(index);
+  }
+}
+
+/**
  * Turns a current database back into what version 37 stored: an issue link has no `stage`, in its row
  * or in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeIssueLinkStageToV37(db: Database): void {
+  downgradeRepoRequiredToV38(db);
   db.run("ALTER TABLE issue_links DROP COLUMN stage");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.stage') WHERE record_kind = 'issue_link'");
@@ -176,4 +210,17 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
     db.run("UPDATE events SET record_kind = 'discussion' WHERE record_kind = 'comment'");
     db.run("UPDATE events SET record_kind = 'guard_decision' WHERE record_kind = 'gate_decision'");
   });
+}
+
+/**
+ * Checks that an upgrade kept every event of `before` and wrote no event of its own but version 39's: the
+ * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`.
+ */
+export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
+  const events = db.query("SELECT * FROM events ORDER BY id").all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];
+  expect(events.slice(0, before.length)).toEqual(before as typeof events);
+  for (const event of events.slice(before.length)) {
+    const shape = event.record_kind === "repo" ? ["created", ["path"]] : ["updated", ["repo_id"]];
+    expect([event.actor_source, event.type, Object.keys(JSON.parse(event.data))]).toEqual(["upgrade", ...shape]);
+  }
 }

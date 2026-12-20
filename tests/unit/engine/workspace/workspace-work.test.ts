@@ -25,7 +25,8 @@ describe("features and tasks in a workspace", () => {
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-    issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+    // In a workspace of several repos an issue names its repo (trustmybot/tmb#466).
+    issueId = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;
   });
 
   afterEach(() => {

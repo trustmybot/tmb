@@ -109,7 +109,10 @@ describe("actors", () => {
     expect(s.listComments(issueId)[0]?.createdBy).toEqual(WORKER);
     peek((db) => {
       const rows = db.query("SELECT record_id, actor_kind, actor_role, actor_host FROM events ORDER BY id").all();
+      // The first issue of a record with no repo makes the project folder's row, by the same actor (trustmybot/tmb#466).
+      const folder = s.getIssue(issueId)!.repoId;
       expect(rows).toEqual([
+        { record_id: folder, actor_kind: "human", actor_role: null, actor_host: null },
         { record_id: issueId, actor_kind: "human", actor_role: null, actor_host: null },
         { record_id: issueId, actor_kind: "agent", actor_role: "planner", actor_host: "host-a" },
         { record_id: noteId, actor_kind: "agent", actor_role: "worker", actor_host: "host-b" },

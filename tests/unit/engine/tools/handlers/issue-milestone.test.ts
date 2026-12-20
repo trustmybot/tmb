@@ -76,12 +76,11 @@ describe("issue_create names a local issue's milestone by title", () => {
     expect(milestones()).toEqual([]);
   });
 
-  test("an issue that names no repo takes the project folder's for its milestone", () => {
-    store.registerRepo(HUMAN, "web");
-    store.registerRepo(HUMAN, "api");
+  test("in a record with no repo yet, an issue and its milestone take the project folder's row, made for it", () => {
+    expect(query<{ id: string }>("SELECT id FROM repos")).toEqual([]);
     const issue = issueCreate(store, HUMAN, { title: "No repo", milestone: "v1" });
-    expect(repoIdOf(issue.id)).toBeNull();
     const folder = query<{ id: string }>("SELECT id FROM repos WHERE path = '.'")[0]!.id;
+    expect(repoIdOf(issue.id)).toBe(folder);
     expect(milestones()).toMatchObject([{ title: "v1", repo_id: folder, remote: null }]);
     expect(issue.milestone).toBe("v1");
   });
