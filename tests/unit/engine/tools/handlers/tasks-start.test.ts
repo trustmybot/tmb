@@ -51,8 +51,11 @@ describe("task_start", () => {
 
     const started = taskStart(store, PLANNER, spec(), context());
     const link = path.join(started.worktree, "node_modules");
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(realpathSync(link)).toBe(path.join(project, "node_modules"));
+    // node_modules is a real directory whose entries link to the main folder's (trustmybot/tmb#548).
+    expect(lstatSync(link).isDirectory()).toBe(true);
+    expect(lstatSync(link).isSymbolicLink()).toBe(false);
+    expect(lstatSync(path.join(link, "dep")).isSymbolicLink()).toBe(true);
+    expect(realpathSync(path.join(link, "dep"))).toBe(realpathSync(path.join(project, "node_modules", "dep")));
     expect(existsSync(path.join(link, "dep", "index.js"))).toBe(true);
     expect(git(started.worktree, "status", "--porcelain")).toBe("");
     // The main folder lacks the second folder, so the start names it and links nothing there.

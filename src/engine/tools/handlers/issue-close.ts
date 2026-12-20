@@ -62,7 +62,7 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
 async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, remoteIssues: RemoteIssueWriter): Promise<string> {
   const remote = String(row.remote);
   try {
-    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: row.remote_updated_at === null || row.remote_updated_at === undefined ? null : String(row.remote_updated_at) }, { state: "closed" });
+    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, { state: "closed" });
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;

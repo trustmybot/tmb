@@ -177,7 +177,7 @@ describe("closeIssuesIfDone", () => {
       const pending = closeIssuesIfDone(store, LIFECYCLE, [id], writer);
       expect(store.getIssue(id)!.state).toBe("open");
       await pending;
-      expect(asked).toEqual([[{ remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-01-01T00:00:00Z" }, { state: "closed" }]]);
+      expect(asked).toEqual([[{ remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: null }, { state: "closed" }]]);
       expect(store.getIssue(id)!.state).toBe("closed");
       expect(store.history(id).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
     });
