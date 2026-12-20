@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { applyAtSessionEnd, checkAtSessionStart } from "../../../src/cli/commands/mcp.ts";
 import { UpdateCommand } from "../../../src/cli/commands/update.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
@@ -244,8 +245,21 @@ describe("the updater streams the build to disk", () => {
   test("the session-start check passes no hook and stays silent", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    expect(await tmb.check({ force: true })).toEqual({ outcome: "staged", version: NEXT.dev });
-    expect(tmb.apply()).toEqual({ outcome: "applied", version: NEXT.dev });
+    // Records the options mcp.ts's own session path hands the updater.
+    const received: { check: unknown[]; apply: unknown[] } = { check: [], apply: [] };
+    const realCheck = tmb.check.bind(tmb);
+    const realApply = tmb.apply.bind(tmb);
+    tmb.check = (options) => (received.check.push(options), realCheck(options));
+    tmb.apply = (options) => (received.apply.push(options), realApply(options));
+    const lines: string[] = [];
+    await checkAtSessionStart(tmb, new AbortController().signal);
+    expect(tmb.staged()?.version).toBe(NEXT.dev);
+    applyAtSessionEnd(tmb, (line) => lines.push(line));
+    expect(received.check).toHaveLength(1);
+    expect(received.check[0]).not.toHaveProperty("onProgress");
+    expect(received.apply).toHaveLength(1);
+    expect(received.apply[0] ?? {}).not.toHaveProperty("onProgress");
+    expect(lines).toEqual([`tmb: updated to ${NEXT.dev}; the next session runs it`]);
   });
 });
 
@@ -277,9 +291,22 @@ describe("apply() hashes a build unless tmb update says it just verified it", ()
   test("tmb update installs the build it verified", async () => {
     const build = buildBytes(1024);
     const seen = serveRelease({ version: NEXT.dev, build });
-    const run = await runUpdate("tmb-dev", [], { tty: false, seen });
-    expect(run.status).toBe(0);
-    expect(readFileSync(run.file)).toEqual(Buffer.from(build));
+    // The command builds its own Updater, so watch the options its apply call receives.
+    const realApply = Updater.prototype.apply;
+    const applyOptions: unknown[] = [];
+    Updater.prototype.apply = function (this: Updater, options) {
+      applyOptions.push(options);
+      return realApply.call(this, options);
+    };
+    try {
+      const run = await runUpdate("tmb-dev", [], { tty: false, seen });
+      expect(run.status).toBe(0);
+      expect(readFileSync(run.file)).toEqual(Buffer.from(build));
+    } finally {
+      Updater.prototype.apply = realApply;
+    }
+    expect(applyOptions).toHaveLength(1);
+    expect(applyOptions[0]).toMatchObject({ trustVerified: true });
   });
 
   test("a build kept from an earlier run is still checked, even with trustVerified", async () => {

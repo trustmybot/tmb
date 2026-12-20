@@ -21,6 +21,20 @@ const RECONNECT_FALLBACK = "restart this session";
 
 /** The host that runs the server, the project it serves, and whether this is the engine behind a front. */
 type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean };
+/** A session start's look for an update: in the background, with no progress hook, so it stays silent. */
+export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Promise<unknown> {
+  return updater.active ? updater.check({ signal }) : Promise.resolve();
+}
+
+/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. */
+export function applyAtSessionEnd(updater: Updater, err: (line: string) => void): void {
+  const applied = updater.apply();
+  if (applied.outcome === "applied") err(`tmb: updated to ${applied.version}; the next session runs it`);
+  // A kept build that stays kept says why, so a host's log shows what holds the update back.
+  else if (applied.outcome === "waiting") err(`tmb: the update to ${applied.version} waits: ${applied.reason}`);
+  else if (applied.outcome === "failed") err(`tmb: the update to ${applied.version} failed: ${applied.reason}`);
+}
+
 /** The hidden probe (SCHEMA_PROBE in updater-options.ts): print this build's record schema version, open nothing. */
 type SchemaProbe = { readonly schemaVersion: true };
 
@@ -111,7 +125,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     if (updater.active) updater.tidy();
     updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
     const abort = new AbortController();
-    const checking = updater.active ? updater.check({ signal: abort.signal }) : Promise.resolve();
+    const checking = checkAtSessionStart(updater, abort.signal);
     let ended = false;
     const end = async () => {
       if (ended) return;
@@ -119,11 +133,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
       abort.abort();
       await checking;
       updater.endSession();
-      const applied = updater.apply();
-      if (applied.outcome === "applied") runtime.err(`tmb: updated to ${applied.version}; the next session runs it`);
-      // A kept build that stays kept says why, so a host's log shows what holds the update back.
-      else if (applied.outcome === "waiting") runtime.err(`tmb: the update to ${applied.version} waits: ${applied.reason}`);
-      else if (applied.outcome === "failed") runtime.err(`tmb: the update to ${applied.version} failed: ${applied.reason}`);
+      applyAtSessionEnd(updater, runtime.err);
     };
     const onSignal = () => void end().finally(() => runtime.ports.exit(0));
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
