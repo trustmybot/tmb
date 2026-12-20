@@ -6,12 +6,11 @@ import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
 /**
- * The hosts this release supports are Claude Code's. Another host can be set up so its work can be
- * tried, but init says it is not supported yet: mixed agent support is out of v1 (trustmybot/tmb#18).
- * Codex is such a host: init sets up its tool server and says it is not supported yet.
- * A hook that names no host comes from Claude Code, the first host tmb wired.
+ * The hosts this release supports: Claude Code and Codex, each alone in a project. Mixing them in one
+ * project is the milestone's later step (trustmybot/tmb#18). A hook that names no host comes from
+ * Claude Code, the first host tmb wired.
  */
-const registry = new HostRegistry([claudeCode, codex], [claudeCode.id], claudeCode.id);
+const registry = new HostRegistry([claudeCode, codex], [claudeCode.id, codex.id], claudeCode.id);
 
 export const HOST_ADAPTERS: readonly HostAdapter[] = registry.all;
 export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;

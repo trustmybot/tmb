@@ -85,8 +85,49 @@ describe("a host this release does not support yet", () => {
     expect(setUpWith).toEqual(["b", "a"]);
   });
 
-  test("in this release, only Claude Code is supported", () => {
-    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code"]);
+  test("in this release, Claude Code and Codex are supported", () => {
+    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex"]);
+  });
+});
+
+describe("this release's supported hosts", () => {
+  const CLAUDE_CODE = fakeHost("claude-code", true);
+  const CODEX = fakeHost("codex", true);
+  const CODEX_MISSING = fakeHost("codex", false);
+  const release = () => [...SUPPORTED_HOST_IDS];
+
+  test("--host codex sets Codex up with no not-supported warning", async () => {
+    await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
+    expect(output.join("\n")).not.toContain("Warning:");
+    expect(setUpWith).toEqual(["codex"]);
+    expect(settings().host).toBe("codex");
+  });
+
+  test("with only Claude Code installed, init finds and sets up Claude Code alone, as when it was the one supported host", async () => {
+    await init({ adapters: [CLAUDE_CODE, CODEX_MISSING], supportedHostIds: release() });
+    const now = [...output];
+    expect(now[0]).toBe("Found Host CLAUDE-CODE, the one supported host installed; setting tmb up for it.");
+    expect(now.join("\n")).not.toContain("Warning:");
+    expect(setUpWith).toEqual(["claude-code"]);
+    expect(settings().host).toBe("claude-code");
+    // The same project initialised again under the old list prints the same lines.
+    output.length = 0;
+    await init({ adapters: [CLAUDE_CODE, CODEX_MISSING], supportedHostIds: ["claude-code"] });
+    const before = [...output];
+    output.length = 0;
+    await init({ adapters: [CLAUDE_CODE, CODEX_MISSING], supportedHostIds: release() });
+    expect(output).toEqual(before);
+  });
+
+  test("with both installed, init never asks: it takes the stored host, else Claude Code, and names --host", async () => {
+    await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
+    expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); taking Host CLAUDE-CODE. Pass --host to choose.");
+    expect(setUpWith).toEqual(["claude-code"]);
+    await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
+    output.length = 0;
+    await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
+    expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); taking Host CODEX. Pass --host to choose.");
+    expect(setUpWith).toEqual(["claude-code", "codex", "codex"]);
   });
 });
 

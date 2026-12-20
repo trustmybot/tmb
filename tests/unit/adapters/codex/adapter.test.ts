@@ -184,10 +184,10 @@ describe("what is left to the Human, and what Codex can do", () => {
 });
 
 describe("the registry", () => {
-  test("adapterById finds Codex, which is set up but not supported yet, and the default host stays Claude Code", () => {
+  test("adapterById finds Codex, which is supported, and the default host stays Claude Code", () => {
     expect(adapterById("codex")).toBe(adapter);
     expect(HOST_ADAPTERS.map((host) => host.id)).toEqual(["claude-code", "codex"]);
-    expect(SUPPORTED_HOST_IDS).not.toContain("codex");
+    expect(SUPPORTED_HOST_IDS).toContain("codex");
     expect(DEFAULT_HOST_ID).toBe("claude-code");
   });
 });
