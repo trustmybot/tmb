@@ -1,0 +1,72 @@
+// The dashboard's DataTable on @tanstack/react-table 9: it renders its rows, sorts them by a column
+// when its header is clicked, as it did on version 8.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { TableStep } from "./data-table-render.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const DATA_TABLE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "DataTable.tsx");
+const RENDER = path.join(import.meta.dir, "data-table-render.ts");
+
+const columns = [
+  { key: "name", header: "Name" },
+  { key: "count", header: "Count" },
+];
+const rows = [
+  { name: "beta", count: 2 },
+  { name: "alpha", count: 10 },
+  { name: "gamma", count: 1 },
+];
+
+async function clickThrough(header: string, data: object[] = rows): Promise<TableStep[]> {
+  const proc = Bun.spawn(["bun", RENDER, JSON.stringify(data), JSON.stringify(columns), header], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`data-table-render.ts exited ${code}: ${err}`);
+  return JSON.parse(out) as TableStep[];
+}
+
+describe("DataTable", () => {
+  test("DataTable renders every row in the order given, with unsorted headers", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns }));
+    expect(html.match(/<tbody>.*<\/tbody>/s)?.[0].match(/<tr/g)?.length).toBe(3);
+    expect(html.indexOf("beta")).toBeLessThan(html.indexOf("alpha"));
+    expect(html.indexOf("alpha")).toBeLessThan(html.indexOf("gamma"));
+    expect(html.match(/aria-sort="none"/g)?.length).toBe(2);
+    expect(html).toContain('aria-label="Filter rows"');
+  });
+
+  test("DataTable with no rows shows its empty state", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    expect(renderToStaticMarkup(createElement(DataTable, { rows: [], columns }))).toContain("No Rows Yet");
+  });
+
+  test("DataTable sorts a text column ascending, then descending, on header clicks", async () => {
+    const steps = await clickThrough("Name");
+    expect(steps.map((s) => s.rows.map((r) => r[0]))).toEqual([
+      ["beta", "alpha", "gamma"],
+      ["alpha", "beta", "gamma"],
+      ["gamma", "beta", "alpha"],
+    ]);
+    expect(steps.map((s) => s.ariaSort)).toEqual(["none", "ascending", "descending"]);
+  });
+
+  test("DataTable sorts a number column by value, descending first", async () => {
+    const steps = await clickThrough("Count");
+    expect(steps.map((s) => s.rows.map((r) => r[1]))).toEqual([
+      ["2", "10", "1"],
+      ["10", "2", "1"],
+      ["1", "2", "10"],
+    ]);
+    expect(steps.map((s) => s.ariaSort)).toEqual(["none", "descending", "ascending"]);
+  });
+
+  test("DataTable sorts text with numbers in it by their value", async () => {
+    const steps = await clickThrough("Name", [{ name: "task 10" }, { name: "task 9" }, { name: "task 100" }]);
+    expect(steps[1]?.rows.map((r) => r[0])).toEqual(["task 9", "task 10", "task 100"]);
+  });
+});
