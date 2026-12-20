@@ -51,9 +51,7 @@ export function listTools(listing?: CodeGraphListing): Tool[] {
       ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
     };
   });
-  // code-graph types its tools with the v1 SDK, whose schema properties are `object` where v2's are
-  // JSON values; the tools are the same JSON.
-  return [...own, ...(codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD) as Tool[])];
+  return [...own, ...codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD)];
 }
 
 function textResult(text: string, isError = false): CallToolResult {
