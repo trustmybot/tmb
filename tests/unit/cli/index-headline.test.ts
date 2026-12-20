@@ -4,7 +4,8 @@
 // either kind (trustmybot/tmb#728).
 // The tool is the TypeScript compiler at code-graph's pin, which the test setup installs into tmb's
 // tools folder (tests/lib/pinned-tools.ts): code-graph's Rust core runs each language's tool itself,
-// so the test reads what the real tool answers.
+// so the test reads what the real tool answers. The first run downloads the compiler from the npm
+// registry into a cache in the temporary files; a later run copies it from there, offline.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

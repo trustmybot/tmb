@@ -1,16 +1,14 @@
 // tmb init and the tools a repo's languages miss (CODE_GRAPH.md, "Where a language's tool comes
 // from"; 2_ONBOARD.md): init asks nothing and reads no input, on a terminal or not
 // (trustmybot/tmb#414). It names the tools the repo's languages miss and `tmb tools install`, whose
-// run is the yes; it downloads nothing. A language's own toolchain is never offered. No test
-// downloads anything: the release is a small archive a fetch the test gives returns, and each test
-// shows it is never fetched.
+// run is the yes; it downloads nothing. A language's own toolchain is never offered. init takes only
+// the places to look in (code-graph's Rust core downloads a tool itself, and only on an install), so
+// each test shows nothing was downloaded by the state folder's tools folder staying absent.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { InstallOptions } from "../../../src/engine/graph/index.ts";
@@ -18,9 +16,6 @@ import { runInit } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
 
 setDefaultTimeout(30_000);
-
-/** A tool's pinned release, as an install is given it. */
-type ToolRelease = NonNullable<ReturnType<NonNullable<InstallOptions["releaseOf"]>>>;
 
 let scratch: string;
 let project: string;
@@ -83,32 +78,18 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** A release of rust-analyzer for this machine that the fetch below serves, and each URL fetched. */
-function fakeRelease(): { install: InstallOptions; fetched: string[] } {
-  const bytes = gzipSync(new TextEncoder().encode("#!/bin/sh\necho 'rust-analyzer 0.3.3113-standalone (e5e7830640 2026-11-08)'\n"));
-  const release: ToolRelease = {
-    version: "2026-11-09",
-    page: "https://example.invalid/",
-    assets: { [`${process.platform}-${process.arch}`]: { url: "https://example.invalid/rust-analyzer.gz", sha256: createHash("sha256").update(bytes).digest("hex"), archive: { format: "gzip" } } },
-  };
-  const fetched: string[] = [];
-  const fetch = async (url: string) => {
-    fetched.push(url);
-    return new Response(bytes);
-  };
-  return { fetched, install: { places: { searchPath: userBin, stateDir: state }, fetch, releaseOf: (copy) => ("program" in copy && copy.program === "rust-analyzer" ? release : undefined) } };
-}
+/** The places init looks for a tool in: the test's user bin folder and state folder. */
+const places = (): InstallOptions => ({ places: { searchPath: userBin, stateDir: state } });
 
-const init = (tools: InstallOptions) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
-const installed = () => existsSync(path.join(state, "tools", "rust-analyzer", "bin", "rust-analyzer"));
+const init = (tools: InstallOptions = places()) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
+/** Whether anything was downloaded: an install is the only thing that makes the state folder's tools folder. */
+const downloaded = () => existsSync(path.join(state, "tools"));
 
 describe("tmb init and the tools a repo misses", () => {
   test("nothing is downloaded, and the missing tool and the command are named", async () => {
     repoWith(RUST);
-    const { install, fetched } = fakeRelease();
-    await init(install);
-    expect(fetched).toEqual([]);
-    expect(installed()).toBe(false);
+    await init();
+    expect(downloaded()).toBe(false);
     const said = output.join("\n");
     expect(said).toContain("rust-analyzer");
     expect(said).toContain("`tmb tools install`");
@@ -117,24 +98,20 @@ describe("tmb init and the tools a repo misses", () => {
   test("with installs turned off, nothing is downloaded, and init says installs are off", async () => {
     repoWith(RUST);
     writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
-    const { install, fetched } = fakeRelease();
-    await init(install);
-    expect(fetched).toEqual([]);
-    expect(installed()).toBe(false);
+    await init();
+    expect(downloaded()).toBe(false);
     expect(output.join("\n")).toContain("installs are off");
   });
 
   test("a language's toolchain is never offered: a Go repo with no `go` downloads nothing", async () => {
     repoWith(GO);
-    const { install, fetched } = fakeRelease();
-    await init(install);
-    expect(fetched).toEqual([]);
+    await init();
+    expect(downloaded()).toBe(false);
   });
 
   test("the missing-language lines come before the next steps, one line per language, and say what falls back and the fix", async () => {
     repoWith({ ...RUST, ...GO });
-    const { install } = fakeRelease();
-    await init(install);
+    await init();
     const next = output.indexOf("tmb is set up for Host A. Next:");
     const lines = (language: string) => output.filter((line) => line.startsWith(`${language}: `));
     expect(next).toBeGreaterThan(-1);
@@ -149,8 +126,7 @@ describe("tmb init and the tools a repo misses", () => {
 
   test("a language's own toolchain line does not repeat the 'installs no language' clause", async () => {
     repoWith(GO);
-    const { install } = fakeRelease();
-    await init(install);
+    await init();
     const said = output.join("\n");
     expect(said).not.toContain("installs no language");
     expect(said.match(/name-based/g)).toHaveLength(1);

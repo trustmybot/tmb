@@ -10,13 +10,13 @@ import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as featureOrder from "./feature-order.ts";
 import * as feedback from "./feedback.ts";
-import { callCodeGraphTool, codeGraphInputFields, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
+import { callCodeGraphTool, codeGraphInputFields, codeGraphRefusal, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
 import { HandlerError } from "../errors.ts";
 import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
-import type { ToolGroup } from "@trustmybot/code-graph/mcp";
+import type { ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
@@ -650,6 +650,8 @@ export function toolsOutOfReach(permissions: ReadonlySet<Permission>): string[] 
  * tool server and the record commands both call through here.
  */
 export async function runTool(name: string, store: Store, actor: Actor, input: Record<string, unknown>, context: task.OperationContext): Promise<unknown> {
+  const refusal = codeGraphRefusal(name);
+  if (refusal !== null) throw new HandlerError("refused", refusal);
   if (isOperationName(name)) return OPERATIONS[name].run(store, actor, input, context);
   if (isServedCodeGraphTool(name)) return callCodeGraphTool(store, actor, name, input, context);
   throw new HandlerError("not_found", `unknown tool ${name}; tools/list names the tools`);

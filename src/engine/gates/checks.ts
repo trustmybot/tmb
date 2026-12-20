@@ -2,7 +2,7 @@
 // time limit. Every command gets a result, including the ones that never ran, so nothing
 // is skipped silently.
 import { spawn } from "node:child_process";
-import { HAND_OVER_VARIABLES } from "../platform/index.ts";
+import { withoutHandOverVariables } from "../platform/index.ts";
 
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** How much of a command's combined output is kept: the end, where the failure usually is. */
@@ -30,12 +30,13 @@ const IS_WINDOWS = process.platform === "win32";
  * was set with. POSIX names are case-sensitive, so elsewhere a name matches exactly.
  */
 export function checkEnvironment(hostVariables: readonly string[], platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+  // A check never inherits the hand-over variables, nor the variables tmb set for itself alone: a
+  // check that starts tmb would otherwise act as the handed-over build, or load this tmb's code-graph
+  // addon. A check's project is its cwd.
+  const env = withoutHandOverVariables(process.env, platform);
   const ignoreCase = platform === "win32";
   const key = (name: string) => (ignoreCase ? name.toUpperCase() : name);
-  // A check never inherits the hand-over variables: a check that starts tmb would otherwise act as
-  // the handed-over build. A check's project is its cwd.
-  const hidden = new Set([...HAND_OVER_VARIABLES, ...hostVariables].map(key));
+  const hidden = new Set(hostVariables.map(key));
   for (const name of Object.keys(env)) if (hidden.has(key(name))) delete env[name];
   return env;
 }

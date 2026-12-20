@@ -8,6 +8,7 @@
 import { readdirSync } from "node:fs";
 import { CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
+  codeGraphUnavailableParts,
   DEFAULT_HOST_ROLE,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
@@ -146,14 +147,16 @@ export class InitRun extends SetupRun {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
         if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
-        else await this.indexCodeGraph(repo);
+        else if (codeGraphUnavailableParts === null) await this.indexCodeGraph(repo);
       }
     } else if (hasNoCommit(projectDir)) {
       out(noCommitYetLine(null));
-    } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
+    } else if (codeGraphUnavailableParts === null && (stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
       await this.indexCodeGraph();
     }
+    // With code-graph unavailable there is no graph to build: init says why once, naming the fix, and the rest of tmb works.
+    if (codeGraphUnavailableParts !== null) out(`The code graph is not built: ${codeGraphUnavailableParts.reason}; ${codeGraphUnavailableParts.fix}. tmb's own tools work without it.`);
     return { adapter, role, recorded, warning, conflicts };
   }
 
@@ -382,6 +385,8 @@ export class InitRun extends SetupRun {
    */
   private nameMissingTools(): void {
     const { out } = this;
+    // The tools are the code graph's, and init has already said why it is unavailable.
+    if (codeGraphUnavailableParts !== null) return;
     const places = this.options.tools?.places ?? machinePlaces();
     const languages = projectLanguages(this.projectDir);
     if (languages === null) return;

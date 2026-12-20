@@ -21,16 +21,31 @@ export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
 /** The variables that mark a handed-over call: a program the engine starts never inherits them. */
 export const HAND_OVER_VARIABLES = [HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE] as const;
 
+/** The variables this process set for its own use, each with the value it set: name to value. */
+const processOnlyVariables = new Map<string, string>();
+
+/**
+ * Marks `name`, which this process set to `value` in its own environment, as one no program the
+ * engine starts inherits: the code-graph loader's CODE_GRAPH_ADDON, which code-graph reads for the
+ * life of the process, would make a child tmb load this copy's addon with its own copy's code.
+ */
+export function keepFromChildren(name: string, value: string): void {
+  processOnlyVariables.set(name, value);
+}
+
 /**
  * A copy of `env` without the hand-over variables, so a tmb that a subprocess starts, such as
  * git's pre-push hook, hands over to the project's pinned build like any other call instead of
- * acting as the build that marked the call. On Windows a name matches whatever its case.
+ * acting as the build that marked the call; and without the variables keepFromChildren marked,
+ * while they hold the value marked (one the Human set is theirs, and kept). On Windows a name
+ * matches whatever its case.
  */
 export function withoutHandOverVariables(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const key = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
   const hidden = new Set(HAND_OVER_VARIABLES.map(key));
+  const processOnly = new Map([...processOnlyVariables].map(([name, value]) => [key(name), value]));
   const kept = { ...env };
-  for (const name of Object.keys(kept)) if (hidden.has(key(name))) delete kept[name];
+  for (const name of Object.keys(kept)) if (hidden.has(key(name)) || (processOnly.has(key(name)) && processOnly.get(key(name)) === kept[name])) delete kept[name];
   return kept;
 }
 
@@ -59,6 +74,37 @@ export function rootCommit(dir: string): string | null {
   if (!result.ok) return null;
   const roots = result.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "").sort();
   return roots[0] ?? null;
+}
+
+/**
+ * The commit a ref names in the repo at `repoDir`, or null when it names none. tmb's own reader, the
+ * same as code-graph's, so tmb's work reads git with code-graph unavailable.
+ */
+export function resolveCommit(repoDir: string, ref: string): string | null {
+  const result = runGit(repoDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return result.ok && result.stdout !== "" ? result.stdout : null;
+}
+
+/**
+ * Whether the git repository at `repoDir` has no commit yet: HEAD names none (trustmybot/tmb#464).
+ * False for a folder that is no git repository, which keeps its own refusal: there git says so,
+ * while in a repo with no commit the quiet check fails without a word.
+ */
+export function hasNoCommit(repoDir: string): boolean {
+  const result = runGit(repoDir, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  return !result.ok && typeof result.status === "number" && result.stderr === "";
+}
+
+/**
+ * The newest commit of the base branch: the local branch or origin's copy of it, whichever holds
+ * the other; the local branch when they have diverged. Null when neither exists.
+ */
+export function baseCommit(repoDir: string, baseBranch: string): string | null {
+  const local = resolveCommit(repoDir, `refs/heads/${baseBranch}`);
+  const remote = resolveCommit(repoDir, `refs/remotes/origin/${baseBranch}`);
+  if (local === null || remote === null) return local ?? remote;
+  if (local !== remote && runGit(repoDir, ["merge-base", "--is-ancestor", local, remote]).ok) return remote;
+  return local;
 }
 
 /** How the engine runs git: a service takes one, so a test can pass a fake instead of patching this module. */

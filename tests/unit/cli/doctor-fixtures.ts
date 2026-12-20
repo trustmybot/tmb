@@ -8,7 +8,7 @@ import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { DoctorEnv, Finding } from "../../../src/cli/commands/doctor/types.ts";
 import { buildLayer } from "../../../src/engine/graph/index.ts";
 import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/index.ts";
-import { baseCommit } from "../../../src/engine/graph/index.ts";
+import { baseCommit } from "../../../src/engine/platform/index.ts";
 import { installPushGate, openProjectStore, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";

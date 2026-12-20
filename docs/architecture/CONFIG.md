@@ -161,6 +161,7 @@ labels.mapping."Billing Bug" = "area/billing"
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
+| `TMB_CODE_GRAPH_DIR` | Names the code-graph copy to load in place of the one in the state folder, such as a dev build's test copy. |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
 | `TMB_CHANNEL`, `TMB_INSTALL_VERSION` | Read by the installer: the channel to install, or one exact release. |

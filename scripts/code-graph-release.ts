@@ -1,20 +1,25 @@
 // code-graph's builds come from its GitHub releases, checked against the release's checksums.
 //   bun scripts/code-graph-release.ts pin <version>
-//       rewrites package.json so `dependencies` names @trustmybot/code-graph and the platform
-//       packages tmb compiles for by their release URLs, as regular dependencies: bun fails on a
-//       changed tarball's integrity only for a regular dependency. Run `bun install` after it.
+//       rewrites package.json so `dependencies` names @trustmybot/code-graph and every platform
+//       package it lists in its optionalDependencies by their release URLs, as regular dependencies:
+//       bun fails on a changed tarball's integrity only for a regular dependency. Run `bun install` after it.
 //   bun scripts/code-graph-release.ts verify
 //       downloads the pinned release's SHA256SUMS and each pinned tarball, and fails naming the
 //       file when a tarball's SHA-256 differs from SHA256SUMS, when SHA256SUMS lacks it, or when
-//       its sha512 differs from the integrity bun.lock records for its URL.
+//       its sha512 differs from the integrity bun.lock records for its URL. It also fails naming any
+//       code-graph package bun.lock resolves that package.json does not pin.
 // Release layout: tag v<version>, assets trustmybot-code-graph[-<target>]-<version>.tgz and SHA256SUMS.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const MAIN_PACKAGE = "@trustmybot/code-graph";
-/** The code-graph platform packages tmb compiles for; linux-x64-musl is released but not used. */
-export const PLATFORM_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "win32-x64-msvc"] as const;
+/**
+ * The code-graph platform packages its main package lists in optionalDependencies, so bun installs
+ * each one. tmb compiles for all but linux-x64-musl (scripts/build.ts); musl is pinned and verified
+ * anyway, so no code-graph tarball installs from a URL that is not hash-checked.
+ */
+export const PLATFORM_TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "win32-x64-msvc"] as const;
 export const RELEASE_BASE = "https://github.com/trustmybot/code-graph/releases/download";
 export const CHECKSUMS_FILE = "SHA256SUMS";
 
@@ -78,11 +83,25 @@ export function parseChecksums(text: string): Map<string, string> {
   return sums;
 }
 
+function parseLock(bunLock: string): { packages?: Record<string, unknown[]> } {
+  // bun.lock is JSON with trailing commas.
+  return JSON.parse(bunLock.replace(/,(\s*[}\]])/g, "$1")) as { packages?: Record<string, unknown[]> };
+}
+
+/** The names of the code-graph packages (the main package and its platform builds) bun.lock resolves. */
+export function lockedCodeGraphPackages(bunLock: string): string[] {
+  const names = new Set<string>();
+  for (const entry of Object.values(parseLock(bunLock).packages ?? {})) {
+    if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+    const name = entry[0].slice(0, entry[0].indexOf("@", 1));
+    if (name === MAIN_PACKAGE || name.startsWith(`${MAIN_PACKAGE}-`)) names.add(name);
+  }
+  return [...names].sort();
+}
+
 /** The sha512 integrity bun.lock records for the package resolved from `url`, or undefined when it records none. */
 export function lockIntegrity(bunLock: string, url: string): string | undefined {
-  // bun.lock is JSON with trailing commas.
-  const lock = JSON.parse(bunLock.replace(/,(\s*[}\]])/g, "$1")) as { packages?: Record<string, unknown[]> };
-  for (const entry of Object.values(lock.packages ?? {})) {
+  for (const entry of Object.values(parseLock(bunLock).packages ?? {})) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[0].endsWith(`@${url}`)) continue;
     const integrity = entry.find((item) => typeof item === "string" && item.startsWith("sha512-"));
     if (typeof integrity === "string") return integrity;
@@ -99,7 +118,8 @@ async function download(fetchFn: Fetch, url: string): Promise<Uint8Array> {
 }
 
 /**
- * Checks each code-graph tarball package.json pins against the release's SHA256SUMS and bun.lock.
+ * Checks each code-graph tarball package.json pins against the release's SHA256SUMS and bun.lock,
+ * and that bun.lock resolves no code-graph package package.json leaves unpinned.
  * Fails, downloading nothing, when package.json pins the main package by no release URL.
  */
 export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch): Promise<VerifyResult> {
@@ -113,6 +133,11 @@ export async function verify(pkg: PackageJson, bunLock: string, fetchFn: Fetch):
   const names = [MAIN_PACKAGE, ...PLATFORM_TARGETS.map(platformPackage)];
   const messages: string[] = [];
   let ok = true;
+  for (const name of lockedCodeGraphPackages(bunLock)) {
+    if (names.includes(name)) continue;
+    ok = false;
+    messages.push(`${name} is in bun.lock but not pinned and verified; add its target to PLATFORM_TARGETS in scripts/code-graph-release.ts and run \`bun scripts/code-graph-release.ts pin ${version}\``);
+  }
   for (const name of names) {
     const url = pkg.dependencies?.[name];
     if (url === undefined || !isReleaseUrl(url)) {

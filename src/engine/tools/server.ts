@@ -7,9 +7,8 @@ import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
-import { TOOL_GROUP_KEY } from "@trustmybot/code-graph/mcp";
-import { graphDbPath } from "../graph/index.ts";
+import { type CodeGraphListing, codeGraphRefusal, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
+import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
@@ -51,9 +50,7 @@ export function listTools(listing?: CodeGraphListing): Tool[] {
       ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
     };
   });
-  // code-graph types its tools with the v1 SDK, whose schema properties are `object` where v2's are
-  // JSON values; the tools are the same JSON.
-  return [...own, ...(codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD) as Tool[])];
+  return [...own, ...codeGraphTools(listing ?? NO_GRAPH_LISTING, ROLE_FIELD)];
 }
 
 function textResult(text: string, isError = false): CallToolResult {
@@ -203,6 +200,9 @@ export class ToolSession {
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
    */
   async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+    // Without code-graph, every code-graph tool answers with the reason, even one tools/list leaves out.
+    const refusal = codeGraphRefusal(name);
+    if (refusal !== null) return textResult(refusal, true);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
