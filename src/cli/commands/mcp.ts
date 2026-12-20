@@ -139,7 +139,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        moveWait: () => moveWait(projectTasks(projectDir, hostSession), () => installedSchemaOf(installed)),
+        moveWait: () => moveWait(projectTasks(projectDir, hostSession), () => installedSchemaOf(installed), SCHEMA_VERSION),
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),

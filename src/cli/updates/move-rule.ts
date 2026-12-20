@@ -2,7 +2,8 @@
 // running session keeps its build"): with no task open in its project; never while one of its own
 // tasks is open, so that task never meets a new build half way; and with only other sessions'
 // tasks open, only when the installed build has the record's schema, so the move upgrades nothing
-// under their work. A schema version that cannot be read counts as a reshape.
+// under their work. A schema version that cannot be read counts as a reshape. A record already
+// newer than the session's own build can read moves the session at once: its build serves nothing.
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { projectDbPath } from "../../engine/index.ts";
@@ -17,9 +18,12 @@ export type HostSession = { host: string; hostSessionId: string };
  * Why the session may not move now, as one short line the session file keeps (Lease.waitReason);
  * null when it may move. `project` is null when the record cannot be read; `installedSchema` is
  * asked only when other sessions' tasks are open, and is null when the installed build cannot say.
+ * `ownSchema` is the record schema version the session's own build reads up to: a record past it
+ * lets the session move whatever is open, since its own engine can no longer serve it.
  */
-export function moveWait(project: ProjectTasks | null, installedSchema: () => number | null): string | null {
+export function moveWait(project: ProjectTasks | null, installedSchema: () => number | null, ownSchema: number): string | null {
   if (project === null) return "the record cannot be read";
+  if (project.schema !== null && project.schema > ownSchema) return null;
   if (project.own > 0) return "one of its own tasks is in progress";
   if (project.others === 0) return null;
   if (project.schema === null) return "the record cannot be read";
@@ -27,6 +31,24 @@ export function moveWait(project: ProjectTasks | null, installedSchema: () => nu
   if (installed === null) return "the installed build's record schema cannot be read";
   if (installed === project.schema) return null;
   return `another session's task is in progress, and the installed build's record schema ${installed} differs from the record's ${project.schema}`;
+}
+
+/**
+ * The record schema version of `projectDir`'s record, read without opening it for use, so it is
+ * neither made nor upgraded; null with no record, or when it cannot be read.
+ */
+export function recordSchemaOf(projectDir: string): number | null {
+  const dbPath = projectDbPath(projectDir);
+  if (!existsSync(dbPath)) return null;
+  let db: Database | undefined;
+  try {
+    db = new Database(dbPath, { readonly: true, strict: true });
+    return (db.query("SELECT user_version AS version FROM pragma_user_version").get() as { version: number }).version;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }
 
 /**

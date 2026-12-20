@@ -35,35 +35,35 @@ function facts(own: number, others: number, schema: number | null = SCHEMA_VERSI
 describe("the move rule", () => {
   test("with no task open the session moves, and the installed build is never asked its schema", () => {
     let asked = 0;
-    expect(moveWait(facts(0, 0), () => (asked++, SCHEMA_VERSION + 1))).toBeNull();
+    expect(moveWait(facts(0, 0), () => (asked++, SCHEMA_VERSION + 1), SCHEMA_VERSION)).toBeNull();
     expect(asked).toBe(0);
   });
 
   test("with its own task open the session stays, whatever the schemas", () => {
-    expect(moveWait(facts(1, 0), () => SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
-    expect(moveWait(facts(1, 2), () => SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
+    expect(moveWait(facts(1, 0), () => SCHEMA_VERSION, SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
+    expect(moveWait(facts(1, 2), () => SCHEMA_VERSION, SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
   });
 
   test("with only another session's task open and the same schema, the session moves", () => {
-    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION)).toBeNull();
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION, SCHEMA_VERSION)).toBeNull();
   });
 
   test("with another session's task open and a newer or older schema, the session stays and names both versions", () => {
-    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION + 1)).toBe(
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION + 1, SCHEMA_VERSION)).toBe(
       `another session's task is in progress, and the installed build's record schema ${SCHEMA_VERSION + 1} differs from the record's ${SCHEMA_VERSION}`,
     );
-    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION - 1)).toBe(
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION - 1, SCHEMA_VERSION)).toBe(
       `another session's task is in progress, and the installed build's record schema ${SCHEMA_VERSION - 1} differs from the record's ${SCHEMA_VERSION}`,
     );
   });
 
   test("an installed schema that cannot be read, or a record schema that cannot, stays", () => {
-    expect(moveWait(facts(0, 1), () => null)).toBe("the installed build's record schema cannot be read");
-    expect(moveWait(facts(0, 1, null), () => SCHEMA_VERSION)).toBe("the record cannot be read");
+    expect(moveWait(facts(0, 1), () => null, SCHEMA_VERSION)).toBe("the installed build's record schema cannot be read");
+    expect(moveWait(facts(0, 1, null), () => SCHEMA_VERSION, SCHEMA_VERSION)).toBe("the record cannot be read");
   });
 
   test("a record that cannot be read stays", () => {
-    expect(moveWait(null, () => SCHEMA_VERSION)).toBe("the record cannot be read");
+    expect(moveWait(null, () => SCHEMA_VERSION, SCHEMA_VERSION)).toBe("the record cannot be read");
   });
 });
 

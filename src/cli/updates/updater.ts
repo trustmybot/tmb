@@ -12,7 +12,8 @@ import path from "node:path";
 import { type KeptBuild, keptBuilds } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
-import type { UpdaterOptions } from "./updater-options.ts";
+import { recordSchemaOf } from "./move-rule.ts";
+import { installedSchemaOf, type UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, openProjectStore, type Program, projectHasOpenTask, runningProgramOf } from "../../engine/index.ts";
 
 export class Updater {
@@ -263,6 +264,8 @@ export class Updater {
    * open there, every tmb call there runs that build until the session moves or ends. Null when
    * nothing pins it, when another session there already runs this tmb, or when no task is open:
    * the pin protects work under way, and with none the sessions move at their next tool call.
+   * Null too when the record's schema is newer than the kept build reads: that build would refuse
+   * every call. When either schema version cannot be read, the pin stays.
    */
   pinOf(projectDir: string): string | null {
     const project = path.resolve(projectDir);
@@ -275,7 +278,11 @@ export class Updater {
     // Asked only once a session lags, and without upgrading the record the lagging build still
     // serves. A record that cannot say keeps the pin.
     if (projectHasOpenTask(project) === false) return null;
-    return builds[0]!;
+    const pinned = builds[0]!;
+    const record = recordSchemaOf(project);
+    const kept = record === null ? null : installedSchemaOf(this.keptFile(pinned));
+    if (record !== null && kept !== null && record > kept) return null;
+    return pinned;
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */

@@ -191,6 +191,7 @@ A task is the session's when it was made in that session or one of its runs was;
 - **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
 - **Edge case 2.** tmb cannot read the project's record to see whether a task is in progress. The project stays on the session's build, as with a task in progress. A project with no record has no task, and runs the new build.
 - **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task in progress it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
+- **Edge case 4.** The record's schema is already newer than a session's build reads, as when a newer build upgraded it. That build can serve nothing there, so it holds nothing back. Every tmb call in the project runs the installed build, even with a task in progress, once tmb reads both versions: the record's from its file, without upgrading it, and the kept build's from that build. The session's tool server moves at its next tool call, whatever task is in progress, unless a call of its own is still running. When either version cannot be read, the project stays on the session's build.
 
 ### The record follows the program
 
