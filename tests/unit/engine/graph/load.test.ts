@@ -97,7 +97,7 @@ describe("a copy loads", () => {
     for (const file of readdirSync(path.join(packages, platform))) if (file.endsWith(".node") || file.endsWith(".wasm") || file === "typescript-process.js") cpSync(path.join(packages, platform, file), path.join(dir, file));
     const entry = path.join(import.meta.dir, "../../../../src/engine/graph/index.ts");
     const script = `const g = await import(${JSON.stringify(entry)}); console.log(JSON.stringify({ from: g.codeGraphFrom, unavailable: g.codeGraphUnavailable, addon: process.env.CODE_GRAPH_ADDON, tools: Object.keys(g.TOOLS).length, schema: g.GRAPH_SCHEMA_VERSION }));`;
-    const env = { ...process.env, TMB_CODE_GRAPH_DIR: dir };
+    const env: NodeJS.ProcessEnv = { ...process.env, TMB_CODE_GRAPH_DIR: dir };
     delete env.CODE_GRAPH_ADDON;
     const result = spawnSync(process.execPath, ["-e", script], { env, encoding: "utf8", timeout: 30_000 });
     expect(result.stderr).toBe("");

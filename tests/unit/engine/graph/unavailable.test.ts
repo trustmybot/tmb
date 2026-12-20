@@ -24,18 +24,20 @@ describe("the stand-ins", () => {
   test("every function and class throws the reason, called or constructed", () => {
     expect(() => main.find({} as never, "base", "x")).toThrow("run `tmb update` to reinstall code-graph");
     expect(() => new mcp.GraphSession("/repo")).toThrow(CodeGraphUnavailableError);
+    let caught: unknown = null;
     try {
-      main.listAreas({} as never, "base");
+      main.listAreas({} as never);
     } catch (error) {
-      expect(error).toMatchObject({ name: "CodeGraphUnavailableError", code: "CODE_GRAPH_NOT_INSTALLED" });
+      caught = error;
     }
+    expect(caught).toMatchObject({ name: "CodeGraphUnavailableError", code: "CODE_GRAPH_NOT_INSTALLED" });
     expect(new Error("x") instanceof main.UnknownAreaError).toBe(false);
   });
 
   test("the constants keep their values, and code-graph's tools are none", () => {
     expect(main.TESTS_AREA).toBe("tests");
     expect(main.RESOLUTION_STRATEGIES).toEqual(["name-based", "type-based"]);
-    expect(mcp.TOOLS).toEqual({});
+    expect(Object.keys(mcp.TOOLS)).toEqual([]);
     expect(Number.isNaN(main.GRAPH_SCHEMA_VERSION)).toBe(true);
   });
 
