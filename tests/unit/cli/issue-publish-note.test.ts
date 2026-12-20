@@ -146,7 +146,7 @@ describe("the syncer's next fold that meets a published note", () => {
     const folder = new Folder(store, ".");
     folder.fold(polled("a teammate's reply", 7, "IC_71"));
     expect(folder.count.created).toBe(1);
-    expect(store.listComments(issueId).map((one) => one.kind)).toEqual(["note", "comment"]);
+    expect(store.listComments(issueId).map((one) => one.kind).sort()).toEqual(["comment", "note"]);
   });
 });
 

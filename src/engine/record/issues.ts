@@ -157,9 +157,18 @@ const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.miles
 /** Priority order: the list's values in order, then a value off it, then none. */
 const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
 
-/** The ORDER BY of a list: `id` in the direction given, or priority first and then `id`. */
+/**
+ * When an issue was opened: on its remote for a mirrored one, else in the record. A first import
+ * writes rows in the order the remote sent them, so `id` alone does not say which came first.
+ */
+const ISSUE_OPENED = "COALESCE(issues.remote_created_at, issues.created_at)";
+/** When a comment was written: on its remote for a mirrored one, else in the record. */
+const COMMENT_OPENED = "COALESCE(remote_created_at, created_at)";
+
+/** The ORDER BY of a list: by when each issue was opened, in the direction given, or priority first and then that. `id` breaks ties. */
 function orderBy(order: IssueOrder, direction: "ASC" | "DESC"): string {
-  return order === "priority" ? `${PRIORITY_RANK}, issues.id ${direction}` : `issues.id ${direction}`;
+  const opened = `${ISSUE_OPENED} ${direction}, issues.id ${direction}`;
+  return order === "priority" ? `${PRIORITY_RANK}, ${opened}` : opened;
 }
 
 /** Refuses a list that is not of texts; `what` names the field for the message. */
@@ -525,18 +534,19 @@ export class IssueRepository {
 
   /** The pull request's comments, oldest first (trustmybot/tmb#411). */
   listPullRequestComments(pullRequestId: string): Comment[] {
-    const rows = this.log.db.query("SELECT * FROM comments WHERE pull_request_id = ? ORDER BY id").all(pullRequestId) as CommentRow[];
+    const rows = this.log.db.query(`SELECT * FROM comments WHERE pull_request_id = ? ORDER BY ${COMMENT_OPENED}, id`).all(pullRequestId) as CommentRow[];
     return rows.map(toComment);
   }
 
   /** The issue's comments, oldest first. */
   listComments(issueId: string): Comment[] {
-    const rows = this.log.db.query("SELECT * FROM comments WHERE issue_id = ? ORDER BY id").all(issueId) as CommentRow[];
+    const rows = this.log.db.query(`SELECT * FROM comments WHERE issue_id = ? ORDER BY ${COMMENT_OPENED}, id`).all(issueId) as CommentRow[];
     return rows.map(toComment);
   }
 
   /** The newest decision on an issue, or null when it has none. */
   newestDecision(issueId: string): Comment | null {
+    // Id order is right here: decisions are local, and publishing a note sets no `remote_created_at`.
     const row = this.log.db
       .query("SELECT * FROM comments WHERE issue_id = ? AND kind = 'decision' ORDER BY id DESC LIMIT 1")
       .get(issueId) as CommentRow | null;

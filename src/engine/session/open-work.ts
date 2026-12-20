@@ -16,7 +16,7 @@ export function openWork(store: Store, max: number, tipOf: FeatureTips = memoise
 }
 
 function openIssues(store: Store, max: number): string {
-  // Ids sort in time order, so the newest issues come last in the store's list.
+  // The store lists issues by when each was opened on its remote (in the record, for a local one), so the newest come last.
   const open = store.listIssues({ state: "open" }).reverse();
   if (open.length === 0) return "No open issues.";
   const { account } = readSettings(store);

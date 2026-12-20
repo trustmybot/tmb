@@ -166,7 +166,7 @@ export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
     state: { type: "string", description: "Default open.", enum: ISSUE_LIST_STATES },
-    order: { type: "string", description: "Default id, newest first.", enum: ISSUE_ORDERS },
+    order: { type: "string", description: "Default id: by when each issue was opened on its remote (in the record, for a local one), newest first.", enum: ISSUE_ORDERS },
     limit: { type: "integer", description: `Default ${ISSUE_PAGE_DEFAULT}.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
     offset: { type: "integer", description: "To skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
     repo: { type: "string", description: "Only this repo's issues, by its workspace name; left out, every repo's.", pattern: NOT_BLANK },
