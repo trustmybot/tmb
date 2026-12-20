@@ -48,6 +48,8 @@ export type ToolUse = { calls: number; resultChars: number };
 export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; tools?: Record<string, ToolUse> | null };
 /** The event data key that names the host's subagent whose stop ended a run (trustmybot/tmb#736). */
 const HOST_AGENT_ID = "host_agent_id";
+/** The event data key that marks a subagent named on a run by its start's bind (bindRunAgent), not by a stop. */
+const BOUND_AT_START = "bound_at_start";
 
 /** The one outcome a stop cause goes with: a run that did not finish (team's STOPPED). */
 const STOPPED_OUTCOME = "stopped";
@@ -341,6 +343,63 @@ export class RunRepository {
     // The run's latest end must be that subagent's stop: an end after a reopen may be another's.
     const lastEnd = this.log.history(row.id).findLast((event) => "ended_at" in event.data && event.data.ended_at !== null);
     return lastEnd?.data[HOST_AGENT_ID] === hostAgentId ? toRun(row) : null;
+  }
+
+  /**
+   * The newest run of `role` that names the subagent `hostAgentId` of `host`, open or ended: one its start
+   * was bound to (bindRunAgent) or its stop ended. Null when no run names it.
+   */
+  agentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
+    const row = this.log.db
+      .query(
+        `SELECT runs.* FROM runs WHERE role = ? AND id IN (
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ? AND json_extract(data, '$.${HOST_AGENT_ID}') = ?
+         ) ORDER BY id DESC LIMIT 1`,
+      )
+      .get(role, host, hostAgentId) as RunRow | null;
+    return row === null ? null : toRun(row);
+  }
+
+  /**
+   * The newest run of `role` that a start of the subagent `hostAgentId` of `host` was bound to
+   * (bindRunAgent), open or ended. A run only a stop named, as on a host that raises no binding start, is never it:
+   * such a stop's later resume keeps the stop rules it had. Null when no start was bound to a run.
+   */
+  boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null {
+    const row = this.log.db
+      .query(
+        `SELECT runs.* FROM runs WHERE role = ? AND id IN (
+           SELECT record_id FROM events WHERE record_kind = 'run' AND type = 'updated' AND actor_host = ?
+             AND json_extract(data, '$.${HOST_AGENT_ID}') = ? AND json_extract(data, '$.${BOUND_AT_START}') = 1
+         ) ORDER BY id DESC LIMIT 1`,
+      )
+      .get(role, host, hostAgentId) as RunRow | null;
+    return row === null ? null : toRun(row);
+  }
+
+  /**
+   * The newest open run of `role` that session `sessionId` started on `host` and that names no subagent
+   * yet: the run a subagent of that role starting in that session is bound to. Null when there is none.
+   */
+  unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null {
+    const row = this.log.db
+      .query(
+        `SELECT runs.* FROM runs WHERE role = ? AND ended_at IS NULL AND session_id = ?
+           AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?
+           AND id NOT IN (SELECT record_id FROM events WHERE record_kind = 'run' AND json_extract(data, '$.${HOST_AGENT_ID}') IS NOT NULL)
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(role, sessionId, host) as RunRow | null;
+    return row === null ? null : toRun(row);
+  }
+
+  /**
+   * Names on an open run the host's subagent that runs it, when its start comes after the spawn that
+   * opened the run, so its stop ends that run among several open ones.
+   */
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string): void {
+    // An update must set a column; the run is open, so its end stays none.
+    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true });
   }
 
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */

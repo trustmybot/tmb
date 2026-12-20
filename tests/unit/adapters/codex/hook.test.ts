@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -281,6 +282,92 @@ describe("a subagent's start", () => {
     expect(adapter.answerHook("subagent-stop", bare, RUN)).toBe("");
     expect(adapter.answerHook("subagent-start", bare, RUN)).toBe("");
     expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+  });
+});
+
+describe("two workers open in one session", () => {
+  const AGENT_A = "019b4c2e-5f1a-7d30-a8e1-00000000000a";
+  const AGENT_B = "019b4c2e-5f1a-7d30-a8e1-00000000000b";
+  const workerHook = (hookEventName: string, agentId: string) => JSON.stringify({ ...JSON.parse(subagentHook(hookEventName, "worker")), agent_id: agentId });
+
+  /** A task in progress with its own worktree folder. */
+  function taskIn(folder: string): string {
+    const worktree = path.join(project, ".tmb", "worktrees", folder);
+    mkdirSync(worktree, { recursive: true });
+    return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: folder, spec: "{}", state: "in_progress", worktree }));
+  }
+
+  /** Spawns a worker on `task` and starts it as the subagent `agentId`, as Codex does one after the other. */
+  function startWorker(task: string, agentId: string): void {
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
+    expect(adapter.answerHook("subagent-start", workerHook("SubagentStart", agentId), RUN)).toBe("");
+  }
+
+  const openTasks = () => withStore((store) => store.openRuns("worker").map((run) => run.taskId));
+  const stoppedTask = (agentId: string) => withStore((store) => store.agentStoppedRun("worker", "codex", agentId)?.taskId);
+
+  for (const order of [["a", "b"], ["b", "a"]] as const) {
+    test(`each stop ends its own run, stopping ${order.join(" then ")}`, () => {
+      const tasks = { a: taskIn("a"), b: taskIn("b") };
+      const agents = { a: AGENT_A, b: AGENT_B };
+      startWorker(tasks.a, AGENT_A);
+      startWorker(tasks.b, AGENT_B);
+      expect(openTasks()).toEqual([tasks.a, tasks.b]);
+      const [first, second] = order;
+      adapter.answerHook("subagent-stop", workerHook("SubagentStop", agents[first]), RUN);
+      expect(openTasks()).toEqual([tasks[second]]);
+      expect(stoppedTask(agents[first])).toBe(tasks[first]);
+      adapter.answerHook("subagent-stop", workerHook("SubagentStop", agents[second]), RUN);
+      expect(openTasks()).toEqual([]);
+      expect(stoppedTask(agents[second])).toBe(tasks[second]);
+    });
+  }
+
+  test("after one closes its task and stops, the other's stop still ends its own run", () => {
+    const taskA = taskIn("a");
+    const taskB = taskIn("b");
+    startWorker(taskA, AGENT_A);
+    startWorker(taskB, AGENT_B);
+    // The close moves the task on and ends its runs, as task_close does.
+    withStore((store) => {
+      store.updateTask(PLANNER, taskA, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+      endTaskRuns(store, PLANNER, taskA, FINISHED);
+    });
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
+    expect(openTasks()).toEqual([taskB]);
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
+    expect(openTasks()).toEqual([]);
+    expect(stoppedTask(AGENT_B)).toBe(taskB);
+    expect(lastEvent()).toMatchObject({ type: "after-agent-stop", role: "worker" });
+  });
+
+  test("a stop naming a subagent no start bound keeps ending the one open run", () => {
+    const task = taskIn("a");
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
+    expect(openTasks()).toEqual([]);
+    expect(stoppedTask(AGENT_B)).toBe(task);
+  });
+
+  test("a stop naming a subagent no start bound, with two runs open, ends neither, as before", () => {
+    const taskA = taskIn("a");
+    const taskB = taskIn("b");
+    for (const task of [taskA, taskB]) adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" }), RUN);
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
+    expect(openTasks()).toEqual([taskA, taskB]);
+  });
+
+  test("a resumed subagent's start binds no second run: it reopens the one its stop ended", () => {
+    const taskA = taskIn("a");
+    const taskB = taskIn("b");
+    startWorker(taskA, AGENT_A);
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
+    expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${taskB.toLowerCase()}`, message: "gAAAAA" }), RUN)).toBe("");
+    adapter.answerHook("subagent-start", workerHook("SubagentStart", AGENT_A), RUN);
+    expect(openTasks()).toEqual([taskA, taskB]);
+    adapter.answerHook("subagent-start", workerHook("SubagentStart", AGENT_B), RUN);
+    adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_B), RUN);
+    expect(openTasks()).toEqual([taskA]);
   });
 });
 
