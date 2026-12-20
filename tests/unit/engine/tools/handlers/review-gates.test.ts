@@ -302,6 +302,25 @@ describe("feature_pr runs pr_tests on the tip and the base", () => {
     expect(store.findFeature(FEATURE)!.state).toBe("open");
   });
 
+  test("pr_tests time limit: feature_pr runs the suite under the gate's own limit, not a close check's", async () => {
+    const { runs } = await featureWithResults({ greets: "passed" }, { greets: "passed" });
+    const log = path.join(scratch, "runs.log");
+    writeSetting(store, HUMAN, "pr_tests", { command: `sleep 1 && cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
+    // A close check's limit far below the run's length does not reach the gate.
+    expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, { ...context(), checkTimeoutMs: 100, prTestsTimeoutMs: 20_000 })).url).toBeNull();
+    expect(runs()).toBe(2);
+  });
+
+  test("pr_tests time limit: a run past the gate's limit refuses as before, opening nothing", async () => {
+    await featureWithResults({ greets: "passed" }, { greets: "passed" });
+    writeSetting(store, HUMAN, "pr_tests", { command: "sleep 10 && cp results.xml out.xml", report: "out.xml" });
+    const error = await asyncRefusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, { ...context(), checkTimeoutMs: 60_000, prTestsTimeoutMs: 1000 }));
+    expect(error.code).toBe("refused");
+    expect(error.message).toContain("tmb cannot compare its tests");
+    expect(error.message).toContain("stopped after the 1 s time limit");
+    expect(store.findFeature(FEATURE)!.state).toBe("open");
+  });
+
   test("with pr_tests unset, feature_pr runs no tests and the branch is ready as before", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" }, false);
     expect(readSettings(store).pr_tests).toBeNull();
