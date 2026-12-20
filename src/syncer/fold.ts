@@ -269,6 +269,9 @@ export class Folder {
       return;
     }
     const changed = differences(held, next);
+    // The checks belong to the head commit: a new head carries them even when its run ended as the
+    // last one did, so the planner is told of each finished run once per head.
+    if (kind === "pull_request" && "head_commit" in changed && "checks" in next) changed.checks = next.checks;
     if (Object.keys(changed).length === 0) {
       // Only the remote's time moved: kept by one event carrying only it, so the next poll does not ask for this item's details again.
       if (held.remote_updated_at !== item.remoteUpdatedAt) this.store.mirror.keepRemoteTime(syncerActor(null), kind, held.id, item.remoteUpdatedAt);
