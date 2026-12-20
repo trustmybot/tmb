@@ -1,5 +1,5 @@
-// The dashboard's DataTable on @tanstack/react-table 9: it renders its rows, sorts them by a column
-// when its header is clicked, as it did on version 8.
+// The dashboard's DataTable on @tanstack/react-table 9: it renders its rows, filters them by the text
+// typed, and sorts them by a column when its header is clicked.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
@@ -22,8 +22,9 @@ const rows = [
   { name: "gamma", count: 1 },
 ];
 
-async function clickThrough(header: string, data: object[] = rows): Promise<TableStep[]> {
-  const proc = Bun.spawn(["bun", RENDER, JSON.stringify(data), JSON.stringify(columns), header], { stdout: "pipe", stderr: "pipe" });
+async function clickThrough(header: string, data: object[] = rows, filter?: string): Promise<TableStep[]> {
+  const args = [RENDER, JSON.stringify(data), JSON.stringify(columns), header, ...(filter === undefined ? [] : [filter])];
+  const proc = Bun.spawn(["bun", ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`data-table-render.ts exited ${code}: ${err}`);
   return JSON.parse(out) as TableStep[];
@@ -65,7 +66,30 @@ describe("DataTable", () => {
     expect(steps.map((s) => s.ariaSort)).toEqual(["none", "descending", "ascending"]);
   });
 
-  test("DataTable sorts text with numbers in it by their value", async () => {
+  test("DataTable sorts a number column with an empty value by number, the empty value lowest", async () => {
+    const data = [{ name: "a", count: 2 }, { name: "b", count: 10 }, { name: "c", count: null }, { name: "d", count: 1 }];
+    const steps = await clickThrough("Count", data);
+    expect(steps.map((s) => s.rows.map((r) => r[1]))).toEqual([
+      ["2", "10", "—", "1"],
+      ["10", "2", "1", "—"],
+      ["—", "1", "2", "10"],
+    ]);
+    expect(steps.map((s) => s.ariaSort)).toEqual(["none", "descending", "ascending"]);
+  });
+
+  test("DataTable renders an empty value as a muted dash", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows: [{ name: "a", count: null }, { name: "b" }], columns }));
+    expect(html.match(/<span class="text-fg-muted">—<\/span>/g)?.length).toBe(2);
+  });
+
+  test("DataTable's filter matches number and string cells", async () => {
+    const data = [{ name: "beta", count: 2 }, { name: "alpha", count: 10 }, { name: "gamma", count: null }];
+    expect((await clickThrough("Name", data, "10"))[0]?.rows.map((r) => r[0])).toEqual(["alpha"]);
+    expect((await clickThrough("Name", data, "AMM"))[0]?.rows.map((r) => r[0])).toEqual(["gamma"]);
+  });
+
+  test("DataTable sorts text with numbers in it in natural order, version 9's alphanumeric sort", async () => {
     const steps = await clickThrough("Name", [{ name: "task 10" }, { name: "task 9" }, { name: "task 100" }]);
     expect(steps[1]?.rows.map((r) => r[0])).toEqual(["task 9", "task 10", "task 100"]);
   });
