@@ -21,9 +21,10 @@ type RawComment = { node_id: string; number: number; on: number; updated_at: str
 /**
  * What the made-up remote holds beyond its issues: `comments` on its issues; `hidden`, issue numbers
  * the lists leave out but a direct ask still finds; `refused`, issue numbers whose direct ask the
- * remote refuses with a 429 asking for a wait of `retryAfter` seconds.
+ * remote refuses with a 429 asking for a wait of `retryAfter` seconds; `failing`, issue numbers whose
+ * direct ask the remote answers with a 500, which asks for no wait.
  */
-type FakeRemoteOptions = { comments?: RawComment[]; hidden?: ReadonlySet<number>; refused?: ReadonlySet<number>; retryAfter?: number };
+type FakeRemoteOptions = { comments?: RawComment[]; hidden?: ReadonlySet<number>; refused?: ReadonlySet<number>; retryAfter?: number; failing?: ReadonlySet<number> };
 
 /** A remote holding `issues`, and `comments` on them; every other list is empty. Lists and conditional answers as GitHub gives them. */
 function fakeRemote(issues: RawIssue[], options: FakeRemoteOptions = {}): { ask: Ask; asked: Request[] } {
@@ -45,6 +46,7 @@ function fakeRemote(issues: RawIssue[], options: FakeRemoteOptions = {}): { ask:
     if (one !== null) {
       const number = Number(one[1]);
       if (options.refused?.has(number)) return readGhOutput(`HTTP/2.0 429 Too Many Requests\r\nRetry-After: ${options.retryAfter ?? 600}\r\n\r\n{"message":"rate limited"}`, "");
+      if (options.failing?.has(number)) return readGhOutput('HTTP/2.0 500 Internal Server Error\r\n\r\n{"message":"server error"}', "");
       const found = issues.find((issue) => issue.number === number);
       return readGhOutput(found === undefined ? "HTTP/2.0 404 Not Found\r\n\r\n{}" : `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify(raw(found))}`, "");
     }
@@ -276,5 +278,43 @@ describe("a gone-check the remote refuses", () => {
       const gone = store.listIssues().filter((summary) => store.getIssue(summary.id)!.remoteGoneAt !== null);
       expect(gone.map((summary) => summary.title).sort()).toEqual(["issue 2", "issue 3"]);
     });
+  });
+
+  test("one refused with no wait, a 500, is skipped: the other checks run, the full pass is recorded with the error, and the next poll is incremental", async () => {
+    const issues = [issue(1, "open", 1), issue(2, "open", 2), issue(3, "open", 3)];
+    const hidden = new Set<number>();
+    const failing = new Set<number>();
+    const remote = fakeRemote(issues, { hidden, failing });
+    await poll(remote.ask);
+    expect(held()).toEqual({ 1: "open", 2: "open", 3: "open" });
+
+    // A week on, the full pass no longer lists 2 and 3; the remote answers 2's direct ask with a 500, and 3 is deleted.
+    hidden.add(2).add(3);
+    failing.add(2);
+    issues.splice(2, 1);
+    withStore((store) => {
+      for (const row of store.mirror.syncRows(REMOTE)) store.mirror.putSyncRow({ ...row, fullPassAt: new Date(clock - 8 * 24 * 60 * 60_000).toISOString() });
+    });
+    remote.asked.length = 0;
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: true });
+    const lookups = () => remote.asked.map((request) => request.path).filter((path) => /\/issues\/\d+$/.test(path));
+    expect(lookups().sort()).toEqual(["repos/trustmybot/tmb/issues/2", "repos/trustmybot/tmb/issues/3"]);
+    withStore((store) => {
+      const issuesRow = store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")!;
+      expect(issuesRow.fullPassAt).toBe(new Date(clock).toISOString());
+      expect(issuesRow.syncedAt).not.toBeNull();
+      expect(issuesRow.waitUntil).toBeNull();
+      expect(issuesRow.lastError).toContain("the lookup of issue 2");
+      const gone = store.listIssues().filter((summary) => store.getIssue(summary.id)!.remoteGoneAt !== null);
+      expect(gone.map((summary) => summary.title)).toEqual(["issue 3"]);
+    });
+
+    // The next poll reads from the kept places: no full re-read, and no lookup again.
+    remote.asked.length = 0;
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: false });
+    expect(lookups()).toEqual([]);
+    const issueReads = remote.asked.filter((request) => request.path.includes("/issues?"));
+    expect(issueReads.length).toBeGreaterThan(0);
+    for (const read of issueReads) expect(read.path.includes("since=") || read.tag !== null).toBe(true);
   });
 });

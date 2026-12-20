@@ -307,6 +307,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // The folded lists are kept before any ask after the fold, so a poll given up during it keeps
   // them. The claim is held through that ask: no other poll overlaps it, and a poll given up during
   // it gives the claim back with no floor left, so the next read polls at once.
+  const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
@@ -323,7 +324,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
 
   try {
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
-    const askLater = lookupRefused === null ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
+    const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askLater, clock);
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -332,7 +333,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
   // The claim is given back, and its end stays as the floor.
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
-  if (lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
+  // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
+  // recorded, so the session start must not say it was unread; the refusal stays in lastError.
+  if (lookupHeld && lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
   return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
 }
 
@@ -467,8 +470,9 @@ type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
  * place, so the next read asks again; so do the comment lists while issues or pull requests were
  * cut short, as a comment whose issue or pull request is not in the record yet comes again with
  * the next read, not never. A list in `resetLists` was read from the start, so its old place is
- * the start. A lookup `refused` after the fold keeps the lists' places, but its wait holds the
- * next read back, its error is kept, and the poll counts neither as synced nor as a full pass.
+ * the start. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
+ * that wait holds the next read back and the poll counts neither as synced nor as a full pass; with
+ * none, the poll counts as both, so the next one reads from the kept places, not the start.
  */
 function keepLists(
   store: Store,
@@ -488,7 +492,7 @@ function keepLists(
     const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && PARENT_LISTS.some((parent) => answer.incomplete.includes(parent)));
     const old = resetLists.includes(list) ? { tag: null, since: null, resume: null } : { tag: row.tag, since: row.since, resume: row.resume };
     const next = keepOld ? old : (answer.keep.lists[list] ?? { tag: null, since: null });
-    const ok = lastError === null && refused === null;
+    const ok = lastError === null && (refused === null || refused.waitUntil === null);
     store.mirror.putSyncRow({
       ...row,
       tag: next.tag,
@@ -540,7 +544,9 @@ function keepDetails(store: Store, remote: string, row: SyncRow | undefined, ask
  * the answer held as its own row, an issue's linked to the old as its duplicate. A milestone
  * missing from the whole list is gone. When only the open issues were read, a held closed issue is
  * not looked for, and one held open that is there and closed takes its close. A lookup the remote
- * refuses ends the checks and is returned, with the wait it asked for; null when none was refused.
+ * refuses with a wait ends the checks and is returned with that wait. One refused with no wait, such
+ * as a 500, skips only that item, and the first such refusal is returned once the checks end, so its
+ * error is kept. Null when none was refused.
  */
 async function checkGone(store: Store, folder: Folder, repo: Repo, remote: string, ask: Ask, answer: Extract<ReadAnswer, { ok: true }>, at: string, openOnly: boolean): Promise<Refusal | null> {
   const seen = new Set([...answer.issues, ...answer.pullRequests, ...answer.milestones].map((item) => item.remoteId));
@@ -548,6 +554,7 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
     if (!seen.has(milestone.remoteId)) folder.markGone("milestone", milestone.id, at);
   }
   let asked = 0;
+  let skipped: Refusal | null = null;
   for (const kind of ["issue", "pull_request"] as const) {
     for (const held of store.mirror.presentMirrored(kind, remote)) {
       if (seen.has(held.remoteId) || (openOnly && kind === "issue" && held.state !== "open")) continue;
@@ -555,15 +562,21 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
       if (number === null || asked >= GONE_CHECKS_MAX) continue;
       asked += 1;
       const item = await readItem({ repo, ask, kind, number });
-      // A refused lookup ends the checks: the rest would be refused too, and its wait is the poll's.
-      if (!item.ok) return { cannot: item.cannot, why: `the lookup of ${kind} ${number}: ${item.why}`, waitUntil: item.waitUntil };
+      if (!item.ok) {
+        const refusal: Refusal = { cannot: item.cannot, why: `the lookup of ${kind} ${number}: ${item.why}`, waitUntil: item.waitUntil };
+        // A wait ends the checks: the rest would be refused too, and its wait is the poll's. With no
+        // wait, holding the full pass back would re-read every list from the start each poll.
+        if (refusal.waitUntil !== null) return refusal;
+        skipped ??= refusal;
+        continue;
+      }
       if (item.gone) folder.markGone(kind, held.id, at);
       else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) folder.replaced(kind, held.id, item.item, at);
       else if (item.item.remote !== remote) folder.moved(kind, held.id, item.item);
       else if (kind === "issue") folder.fold({ issues: [item.item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
     }
   }
-  return null;
+  return skipped;
 }
 
 /**
