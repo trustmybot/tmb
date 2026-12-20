@@ -2,7 +2,7 @@
 // a kept build it serves a handed-over call, and the version an installed file reports.
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
-import { type Program, programStateDir, runningProgramOf } from "../../engine/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Program, programStateDir, runningProgramOf } from "../../engine/index.ts";
 
 const DEFAULT_RELEASES_URL = "https://github.com/trustmybot/tmb-releases";
 const DEFAULT_RELEASES_API = "https://api.github.com/repos/trustmybot/tmb-releases";
@@ -27,10 +27,8 @@ export type UpdaterOptions = {
   handedOver?: boolean;
 };
 
-/** Set on a call the installed tmb hands over to a kept build, so it is handed over only once. */
-export const HANDED_OVER_VARIABLE = "TMB_HANDED_OVER";
-/** The installed file, for a kept build serving a handed-over call. */
-export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
+// The engine names the hand-over variables, since its subprocesses must not inherit them.
+export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE };
 
 /** The updater's settings from the environment, for the tmb that is running. */
 export function updaterOptions(version: string, compiled: boolean, env: NodeJS.ProcessEnv = process.env): UpdaterOptions {
