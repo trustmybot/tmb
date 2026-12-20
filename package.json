@@ -8,6 +8,7 @@
     "build:local": "bun scripts/build.ts --local",
     "install:local": "bun scripts/install-local.ts",
     "test": "bun test",
+    "test:container": "bun tests/container/suite.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
     "lint:boundaries": "depcruise src tests scripts probe",
