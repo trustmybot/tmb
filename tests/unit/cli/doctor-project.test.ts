@@ -120,7 +120,15 @@ describe("the project", () => {
     mkdirSync(path.join(stateDir, "sessions"));
     writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0" }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
-    expect(findings.some((finding) => finding.summary.includes("keeps this project on tmb 1.1.0"))).toBe(true);
+    expect(findings.some((finding) => finding.summary === "a running session (process 77) keeps this project on tmb 1.1.0 until it restarts")).toBe(true);
+  });
+
+  test("a running session that records why it waits shows that reason in place of the restart", () => {
+    mkdirSync(path.join(stateDir, "sessions"));
+    const waitReason = "a call of its own is still running";
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", waitReason }));
+    const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
+    expect(findings.some((finding) => finding.summary === `a running session (process 77) keeps this project on tmb 1.1.0: ${waitReason}`)).toBe(true);
   });
 
   test("the branching strategy not set names the planner and the config file", () => {

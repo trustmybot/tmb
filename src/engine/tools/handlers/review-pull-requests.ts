@@ -1,7 +1,7 @@
 // GitHub's pull requests as the review of a feature branch opens and finds them, through the
 // GitHub command line.
 import { spawnSync } from "node:child_process";
-import { type GithubRepo, githubRepoOf, issueRepoOf } from "../../platform/index.ts";
+import { type GithubRepo, githubRepoOf, issueRepoOf, withoutHandOverVariables } from "../../platform/index.ts";
 
 const PR_TIMEOUT_MS = 120_000;
 
@@ -83,7 +83,8 @@ const ghOptions = (projectDir: string) => ({
   cwd: projectDir,
   encoding: "utf8" as const,
   timeout: PR_TIMEOUT_MS,
-  env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },
+  // gh runs git in the project, so git never sees the variables of a handed-over call.
+  env: { ...withoutHandOverVariables(process.env), GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },
 });
 
 /** Opens the pull request with the GitHub command line; returns its address or what went wrong. */
