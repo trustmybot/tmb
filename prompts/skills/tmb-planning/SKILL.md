@@ -156,7 +156,7 @@ Call MCP tool: `feature_pr`
 Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
 Then, only when `settings_get` shows `pr_merger` as `planner`, merge it; otherwise the Human merges it:
-Call MCP tool: `feature_merge` <!-- doc-review-ignore: unknown_tool -->
+Call MCP tool: `feature_merge`
 Parameters: feature
 Wait for: the feature merged; a refusal names what to settle first (an uncovered head, a failing or pending check, a pull request GitHub does not report clean)
 
