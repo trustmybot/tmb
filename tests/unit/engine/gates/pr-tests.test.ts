@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { comparePrTests, JunitParseError, missingTests, parseJunit, parseJunitReport, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, missingTests, parseJunit, parseJunitReport, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -228,5 +228,15 @@ describe("runTestSuite", () => {
   test("a report that does not parse is a problem naming why", async () => {
     const run = await runTestSuite({ command: "echo '<html/>' > out.xml", report: "out.xml" }, folder);
     expect("problem" in run && run.problem).toContain("does not parse as JUnit XML (the root element is <html>");
+  });
+
+  test("pr_tests time limit: one run gets 30 minutes by default, while a close check keeps its 10", () => {
+    expect(PR_TESTS_TIMEOUT_MS).toBe(30 * 60 * 1000);
+    expect(CHECK_TIMEOUT_MS).toBe(10 * 60 * 1000);
+  });
+
+  test("pr_tests time limit: a run past its limit is stopped and is a problem naming the limit", async () => {
+    const run = await runTestSuite({ command: "sleep 10; echo '<testsuite name=\"s\"/>' > out.xml", report: "out.xml" }, folder, 1000);
+    expect("problem" in run && run.problem).toContain("stopped after the 1 s time limit and wrote no report at out.xml");
   });
 });

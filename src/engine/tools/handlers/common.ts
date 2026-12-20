@@ -18,9 +18,11 @@ import { HandlerError } from "../errors.ts";
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
+/** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of feature_pr's pr_tests command; tests set them, and unset each keeps its own default. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
+  prTestsTimeoutMs?: number;
   unattended?: boolean;
   feedback?: FeedbackEnv;
   remoteIssues?: RemoteIssueWriter;
