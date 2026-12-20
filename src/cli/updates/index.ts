@@ -2,6 +2,7 @@
 // files' refresh after an update, and the tool server's front that moves a session to a new
 // build. Other cli folders import this folder only through this file.
 export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } from "./builds.ts";
+export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HostSession, moveWait, projectTasks, type ProjectTasks } from "./move-rule.ts";

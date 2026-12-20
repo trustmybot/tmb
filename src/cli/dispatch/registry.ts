@@ -1,7 +1,7 @@
 // The command table: every command once, in the order the help lists them. The entry runs a call
 // by the table, and the help reads it.
 import type { Command, Runtime } from "../program/index.ts";
-import { type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, GraphCommand, HelpCommand, HistoryCommand, HookCommand, IndexCommand, InitCommand, IssueCommand, McpCommand, PrePushCommand, PurgeCommand, RemoveCommand, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UpdateCommand } from "../commands/index.ts";
+import { type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, GraphCommand, HelpCommand, HistoryCommand, HookCommand, IndexCommand, InitCommand, IssueCommand, McpCommand, PrePushCommand, PurgeCommand, RemoveCommand, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
 
 export class CommandTable implements CommandList {
   readonly commands: readonly Command[];
@@ -35,6 +35,7 @@ export class CommandTable implements CommandList {
       // Program
       new DashboardCommand(runtime),
       new UpdateCommand(runtime),
+      new UninstallCommand(runtime),
       new DoctorCommand(runtime),
       new FeedbackCommand(runtime),
       new ExplainCommand(runtime),

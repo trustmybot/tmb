@@ -19,7 +19,7 @@ flowchart LR
 
 | Permission | Does | Human | Planner | Worker | Reviewer |
 |---|---|---|---|---|---|
-| `tmb.uninstall` | Remove tmb from the machine. Planned (trustmybot/tmb#498) | ✓ | | | |
+| `tmb.uninstall` | Remove tmb from the machine, with `tmb uninstall` | ✓ | | | |
 | `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
 | `issue.publish` | Publish a local issue to its repo's remote, with `tmb issue publish` | ✓ | | | |
@@ -85,7 +85,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze, publish and the extension steps are command-line steps with no tool: remove, purge and uninstall end tmb's work in a project; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
+| The Human's fixed steps, remove, purge, uninstall, freeze, publishing an issue, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze, publish and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, and leaves each project's wiring and record alone; a freeze stops the agents' work; a publish puts the record's words on the remote; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant permissions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 

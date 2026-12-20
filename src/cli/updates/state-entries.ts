@@ -1,0 +1,49 @@
+// Every top-level entry a tmb program writes into its state folder, by the code that writes it.
+// `tmb uninstall` deletes the state folder only when it holds nothing else, so a folder that
+// TMB_STATE_DIR points at by mistake, such as a project, is never deleted. A writer that adds an
+// entry adds it here too: tests/unit/cli/uninstall.test.ts reads the writers and fails otherwise.
+import { readdirSync } from "node:fs";
+import { BUILDS_DIR, SESSIONS_DIR } from "./builds.ts";
+
+/** The names a tmb program writes at the top of its state folder, each with its writer. */
+export const STATE_FOLDER_ENTRIES: readonly string[] = [
+  BUILDS_DIR, // the kept builds (updates/builds.ts, Updater.keepInstalled)
+  SESSIONS_DIR, // one entry per running session (Updater.startSession)
+  "projects", // one file per project a session ran in (Updater.startSession)
+  "staged", // a downloaded build waiting to be swapped in (Updater.download)
+  "staged.json", // what is staged (Updater.download)
+  "update.lock", // the updater's lock (Updater.withLock)
+  "check.json", // when the last update check ran (Updater.look)
+  "last-check.json", // what the last update check found (Updater.check)
+  "feedback.json", // the feedback setting (engine/feedback/setting.ts, FEEDBACK_FILE)
+  "feedback", // feedback drafts and the last-error file (engine/feedback/drafts.ts, last-error.ts)
+  "explanation.json", // the explanation style (engine/explain/style.ts, EXPLANATION_FILE)
+  "code-graph", // the code-graph copy tmb loads (engine/graph/load.ts, codeGraphHome)
+  "tools", // code-graph's tools folder (@trustmybot/code-graph, TOOLS_FOLDER)
+  "tools.json", // code-graph's tool path and install settings (@trustmybot/code-graph)
+];
+
+/**
+ * A file being written, named `<name>.<pid>.tmp` and renamed into place (update-state.ts writeJson,
+ * feedback's writeAtomic, the explanation style), or a build being downloaded (Updater.download).
+ */
+const TEMPORARY_FILE = /\.\d+\.tmp$/;
+
+/** Files the operating system's file browser leaves in any folder it shows. */
+const FILE_BROWSER_FILES: readonly string[] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/** Whether `name`, at the top of a state folder, is one tmb writes there. */
+export function isStateFolderEntry(name: string): boolean {
+  return STATE_FOLDER_ENTRIES.includes(name) || TEMPORARY_FILE.test(name) || FILE_BROWSER_FILES.includes(name);
+}
+
+/** The top-level entries of `stateDir` that tmb does not write there, sorted; none for a missing or empty folder. */
+export function unknownStateEntries(stateDir: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(stateDir);
+  } catch {
+    return [];
+  }
+  return names.filter((name) => !isStateFolderEntry(name)).sort();
+}
