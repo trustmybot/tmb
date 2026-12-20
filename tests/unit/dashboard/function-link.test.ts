@@ -38,6 +38,21 @@ export class Cart {
   }
 }
 `,
+  // Overloads: each signature with no body is a stub of the implementation below them.
+  "src/parse.ts": `export function parse(x: string): number;
+export function parse(x: number): number;
+export function parse(x: string | number): number {
+  return Number(x);
+}
+
+export class Reader {
+  read(a: string): number;
+  read(a: number): number;
+  read(a: string | number): number {
+    return parse(a);
+  }
+}
+`,
 };
 
 /** A view of the graph at the base branch's tip, closed after `read`. */
@@ -85,6 +100,17 @@ describe("a function found by its file and qualified name", () => {
       expect(byName!.card.symbol).toMatchObject({ path: "src/cart.ts", qualifiedName: "Cart.total" });
       expect(byName!.parentName).toBe("Cart");
       expect(byName!.callees.map((c) => c.qualifiedName)).toContain("applyDiscount");
+    });
+  });
+
+  test("a link to an overloaded function or method opens its implementation, not an overload stub", async () => {
+    await withView(project, store, (graph) => {
+      const fn = graph.functionByName("src/parse.ts", "parse")!;
+      expect(fn.card.symbol).toMatchObject({ qualifiedName: "parse", startLine: 3, endLine: 5 });
+      expect(fn.card.symbol.signature).toContain("x: string | number");
+      const method = graph.functionByName("src/parse.ts", "Reader.read")!;
+      expect(method.card.symbol).toMatchObject({ qualifiedName: "Reader.read", startLine: 10, endLine: 12 });
+      expect(method.callees.map((c) => c.qualifiedName)).toContain("parse");
     });
   });
 
