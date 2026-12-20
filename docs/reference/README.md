@@ -460,7 +460,11 @@ tmb uninstall
 - **It lists first.** Before its question it prints each path it deletes. tmb keeps no list of the projects wired to the program, so it says how to undo one instead: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
 - **It is yours alone.** It runs only on a terminal, once you type yes; anything else deletes nothing.
 - **It refuses a run from source,** where there is no installed program, and deletes nothing.
-- **On Windows** a running program cannot be deleted, so it is renamed aside in its folder and a hidden PowerShell deletes it once tmb exits.
+- **A symlink is not what goes.** When you reach the program through a symlink, the file the symlink points to is deleted, and the symlink is left.
+- **It deletes only tmb's own state folder.** It refuses, before its question and deleting nothing, a state folder that is the root or home folder, that holds the program's own folder, or that holds anything tmb does not write there, which it names: a `TMB_STATE_DIR` pointed at a project, say. Paths are compared with symlinks resolved.
+- **It refuses while a running session uses a kept build,** naming each; end those sessions first. Run from a kept build itself, it refuses and says to run the installed program's uninstall.
+- **A failed delete is reported.** It deletes the program first, then the state folder. When one fails, it still does the other, lists what is left and why, and exits 1.
+- **On Windows** a running program cannot be deleted, so it is renamed aside in its folder and a hidden PowerShell deletes it once tmb exits. If PowerShell cannot start, the program is renamed back and reported as left.
 - **Projects keep their wiring and their record.** Package managers' installs are not removed (trustmybot/tmb#91).
 
 ## Tools
