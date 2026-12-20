@@ -478,8 +478,9 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 **Each tool carries two MCP annotations.** `readOnlyHint` is true for a tool that only reads. A read that records bookkeeping still counts, such as a code graph lookup recording a miss. `openWorldHint` is true for a tool that may reach GitHub, git's remote or a model, such as `feature_pr`, `task_close` (it pushes) or `issue_get` (it waits on a poll of the remote's issues).
 
 **tmb serves code-graph's read-only tools, and `code_graph_diff`.** code-graph's tools reach the agents as code-graph lists them, its annotations unchanged, each under `code_graph.read`. `code_graph_diff` is the one exception to the read-only rule: its `readOnlyHint` is false because it writes each side of a diff as a layer to code-graph's graph database, a cache, never the project's files. So the reviewer can call it. Edge cases:
-- tmb fills its `base` and `candidate`, so an agent types no commit id: with `feature`, the feature branch's base commit and its tip; with `task_id`, the task's base commit and its commit. A `base` or `candidate` the caller gives wins.
+- tmb fills its `base` and `candidate`, so an agent types no commit id: with `feature`, where the feature branch leaves its base branch, the merge-base `feature_brief` reviews from, and its tip; with `task_id`, the task's base commit and its commit. A `base` or `candidate` the caller gives wins.
 - Both sides are always commits, so the diff never reads the main folder's working tree or index: `cached`, or a call that names neither a view nor both sides, is refused.
+- Known limit: code-graph keeps the diff layers in the repo's own `.code-graph/graph.db`, not in tmb's graph database, until [trustmybot/code-graph#65](https://github.com/trustmybot/code-graph/issues/65) is fixed. That folder ignores itself in git, so it never shows as a change.
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
 - A tool that only reads still takes its object's prefix: `run_list` lists runs and changes nothing.

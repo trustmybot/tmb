@@ -10,6 +10,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
 import { issuesOfFiles } from "./file-issues.ts";
+import { mergeBaseOf } from "./review-brief.ts";
 import { FEATURE, type GraphAnswer, type Miss, REPO, TASK_ID, withViewAsync } from "./graph-view.ts";
 import { changesInForce } from "./roles.ts";
 
@@ -47,9 +48,10 @@ export const CODE_GRAPH_TITLES: Readonly<Record<string, string>> = {
  * stay code-graph's; a call needs code_graph.read as every other code-graph tool's does.
  */
 export const WRITING_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
-  // It writes each side as a diff layer to graph.db, tmb's cache of the graph, never the project's files,
-  // its index or its refs; tmb fills both sides with commits, so it never reads the main folder's working tree.
-  code_graph_diff: "it writes diff layers only to graph.db, tmb's cache, so the reviewer may call it under code_graph.read",
+  // It writes each side as a diff layer to a graph database, a cache, never the project's files, its index
+  // or its refs; tmb fills both sides with commits, so it never reads the main folder's working tree.
+  // Known limit: that database is the repo's own .code-graph/graph.db, not tmb's, until trustmybot/code-graph#65 is fixed.
+  code_graph_diff: "it writes diff layers only to a graph database, a cache, so the reviewer may call it under code_graph.read",
 };
 
 /** The permission a call of a served code-graph tool needs, as tmb's own graph reads do. */
@@ -163,9 +165,12 @@ const DIFF_TOOL = "code_graph_diff";
 
 /**
  * code_graph_diff's input with both sides filled from the view, so an agent never types a commit id:
- * with `feature`, the branch's base commit against its tip; with `task_id`, the task's base commit
- * against its commit. A base or candidate the caller gives wins. Both sides are always commits, so the
- * diff never reads the main folder's working tree or index: `cached`, and a side left open, are refused.
+ * with `feature`, where the branch leaves its base branch (the merge-base feature_brief reviews from)
+ * against its tip; with `task_id`, the task's base commit against its commit. A base or candidate the
+ * caller gives wins. Both sides are always commits, so the diff never reads the main folder's working
+ * tree or index: `cached`, and a side left open, are refused.
+ * Known limit: code-graph ignores the session's database for this tool and keeps its diff layers in the
+ * repo's own .code-graph/graph.db, not tmb's graph.db, until trustmybot/code-graph#65 is fixed.
  */
 function diffSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }, input: Record<string, unknown>): Record<string, unknown> {
   if (input.cached !== undefined) throw new HandlerError("refused", `${DIFF_TOOL} compares two commits as tmb holds them, never the main folder's index; leave cached out and name feature, task_id, or base and candidate`);
@@ -180,12 +185,13 @@ function diffSides(store: Store, view: GraphView, target: { task_id?: string; fe
   return { ...input, base, ...(candidate === undefined ? {} : { candidate }) };
 }
 
-/** The two commits the view names: a feature branch's base commit and tip, or a task's base commit and commit; null with neither named. */
+/** The two commits the view names: a feature branch's merge-base with its base branch and its tip, or a task's base commit and commit; null with neither named. */
 function viewSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }): { base: string; candidate: string } | null {
   if (target.feature !== undefined) {
     const feature = store.findFeature(target.feature);
     if (feature === null || view.freshness.feature === null) throw new HandlerError("not_found", `no feature branch ${target.feature} in the record; feature_list shows them`);
-    return { base: feature.baseCommit, candidate: view.freshness.feature.commit };
+    const tip = view.freshness.feature.commit;
+    return { base: mergeBaseOf(view.repo.dir, feature, tip), candidate: tip };
   }
   if (target.task_id === undefined) return null;
   const task = store.getTask(target.task_id);

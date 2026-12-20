@@ -14,7 +14,9 @@ import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index
 import {
   CODE_GRAPH_TITLES,
   EXCLUDED_CODE_GRAPH_TOOLS,
+  featureBrief,
   featureStart,
+  featureUpdate,
   graphAreaUpsert,
   graphConceptUpsert,
   HandlerError,
@@ -353,10 +355,28 @@ describe("code_graph_diff", () => {
     featureAndTask();
     const feature = store.findFeature("feat/tax")!;
     const answer = await diff({ feature: "feat/tax" });
+    // No base commit merged in since the cut: the merge-base is the commit the branch was cut at.
     expect(answer.base.commit).toBe(feature.baseCommit);
     expect(answer.candidate.commit).toBe(git(project, "rev-parse", "feat/tax"));
     expect(added(answer)).toEqual(["addFee"]);
     expect(answer.freshness.feature).toEqual({ name: "feat/tax", commit: git(project, "rev-parse", "feat/tax") });
+  });
+
+  test("after feature_update merged new base commits in, with feature it diffs from the merge-base feature_brief reviews from, so the base's own commits are not in it", async () => {
+    featureStart(store, HUMAN, { name: "feat/tax" }, context());
+    git(project, "checkout", "-q", "feat/tax");
+    commit(project, { "src/pricing/fee.ts": "export function addFee(total: number) { return total + 1; }\n" }, "fee");
+    git(project, "checkout", "-q", "main");
+    const landed = commit(project, { "src/theirs.ts": "export function theirs() { return 1; }\n" }, "theirs");
+    expect(featureUpdate(store, PLANNER, { feature: "feat/tax" }, context())).toMatchObject({ how: "merged", base: landed });
+    const feature = store.findFeature("feat/tax")!;
+    expect(feature.baseCommit).not.toBe(landed);
+
+    const answer = await diff({ feature: "feat/tax" });
+    expect(answer.base.commit).toBe(landed);
+    expect(answer.base.commit).toBe(featureBrief(store, PLANNER, { feature: "feat/tax" }, context()).mergeBase);
+    expect(answer.candidate.commit).toBe(git(project, "rev-parse", "feat/tax"));
+    expect(added(answer)).toEqual(["addFee"]);
   });
 
   test("with task_id, it diffs the task's base commit against its commit, no commit id given", async () => {
