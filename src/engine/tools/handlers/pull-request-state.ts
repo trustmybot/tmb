@@ -58,6 +58,8 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * (`undelivered`), and the tasks the merged head holds close as after any merge. Returns the state
  * it moved to, or null when it stayed or the record does not hold it.
  * `eventData` goes into the update's event, as feature_merge names the merge it made there.
+ * `mergedHead`, the head the caller saw merged (feature_merge's own merge), wins over the head the
+ * pull request's row stores, which can lag behind a push.
  * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
  * feature_merge once its own merge succeeded (trustmybot/tmb#570).
  */
@@ -69,6 +71,7 @@ export function settleFeatureByPullRequest(
   pullRequest: PullRequestEnd,
   remoteId: string | null = null,
   eventData: Record<string, unknown> = {},
+  mergedHead: string | null = null,
 ): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
@@ -80,7 +83,8 @@ export function settleFeatureByPullRequest(
   let next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
   const head = current ?? store.mirror.pullRequestAt(url);
-  const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
+  const storedHead = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
+  const headCommit = mergedHead !== null && mergedHead !== "" ? mergedHead : storedHead;
   // A merge at an older commit than the tip delivers only part of the branch (trustmybot/tmb#548): it stays open for a new pull request.
   const stranded = next === MERGED && headCommit !== null ? undeliveredCommits(store, feature, headCommit) : null;
   if (stranded !== null) {
