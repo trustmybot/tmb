@@ -160,6 +160,13 @@ function runRow(r: Row): Row {
 }
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
+/** A task as every read answers it: its spec through `specOf`. */
+function taskRow(r: Row): Row {
+  const out = shape(r);
+  if ("spec" in out) out.spec = specOf(out.spec);
+  return out;
+}
+
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
   constructor(private readonly db: Database) {}
@@ -186,22 +193,20 @@ export class RecordQueries {
       issue: shape(issue),
       comments,
       decision_in_force: decision?.id ?? null,
-      tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map((r) => shape(r)),
+      tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
 
   tasks(): Row[] {
-    return this.all(`${TASK_SQL} ORDER BY t.id`).map((r) => shape(r));
+    return this.all(`${TASK_SQL} ORDER BY t.id`).map(taskRow);
   }
 
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
-    const shaped = shape(task);
-    if ("spec" in shaped) shaped.spec = specOf(shaped.spec);
     return {
-      task: shaped,
+      task: taskRow(task),
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
     };
