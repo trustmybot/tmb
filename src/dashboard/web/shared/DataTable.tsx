@@ -2,11 +2,18 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, SearchIcon, TableIcon } from '@primer/octicons-react';
 import {
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  createFilteredRowModel,
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getSortedRowModel,
-  useReactTable,
+  globalFilteringFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type SortingState,
 } from '@tanstack/react-table';
@@ -26,6 +33,18 @@ export interface Column {
 const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
 const FOCUS_RING = 'focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
+
+// Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
+// ones a column's 'auto' sort picks from; global filtering's 'auto' is built in.
+const features = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  rowSortingFeature,
+  columnVisibilityFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text, datetime: sortFn_datetime },
+});
 
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
@@ -51,26 +70,28 @@ export function DataTable({
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState('');
-  const defs = useMemo<ColumnDef<Row>[]>(
+  const defs = useMemo<ColumnDef<typeof features, Row>[]>(
     () =>
       columns.map((c) => ({
         id: c.key,
-        accessorFn: (r) => r[c.key] ?? '',
+        // An empty value stays undefined, not '': the 'auto' sort picks the text sort when it sees a
+        // string, which would sort a number column's numbers as text. sortUndefined -1 puts empties
+        // first ascending and last descending, where an empty value sorted before.
+        accessorFn: (r) => r[c.key] ?? undefined,
+        sortUndefined: -1,
         header: c.header,
         cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.getValue())),
       })),
     [columns],
   );
   const byKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns]);
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: rows,
     columns: defs,
     state: { sorting, globalFilter },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
   });
   const visible = table.getRowModel().rows;
   const activate = (row: Row) => (e: KeyboardEvent) => {
