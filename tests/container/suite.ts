@@ -59,7 +59,9 @@ export function reportPath(root: string, report: string): { path: string } | { e
 export function containerScript(): string {
   return [
     "set -e",
-    "tar -C /src --exclude=node_modules --exclude=.git -cf - . | tar -C /work -xf -",
+    // The copy names the checkout's entries, not ".": /work belongs to root in the image, so its
+    // own mode cannot be set.
+    "cd /src && ls -A | tar --exclude=node_modules --exclude=.git --warning=no-file-changed -cf - -T - | tar -C /work -xf -",
     "cd /work",
     "bun install --frozen-lockfile",
     // Tests that read the repo through git see one commit of the copied checkout, as on CI.
