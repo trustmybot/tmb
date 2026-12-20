@@ -5,11 +5,12 @@
 import tailwind from "bun-plugin-tailwind";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 import { writeSettings } from "../../lib/config.ts";
+import { codexNotInstalledFolder } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -27,6 +28,8 @@ const bin = path.join(root, "bin");
 const home = path.join(root, "home");
 const program = path.join(bin, WINDOWS ? `${NAME}.exe` : NAME);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+// The machine's PATH behind a Codex that is not installed: init and doctor detect hosts, and must never run a real Codex.
+const machinePath = `${codexNotInstalledFolder(root)}${path.delimiter}${process.env.PATH ?? ""}`;
 
 const env = {
   ...process.env,
@@ -51,7 +54,7 @@ const env = {
 const printed: { run: string; text: string }[] = [];
 
 function run(cwd: string, args: string[], pathEnv?: string, input = ""): string {
-  const result = spawnSync(program, args, { cwd, input, encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? process.env.PATH } });
+  const result = spawnSync(program, args, { cwd, input, encoding: "utf8", timeout: 30_000, env: { ...env, PATH: pathEnv ?? machinePath } });
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`;
   printed.push({ run: `${NAME} ${args.join(" ")}`, text });
   return text;
@@ -102,10 +105,14 @@ describe(`a tmb installed as ${NAME}`, () => {
     mkdirSync(here);
     git(here, "init", "-q");
     for (const args of [["task", "list"], ["issue", "list"], ["feature", "list"], ["history"], ["search", "x"], ["graph", "map"], ["config"], ["doctor"]]) run(here, args);
-    // No host on PATH but git's.
+    // No host on PATH, only git: a link to it alone, as a host such as Codex may share git's folder.
     const pathOnlyGit = path.join(root, "git-only");
     mkdirSync(pathOnlyGit);
-    expect(run(here, ["init"], `${pathOnlyGit}${path.delimiter}${path.dirname(spawnSync(WINDOWS ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]!)}`)).toContain(`${NAME} init`);
+    const gitProgram = spawnSync(WINDOWS ? "where" : "which", ["git"], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]!;
+    // Windows links need extra rights, so there git's own folder goes on PATH.
+    if (!WINDOWS) symlinkSync(gitProgram, path.join(pathOnlyGit, "git"));
+    const searchPath = WINDOWS ? `${pathOnlyGit}${path.delimiter}${path.dirname(gitProgram)}` : pathOnlyGit;
+    expect(run(here, ["init"], searchPath)).toContain(`${NAME} init`);
   });
 
   test.skipIf(WINDOWS)("init, doctor and a push the gate refuses name it", () => {
@@ -119,7 +126,7 @@ describe(`a tmb installed as ${NAME}`, () => {
     git(repo, "push", "-q", "origin", "main");
     // A Claude Code on PATH that answers its version, so init finds a host.
     writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
-    const withHost = `${bin}${path.delimiter}${process.env.PATH}`;
+    const withHost = `${bin}${path.delimiter}${machinePath}`;
     expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
     writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);

@@ -13,7 +13,20 @@ export function fakeClaudeFolder(dir: string): string {
   return folder;
 }
 
-/** PATH with the fake host's folder first. */
+/**
+ * Makes `<dir>/no-codex/codex`, which fails --version, so init finds Codex not installed; returns its folder.
+ * First on PATH, it hides a real Codex on the test machine, which tmb would otherwise detect and run.
+ */
+export function codexNotInstalledFolder(dir: string): string {
+  const folder = path.join(dir, "no-codex");
+  mkdirSync(folder, { recursive: true });
+  const program = path.join(folder, "codex");
+  writeFileSync(program, `#!/bin/sh\nexit 127\n`);
+  chmodSync(program, 0o755);
+  return folder;
+}
+
+/** PATH with the fake Claude Code's folder first, and Codex not installed: Claude Code is the one host found. */
 export function pathWithFakeClaude(dir: string): string {
-  return `${fakeClaudeFolder(dir)}${path.delimiter}${process.env.PATH ?? ""}`;
+  return [fakeClaudeFolder(dir), codexNotInstalledFolder(dir), process.env.PATH ?? ""].join(path.delimiter);
 }
