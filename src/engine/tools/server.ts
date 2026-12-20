@@ -7,8 +7,8 @@ import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
-import { codeGraphUnavailable, graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
+import { type CodeGraphListing, codeGraphRefusal, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
+import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
@@ -22,9 +22,6 @@ const ROLE_FIELD = { type: "string", description: "Your role; left out, the sess
 
 /** The server's instructions, sent in its initialize result; none today. tool-budget.test.ts caps them. */
 export const SERVER_INSTRUCTIONS: string | undefined = undefined;
-
-/** The prefix of every code-graph tool's name, code-graph's and tmb's own. */
-const CODE_GRAPH_TOOL_PREFIX = "code_graph_";
 
 /** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
 export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
@@ -203,8 +200,9 @@ export class ToolSession {
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
    */
   async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
-    // tmb serves no code-graph tool without code-graph, its own graph tools included: each answers with the reason, which names the fix.
-    if (codeGraphUnavailable !== null && name.startsWith(CODE_GRAPH_TOOL_PREFIX)) return textResult(codeGraphUnavailable, true);
+    // Without code-graph, every code-graph tool answers with the reason, even one tools/list leaves out.
+    const refusal = codeGraphRefusal(name);
+    if (refusal !== null) return textResult(refusal, true);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {

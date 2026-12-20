@@ -64,20 +64,25 @@ describe("the tool server without code-graph", () => {
     processes.cleanup();
   });
 
-  /** A project's tool server whose TMB_CODE_GRAPH_DIR is `copy`; the project is set up with code-graph first. */
-  async function serverWith(copy: string): Promise<Client> {
+  /**
+   * A project's tool server whose TMB_CODE_GRAPH_DIR is `copy`, and its `tmb graph find` as the record
+   * commands run it; the project is set up with code-graph first.
+   */
+  async function serverWith(copy: string): Promise<{ client: Client; find: { status: number | null; stderr: string } }> {
     const project = processes.setUpProject("true", { "src/price.ts": "export const price = 1;\n" });
     processes.env.TMB_CODE_GRAPH_DIR = copy;
     try {
       const client = await processes.connect(project);
       clients.push(client);
-      return client;
+      return { client, find: processes.run(["graph", "find", "price"], project) };
     } finally {
       delete processes.env.TMB_CODE_GRAPH_DIR;
     }
   }
 
-  async function expectWorksWithoutGraph(client: Client, fix: RegExp): Promise<void> {
+  async function expectWorksWithoutGraph({ client, find }: Awaited<ReturnType<typeof serverWith>>, fix: RegExp): Promise<void> {
+    expect(find.status).not.toBe(0);
+    expect(find.stderr).toMatch(new RegExp(fix.source.replace(/^\^|\$$/g, "")));
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain("issue_create");
     expect(names).not.toContain("code_graph_find");
@@ -91,16 +96,14 @@ describe("the tool server without code-graph", () => {
     }
   }
 
-  test("with no copy where TMB_CODE_GRAPH_DIR points, tmb's tools work and code-graph's answer with the fix", async () => {
-    const client = await serverWith(path.join(processes.scratch, "no-copy"));
-    await expectWorksWithoutGraph(client, /^code-graph is not installed: .*update` to reinstall code-graph$/);
+  test("with no copy where TMB_CODE_GRAPH_DIR points, tmb's tools work and code-graph's, called or run, answer with the fix", async () => {
+    await expectWorksWithoutGraph(await serverWith(path.join(processes.scratch, "no-copy")), /^code-graph is not installed: .*update` to reinstall code-graph$/);
   });
 
-  test("with a copy that has no addon, tmb's tools work and code-graph's answer with the fix", async () => {
+  test("with a copy that has no addon, tmb's tools work and code-graph's, called or run, answer with the fix", async () => {
     const copy = path.join(processes.scratch, "no-addon");
     mkdirSync(path.join(copy, "dist", "mcp"), { recursive: true });
     writeFileSync(path.join(copy, "package.json"), JSON.stringify({ name: "@trustmybot/code-graph", version: "0.1.0-dev.17.gh50" }));
-    const client = await serverWith(copy);
-    await expectWorksWithoutGraph(client, /^code-graph's native addon is not there: .*update` to reinstall code-graph$/);
+    await expectWorksWithoutGraph(await serverWith(copy), /^code-graph's native addon is not there: .*update` to reinstall code-graph$/);
   });
 });

@@ -71,6 +71,15 @@ export function isServedCodeGraphTool(name: string): boolean {
   return Object.hasOwn(TOOLS, name) && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, name);
 }
 
+/**
+ * Why a call of the tool `name` cannot run: code-graph's reason, naming the fix, for every code-graph
+ * tool (`code_graph_*`, code-graph's and tmb's own) while code-graph is unavailable; else null. The tool
+ * server and the record commands answer with it in place of the call, even for a tool they do not list.
+ */
+export function codeGraphRefusal(name: string): string | null {
+  return codeGraphUnavailable !== null && name.startsWith("code_graph_") ? codeGraphUnavailable : null;
+}
+
 /** Every code-graph tool tmb may serve, by name, whether or not a graph lists it now: for the tools a role may never call. */
 export function servedCodeGraphToolNames(): string[] {
   return Object.keys(TOOLS).filter(isServedCodeGraphTool);
