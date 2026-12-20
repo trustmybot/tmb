@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { PrTests } from "../workspace/index.ts";
-import { CHECK_TIMEOUT_MS, runCheck } from "./checks.ts";
+import { runCheck } from "./checks.ts";
 
 /** One test's outcome in a report: an error counts as failed. */
 export type TestOutcome = "passed" | "failed" | "skipped";
@@ -169,6 +169,12 @@ export function missingTests(tip: TestReport, base: TestReport, fileExistsAtTip:
     .map(([key]) => key);
 }
 
+/**
+ * How long one run of the pr_tests command may take, at the tip and at the base alike: a full suite
+ * runs far longer than a close check, so it gets 30 minutes, not CHECK_TIMEOUT_MS.
+ */
+export const PR_TESTS_TIMEOUT_MS = 30 * 60 * 1000;
+
 /** A suite's run: each test's outcome, or why tmb cannot compare it, with the command's output tail. */
 export type SuiteRun = TestReport | { problem: string };
 
@@ -178,7 +184,7 @@ export type SuiteRun = TestReport | { problem: string };
  * naming the command's exit and output tail. A report already in the folder is removed first, so
  * an old one is never read as this run's.
  */
-export async function runTestSuite(prTests: PrTests, folder: string, timeoutMs: number = CHECK_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<SuiteRun> {
+export async function runTestSuite(prTests: PrTests, folder: string, timeoutMs: number = PR_TESTS_TIMEOUT_MS, hostVariables: readonly string[] = []): Promise<SuiteRun> {
   const report = path.join(folder, prTests.report);
   rmSync(report, { force: true });
   const result = await runCheck(prTests.command, folder, timeoutMs, hostVariables);

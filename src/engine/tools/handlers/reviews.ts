@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { bareIdRefusal, findBareIds, newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
-import { CHECK_TIMEOUT_MS, comparePrTests, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
@@ -244,7 +244,7 @@ export class FeatureReviewService {
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
-        return await runTestSuite(prTests, added.projectFolder, this.context.checkTimeoutMs ?? CHECK_TIMEOUT_MS, this.context.hostCheckVariables);
+        return await runTestSuite(prTests, added.projectFolder, this.context.prTestsTimeoutMs ?? PR_TESTS_TIMEOUT_MS, this.context.hostCheckVariables);
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
