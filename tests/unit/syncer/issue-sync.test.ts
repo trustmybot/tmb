@@ -16,17 +16,46 @@ const EMPTY = 'HTTP/2.0 200 OK\r\nEtag: "empty"\r\n\r\n[]';
 const PER_PAGE = 2;
 
 type RawIssue = { node_id: string; number: number; title: string; state: "open" | "closed"; updated_at: string };
+type RawComment = { node_id: string; number: number; on: number; updated_at: string };
 
-/** A remote holding `issues`; every other list is empty. Lists and conditional answers as GitHub gives them. */
-function fakeRemote(issues: RawIssue[]): { ask: Ask; asked: Request[] } {
+/**
+ * What the made-up remote holds beyond its issues: `comments` on its issues; `hidden`, issue numbers
+ * the lists leave out but a direct ask still finds; `refused`, issue numbers whose direct ask the
+ * remote refuses with a 429 asking for a wait of `retryAfter` seconds.
+ */
+type FakeRemoteOptions = { comments?: RawComment[]; hidden?: ReadonlySet<number>; refused?: ReadonlySet<number>; retryAfter?: number };
+
+/** A remote holding `issues`, and `comments` on them; every other list is empty. Lists and conditional answers as GitHub gives them. */
+function fakeRemote(issues: RawIssue[], options: FakeRemoteOptions = {}): { ask: Ask; asked: Request[] } {
   const asked: Request[] = [];
+  const comments = options.comments ?? [];
   const raw = (issue: RawIssue) => ({ ...issue, body: "", created_at: "2026-11-01T00:00:00Z", html_url: `https://github.com/trustmybot/tmb/issues/${issue.number}`, user: { login: "octocat" }, labels: [], assignees: [] });
+  const rawComment = (comment: RawComment) => ({
+    node_id: comment.node_id,
+    body: `comment ${comment.number}`,
+    created_at: comment.updated_at,
+    updated_at: comment.updated_at,
+    html_url: `https://github.com/trustmybot/tmb/issues/${comment.on}#issuecomment-${comment.number}`,
+    issue_url: `https://api.github.com/repos/trustmybot/tmb/issues/${comment.on}`,
+    user: { login: "octocat" },
+  });
   const ask: Ask = async (request) => {
     asked.push(request);
     const one = /\/issues\/(\d+)$/.exec(request.path);
     if (one !== null) {
-      const found = issues.find((issue) => issue.number === Number(one[1]));
+      const number = Number(one[1]);
+      if (options.refused?.has(number)) return readGhOutput(`HTTP/2.0 429 Too Many Requests\r\nRetry-After: ${options.retryAfter ?? 600}\r\n\r\n{"message":"rate limited"}`, "");
+      const found = issues.find((issue) => issue.number === number);
       return readGhOutput(found === undefined ? "HTTP/2.0 404 Not Found\r\n\r\n{}" : `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify(raw(found))}`, "");
+    }
+    if (request.path.includes("/issues/comments?")) {
+      const url = new URL(`https://api.github.com/${request.path}`);
+      const since = url.searchParams.get("since");
+      const listed = comments.filter((comment) => since === null || comment.updated_at >= since).sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1));
+      if (url.searchParams.get("direction") === "desc") listed.reverse();
+      const tag = `"comments-${listed.map((comment) => `${comment.number}@${comment.updated_at}`).join(",")}"`;
+      if (request.tag === tag) return readGhOutput("HTTP/2.0 304 Not Modified\r\n\r\n", "");
+      return readGhOutput(`HTTP/2.0 200 OK\r\nEtag: ${tag}\r\n\r\n${JSON.stringify(listed.map(rawComment))}`, "");
     }
     if (!request.path.includes("/issues?")) return readGhOutput(request.tag === '"empty"' ? "HTTP/2.0 304 Not Modified\r\n\r\n" : EMPTY, "");
     const url = new URL(`https://api.github.com/${request.path}`);
@@ -34,6 +63,7 @@ function fakeRemote(issues: RawIssue[]): { ask: Ask; asked: Request[] } {
     const since = url.searchParams.get("since");
     const page = Number(url.searchParams.get("page") ?? "1");
     const listed = issues
+      .filter((issue) => !(options.hidden?.has(issue.number) ?? false))
       .filter((issue) => (state === "all" || issue.state === state) && (since === null || issue.updated_at >= since))
       .sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1));
     if (url.searchParams.get("direction") === "desc") listed.reverse();
@@ -171,5 +201,80 @@ describe("all issues", () => {
     for (let i = 1; i < polls.length; i++) expect(polls[i]!.held).toBeGreaterThan(polls[i - 1]!.held);
     expect(Object.keys(held()).map(Number).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")!.since)).toBe("2026-11-07T00:00:00Z");
+  });
+});
+
+describe("widening from the open issues to all", () => {
+  test("a closed issue the widened pass imports comes in with the comments it already had", async () => {
+    const issues = [issue(1, "open", 1), issue(2, "closed", 2)];
+    const comments: RawComment[] = [
+      { node_id: "IC_1", number: 1, on: 1, updated_at: "2026-11-03T00:00:00Z" },
+      { node_id: "IC_2", number: 2, on: 2, updated_at: "2026-11-04T00:00:00Z" },
+    ];
+    const remote = fakeRemote(issues, { comments });
+    await poll(remote.ask);
+    expect(held()).toEqual({ 1: "open" });
+
+    choose("all");
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: true });
+    expect(held()).toEqual({ 1: "open", 2: "closed" });
+    const commentsOf = (number: number) =>
+      withStore((store) => {
+        const summary = store.listIssues().find((row) => row.title === `issue ${number}`)!;
+        return store.listComments(summary.id).map((comment) => comment.body);
+      });
+    expect(commentsOf(2)).toEqual(["comment 2"]);
+    expect(commentsOf(1)).toEqual(["comment 1"]);
+
+    // The pass after it reads the comments from where the widened one stopped, so nothing is read twice.
+    remote.asked.length = 0;
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: false, count: { created: 0, updated: 0 } });
+  });
+});
+
+describe("a gone-check the remote refuses", () => {
+  test("its wait is kept, the rest of the checks are not sent, and the poll is not ok", async () => {
+    const issues = [issue(1, "open", 1), issue(2, "open", 2), issue(3, "open", 3)];
+    const hidden = new Set<number>();
+    const refused = new Set<number>();
+    const remote = fakeRemote(issues, { hidden, refused, retryAfter: 600 });
+    await poll(remote.ask);
+    expect(held()).toEqual({ 1: "open", 2: "open", 3: "open" });
+
+    // A week on, the full pass no longer lists 2 and 3, and the remote refuses every direct ask.
+    hidden.add(2).add(3);
+    refused.add(2).add(3);
+    withStore((store) => {
+      for (const row of store.mirror.syncRows(REMOTE)) store.mirror.putSyncRow({ ...row, fullPassAt: new Date(clock - 8 * 24 * 60 * 60_000).toISOString() });
+    });
+    remote.asked.length = 0;
+    const outcome = await poll(remote.ask);
+    expect(outcome).toMatchObject({ ok: false, cannot: "rate_limited" });
+    const lookups = () => remote.asked.map((request) => request.path).filter((path) => /\/issues\/\d+$/.test(path));
+    expect(lookups()).toHaveLength(1);
+    const wait = new Date(clock + 600_000).toISOString();
+    withStore((store) => {
+      const issuesRow = store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")!;
+      expect(issuesRow.waitUntil).toBe(wait);
+      expect(issuesRow.lastError).toContain("rate_limited");
+      expect(Date.parse(issuesRow.fullPassAt!)).toBeLessThan(clock - 24 * 60 * 60_000);
+    });
+
+    // The next poll, a floor later and inside the wait, sends nothing.
+    remote.asked.length = 0;
+    expect(await poll(remote.ask)).toMatchObject({ ok: false, cannot: "held", until: wait });
+    expect(remote.asked).toEqual([]);
+
+    // Once the wait is over the full pass runs again, and this time learns 2 and 3 are gone.
+    refused.clear();
+    issues.splice(1, 2);
+    clock += 10 * 60_000;
+    remote.asked.length = 0;
+    expect(await poll(remote.ask)).toMatchObject({ ok: true, fullPass: true });
+    expect(lookups()).toHaveLength(2);
+    withStore((store) => {
+      const gone = store.listIssues().filter((summary) => store.getIssue(summary.id)!.remoteGoneAt !== null);
+      expect(gone.map((summary) => summary.title).sort()).toEqual(["issue 2", "issue 3"]);
+    });
   });
 });

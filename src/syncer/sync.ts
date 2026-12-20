@@ -117,7 +117,22 @@ export function keptOf(rows: readonly SyncRow[]): Kept {
  */
 function fullPassDue(rows: readonly SyncRow[], now: Date, allChosenAt: string | null): boolean {
   const started = rows.find((row) => row.list === "issues")?.fullPassAt ?? null;
-  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || (allChosenAt !== null && allChosenAt > started);
+  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || widened(rows, allChosenAt);
+}
+
+/**
+ * Whether the Human chose all issues since the last full pass, which read only the open ones. The
+ * closed issues that pass brings in for the first time have comments older than the comments
+ * list's kept time, so that list is read again from the start too (trustmybot/tmb#548).
+ */
+function widened(rows: readonly SyncRow[], allChosenAt: string | null): boolean {
+  const started = rows.find((row) => row.list === "issues")?.fullPassAt ?? null;
+  return started !== null && allChosenAt !== null && allChosenAt > started;
+}
+
+/** The later of two waits the remote asked for; null when neither is set. */
+function laterWait(a: string | null, b: string | null): string | null {
+  return a === null ? b : b === null || a >= b ? a : b;
 }
 
 /** When the Human last chose all issues, or null when the current choice is not all. */
@@ -243,9 +258,14 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 
   const rows = store.mirror.syncRows(remote);
-  const fullPass = fullPassDue(rows, started, allChosenAt(store));
+  const chosenAt = allChosenAt(store);
+  const fullPass = fullPassDue(rows, started, chosenAt);
   const kept = keptOf(rows);
   if (fullPass) for (const list of FULL_PASS_LISTS) delete kept.lists[list];
+  // One read of the whole comments list costs a request per hundred comments, fewer than one
+  // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
+  const resetLists: ListName[] = widened(rows, chosenAt) ? ["comments"] : [];
+  for (const list of resetLists) delete kept.lists[list];
   const ask = (options.askFor ?? askThroughGh)(dir);
   let answer: ReadAnswer;
   try {
@@ -271,6 +291,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
   let lastError: string | null = null;
+  let lookupRefused: Refusal | null = null;
   let merged = new Set<string>();
   try {
     // A held item's close or merge is asked for before the fold, so the event that writes it names
@@ -279,14 +300,14 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     first = await askFor(wanted.beforeFold.map((entry) => entry.remoteId));
     merged = mergesIn(store, answer);
     folder.fold(answer, first.found);
-    if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
+    if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
   }
   // The folded lists are kept before any ask after the fold, so a poll given up during it keeps
   // them. The claim is held through that ask: no other poll overlaps it, and a poll given up during
   // it gives the claim back with no floor left, so the next read polls at once.
-  keepLists(store, remote, byList, answer, lastError, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
+  keepLists(store, remote, byList, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
   if (merged.size > 0) {
@@ -301,7 +322,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   try {
-    await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
+    // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
+    const askLater = lookupRefused === null ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
+    await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askLater, clock);
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
@@ -309,6 +332,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
   // The claim is given back, and its end stays as the floor.
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
+  if (lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
   return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
 }
 
@@ -431,22 +455,29 @@ function notAsked(ids: readonly string[], failure: DetailsAnswer["failure"]): De
   return { found: new Map(), missed: [...ids], requests: 0, failure, rejected: [] };
 }
 
-/**
- * Keeps where each list's read stopped, once its changes are folded. A failed fold keeps the old
- * place, so the next read asks again; so do the comment lists while issues or pull requests were
- * cut short, as a comment whose issue or pull request is not in the record yet comes again with
- * the next read, not never.
- */
 /** The lists of comments, and the lists of the rows a comment sits under. */
 const COMMENT_LISTS: readonly string[] = ["comments", "review_comments"];
 const PARENT_LISTS: readonly ListName[] = ["issues", "pull_requests"];
 
+/** Why a lookup the remote refused stopped a poll's gone-checks, with the wait it asked for. */
+type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
+
+/**
+ * Keeps where each list's read stopped, once its changes are folded. A failed fold keeps the old
+ * place, so the next read asks again; so do the comment lists while issues or pull requests were
+ * cut short, as a comment whose issue or pull request is not in the record yet comes again with
+ * the next read, not never. A list in `resetLists` was read from the start, so its old place is
+ * the start. A lookup `refused` after the fold keeps the lists' places, but its wait holds the
+ * next read back, its error is kept, and the poll counts neither as synced nor as a full pass.
+ */
 function keepLists(
   store: Store,
   remote: string,
   byList: ReadonlyMap<string, SyncRow>,
   answer: Extract<ReadAnswer, { ok: true }>,
   lastError: string | null,
+  refused: Refusal | null,
+  resetLists: readonly ListName[],
   fullPassAt: string | null,
   floor: string,
   finished: string,
@@ -455,18 +486,20 @@ function keepLists(
   for (const list of LISTS) {
     const row = byList.get(list) ?? emptySyncRow(remote, list);
     const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && PARENT_LISTS.some((parent) => answer.incomplete.includes(parent)));
-    const next = keepOld ? { tag: row.tag, since: row.since, resume: row.resume } : (answer.keep.lists[list] ?? { tag: null, since: null });
+    const old = resetLists.includes(list) ? { tag: null, since: null, resume: null } : { tag: row.tag, since: row.since, resume: row.resume };
+    const next = keepOld ? old : (answer.keep.lists[list] ?? { tag: null, since: null });
+    const ok = lastError === null && refused === null;
     store.mirror.putSyncRow({
       ...row,
       tag: next.tag,
       since: next.since,
       resume: next.resume ?? null,
-      syncedAt: lastError === null ? finished : row.syncedAt,
-      fullPassAt: fullPassAt !== null && lastError === null ? fullPassAt : row.fullPassAt,
-      waitUntil: answer.keep.waitUntil,
+      syncedAt: ok ? finished : row.syncedAt,
+      fullPassAt: fullPassAt !== null && ok ? fullPassAt : row.fullPassAt,
+      waitUntil: laterWait(answer.keep.waitUntil, refused?.waitUntil ?? null),
       claimedBy,
       claimUntil: floor,
-      lastError,
+      lastError: lastError ?? (refused === null ? null : `${refused.cannot}: ${refused.why}`),
     });
   }
 }
@@ -506,9 +539,10 @@ function keepDetails(store: Store, remote: string, row: SyncRow | undefined, ask
  * under the same remote id is moved in place; one that came back under a new id is marked gone and
  * the answer held as its own row, an issue's linked to the old as its duplicate. A milestone
  * missing from the whole list is gone. When only the open issues were read, a held closed issue is
- * not looked for, and one held open that is there and closed takes its close.
+ * not looked for, and one held open that is there and closed takes its close. A lookup the remote
+ * refuses ends the checks and is returned, with the wait it asked for; null when none was refused.
  */
-async function checkGone(store: Store, folder: Folder, repo: Repo, remote: string, ask: Ask, answer: Extract<ReadAnswer, { ok: true }>, at: string, openOnly: boolean): Promise<void> {
+async function checkGone(store: Store, folder: Folder, repo: Repo, remote: string, ask: Ask, answer: Extract<ReadAnswer, { ok: true }>, at: string, openOnly: boolean): Promise<Refusal | null> {
   const seen = new Set([...answer.issues, ...answer.pullRequests, ...answer.milestones].map((item) => item.remoteId));
   for (const milestone of store.mirror.presentMirrored("milestone", remote)) {
     if (!seen.has(milestone.remoteId)) folder.markGone("milestone", milestone.id, at);
@@ -521,13 +555,15 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
       if (number === null || asked >= GONE_CHECKS_MAX) continue;
       asked += 1;
       const item = await readItem({ repo, ask, kind, number });
-      if (!item.ok) return;
+      // A refused lookup ends the checks: the rest would be refused too, and its wait is the poll's.
+      if (!item.ok) return { cannot: item.cannot, why: `the lookup of ${kind} ${number}: ${item.why}`, waitUntil: item.waitUntil };
       if (item.gone) folder.markGone(kind, held.id, at);
       else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) folder.replaced(kind, held.id, item.item, at);
       else if (item.item.remote !== remote) folder.moved(kind, held.id, item.item);
       else if (kind === "issue") folder.fold({ issues: [item.item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
     }
   }
+  return null;
 }
 
 /**
