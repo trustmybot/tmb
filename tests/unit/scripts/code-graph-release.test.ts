@@ -113,7 +113,7 @@ describe("verify", () => {
     const { pkg, lock, fetchFn } = fixture();
     const result = await verify(pkg, lock(), fetchFn);
     expect(result.messages.join("\n")).not.toMatch(/differs|missing|no integrity/);
-    expect(result).toMatchObject({ ok: true, skipped: false });
+    expect(result.ok).toBe(true);
   });
 
   test("fails, naming the file, when a tarball's SHA-256 differs from SHA256SUMS", async () => {
@@ -165,15 +165,35 @@ describe("verify", () => {
     expect(errors.join("\n")).toContain(file);
   });
 
-  test("skips with exit 0 while package.json pins no release URL, downloading nothing", async () => {
-    let fetched = 0;
-    const result = await verify({ dependencies: { [MAIN_PACKAGE]: "0.1.0-dev.7.gh30" } }, "{}", async () => {
-      fetched++;
-      return new Response("");
+  for (const [label, spec] of [["a registry version", "0.1.0-dev.7.gh30"], ["no entry", undefined]] as const) {
+    test(`fails, downloading nothing, when package.json pins the main package by ${label}`, async () => {
+      let fetched = 0;
+      const dependencies: Record<string, string> = spec === undefined ? {} : { [MAIN_PACKAGE]: spec };
+      const result = await verify({ dependencies }, "{}", async () => {
+        fetched++;
+        return new Response("");
+      });
+      expect(result.ok).toBe(false);
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0]).toContain(`${MAIN_PACKAGE} in package.json dependencies is ${spec === undefined ? "missing" : `'${spec}'`}, not a release URL`);
+      expect(result.messages[0]).toContain("bun scripts/code-graph-release.ts pin <version>");
+      expect(fetched).toBe(0);
     });
-    expect(result).toMatchObject({ ok: true, skipped: true });
-    expect(result.messages[0]).toMatch(/skipping/);
-    expect(fetched).toBe(0);
+  }
+
+  test("the CLI exits 1 on a registry pin", async () => {
+    const root = path.join(scratch, "cli-registry");
+    await Bun.write(path.join(root, "package.json"), JSON.stringify({ dependencies: { [MAIN_PACKAGE]: "0.1.0-dev.7.gh30" } }));
+    writeFileSync(path.join(root, "bun.lock"), "{}");
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args.join(" "));
+    try {
+      expect(await main(["verify"], root, async () => new Response(""))).toBe(1);
+    } finally {
+      console.error = original;
+    }
+    expect(errors.join("\n")).toContain("not a release URL");
   });
 });
 

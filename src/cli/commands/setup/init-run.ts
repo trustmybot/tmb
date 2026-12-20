@@ -387,11 +387,13 @@ export class InitRun extends SetupRun {
     if (languages === null) return;
     const { offers, notes } = missingTools(languages, places);
     const falls = "its calls are resolved name-based, so the code graph's answers for it are less precise";
-    // A note reads "<language>: <missing>", and may end in "; <program> installs no language", which the line says once itself.
+    // A note reads "<language>: <missing>; <fix>, as <program> installs no language; name-based resolution makes its edges":
+    // the line says the fix and the fallback once itself, so it keeps only what is missing.
     for (const note of notes) {
       const at = note.indexOf(": ");
       const language = note.slice(0, at);
-      const missing = note.slice(at + 2).replace(/; [^;]* installs no language$/, "");
+      const [why = "", ...rest] = note.slice(at + 2).split("; ");
+      const missing = [why, ...rest.filter((part) => !part.includes("installs no language") && !part.startsWith("name-based resolution"))].join("; ");
       out(`${language}: ${missing}; ${falls}. Install ${language}'s own toolchain to fix that.`);
     }
     const off = installsOff(places.stateDir);

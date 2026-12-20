@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { graphDbPath, openGraphDb, openGraphDbReadOnly, READ_ONLY_BUSY_TIMEOUT_MS } from "../../../../src/engine/graph/index.ts";
+import { holdLocked } from "../../../lib/locked-writer.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -136,24 +137,20 @@ describe("openGraphDbReadOnly", () => {
     expect(() => openGraphDbReadOnly(dir)).toThrow();
   });
 
-  test("gives up on a graph another writer holds locked within the short wait, well under the busy timeout", () => {
+  test("gives up on a graph another writer holds locked within the short wait, well under the busy timeout", async () => {
     currentGraph();
     // As on a system whose SQLite deletes them at the last close: absent before the writer opens.
     dropWalFiles();
-    const writer = new Database(graphDbPath(dir));
+    // In WAL mode only an exclusive locking mode keeps readers out, as a writer mid-upgrade can.
+    const writer = await holdLocked(graphDbPath(dir), ["PRAGMA locking_mode = EXCLUSIVE", "BEGIN EXCLUSIVE", "UPDATE areas SET purpose = 'held' WHERE builtin = 1"]);
     try {
-      // In WAL mode only an exclusive locking mode keeps readers out, as a writer mid-upgrade can.
-      writer.run("PRAGMA locking_mode = EXCLUSIVE");
-      writer.run("BEGIN EXCLUSIVE");
-      writer.run("UPDATE areas SET purpose = 'held' WHERE builtin = 1");
       const started = Date.now();
       expect(() => openGraphDbReadOnly(dir)).toThrow(/locked/);
       const elapsed = Date.now() - started;
       expect(READ_ONLY_BUSY_TIMEOUT_MS).toBeLessThan(5_000);
       expect(elapsed).toBeLessThan(READ_ONLY_BUSY_TIMEOUT_MS + 5_000);
     } finally {
-      writer.run("ROLLBACK");
-      writer.close();
+      await writer.release();
     }
   });
 });

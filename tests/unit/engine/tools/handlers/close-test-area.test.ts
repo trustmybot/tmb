@@ -17,6 +17,7 @@ import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
 import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
+import { holdLocked } from "../../../../lib/locked-writer.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -183,7 +184,7 @@ describe("a graph the close cannot read without waiting or writing answers by th
     expect(graphState(file)).toEqual(before);
   });
 
-  test("a graph another writer holds locked answers by the built-in rule within the short wait, not the 30-second busy timeout", () => {
+  test("a graph another writer holds locked answers by the built-in rule within the short wait, not the 30-second busy timeout", async () => {
     // Made without indexing: an exclusive lock needs no other connection to the file still open.
     const db = openGraphDb(project);
     db.run("UPDATE areas SET include = ?, exclude = ? WHERE builtin = 1", [JSON.stringify(["checks/**"]), JSON.stringify(["tests/unit/keep.test.ts"])]);
@@ -191,18 +192,15 @@ describe("a graph the close cannot read without waiting or writing answers by th
     expect([...testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS)].sort()).toEqual(["checks/cases.ts"]);
     // As on a system whose SQLite deletes them at the last close: absent before the lock is taken.
     dropWalFiles(graphDbPath(project));
-    const writer = new Database(graphDbPath(project));
+    const writer = await holdLocked(graphDbPath(project), ["PRAGMA locking_mode = EXCLUSIVE", "BEGIN EXCLUSIVE", "UPDATE areas SET purpose = 'held' WHERE builtin = 1"]);
     try {
-      writer.run("PRAGMA locking_mode = EXCLUSIVE");
-      writer.run("BEGIN EXCLUSIVE");
-      writer.run("UPDATE areas SET purpose = 'held' WHERE builtin = 1");
       const started = Date.now();
       const tests = testFilesAtClose({ projectDir: project, repo: null }, AREA_PATHS);
       const elapsed = Date.now() - started;
       expect([...tests]).toEqual(["tests/unit/keep.test.ts"]);
       expect(elapsed).toBeLessThan(READ_ONLY_BUSY_TIMEOUT_MS + 5_000);
     } finally {
-      writer.close();
+      await writer.release();
     }
   });
 });

@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "⚡ build(deps)"
+    ignore:
+      # A separate workflow raises the code-graph pin from code-graph's releases.
+      - dependency-name: "@trustmybot/code-graph"
+      - dependency-name: "@trustmybot/code-graph-*"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
