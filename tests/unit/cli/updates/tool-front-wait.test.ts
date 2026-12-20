@@ -96,7 +96,7 @@ function openTask(project: string, planner: Actor | null, worker?: Actor): strin
 
 describe("the record's open tasks, by session", () => {
   test("a project with no record has no task", () => {
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" })).toEqual({ own: 0, others: 0, schema: null });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION)).toEqual({ own: 0, others: 0, schema: null });
   });
 
   test("tasks are split into this session's and other sessions'", () => {
@@ -105,41 +105,41 @@ describe("the record's open tasks, by session", () => {
     openTask(scratch, mine);
     openTask(scratch, theirs);
     openTask(scratch, theirs);
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" })).toEqual({ own: 1, others: 2, schema: SCHEMA_VERSION });
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "theirs" })).toEqual({ own: 2, others: 1, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION)).toEqual({ own: 1, others: 2, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "theirs" }, SCHEMA_VERSION)).toEqual({ own: 2, others: 1, schema: SCHEMA_VERSION });
   });
 
   test("a task another session started is this session's when its run belongs to this session", () => {
     const mine = agentIn(scratch, "mine", "worker");
     const theirs = agentIn(scratch, "theirs", "planner");
     openTask(scratch, theirs, mine);
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" })).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION)).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
   });
 
   test("a task that names no session counts as this session's", () => {
     agentIn(scratch, "mine", "planner");
     openTask(scratch, null);
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" })).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION)).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
   });
 
   test("with no session id, or one the record does not know, every open task is this session's", () => {
     const theirs = agentIn(scratch, "theirs", "planner");
     openTask(scratch, theirs);
-    expect(projectTasks(scratch, null)).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "unknown" })).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, null, SCHEMA_VERSION)).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "unknown" }, SCHEMA_VERSION)).toEqual({ own: 1, others: 0, schema: SCHEMA_VERSION });
   });
 
   test("a record that is not a database cannot say", () => {
     mkdirSync(path.dirname(projectDbPath(scratch)), { recursive: true });
     writeFileSync(projectDbPath(scratch), "not a database");
-    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" })).toBeNull();
+    expect(projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION)).toBeNull();
   });
 
   test("reading the tasks leaves the record as it was", () => {
     const theirs = agentIn(scratch, "theirs", "planner");
     openTask(scratch, theirs);
     const before = readFileSync(projectDbPath(scratch));
-    projectTasks(scratch, { host: HOST, hostSessionId: "mine" });
+    projectTasks(scratch, { host: HOST, hostSessionId: "mine" }, SCHEMA_VERSION);
     expect(readFileSync(projectDbPath(scratch)).equals(before)).toBe(true);
   });
 });

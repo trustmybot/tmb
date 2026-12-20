@@ -6,6 +6,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
+import { SCHEMA_VERSION } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,6 +36,8 @@ function session(moveWait: () => string | null = () => null) {
     installedEngine: [process.execPath, ENGINE, INSTALLED],
     installedVersion: () => installed,
     moveWait,
+    ownSchema: SCHEMA_VERSION,
+    installedSchema: () => SCHEMA_VERSION,
     env: { ...process.env },
     onVersion: () => {},
     onWait: (reason) => waits.push(reason),

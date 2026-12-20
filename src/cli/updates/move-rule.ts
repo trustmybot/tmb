@@ -3,7 +3,9 @@
 // tasks is open, so that task never meets a new build half way; and with only other sessions'
 // tasks open, only when the installed build has the record's schema, so the move upgrades nothing
 // under their work. A schema version that cannot be read counts as a reshape. A record already
-// newer than the session's own build can read moves the session at once: its build serves nothing.
+// newer than the session's running engine can read moves the session at once: that engine serves
+// nothing. The running engine is the front's own build until a move, then the build moved to, whose
+// schema the front asked before it moved (tool-front.ts).
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { projectDbPath } from "../../engine/index.ts";
@@ -18,12 +20,13 @@ export type HostSession = { host: string; hostSessionId: string };
  * Why the session may not move now, as one short line the session file keeps (Lease.waitReason);
  * null when it may move. `project` is null when the record cannot be read; `installedSchema` is
  * asked only when other sessions' tasks are open, and is null when the installed build cannot say.
- * `ownSchema` is the record schema version the session's own build reads up to: a record past it
- * lets the session move whatever is open, since its own engine can no longer serve it.
+ * `runningSchema` is the record schema version the engine running now reads up to, null when it
+ * is unknown: a record past it lets the session move whatever is open, since that engine can no
+ * longer serve it; an unknown one never does.
  */
-export function moveWait(project: ProjectTasks | null, installedSchema: () => number | null, ownSchema: number): string | null {
+export function moveWait(project: ProjectTasks | null, installedSchema: () => number | null, runningSchema: number | null): string | null {
   if (project === null) return "the record cannot be read";
-  if (project.schema !== null && project.schema > ownSchema) return null;
+  if (pastRunning(project.schema, runningSchema)) return null;
   if (project.own > 0) return "one of its own tasks is in progress";
   if (project.others === 0) return null;
   if (project.schema === null) return "the record cannot be read";
@@ -31,6 +34,11 @@ export function moveWait(project: ProjectTasks | null, installedSchema: () => nu
   if (installed === null) return "the installed build's record schema cannot be read";
   if (installed === project.schema) return null;
   return `another session's task is in progress, and the installed build's record schema ${installed} differs from the record's ${project.schema}`;
+}
+
+/** True when the record's schema is known to be past the one the running engine reads up to. */
+function pastRunning(recordSchema: number | null, runningSchema: number | null): boolean {
+  return recordSchema !== null && runningSchema !== null && recordSchema > runningSchema;
 }
 
 /**
@@ -56,15 +64,17 @@ export function recordSchemaOf(projectDir: string): number | null {
  * writing it. A task is this session's when it was made in this session, or one of its runs was,
  * counting the sessions this one started; a task that names no session, and every task when the
  * session is unknown, counts as this session's, which keeps it on its build. A project with no
- * record has no task; null when the record cannot be read.
+ * record has no task; null when the record cannot be read. A record past `runningSchema` (as in
+ * moveWait) is not counted, since a later schema may have reshaped its tables: its counts are 0.
  */
-export function projectTasks(projectDir: string, session: HostSession | null): ProjectTasks | null {
+export function projectTasks(projectDir: string, session: HostSession | null, runningSchema: number | null): ProjectTasks | null {
   const dbPath = projectDbPath(projectDir);
   if (!existsSync(dbPath)) return { own: 0, others: 0, schema: null };
   let db: Database | undefined;
   try {
     db = new Database(dbPath, { readonly: true, strict: true });
     const schema = (db.query("SELECT user_version AS version FROM pragma_user_version").get() as { version: number }).version;
+    if (pastRunning(schema, runningSchema)) return { own: 0, others: 0, schema };
     // A record before schema version 31 names a task in progress `open`; no later task holds that state.
     const open = (db.query("SELECT count(*) AS count FROM tasks WHERE state IN ('in_progress', 'open')").get() as { count: number }).count;
     if (open === 0 || session === null) return { own: open, others: 0, schema };

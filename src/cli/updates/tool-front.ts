@@ -25,8 +25,16 @@ export type FrontOptions = {
   installedEngine: string[] | null;
   /** The version the installed file reports, or null when it cannot say. */
   installedVersion: () => string | null;
-  /** Why the session may not move to the installed build now, or null when it may (move-rule.ts); asked before the installed engine starts, since starting it may upgrade the record. */
-  moveWait: () => string | null;
+  /**
+   * Why the session may not move to the installed build now, or null when it may (move-rule.ts);
+   * asked before the installed engine starts, since starting it may upgrade the record. Given the
+   * record schema version the running engine reads up to, null when it is unknown.
+   */
+  moveWait: (runningSchema: number | null) => string | null;
+  /** The record schema version this build's own engine reads up to. */
+  ownSchema: number;
+  /** The record schema version the installed build reads up to, or null when it cannot say; asked just before a move, for the engine moved to. */
+  installedSchema: () => number | null;
   /** Env for every engine. A moved-in engine also gets TMB_MOVED_FROM, the version it replaces. */
   env: NodeJS.ProcessEnv;
   /** Called when the engine the session runs changes version: at its first answer, and after a move. */
@@ -118,6 +126,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   let opening: Message | null = null;
   let engineVersion: string | null = null;
+  /** The record schema version the running engine reads up to; a move replaces the engine, never the front, so it changes with the move. */
+  let engineSchema: number | null = options.ownSchema;
   let failedFor: string | null = null;
   /** Requests the host sent that the engine has not answered yet. */
   const inFlight = new Set<string | number>();
@@ -180,13 +190,15 @@ export async function runFront(options: FrontOptions): Promise<number> {
       waitFor(null);
       return null;
     }
-    const reason = inFlight.size > 0 ? OWN_CALL_RUNNING : options.moveWait();
+    const reason = inFlight.size > 0 ? OWN_CALL_RUNNING : options.moveWait(engineSchema);
     if (reason !== null) {
       waitFor(reason);
       return null;
     }
     waitFor(null);
     const from = engineVersion;
+    // Asked before the new engine starts, so the answer is the build that starts; unknown when it cannot say.
+    const nextSchema = options.installedSchema();
     const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
     try {
       const answer = await next.request("initialize", opening.params, MOVE_TIMEOUT_MS);
@@ -195,6 +207,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       engine = next;
       old.retire();
       engineVersion = versionOf(answer) ?? installed;
+      engineSchema = nextSchema;
       options.onVersion(engineVersion);
       // The new build may serve other tools; the host asks for the list again.
       toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
