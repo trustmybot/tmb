@@ -21,16 +21,31 @@ export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
 /** The variables that mark a handed-over call: a program the engine starts never inherits them. */
 export const HAND_OVER_VARIABLES = [HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE] as const;
 
+/** The variables this process set for its own use, each with the value it set: name to value. */
+const processOnlyVariables = new Map<string, string>();
+
+/**
+ * Marks `name`, which this process set to `value` in its own environment, as one no program the
+ * engine starts inherits: the code-graph loader's CODE_GRAPH_ADDON, which code-graph reads for the
+ * life of the process, would make a child tmb load this copy's addon with its own copy's code.
+ */
+export function keepFromChildren(name: string, value: string): void {
+  processOnlyVariables.set(name, value);
+}
+
 /**
  * A copy of `env` without the hand-over variables, so a tmb that a subprocess starts, such as
  * git's pre-push hook, hands over to the project's pinned build like any other call instead of
- * acting as the build that marked the call. On Windows a name matches whatever its case.
+ * acting as the build that marked the call; and without the variables keepFromChildren marked,
+ * while they hold the value marked (one the Human set is theirs, and kept). On Windows a name
+ * matches whatever its case.
  */
 export function withoutHandOverVariables(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const key = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
   const hidden = new Set(HAND_OVER_VARIABLES.map(key));
+  const processOnly = new Map([...processOnlyVariables].map(([name, value]) => [key(name), value]));
   const kept = { ...env };
-  for (const name of Object.keys(kept)) if (hidden.has(key(name))) delete kept[name];
+  for (const name of Object.keys(kept)) if (hidden.has(key(name)) || (processOnly.has(key(name)) && processOnly.get(key(name)) === kept[name])) delete kept[name];
   return kept;
 }
 

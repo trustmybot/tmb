@@ -4,7 +4,7 @@
 // kept build never hands over again.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { projectRootOf } from "../../engine/index.ts";
+import { projectRootOf, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Command, Runtime } from "../program/index.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Updater } from "../updates/index.ts";
 
@@ -43,7 +43,8 @@ export class HandOver {
     }
     const result = spawnSync(kept, [name, ...rest], {
       stdio: "inherit",
-      env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: updater.options.target! },
+      // Less the variables this tmb set for itself alone, such as code-graph's addon: the kept build loads its own.
+      env: { ...withoutHandOverVariables(runtime.env), [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: updater.options.target! },
     });
     if (result.error) {
       runtime.err(`tmb: could not run ${updater.program.name} ${pinned} for this project (${result.error.message}); this call runs ${runtime.version}.`);

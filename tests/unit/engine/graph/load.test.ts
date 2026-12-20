@@ -53,6 +53,19 @@ function fakeCopy(dir: string, options: { version?: string; addon?: boolean; mai
   return dir;
 }
 
+/** A real copy at `dir`, unpacked as the release tarballs are: the main package's files with this platform's beside them. */
+function realCopy(dir: string): string {
+  const packages = path.join(import.meta.dir, "../../../../node_modules/@trustmybot");
+  mkdirSync(dir);
+  cpSync(path.join(packages, "code-graph", "package.json"), path.join(dir, "package.json"));
+  cpSync(path.join(packages, "code-graph", "dist"), path.join(dir, "dist"), { recursive: true });
+  // tmb depends on every platform's package; this machine's is the one whose name starts with its platform and arch.
+  const platform = readdirSync(packages).find((name) => name.startsWith(`code-graph-${process.platform}-${process.arch}`));
+  if (platform === undefined) throw new Error("no code-graph platform package is installed");
+  for (const file of readdirSync(path.join(packages, platform))) if (file.endsWith(".node") || file.endsWith(".wasm") || file === "typescript-process.js") cpSync(path.join(packages, platform, file), path.join(dir, file));
+  return dir;
+}
+
 describe("a copy loads", () => {
   test("from the folder TMB_CODE_GRAPH_DIR names, with CODE_GRAPH_ADDON set to its addon before the import", async () => {
     const dir = fakeCopy(path.join(scratch, "named"));
@@ -86,15 +99,7 @@ describe("a copy loads", () => {
   });
 
   test("a real copy, unpacked as the release tarballs are, loads through graph/index.ts in a fresh process", () => {
-    const dir = path.join(scratch, "real");
-    const packages = path.join(import.meta.dir, "../../../../node_modules/@trustmybot");
-    mkdirSync(dir);
-    cpSync(path.join(packages, "code-graph", "package.json"), path.join(dir, "package.json"));
-    cpSync(path.join(packages, "code-graph", "dist"), path.join(dir, "dist"), { recursive: true });
-    // tmb depends on every platform's package; this machine's is the one whose name starts with its platform and arch.
-    const platform = readdirSync(packages).find((name) => name.startsWith(`code-graph-${process.platform}-${process.arch}`));
-    if (platform === undefined) throw new Error("no code-graph platform package is installed");
-    for (const file of readdirSync(path.join(packages, platform))) if (file.endsWith(".node") || file.endsWith(".wasm") || file === "typescript-process.js") cpSync(path.join(packages, platform, file), path.join(dir, file));
+    const dir = realCopy(path.join(scratch, "real"));
     const entry = path.join(import.meta.dir, "../../../../src/engine/graph/index.ts");
     const script = `const g = await import(${JSON.stringify(entry)}); console.log(JSON.stringify({ from: g.codeGraphFrom, unavailable: g.codeGraphUnavailable, addon: process.env.CODE_GRAPH_ADDON, tools: Object.keys(g.TOOLS).length, schema: g.GRAPH_SCHEMA_VERSION }));`;
     const env: NodeJS.ProcessEnv = { ...process.env, TMB_CODE_GRAPH_DIR: dir };
@@ -108,6 +113,32 @@ describe("a copy loads", () => {
     expect(seen.addon.endsWith(".node")).toBe(true);
     expect(seen.tools).toBeGreaterThan(0);
     expect(seen.schema).toBe(builtIn.GRAPH_SCHEMA_VERSION);
+  });
+
+  test("a program tmb starts after loading a copy does not inherit the CODE_GRAPH_ADDON the loader set, and one the Human set is kept", () => {
+    const dir = realCopy(path.join(scratch, "real-children"));
+    const engine = path.join(import.meta.dir, "../../../../src/engine/index.ts");
+    const checks = path.join(import.meta.dir, "../../../../src/engine/gates/checks.ts");
+    // A git alias is a program git starts with the environment runGit gives it, as git's hooks are.
+    const script = [
+      `const e = await import(${JSON.stringify(engine)});`,
+      `const c = await import(${JSON.stringify(checks)});`,
+      `const child = e.runGit(process.cwd(), ["-c", "alias.addon=!printenv CODE_GRAPH_ADDON || echo none", "addon"]);`,
+      `console.log(JSON.stringify({ own: process.env.CODE_GRAPH_ADDON ?? null, git: child.stdout, check: c.checkEnvironment([]).CODE_GRAPH_ADDON ?? null, handedOver: e.withoutHandOverVariables(process.env).CODE_GRAPH_ADDON ?? null }));`,
+    ].join(" ");
+    const run = (addon: string | undefined) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, TMB_CODE_GRAPH_DIR: dir };
+      if (addon === undefined) delete env.CODE_GRAPH_ADDON;
+      else env.CODE_GRAPH_ADDON = addon;
+      const result = spawnSync(process.execPath, ["-e", script], { cwd: dir, env, encoding: "utf8", timeout: 30_000 });
+      expect(result.stderr).toBe("");
+      return JSON.parse(result.stdout) as { own: string | null; git: string; check: string | null; handedOver: string | null };
+    };
+    const set = run(undefined);
+    expect(path.dirname(set.own!)).toBe(dir);
+    expect([set.git, set.check, set.handedOver]).toEqual(["none", null, null]);
+    const own = path.join(dir, readdirSync(dir).find((file) => file.endsWith(".node"))!);
+    expect(run(own)).toEqual({ own, git: own, check: own, handedOver: own });
   });
 });
 

@@ -18,7 +18,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type * as CodeGraphMain from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
-import { programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
+import { keepFromChildren, programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
 
 /** The code-graph versions this tmb works with, checked against the copy's package.json with Bun.semver. */
 export const CODE_GRAPH_RANGE = ">=0.1.0-dev.17.gh50 <0.2.0";
@@ -84,7 +84,8 @@ function reasonOf(error: unknown, fix: string): CodeGraphLoad {
  * the state folder holds one; else `fallback`, the code-graph tmb is built with, when given. A copy
  * outside CODE_GRAPH_RANGE is refused before its import. CODE_GRAPH_ADDON is set to the copy's addon
  * before the import, unless `env` sets it already: code-graph's MCP layer loads its addon when it is
- * evaluated. A failed import stays failed for the process, so a caller loads at most once.
+ * evaluated. The value set is kept from the programs tmb starts (keepFromChildren), so a close check,
+ * a hook or a tmb a check runs loads its own copy. A failed import stays failed for the process, so a caller loads at most once.
  *
  * Bun.semver follows npm's ranges: a prerelease satisfies the range only when the range names one with
  * the same major, minor and patch (0.1.0-dev.18 does, 0.1.1-dev.1 does not).
@@ -118,6 +119,9 @@ export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback
     const addon = addonIn(dir);
     if (addon === null) return { ok: false, code: ADDON_MISSING, message: `code-graph's native addon is not there: ${dir} holds no code-graph.<platform>.node; ${fix}` };
     env[CODE_GRAPH_ADDON_ENV] = addon;
+    // code-graph reads it for the life of the process (its addon's environment, the TypeScript reader
+    // beside the addon at each build), so it stays set here and no program tmb starts inherits it.
+    keepFromChildren(CODE_GRAPH_ADDON_ENV, addon);
   }
   try {
     const main = (await import(path.join(dir, "dist", "index.js"))) as typeof CodeGraphMain;
