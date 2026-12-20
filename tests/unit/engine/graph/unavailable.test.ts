@@ -13,7 +13,7 @@ import { CodeGraphUnavailableError, UNAVAILABLE_CONSTANTS, unavailableCodeGraph 
 import { tmbProcesses, type ToolResult } from "../../../lib/tmb-processes.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 /** The constants with no value without code-graph: its versions. */
 const VERSIONS = ["EXTRACTOR_VERSION", "GRAPH_SCHEMA_VERSION"];
