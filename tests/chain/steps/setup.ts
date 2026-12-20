@@ -108,7 +108,7 @@ export const branchingStrategies: Step = {
   covers: [120, 216, 223],
   async run(world, checks) {
     // While no branching strategy is set, no task starts; the planner sets one, attended or not, and an unattended run cannot change it after.
-    const [issue] = await callTools(world, [{ name: "issue_create", args: { title: "Check the branching strategy gate", body: "Opened by the chain before the branching strategy is set; closed after it." } }]);
+    const [issue] = await callTools(world, [{ name: "issue_create", args: { repo: "api", title: "Check the branching strategy gate", body: "Opened by the chain before the branching strategy is set; closed after it." } }]);
     const issueId = (issue?.json as { id?: string } | null)?.id;
     checks.must("the planner can record an issue before the branching strategy is set", issue?.ok === true && typeof issueId === "string", issue?.text);
     const unattended = { TMB_UNATTENDED: "1" };

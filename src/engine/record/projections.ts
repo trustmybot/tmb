@@ -193,7 +193,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   feedback_report: { table: "feedback_reports", columns: ["route", "url", "issue_id"], updatable: [], hasUpdatedAt: false, searchable: false },
   import: { table: "imports", columns: ["source", "repo_id", "detail"], updatable: ["repo_id"], retired: ["repo"], hasUpdatedAt: false, searchable: false },
   role_change: { table: "role_changes", columns: ["role", "permission", "change"], updatable: [], hasUpdatedAt: false, searchable: false, lists: { change: ROLE_CHANGE_KINDS } },
-  repo: { table: "repos", columns: ["path"], updatable: [], hasUpdatedAt: false, searchable: false },
+  // A renamed repo folder keeps its row: its path follows the new name, found by its root commit (schema version 40).
+  repo: { table: "repos", columns: ["path", "root_commit"], updatable: ["path", "root_commit"], hasUpdatedAt: false, searchable: false },
   // A remote first made for the project folder moves to the repo the syncer polls it for (trustmybot/tmb#467).
   remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
   milestone: {

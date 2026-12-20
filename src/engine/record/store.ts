@@ -44,7 +44,7 @@ import {
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
-import { repoIdOfName } from "./repos.ts";
+import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
@@ -227,6 +227,19 @@ export class Store {
 
   /** The repo row for a repo by its workspace name, or null for the project folder; made when it has none (trustmybot/tmb#466). */
   registerRepo(actor: Actor, name: string | null): string { return repoIdOfName(this.log, actor, name); }
+  /** The repo row of a repo by its workspace name, or null for the project folder; null when the record holds none, and none is made. */
+  findRepo(name: string | null): string | null { return findRepoIdOfName(this.log, name); }
+  /**
+   * The repo row for a repo by its workspace name, or null for the project folder, made when it has none; it
+   * takes `rootCommit` while it holds no root commit, so a renamed folder is known by it later.
+   */
+  registerRepoRoot(actor: Actor, name: string | null, rootCommit: string | null): string { return recordRepoRoot(this.log, actor, name, rootCommit); }
+  /** The root commit the repo row of a repo by its workspace name holds, or null for the project folder's; null when none is known. */
+  repoRootCommit(name: string | null): string | null { return repoRootOfName(this.log, name); }
+  /** Moves a workspace repo's row to its new name, keeping its id; refused when no row has `from` or one has `to`. */
+  renameRepo(actor: Actor, from: string, to: string): string { return renameRepoRow(this.log, actor, from, to); }
+  /** How many repos the record holds. */
+  repoCount(): number { return (this.db.query("SELECT count(*) AS n FROM repos").get() as { n: number }).n; }
 
   // --- design documents -------------------------------------------------------------------
 

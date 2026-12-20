@@ -106,10 +106,9 @@ function count(value: string | undefined, flag: string): number | undefined {
   return Number(value);
 }
 
-function formatList({ issues, total, nextOffset, noRepo }: IssueList): string {
+function formatList({ issues, total, nextOffset }: IssueList): string {
   const lines = issues.length === 0 ? ["No issues."] : issues.map(issueLine);
   if (nextOffset !== undefined) lines.push(`…and ${total - nextOffset} more; run it again with --offset ${nextOffset} for the next ones.`);
-  if (noRepo !== undefined) lines.push(noRepo.replace("issue_list without repo", "`tmb issue list` without --repo"));
   return lines.join("\n");
 }
 

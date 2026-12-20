@@ -27,7 +27,8 @@ describe("events", () => {
     try {
       expect(() => db.run("UPDATE events SET type = 'tampered'")).toThrow(/append-only/);
       expect(() => db.run("DELETE FROM events")).toThrow(/append-only/);
-      expect(db.query("SELECT type FROM events").all()).toEqual([{ type: "created" }]);
+      // The issue's event, and the project folder's repo it made (trustmybot/tmb#466).
+      expect(db.query("SELECT type FROM events").all()).toEqual([{ type: "created" }, { type: "created" }]);
     } finally {
       db.close();
     }
@@ -40,7 +41,7 @@ describe("events", () => {
     s.updateIssue(PLANNER, id, { milestone: "Level 1" });
     const events = s.history(id);
     expect(events.map((event) => event.type)).toEqual(["created", "updated", "updated"]);
-    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b" }, { title: "second" }, { milestone_id: expect.any(String) }]);
+    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b", repo_id: expect.any(String) }, { title: "second" }, { milestone_id: expect.any(String) }]);
     expect(events.every((event) => event.recordKind === "issue" && event.recordId === id)).toBe(true);
   });
 

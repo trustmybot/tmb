@@ -15,7 +15,7 @@ import { type Store, ValueError, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -89,11 +89,11 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 38 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null })));
-      // No row changed, so no event was written.
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
+      // No row changed, so no event was written before version 39.
+      expectOnlyRepoRequiredEvents(db, oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
     expect(s.getRun(stopped)).toMatchObject({ host: null, resumedFrom: null, stopCause: null, usageSource: null, toolCalls: null, tools: null });

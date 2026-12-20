@@ -43,8 +43,8 @@ export type Issue = IssueFacts & {
   body: string;
   state: IssueState;
   milestone: string | null;
-  /** The repo it belongs to, by its `repos` row; null when none was named. */
-  repoId: string | null;
+  /** The repo it belongs to, by its `repos` row. */
+  repoId: string;
   /** Where the issue lives on the remote; null while it is local. */
   remoteUrl: string | null;
   /** Its reference as a person reads it, owner/repo#N; null while it is local. */
@@ -62,11 +62,8 @@ export type IssueMilestone = { title: string; description: string };
 export type IssueSummary = IssueFacts & { id: string; ref: string | null; title: string; state: IssueState; milestone: string | null; snippet: string };
 /** How a list of issues is ordered: by id, or by priority, urgent first, a value off the list after low, none last. */
 export type IssueOrder = "id" | "priority";
-/**
- * One page of a list of issues, newest first, and how many issues the whole list holds; `noRepo`, on
- * a list narrowed to one repo, how many issues it left out because they name no repo.
- */
-export type IssuePage = { issues: IssueSummary[]; total: number; noRepo?: number };
+/** One page of a list of issues, newest first, and how many issues the whole list holds. */
+export type IssuePage = { issues: IssueSummary[]; total: number };
 
 /** A comment on an issue, or on a pull request in its place (trustmybot/tmb#411): exactly one of the two is set. */
 export type Comment = {
@@ -120,7 +117,7 @@ export type SearchHit = IssueSearchHit | DocSearchHit | PullRequestCommentHit;
 
 /** `id` is for a record copied from elsewhere, such as a migration, that keeps an id made for it beforehand. */
 /** The facts the record sets on an issue as well as the remote (trustmybot/tmb#402); null clears one. */
-export type IssueFields = { priority?: string | null; type?: string | null; labels?: string[]; assignees?: string[]; repoId?: string | null };
+export type IssueFields = { priority?: string | null; type?: string | null; labels?: string[]; assignees?: string[]; repoId?: string };
 /**
  * `milestone` names a milestone by its title: the record sets `milestone_id` to the `milestones` row of
  * the issue's repo with that title, made with no remote when there is none; null clears it.
@@ -140,7 +137,7 @@ type IssueRow = {
   type: string | null;
   labels: string;
   assignees: string;
-  repo_id: string | null;
+  repo_id: string;
   remote_url: string | null;
   remote_gone_at: string | null;
   created_by: string;
@@ -301,14 +298,16 @@ export class IssueRepository {
   constructor(private readonly log: EventLog) {}
 
   /**
-   * Makes an issue; a priority the record sets is on the list, and a repo it names exists. An issue
-   * given no repo names the record's only repo, when it holds exactly one (trustmybot/tmb#466).
+   * Makes an issue; a priority the record sets is on the list, and a repo it names exists. Every issue
+   * names a repo: one given no repo names the record's only repo, else, in a record that holds no repo
+   * yet, the project folder's, made on first use; a record of several repos refuses it (trustmybot/tmb#466).
    */
   createIssue(actor: Actor, issue: NewIssue): string {
-    const facts = factsData({ ...issue, repoId: issue.repoId ?? this.soleRepo() ?? undefined });
-    this.assertRepo(facts.repo_id);
+    this.assertRepo(issue.repoId);
     return this.log.transaction(() => {
-      const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, (facts.repo_id as string | undefined) ?? null, issue.milestone) };
+      const repoId = issue.repoId ?? this.defaultRepo(actor);
+      const facts = factsData({ ...issue, repoId });
+      const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, repoId, issue.milestone) };
       return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", ...milestone, ...facts }, issue.id);
     });
   }
@@ -325,7 +324,7 @@ export class IssueRepository {
         const held = this.milestoneOf(id);
         if (held !== null) data.milestone_id = this.milestoneIdOf(actor, repoId, held.title);
       } else if (milestone !== undefined) {
-        const held = this.log.db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string | null } | null;
+        const held = this.log.db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string } | null;
         if (held === null) throw new ValueError(`no issue ${id} in the record`);
         data.milestone_id = this.milestoneIdOf(actor, repoId === undefined ? held.repo_id : repoId, milestone);
       }
@@ -372,7 +371,7 @@ export class IssueRepository {
   /**
    * One page of the issues in the state given, or all, newest first, or by priority and then newest
    * first when `order` says so. `repo` keeps only the issues of the repo it names as tools name it (its
-   * workspace name, null for the project folder), and the page then counts, as `noRepo`, the issues it leaves out because they name no repo;
+   * workspace name, null for the project folder);
    * `milestone` keeps only those whose milestone has that title, of that repo when `repo` is given.
    */
   pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage {
@@ -404,11 +403,7 @@ export class IssueRepository {
     const rows = this.log.db
       .query(`SELECT ${SUMMARY_COLUMNS} FROM ${ISSUES_FROM} ${scoped.where} ORDER BY ${orderBy(filter.order ?? "id", "DESC")} LIMIT ? OFFSET ?`)
       .all(...scoped.parameters, filter.limit, filter.offset) as SummaryRow[];
-    const page: IssuePage = { issues: this.summaries(rows), total: n };
-    if (filter.repo === undefined) return page;
-    const unnamed = whereOf(["issues.repo_id IS NULL"], []);
-    const { left } = this.log.db.query(`SELECT count(*) AS left FROM ${ISSUES_FROM} ${unnamed.where}`).get(...unnamed.parameters) as { left: number };
-    return { ...page, noRepo: left };
+    return { issues: this.summaries(rows), total: n };
   }
 
   /**
@@ -456,26 +451,29 @@ export class IssueRepository {
     return row?.id ?? null;
   }
 
-  /** The record's repo when it holds exactly one, else null. */
   /**
    * The `milestones` row of the repo `repoId` names titled `title`, mirrored or not; one is made with
-   * no remote when the repo has none by that title. An issue that names no repo takes the project
-   * folder's, as the upgrade to version 37 does.
+   * no remote when the repo has none by that title.
    */
-  private milestoneIdOf(actor: Actor, repoId: string | null, title: string): string {
+  private milestoneIdOf(actor: Actor, repoId: string, title: string): string {
     if (title.trim() === "") throw new ValueError(`a milestone's title must be non-blank, got ${JSON.stringify(title)}`);
-    const repo = repoId ?? repoIdOfPath(this.log, actor, PROJECT_FOLDER_PATH);
-    const held = this.log.db.query("SELECT id FROM milestones WHERE repo_id = ? AND title = ?").get(repo, title) as { id: string } | null;
-    return held?.id ?? this.log.create(actor, "milestone", { title, state: "open", repo_id: repo });
+    const held = this.log.db.query("SELECT id FROM milestones WHERE repo_id = ? AND title = ?").get(repoId, title) as { id: string } | null;
+    return held?.id ?? this.log.create(actor, "milestone", { title, state: "open", repo_id: repoId });
   }
 
-  private soleRepo(): string | null {
-    const rows = this.log.db.query("SELECT id FROM repos LIMIT 2").all() as { id: string }[];
-    return rows.length === 1 ? rows[0]!.id : null;
+  /**
+   * The repo of an issue given none: the record's only repo; in a record with no repo yet, the project
+   * folder's, made here. A record of several repos cannot say which, so that is refused, naming them.
+   */
+  private defaultRepo(actor: Actor): string {
+    const rows = this.log.db.query("SELECT id, path FROM repos ORDER BY path").all() as { id: string; path: string }[];
+    if (rows.length === 1) return rows[0]!.id;
+    if (rows.length === 0) return repoIdOfPath(this.log, actor, PROJECT_FOLDER_PATH);
+    throw new ValueError(`the record holds ${rows.length} repos (${rows.map((row) => row.path).join(", ")}); name the one this issue is of with repo`);
   }
 
   private assertRepo(repoId: unknown): void {
-    if (repoId === undefined || repoId === null) return;
+    if (repoId === undefined) return;
     if (typeof repoId !== "string" || this.log.db.query("SELECT 1 FROM repos WHERE id = ?").get(repoId) === null) {
       throw new ValueError(`an issue's repo must be a repos row the record holds, got ${JSON.stringify(repoId)}`);
     }

@@ -30,7 +30,7 @@ describe("the worker gate", () => {
   function openTask(state = "in_progress", repo?: string | null): string {
     const worktree = mkdtempSync(path.join(project, "wt-"));
     return withStore((store) => {
-      const issueId = store.createIssue(PLANNER, { title: "goal" });
+      const issueId = store.createIssue(PLANNER, { title: "goal", repoId: store.registerRepo(PLANNER, repo ?? null) });
       return store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state, worktree, ...(repo === undefined ? {} : { repo }) });
     });
   }

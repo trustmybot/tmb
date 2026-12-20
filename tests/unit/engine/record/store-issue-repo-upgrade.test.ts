@@ -1,5 +1,6 @@
 // Schema version 30 (trustmybot/tmb#466): an issue from before the rules that name its repo gets one by
 // the same rules, in order: its remote's repo, the record's only repo, its oldest task's repo, else NULL.
+// The open runs every later step too, so version 39 then gives what stayed NULL the project folder's `.` row.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
@@ -64,7 +65,7 @@ function expectRebuildEqual(s: Store): void {
 }
 
 describe("an upgrade from v29 names the repo of each issue that names none (trustmybot/tmb#466)", () => {
-  test("with several repos: a mirrored issue gets its remote's repo, a local one its oldest task's repo, the rest stay NULL, and one named keeps its own", () => {
+  test("with several repos: a mirrored issue gets its remote's repo, a local one its oldest task's repo, the rest the project folder's at v39, and one named keeps its own", () => {
     const { db, write, task } = version29Database();
     const web = write("repo", { path: "web" });
     const api = write("repo", { path: "api" });
@@ -73,14 +74,14 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
     // Its task names another repo: the remote's comes first.
     task(mirrored, web);
     const tasked = write("issue", { title: "Tasked", body: "" });
-    task(tasked, null);
+    const taskedNoRepo = task(tasked, null);
     task(tasked, web);
     task(tasked, api);
     // A later change keeps its own time, which the upgrade must leave as the row's updated_at.
     write("issue", { title: "Tasked, renamed" }, "updated", tasked);
     const bare = write("issue", { title: "No task", body: "" });
     const unnamedTask = write("issue", { title: "Task names no repo", body: "" });
-    task(unnamedTask, null);
+    const unnamedTasksTask = task(unnamedTask, null);
     const named = write("issue", { title: "Named", body: "", repo_id: api });
     task(named, web);
     const updatedAtBefore = db.query("SELECT id, updated_at FROM issues ORDER BY id").all();
@@ -88,22 +89,28 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
 
     const s = upgrade();
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 38 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       // Every issue keeps its last change's time.
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(updatedAtBefore);
     });
     expect(repoOf(mirrored)).toBe(api);
     expect(repoOf(tasked)).toBe(web);
-    expect(repoOf(bare)).toBeNull();
-    expect(repoOf(unnamedTask)).toBeNull();
+    const folder = peek((d) => (d.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id);
+    expect(repoOf(bare)).toBe(folder);
+    expect(repoOf(unnamedTask)).toBe(folder);
     expect(repoOf(named)).toBe(api);
 
-    // One updated event per filled issue, and none for the rest.
+    // One updated event per issue v30 fills; v39 then makes the `.` row and fills the rest, issues first, then tasks.
     const events = upgradeEvents();
     expect(events.map((e) => [e.record_kind, e.record_id, e.type, JSON.parse(e.data)])).toEqual([
       ["issue", mirrored, "updated", { repo_id: api }],
       ["issue", tasked, "updated", { repo_id: web }],
+      ["repo", folder, "created", { path: "." }],
+      ["issue", bare, "updated", { repo_id: folder }],
+      ["issue", unnamedTask, "updated", { repo_id: folder }],
+      ["task", taskedNoRepo, "updated", { repo_id: folder }],
+      ["task", unnamedTasksTask, "updated", { repo_id: folder }],
     ]);
     expectRebuildEqual(s);
   });
@@ -120,18 +127,23 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
 
     const s = upgrade();
     for (const id of [mirrored, local, tasked]) expect(repoOf(id)).toBe(only);
-    expect(upgradeEvents().map((e) => e.record_id)).toEqual([mirrored, local, tasked]);
+    // The last is v39's, for the task that named no repo.
+    expect(upgradeEvents().map((e) => e.record_id)).toEqual([mirrored, local, tasked, peek((d) => (d.query("SELECT id FROM tasks").get() as { id: string }).id)]);
     expectRebuildEqual(s);
   });
 
-  test("with no repo: a local issue stays NULL and no event is written", () => {
+  test("with no repo: v30 leaves a local issue as it is, and v39 gives it the project folder's row", () => {
     const { db, write } = version29Database();
     const local = write("issue", { title: "Local", body: "" });
     db.close();
 
     const s = upgrade();
-    expect(repoOf(local)).toBeNull();
-    expect(upgradeEvents()).toEqual([]);
+    const folder = peek((d) => (d.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id);
+    expect(repoOf(local)).toBe(folder);
+    expect(upgradeEvents().map((e) => [e.record_kind, e.record_id, JSON.parse(e.data)])).toEqual([
+      ["repo", folder, { path: "." }],
+      ["issue", local, { repo_id: folder }],
+    ]);
     expectRebuildEqual(s);
   });
 });

@@ -36,7 +36,8 @@ describe("work follows its repo's review mode", () => {
     const opened = openProjectStore(workspace, { create: false });
     if (!opened.ok) throw opened.error;
     store = opened.store;
-    issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+    // In a workspace of several repos an issue names its repo (trustmybot/tmb#466).
+    issueId = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;
   });
 
   afterEach(() => {

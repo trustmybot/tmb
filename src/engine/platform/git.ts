@@ -28,6 +28,19 @@ export function gitFailure(result: GitResult): string {
   return said === "" ? "git failed without saying why" : said;
 }
 
+/**
+ * The root commit of the repo checked out in `dir`: the lexicographically smallest sha of the commits
+ * with no parent that HEAD reaches, so a history with several roots still names one. Null when the
+ * folder has no commit yet, or git cannot read it. A rename or a move of the folder keeps it, so it
+ * tells a renamed repo from a new one.
+ */
+export function rootCommit(dir: string): string | null {
+  const result = runGit(dir, ["rev-list", "--max-parents=0", "HEAD", "--"]);
+  if (!result.ok) return null;
+  const roots = result.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "").sort();
+  return roots[0] ?? null;
+}
+
 /** How the engine runs git: a service takes one, so a test can pass a fake instead of patching this module. */
 export interface Git {
   run(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult;
