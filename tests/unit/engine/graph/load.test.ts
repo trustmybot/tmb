@@ -3,18 +3,18 @@
 // outside the declared range refused before its import; and with no usable copy, a reason naming the fix.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as builtIn from "@trustmybot/code-graph";
-import { CODE_GRAPH_RANGE, loadCodeGraph } from "../../../../src/engine/graph/load.ts";
+import { CODE_GRAPH_RANGE, codeGraphAddonFile, loadCodeGraph } from "../../../../src/engine/graph/load.ts";
 import { version as tmbVersion } from "../../../../src/engine/platform/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const IN_RANGE = "0.1.0-dev.17.gh50";
-const ADDON_FILE = `code-graph.${process.platform}-${process.arch}.node`;
+const ADDON_FILE = codeGraphAddonFile();
 const ENV_KEYS = ["TMB_CODE_GRAPH_DIR", "TMB_STATE_DIR", "CODE_GRAPH_ADDON"] as const;
 
 let scratch: string;
@@ -59,12 +59,32 @@ function realCopy(dir: string): string {
   mkdirSync(dir);
   cpSync(path.join(packages, "code-graph", "package.json"), path.join(dir, "package.json"));
   cpSync(path.join(packages, "code-graph", "dist"), path.join(dir, "dist"), { recursive: true });
-  // tmb depends on every platform's package; this machine's is the one whose name starts with its platform and arch.
-  const platform = readdirSync(packages).find((name) => name.startsWith(`code-graph-${process.platform}-${process.arch}`));
-  if (platform === undefined) throw new Error("no code-graph platform package is installed");
+  // tmb depends on every platform's package; this machine's is the one named for its target, the C library's
+  // included on Linux (a glibc host never takes the musl package).
+  const platform = ADDON_FILE.replace(/^code-graph\.(.+)\.node$/, "code-graph-$1");
+  if (!existsSync(path.join(packages, platform))) throw new Error(`the code-graph platform package for this machine, @trustmybot/${platform}, is not installed`);
   for (const file of readdirSync(path.join(packages, platform))) if (file.endsWith(".node") || file.endsWith(".wasm") || file === "typescript-process.js") cpSync(path.join(packages, platform, file), path.join(dir, file));
   return dir;
 }
+
+describe("the addon for this machine's target", () => {
+  test("on Linux the C library picks gnu or musl, so a glibc host never gets the musl addon", () => {
+    expect(codeGraphAddonFile("linux", "x64", () => false)).toBe("code-graph.linux-x64-gnu.node");
+    expect(codeGraphAddonFile("linux", "x64", () => true)).toBe("code-graph.linux-x64-musl.node");
+    expect(codeGraphAddonFile("linux", "arm64", () => false)).toBe("code-graph.linux-arm64-gnu.node");
+  });
+
+  test("macOS has no abi suffix and Windows has msvc, as code-graph's platform packages are named", () => {
+    expect(codeGraphAddonFile("darwin", "arm64", () => true)).toBe("code-graph.darwin-arm64.node");
+    expect(codeGraphAddonFile("win32", "x64", () => true)).toBe("code-graph.win32-x64-msvc.node");
+  });
+
+  test("names an installed platform package's addon on this machine", () => {
+    const packages = path.join(import.meta.dir, "../../../../node_modules/@trustmybot");
+    const pkg = ADDON_FILE.replace(/^code-graph\.(.+)\.node$/, "code-graph-$1");
+    expect(readdirSync(path.join(packages, pkg))).toContain(ADDON_FILE);
+  });
+});
 
 describe("a copy loads", () => {
   test("from the folder TMB_CODE_GRAPH_DIR names, with CODE_GRAPH_ADDON set to its addon before the import", async () => {
@@ -87,6 +107,16 @@ describe("a copy loads", () => {
     if (!loaded.ok) throw new Error(loaded.message);
     expect(loaded.modules.from).toBe(dir);
     expect((loaded.modules.main as unknown as { FROM: string }).FROM).toBe(path.join(dir, "dist"));
+  });
+
+  test("a copy holding both the gnu and the musl addon gives this machine's C library's", async () => {
+    const dir = fakeCopy(path.join(scratch, "both-libc"), { addon: false });
+    for (const musl of [false, true]) writeFileSync(path.join(dir, codeGraphAddonFile("linux", process.arch, () => musl)), "");
+    writeFileSync(path.join(dir, ADDON_FILE), "");
+    process.env.TMB_CODE_GRAPH_DIR = dir;
+    const loaded = await loadCodeGraph();
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect((loaded.modules.main as unknown as { ADDON_SEEN: string }).ADDON_SEEN).toBe(path.join(dir, ADDON_FILE));
   });
 
   test("keeps a CODE_GRAPH_ADDON the environment sets already", async () => {
@@ -196,6 +226,15 @@ describe("no usable copy", () => {
     process.env.TMB_CODE_GRAPH_DIR = fakeCopy(path.join(scratch, "no-addon"), { addon: false, mainThrows: true });
     const loaded = await loadCodeGraph();
     expect(loaded).toMatchObject({ ok: false, code: "CODE_GRAPH_ADDON_MISSING", message: expect.stringContaining("update` to reinstall code-graph") });
+  });
+
+  test("a copy holding only another target's addon is refused before its import, naming this machine's addon", async () => {
+    const dir = fakeCopy(path.join(scratch, "foreign-addon"), { addon: false, mainThrows: true });
+    const foreign = process.platform === "linux" ? codeGraphAddonFile("linux", process.arch, () => ADDON_FILE.endsWith("-gnu.node")) : "code-graph.linux-x64-musl.node";
+    writeFileSync(path.join(dir, foreign), "");
+    process.env.TMB_CODE_GRAPH_DIR = dir;
+    const loaded = await loadCodeGraph();
+    expect(loaded).toMatchObject({ ok: false, code: "CODE_GRAPH_ADDON_MISSING", message: expect.stringContaining(`holds no ${ADDON_FILE} for this machine`) });
   });
 
   test("an AddonMissingError thrown as the copy loads is the reason, with the fix", async () => {

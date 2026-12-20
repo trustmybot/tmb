@@ -9,14 +9,15 @@
 //   package.json                     the main package's, whose `version` the range is checked against
 //   dist/index.js                    code-graph's TS layer
 //   dist/mcp/index.js                its MCP layer (GraphSession, TOOLS)
-//   code-graph.<platform>.node       the native addon, such as code-graph.darwin-arm64.node
+//   code-graph.<target>.node         the native addon, such as code-graph.darwin-arm64.node or
+//                                    code-graph.linux-x64-gnu.node (codeGraphAddonFile names it)
 //   typescript-process.js            the TypeScript reader the addon starts beside itself
 //   sql-tables-*.wasm                the SQL reader
 //
 // Uninstalling tmb removes the copy with the state folder. Placing and replacing it, at install and at
 // `tmb update`, is planned with the installer; until then nothing writes it, and builtInCodeGraph loads
 // the code-graph tmb is built with.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type * as CodeGraphMain from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
@@ -60,12 +61,35 @@ export function codeGraphHome(env: NodeJS.ProcessEnv = process.env): string {
   return env[CODE_GRAPH_DIR_ENV] || path.join(programStateDir(runningName(), env), "code-graph");
 }
 
-/** The copy's addon file for this platform, or null when it holds none. */
+/**
+ * Whether this Linux host's C library is musl rather than glibc, detected as code-graph detects it: the
+ * process report's glibc version, else Alpine's release file, else ldd naming musl.
+ */
+export function isMusl(): boolean {
+  const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined;
+  if (report?.header !== undefined) return report.header.glibcVersionRuntime === undefined;
+  if (existsSync("/etc/alpine-release")) return true;
+  try {
+    return readFileSync("/usr/bin/ldd", "utf8").includes("musl");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The addon file a code-graph copy holds for this machine's target, named as code-graph's platform
+ * packages name it: `code-graph.<platform>-<arch>[-<abi>].node`, the abi gnu or musl on Linux by the
+ * running C library and msvc on Windows. A glibc host never gets the musl addon, nor a musl host the gnu one.
+ */
+export function codeGraphAddonFile(platform: string = process.platform, arch: string = process.arch, musl: () => boolean = isMusl): string {
+  const abi = platform === "linux" ? (musl() ? "-musl" : "-gnu") : platform === "win32" ? "-msvc" : "";
+  return `code-graph.${platform}-${arch}${abi}.node`;
+}
+
+/** The copy's addon for this machine's target, or null when it holds none; another target's addon is never chosen, so a copy holding both gnu and musl gives the running C library's. */
 function addonIn(dir: string): string | null {
-  const addons = readdirSync(dir).filter((name) => name.startsWith("code-graph.") && name.endsWith(".node")).sort();
-  const own = addons.find((name) => name.startsWith(`code-graph.${process.platform}-${process.arch}`));
-  const chosen = own ?? addons[0];
-  return chosen === undefined ? null : path.join(dir, chosen);
+  const own = path.join(dir, codeGraphAddonFile());
+  return existsSync(own) ? own : null;
 }
 
 function versionOf(dir: string): string | null {
@@ -122,7 +146,7 @@ export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback
   }
   if (!env[CODE_GRAPH_ADDON_ENV]) {
     const addon = addonIn(dir);
-    if (addon === null) return unavailable(ADDON_MISSING, `code-graph's native addon is not there: ${dir} holds no code-graph.<platform>.node`, fix);
+    if (addon === null) return unavailable(ADDON_MISSING, `code-graph's native addon is not there: ${dir} holds no ${codeGraphAddonFile()} for this machine`, fix);
     env[CODE_GRAPH_ADDON_ENV] = addon;
     // code-graph reads it for the life of the process (its addon's environment, the TypeScript reader
     // beside the addon at each build), so it stays set here and no program tmb starts inherits it.
