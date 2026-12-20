@@ -3,7 +3,7 @@
 // prints the plan, then runs it only on a terminal after a typed yes. Projects keep their wiring
 // and their record: tmb keeps no list of them, so each is undone there with `tmb remove`.
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -38,6 +38,9 @@ export function uninstallPlan(runtime: Runtime): { ok: true; plan: UninstallPlan
   if (realState === realPath(home)) {
     return { ok: false, reason: `the state folder ${stateDir} is the home folder, which tmb never deletes; point TMB_STATE_DIR at tmb's own state folder, or unset it; ${NOTHING_DELETED}` };
   }
+  if (existsSync(realState) && !statSync(realState).isDirectory()) {
+    return { ok: false, reason: `the state folder ${stateDir} is a file, not a folder, which tmb never deletes; point TMB_STATE_DIR at tmb's own state folder, or unset it; ${NOTHING_DELETED}` };
+  }
   const realProgram = realPath(program);
   if (isInside(realProgram, realPath(buildsDir(stateDir)))) {
     return {
@@ -46,9 +49,11 @@ export function uninstallPlan(runtime: Runtime): { ok: true; plan: UninstallPlan
     };
   }
   if (isInside(realProgram, realState)) {
+    const programFolder = path.dirname(program);
+    const holds = realState === realPath(programFolder) ? "is the program's own folder" : `holds the program's own folder ${programFolder}`;
     return {
       ok: false,
-      reason: `the state folder ${stateDir} holds the program's own folder ${path.dirname(program)}, so deleting it would delete more than tmb's state; point TMB_STATE_DIR at a folder of tmb's own, or remove the program and its state by hand; ${NOTHING_DELETED}`,
+      reason: `the state folder ${stateDir} ${holds}, so deleting it would delete more than tmb's state; point TMB_STATE_DIR at a folder of tmb's own, or remove the program and its state by hand; ${NOTHING_DELETED}`,
     };
   }
   const unknown = unknownStateEntries(stateDir);

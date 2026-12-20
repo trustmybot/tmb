@@ -149,6 +149,24 @@ describe("tmb uninstall", () => {
     expect(existsSync(program)).toBe(true);
   });
 
+  test("refuses a state folder that is a regular file, before the yes, and deletes nothing", async () => {
+    const file = path.join(root, ".bashrc");
+    writeFileSync(file, "keep me");
+    const { runtime, err, asked } = runtimeFor({ state: file });
+    expect(await uninstall(runtime)).toBe(1);
+    expect(err.join("")).toContain("is a file, not a folder");
+    expect(asked).toEqual([]);
+    expect(existsSync(file)).toBe(true);
+    expect(existsSync(program)).toBe(true);
+  });
+
+  test("a state folder that is the program's own folder is refused naming the path once", () => {
+    const { runtime } = runtimeFor({ state: path.join(root, "bin") });
+    const reason = refusal(runtime);
+    expect(reason).toContain(`the state folder ${path.join(root, "bin")} is the program's own folder`);
+    expect(reason.split(path.join(root, "bin")).length - 1).toBe(1);
+  });
+
   test("refuses when the running program is a build kept in the state folder", () => {
     const { runtime } = runtimeFor();
     Object.assign(runtime.ports, { execPath: path.join(stateDir, "builds", "1.2.3", "tmb") });
@@ -285,6 +303,7 @@ describe("each refusal states its own reason and fix", () => {
 
 describe("a failure deleting one path does not stop the other", () => {
   test("the program goes first; a state folder that cannot be deleted is reported as left, and the exit is 1", async () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
     chmodSync(path.join(root, "state"), 0o555);
     const { runtime, out, err } = runtimeFor();
     expect(await uninstall(runtime)).toBe(1);
@@ -296,6 +315,7 @@ describe("a failure deleting one path does not stop the other", () => {
   });
 
   test("a program that cannot be deleted is reported as left; the state folder is still deleted, and the exit is 1", async () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
     chmodSync(path.join(root, "bin"), 0o555);
     const { runtime, out, err } = runtimeFor();
     expect(await uninstall(runtime)).toBe(1);
