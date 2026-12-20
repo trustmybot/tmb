@@ -103,7 +103,7 @@ describe("the tool server without code-graph", () => {
   test("with a copy that has no addon, tmb's tools work and code-graph's, called or run, answer with the fix", async () => {
     const copy = path.join(processes.scratch, "no-addon");
     mkdirSync(path.join(copy, "dist", "mcp"), { recursive: true });
-    writeFileSync(path.join(copy, "package.json"), JSON.stringify({ name: "@trustmybot/code-graph", version: "0.1.0-dev.17.gh50" }));
+    writeFileSync(path.join(copy, "package.json"), JSON.stringify({ name: "@trustmybot/code-graph", version: "0.1.0-dev.20.gh64" }));
     await expectWorksWithoutGraph(await serverWith(copy), /^code-graph's native addon is not there: .*update` to reinstall code-graph$/);
   });
 });

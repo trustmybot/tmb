@@ -9,9 +9,10 @@ import path from "node:path";
 import { GraphSession } from "@trustmybot/code-graph/mcp";
 import { GraphCommand } from "../../../../src/cli/commands/index.ts";
 import { graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { defaultPermissions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import {
+  CODE_GRAPH_TITLES,
   EXCLUDED_CODE_GRAPH_TOOLS,
   featureStart,
   graphAreaUpsert,
@@ -22,6 +23,7 @@ import {
   OPERATIONS,
   runTool,
   taskStart,
+  WRITING_CODE_GRAPH_TOOLS,
 } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
@@ -111,10 +113,12 @@ afterEach(() => {
 });
 
 describe("tools/list serves code-graph's read tools", () => {
-  test("every read-only tool of GraphSession.listTools() is served unless excluded, its name, description, annotations and _meta unchanged", async () => {
+  test("every read-only tool of GraphSession.listTools(), and each named writing tool, is served unless excluded, its name, description, annotations and _meta unchanged", async () => {
     await call("code_graph_map", {});
     await fullGraph();
-    const theirs = new GraphSession(project, { db: graphDbPath(project) }).listTools().filter((tool) => tool.annotations?.readOnlyHint === true);
+    const theirs = new GraphSession(project, { db: graphDbPath(project) })
+      .listTools()
+      .filter((tool) => tool.annotations?.readOnlyHint === true || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, tool.name));
     const listed = servedListing();
     const served = listed.filter((tool) => !isOperationName(tool.name));
     expect(served.map((tool) => tool.name).sort()).toEqual(theirs.map((tool) => tool.name).filter((name) => !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, name)).sort());
@@ -308,6 +312,86 @@ describe("tools/call runs code-graph's tool on tmb's view", () => {
     } finally {
       session.close();
     }
+  });
+});
+
+describe("code_graph_diff", () => {
+  const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "host-a" };
+  type Side = { commit: string };
+  type DiffAnswer = Answer & { base: Side; candidate: Side; added: { items: { qualifiedName: string }[] } };
+  const diff = (input: Record<string, unknown>, actor: Actor = REVIEWER) => call("code_graph_diff", input, actor) as Promise<DiffAnswer>;
+  const added = (answer: DiffAnswer) => answer.added.items.map((item) => item.qualifiedName);
+
+  /** A feature branch with one commit on it past its base, and a task on it with one commit in its worktree. */
+  function featureAndTask(): { taskId: string; taskCommit: string } {
+    const issueId = issueCreate(store, HUMAN, { title: "Taxes" }).id;
+    featureStart(store, HUMAN, { name: "feat/tax" }, context());
+    git(project, "checkout", "-q", "feat/tax");
+    commit(project, { "src/pricing/fee.ts": "export function addFee(total: number) { return total + 1; }\n" }, "fee");
+    git(project, "checkout", "-q", "main");
+    const task = taskStart(
+      store,
+      PLANNER,
+      { issue_id: issueId, kind: "code", intent: "Add tax\n\nAdd a tax step.", files: ["src/pricing"], criteria: ["SC1: tax is added"], feature: "feat/tax" },
+      context(),
+    );
+    const taskCommit = commit(task.worktree!, { "src/pricing/tax.ts": "export function addTax(total: number) { return total * 1.2; }\n" }, "tax");
+    return { taskId: task.id, taskCommit };
+  }
+
+  test("the reviewer's tools/list holds code_graph_diff with code-graph's annotations, the one listed tool whose readOnlyHint is false", () => {
+    const theirs = new GraphSession(project, { db: graphDbPath(project) }).listTools().find((tool) => tool.name === "code_graph_diff")!;
+    const served = listTools().filter((tool) => !isOperationName(tool.name));
+    expect(served.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name)).toEqual(["code_graph_diff"]);
+    const listed = served.find((tool) => tool.name === "code_graph_diff")!;
+    expect(listed.annotations).toEqual(theirs.annotations!);
+    expect(listed.title).toBe(theirs.title ?? CODE_GRAPH_TITLES.code_graph_diff!);
+    expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("code_graph_diff");
+  });
+
+  test("with feature, it diffs the branch's base commit against its tip, no commit id given", async () => {
+    featureAndTask();
+    const feature = store.findFeature("feat/tax")!;
+    const answer = await diff({ feature: "feat/tax" });
+    expect(answer.base.commit).toBe(feature.baseCommit);
+    expect(answer.candidate.commit).toBe(git(project, "rev-parse", "feat/tax"));
+    expect(added(answer)).toEqual(["addFee"]);
+    expect(answer.freshness.feature).toEqual({ name: "feat/tax", commit: git(project, "rev-parse", "feat/tax") });
+  });
+
+  test("with task_id, it diffs the task's base commit against its commit, no commit id given", async () => {
+    const { taskId, taskCommit } = featureAndTask();
+    const answer = await diff({ task_id: taskId }, WORKER);
+    expect(answer.base.commit).toBe(store.getTask(taskId)!.baseCommit!);
+    expect(answer.candidate.commit).toBe(taskCommit);
+    expect(added(answer)).toContain("addTax");
+  });
+
+  test("a base or candidate the caller gives wins over the view's", async () => {
+    const { taskCommit } = featureAndTask();
+    const tip = git(project, "rev-parse", "feat/tax");
+    const answer = await diff({ feature: "feat/tax", base: tip, candidate: taskCommit });
+    expect(answer.base.commit).toBe(tip);
+    expect(answer.candidate.commit).toBe(taskCommit);
+    const baseOnly = await diff({ feature: "feat/tax", base: git(project, "rev-parse", "main") });
+    expect(baseOnly.candidate.commit).toBe(tip);
+  });
+
+  test("it never reads the main folder's working tree or index: an uncommitted change is not in it, and a side left open or cached is refused", async () => {
+    featureAndTask();
+    writeFileSync(path.join(project, "src/cart.ts"), "export function uncommitted(): number {\n  return 1;\n}\n");
+    const answer = await diff({ feature: "feat/tax" });
+    expect(added(answer)).toEqual(["addFee"]);
+    expect(answer.candidate.commit).toBe(git(project, "rev-parse", "feat/tax"));
+
+    const noSides = await refusal(diff({}));
+    expect(noSides.code).toBe("invalid_input");
+    expect(noSides.message).toContain("feature or task_id");
+    const baseAlone = await refusal(diff({ base: git(project, "rev-parse", "main") }));
+    expect(baseAlone.code).toBe("invalid_input");
+    const cached = await refusal(diff({ feature: "feat/tax", cached: true }));
+    expect(cached.code).toBe("refused");
+    expect(cached.message).toContain("cached");
   });
 });
 

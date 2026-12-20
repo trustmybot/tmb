@@ -14,7 +14,7 @@ import { FEATURE, type GraphAnswer, type Miss, REPO, TASK_ID, withViewAsync } fr
 import { changesInForce } from "./roles.ts";
 
 /**
- * code-graph's read tools tmb does not serve, each with why. A read-only tool of GraphSession.listTools()
+ * code-graph's tools tmb does not serve, each with why. A read-only tool of GraphSession.listTools(), or one of WRITING_CODE_GRAPH_TOOLS,
  * is served unless it is named here (tests/unit/engine/tools/code-graph-passthrough.test.ts holds the contract).
  */
 export const EXCLUDED_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
@@ -39,6 +39,17 @@ export const CODE_GRAPH_TITLES: Readonly<Record<string, string>> = {
   code_graph_tests_for: "List the tests for a change",
   code_graph_path: "List call paths",
   code_graph_edges: "List calls between areas",
+  code_graph_diff: "Diff two versions by symbol",
+};
+
+/**
+ * code-graph's tools tmb serves although their readOnlyHint is false, each with why. Their annotations
+ * stay code-graph's; a call needs code_graph.read as every other code-graph tool's does.
+ */
+export const WRITING_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
+  // It writes each side as a diff layer to graph.db, tmb's cache of the graph, never the project's files,
+  // its index or its refs; tmb fills both sides with commits, so it never reads the main folder's working tree.
+  code_graph_diff: "it writes diff layers only to graph.db, tmb's cache, so the reviewer may call it under code_graph.read",
 };
 
 /** The permission a call of a served code-graph tool needs, as tmb's own graph reads do. */
@@ -66,9 +77,11 @@ const VIEW_FIELDS_JSON: Record<string, JsonValue> = Object.fromEntries(Object.en
 /** The sentence code_graph_symbol's description gains: tmb joins each card's issues from the record. */
 const SYMBOL_ISSUES_NOTE = "Each card also lists the issues whose tasks changed its file.";
 
-/** A read-only tool code-graph has that tmb serves; its own listing decides which are listed now. */
+/** A code-graph tool tmb serves, read-only or one of WRITING_CODE_GRAPH_TOOLS; its own listing decides which are listed now. */
 export function isServedCodeGraphTool(name: string): boolean {
-  return Object.hasOwn(TOOLS, name) && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, name);
+  if (!Object.hasOwn(TOOLS, name) || Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, name)) return false;
+  // TOOLS gives annotations only where code-graph overrides its read-only set.
+  return TOOLS[name as ToolName].annotations?.readOnlyHint !== false || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, name);
 }
 
 /**
@@ -106,8 +119,8 @@ export function projectListing(projectDir: string): CodeGraphListing {
 }
 
 /**
- * The code-graph tools tmb lists: each read-only tool GraphSession lists for the repo's graph, except
- * those tmb excludes, with code-graph's name, description, annotations and _meta, tmb's title when code-graph gives none, and tmb's fields
+ * The code-graph tools tmb lists: each read-only tool GraphSession lists for the repo's graph, and
+ * each of WRITING_CODE_GRAPH_TOOLS, except those tmb excludes, with code-graph's name, description, annotations and _meta, tmb's title when code-graph gives none, and tmb's fields
  * added to its input schema. `roleField` is the server's role field, which every tool carries.
  */
 export function codeGraphTools(listing: CodeGraphListing, roleField: object): Tool[] {
@@ -115,7 +128,7 @@ export function codeGraphTools(listing: CodeGraphListing, roleField: object): To
   if (codeGraphUnavailable !== null) return [];
   return new GraphSession(listing.repoDir, { db: listing.db })
     .listTools()
-    .filter((tool) => tool.annotations?.readOnlyHint === true && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, tool.name))
+    .filter((tool) => (tool.annotations?.readOnlyHint === true || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, tool.name)) && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, tool.name))
     .map((tool) => ({
       ...tool,
       ...(tool.title === undefined && Object.hasOwn(CODE_GRAPH_TITLES, tool.name) ? { title: CODE_GRAPH_TITLES[tool.name] } : {}),
@@ -138,11 +151,49 @@ export async function callCodeGraphTool(store: Store, actor: Actor, name: string
   // A task's scope is drafted where it will be cut: with no task or feature named, scope reads the one open feature branch.
   const viewTarget = { taskId: target.task_id, feature: target.feature, repo: target.repo, defaultToFeature: name === "code_graph_scope" };
   return withViewAsync(store, actor, context, viewTarget, async (view, miss) => {
-    const result = await new GraphSession(view.repo.dir, { db: view.db, layer: view.layer }).call(name, rest);
+    const args = name === DIFF_TOOL ? diffSides(store, view, target, rest) : rest;
+    const result = await new GraphSession(view.repo.dir, { db: view.db, layer: view.layer }).call(name, args);
     const texts = result.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
     if (result.isError === true) throw new HandlerError("invalid_input", texts.join("\n"));
     return withTmbFields(store, view, name, rest, texts, miss);
   });
+}
+
+const DIFF_TOOL = "code_graph_diff";
+
+/**
+ * code_graph_diff's input with both sides filled from the view, so an agent never types a commit id:
+ * with `feature`, the branch's base commit against its tip; with `task_id`, the task's base commit
+ * against its commit. A base or candidate the caller gives wins. Both sides are always commits, so the
+ * diff never reads the main folder's working tree or index: `cached`, and a side left open, are refused.
+ */
+function diffSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }, input: Record<string, unknown>): Record<string, unknown> {
+  if (input.cached !== undefined) throw new HandlerError("refused", `${DIFF_TOOL} compares two commits as tmb holds them, never the main folder's index; leave cached out and name feature, task_id, or base and candidate`);
+  const sides = viewSides(store, view, target);
+  const base = input.base ?? sides?.base;
+  // "A..B" or "A...B" alone names both sides, as git diff reads it.
+  const range = typeof base === "string" && base.includes("..");
+  const candidate = input.candidate ?? (range ? undefined : sides?.candidate);
+  if (base === undefined || (candidate === undefined && !range)) {
+    throw new HandlerError("invalid_input", `${DIFF_TOOL} compares two commits, never the main folder's working tree: name feature or task_id, or give both base and candidate`);
+  }
+  return { ...input, base, ...(candidate === undefined ? {} : { candidate }) };
+}
+
+/** The two commits the view names: a feature branch's base commit and tip, or a task's base commit and commit; null with neither named. */
+function viewSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }): { base: string; candidate: string } | null {
+  if (target.feature !== undefined) {
+    const feature = store.findFeature(target.feature);
+    if (feature === null || view.freshness.feature === null) throw new HandlerError("not_found", `no feature branch ${target.feature} in the record; feature_list shows them`);
+    return { base: feature.baseCommit, candidate: view.freshness.feature.commit };
+  }
+  if (target.task_id === undefined) return null;
+  const task = store.getTask(target.task_id);
+  if (task === null) throw new HandlerError("not_found", `no task ${target.task_id}`);
+  // An open task's commit is its worktree's HEAD, as the view read it; one folded into a feature branch keeps the commit it closed on.
+  const candidate = view.freshness.task?.commit ?? task.commitSha;
+  if (task.baseCommit === null || candidate === null) throw new HandlerError("refused", `task ${task.id} has no ${task.baseCommit === null ? "base commit" : "commit"} in the record; give base and candidate`);
+  return { base: task.baseCommit, candidate };
 }
 
 /**
