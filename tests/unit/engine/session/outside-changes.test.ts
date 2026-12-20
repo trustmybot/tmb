@@ -146,7 +146,7 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
-    expect(told).toContain("These issues and comments on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each issue in full.");
+    expect(told).toContain("These issues, comments on pull requests and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. issue_get shows each issue in full.");
     expect(told).not.toContain("before you act");
     expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
@@ -253,8 +253,88 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     mirroredComment({ pull_request_id: id }, "C12", "words");
     const told = takeOutsideChanges(store);
     expect(told).toStartWith(`${OUTSIDE_CHANGES_HEADING}\n\n`);
-    expect(OUTSIDE_CHANGES_HEADING).toBe("## Issues changed outside this chat");
+    expect(OUTSIDE_CHANGES_HEADING).toBe("## Issues and pull requests changed outside this chat");
     expect(told).toContain("A comment on a feature branch's pull request is yours to sort into fix tasks on that branch; one that would change an issue's intent or scope goes to the Human.");
+  });
+});
+
+describe("finished checks on tmb's pull requests", () => {
+  const REMOTE = "github.com/o/r";
+  /** A pull request the syncer holds, linked to what opened it. */
+  function pullRequest(number: number, link: { feature_id?: string; task_id?: string } = {}): string {
+    const repo = store.mirror.repoId(SYNCER, ".");
+    return store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: `https://${REMOTE}/pull/${number}`, state: "open", checks: "pending", remote: REMOTE, remote_id: `P${number}`, ...link });
+  }
+  const listed = (told: string) => told.split("\n").filter((line) => line.startsWith("- "));
+  const featurePullRequest = (number: number, name = "feat/ci") => pullRequest(number, { feature_id: store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: "abc1234" }) });
+
+  test("checks the syncer reads as success are told once, naming the pull request, its feature branch and that they passed", () => {
+    const id = featurePullRequest(21);
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success" });
+    const told = takeOutsideChanges(store);
+    expect(told).toStartWith(`${OUTSIDE_CHANGES_HEADING}\n\n`);
+    expect(listed(told)).toEqual([expect.stringMatching(new RegExp(`^- pull request #21 https://github\\.com/o/r/pull/21 \\(feature branch feat/ci\\): checks passed, read by tmb's syncer at \\d{4}-`))]);
+    expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: you, with feature_merge, when pr_merger is planner.");
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("checks that fail are told as failed with the remote's word; pending and expected are not told", () => {
+    const id = featurePullRequest(22);
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "failure" });
+    const told = takeOutsideChanges(store);
+    expect(listed(told)).toEqual([expect.stringContaining(`- pull request #22 https://${REMOTE}/pull/22 (feature branch feat/ci): checks failed: "failure", read by tmb's syncer at`)]);
+    expect(told).toContain("Checks that failed are yours to sort into fix tasks on that branch.");
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "pending" });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "expected" });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "error" });
+    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`checks failed: "error"`)]);
+  });
+
+  test("checks on a task's pull request name the task's feature branch", () => {
+    const feature = store.createFeature(PLANNER, { name: "feat/task-ci", baseBranch: "main", baseCommit: "abc1234" });
+    const issue = store.createIssue(PLANNER, { title: "Work" });
+    const task = store.appendTask(PLANNER, { issueId: issue, featureId: feature, title: "Do it", kind: "code" });
+    const id = pullRequest(23, { task_id: task });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success" });
+    expect(listed(takeOutsideChanges(store))).toEqual([expect.stringContaining(`- pull request #23 https://${REMOTE}/pull/23 (feature branch feat/task-ci): checks passed`)]);
+  });
+
+  test("checks: a pull request event with no finished checks, or on a pull request tmb did not open, is not told", () => {
+    const ours = featurePullRequest(24);
+    const theirs = pullRequest(25);
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", ours, { head_commit: "def5678", review_decision: "approved" });
+    store.mirror.updateMirrored(SYNCER, "pull_request", ours, { state: "merged" });
+    store.mirror.updateMirrored(SYNCER, "pull_request", theirs, { checks: "success" });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("checks lines share the 20-line cap with the other changes", () => {
+    const ids = Array.from({ length: 4 }, (_, i) => featurePullRequest(30 + i, `feat/cap-${i}`));
+    takeOutsideChanges(store);
+    for (const id of ids) store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success" });
+    const told = takeOutsideChanges(store, 3);
+    expect(listed(told)).toHaveLength(4);
+    expect(told).toContain("- …and 1 more changes");
+    expect(takeOutsideChanges(store, 3)).toBe("");
+  });
+
+  test("checks reach the planner before its next turn and at session start, each once", () => {
+    const id = featurePullRequest(26);
+    expect(turn()).toBe("");
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success" });
+    expect(turn()).toContain("pull request #26 https://github.com/o/r/pull/26 (feature branch feat/ci): checks passed");
+    expect(turn()).toBe("");
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "failure" });
+    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    expect(started).toContain(OUTSIDE_CHANGES_HEADING);
+    expect(started).toContain(`pull request #26 https://github.com/o/r/pull/26 (feature branch feat/ci): checks failed: "failure"`);
+    expect(turn()).toBe("");
   });
 });
 
