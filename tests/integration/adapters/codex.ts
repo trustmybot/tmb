@@ -1,6 +1,7 @@
 // Codex for the shared adapter tests: the tool server in .codex/config.toml, the hooks in
 // .codex/hooks.json, Codex's JSON on stdin, plain text on stdout, and a deny as exit code 2 with the
-// reason on stderr. Codex has no subagent wired yet, so it raises no agent start, start failure or stop.
+// reason on stderr. A subagent's start is the main agent's PreToolUse on the spawn tool, its stop a
+// SubagentStop; Codex's PreToolUse fires for no failed spawn, so it raises no start failure.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter } from "../../../src/adapters/codex/index.ts";
@@ -26,12 +27,38 @@ function input(cwd: string, hookEvent: string, fields: Record<string, unknown>):
   return JSON.stringify({ session_id: "contract", transcript_path: null, cwd, hook_event_name: hookEvent, ...model, permission_mode: "default", ...fields });
 }
 
-/** A PreToolUse input for one of tmb's tools, made from `cwd`. */
-function toolCall(project: string, cwd: string, tool: string, toolInput: Record<string, unknown>) {
+/** The id Codex gives the contract's one subagent, its thread id. */
+const AGENT_ID = "019b0000-0000-7000-8000-000000000001";
+
+/** Codex names the agent type and id inside a subagent and neither in the main agent's session. */
+function agentFields(role: string, agentId = AGENT_ID): Record<string, string> {
+  return role === "planner" ? {} : { agent_type: role, agent_id: agentId };
+}
+
+/** A PreToolUse input for one of tmb's tools, made from `cwd`, from the agent `agent` names. */
+function toolCall(project: string, cwd: string, tool: string, toolInput: Record<string, unknown>, agent: Record<string, string> = {}) {
   return {
     command: wiredCommand(project, "PreToolUse"),
-    input: input(cwd, "PreToolUse", { turn_id: "turn-1", tool_name: `mcp__tmb__${tool}`, tool_input: toolInput, tool_use_id: "exec-1" }),
+    input: input(cwd, "PreToolUse", { ...agent, turn_id: "turn-1", tool_name: `mcp__tmb__${tool}`, tool_input: toolInput, tool_use_id: "exec-1" }),
   };
+}
+
+const START_LINE = /^(task_id|review_task|feature)=(\S+)$/mu;
+const SPAWN_NAME_PREFIX = { task_id: "task", review_task: "review_task", feature: "feature" } as const;
+
+/**
+ * The spawn's `task_name` for a prompt: `task_<id>`, `review_task_<id>` or `feature_<id>` in lowercase from
+ * the start line the prompt holds, else a plain name for the role, as the planner names a subagent with no task.
+ */
+function spawnName(role: string, prompt: string): string {
+  const line = START_LINE.exec(prompt);
+  if (line === null) return role.toLowerCase().replace(/[^a-z0-9_]/gu, "_");
+  return `${SPAWN_NAME_PREFIX[line[1] as keyof typeof SPAWN_NAME_PREFIX]}_${line[2]!.toLowerCase()}`;
+}
+
+/** The spawn's `message` as a hook sees it: Codex encrypts it, so no hook can read the prompt in it. */
+function ciphertext(prompt: string): string {
+  return `gAAAAA${Buffer.from(new Bun.CryptoHasher("sha256").update(prompt).digest()).toString("base64url")}`;
 }
 
 export const codexHarness: HostHarness = {
@@ -58,15 +85,29 @@ export const codexHarness: HostHarness = {
         return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", { source: "startup" }) };
       case "session-end":
         return { command: wiredCommand(project, "SessionEnd"), input: input(project, "SessionEnd", { reason: "other" }) };
-      case "worker-in-folder":
-        // Codex names no agent and runs no worker of its own yet: the call is its main agent's, from the project's folder, not the event's.
-        return toolCall(project, project, event.closing === true ? "task_close" : "task_brief", { id: event.task, role: "worker" });
-      case "agent-tool-call":
-        // Codex names no agent, so the event's role and agent id have no field; the call is its main agent's.
-        return toolCall(project, project, "feature_brief", { name: "contract" });
       case "before-agent-start":
-      case "agent-start-failed":
+        // The main agent's spawn, as codex-cli 0.179.0 sends it: the task in the plain task_name, the message encrypted.
+        return {
+          command: wiredCommand(project, "PreToolUse"),
+          input: input(project, "PreToolUse", {
+            turn_id: "turn-1",
+            tool_name: "collaborationspawn_agent",
+            tool_input: { agent_type: event.role, task_name: spawnName(event.role, event.prompt), fork_turns: "none", message: ciphertext(event.prompt) },
+            tool_use_id: "call-1",
+          }),
+        };
       case "after-agent-stop":
+        return { command: wiredCommand(project, "SubagentStop"), input: input(project, "SubagentStop", { turn_id: "turn-2", ...agentFields(event.role), stop_hook_active: false }) };
+      case "worker-in-folder":
+        // Inside a worker, Codex names the worker and gives its own folder as cwd. Codex sets no variable naming the project,
+        // so tmb climbs from that folder to the record, which a test run turns off unless TMB_TEST is cleared (tests/lib/test-flag.ts).
+        return {
+          ...toolCall(project, event.folder, event.closing === true ? "task_close" : "task_brief", { id: event.task, role: "worker" }, agentFields("worker")),
+          env: { TMB_TEST: "" },
+        };
+      case "agent-tool-call":
+        return toolCall(project, project, "feature_brief", { name: "contract" }, agentFields(event.role, event.agentId));
+      case "agent-start-failed":
         return null;
     }
   },
