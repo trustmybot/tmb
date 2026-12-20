@@ -261,7 +261,6 @@ export class ToolSession {
 
   /** Where tools/list reads which code-graph tools the project's graph lists: its default repo's graph, or the project's own folder with no record. */
   listing(): CodeGraphListing {
-    if (codeGraphUnavailable !== null) return NO_GRAPH_LISTING;
     try {
       const repo = resolveRepo(this.openStore(), this.projectDir, undefined);
       return { repoDir: repo.dir, db: graphDbPath(this.projectDir, repo.name) };

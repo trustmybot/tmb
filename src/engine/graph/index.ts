@@ -7,6 +7,7 @@
 // Top-level await, not a lazy accessor: importers keep plain named imports, and nothing in tmb imports
 // this file with require() or in a cycle that a top-level await would stall.
 import type { Database } from "bun:sqlite";
+import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
 import { loadCodeGraph } from "./load.ts";
@@ -108,7 +109,15 @@ export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CodeGraph.C
   return { ...cg.machinePlaces(env, program), stateDir: programStateDir(program, env) };
 }
 
-export const graphDbPath = (projectDir: string, repo: string | null = null): string => cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME);
+/**
+ * With code-graph unavailable, the graph file's name: never a file (a NUL byte is in no file name), so
+ * a caller that reads the graph only when its file is there reads none, as before the first index, and
+ * tmb's own tools work; opening it throws the reason.
+ */
+const NO_GRAPH_FILE = "\0code-graph unavailable";
+
+export const graphDbPath = (projectDir: string, repo: string | null = null): string =>
+  codeGraphUnavailable === null ? cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME) : path.join(projectDir, PROJECT_DIR_NAME, NO_GRAPH_FILE);
 export const openGraphDb = (projectDir: string, repo: string | null = null): Database => cg.openGraphDb(projectDir, repo, graphFiles());
 export const openGraphDbReadOnly = (projectDir: string, repo: string | null = null): Database => cg.openGraphDbReadOnly(projectDir, repo, graphFiles());
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
