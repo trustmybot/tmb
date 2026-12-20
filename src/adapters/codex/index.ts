@@ -12,6 +12,7 @@ import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER } from "./host.ts";
 import { CodexRoleFiles } from "./role-files.ts";
+import { sandboxWritableRootsToml } from "./sandbox.ts";
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -164,10 +165,14 @@ export class CodexAdapter implements HostAdapter {
     return lines;
   }
 
-  /** Codex loads a project's config only in a folder the Human trusted, and runs its hooks only once they reviewed them. */
+  /**
+   * Codex loads a project's config only in a folder the Human trusted, and runs its hooks only once they reviewed them.
+   * Its sandbox keeps `.git` read-only, so the Human grants a worker the folders a commit writes; tmb never writes that grant.
+   */
   pendingSteps(projectDir: string): string[] {
     return [
       `Trust this folder in Codex: start \`${HOST_COMMAND}\` in ${projectDir} and trust it when it asks. Codex keeps trust per path, so each worktree is trusted on its own.`,
+      `Let Codex workers commit in their worktrees: add these lines to ${FILES.codexDir}/config.toml in ${projectDir}, because Codex keeps \`.git\` read-only and a worktree's commits write under the git common dir. tmb does not write them; loosening the sandbox is your call.\n${sandboxWritableRootsToml(projectDir)}`,
       `Review the project's hooks in Codex and allow tmb's.`,
     ];
   }

@@ -83,9 +83,9 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | What setup writes | What is left to the Human |
 |---|---|---|
 | Claude Code | The tool server and the hooks in the project's settings | Trusting the project, when the host asks |
-| Codex. Planned | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path, and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path |
+| Codex. Planned | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path; adding `[sandbox_workspace_write] writable_roots` for the `objects`, `refs`, `logs` and `worktrees` folders under the git common dir, as absolute paths, to `.codex/config.toml`; and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path. Codex's sandbox keeps `.git` read-only, and a linked worktree's commits write under the main repository's git dir, so without those roots a worker cannot commit. tmb names the lines and never writes them: loosening the sandbox is the Human's call |
 
-- **Example. Planned.** `tmb init` runs in a project with Codex installed. It writes both files and prints two steps: trust this folder in Codex, and review the hooks there.
+- **Example. Planned.** `tmb init` runs in a project with Codex installed. It writes both files and prints three steps: trust this folder in Codex, add the sandbox lines it names, and review the hooks there.
 - **Edge case 1. Planned.** Codex runs with no one to ask, as a worker does. A tool that needs approval is cancelled there, which is why setup marks tmb's server as approved: without it no headless agent can call a tmb tool.
 - **Edge case 2.** The Human has not trusted the project. Codex loads neither the tool server nor the hooks, so no gate is asked. The close and the push still check every change.
 
