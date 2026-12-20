@@ -6,7 +6,7 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
@@ -114,6 +114,15 @@ export function resolutionStrategyOf(settings: Settings, repo: string | null): R
  */
 export function sharedFoldersOf(settings: Settings, repo: string | null): string[] {
   return repo === null ? (settings.shared_folders ?? []) : (settings.repos?.[repo]?.shared_folders ?? []);
+}
+
+/**
+ * The full test suite feature_pr compares for a repo's feature branch: the repo's own pr_tests,
+ * else the workspace's, else null, when no tests run. `repo` null is the project folder of a single-repo project.
+ */
+export function prTestsOf(settings: Settings, repo: string | null): PrTests | null {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.pr_tests;
+  return own ?? settings.pr_tests ?? null;
 }
 
 /**

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, issueSyncOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
@@ -350,6 +350,43 @@ describe("account and issue remote (trustmybot/tmb#411)", () => {
     expect((caught as SettingError).keyPath).toEqual(["repos", "web", "issue_remote"]);
     expect((caught as SettingError).message).toContain('"a/b/c"');
     expect(settingLines({ ...NO_SETTINGS_FOR_SYNC, repos: { web: { base_branch: "main", issue_remote: "upstream" } } })).toContain("repos: web on main, issues from upstream");
+  });
+
+  test("per-repo pr_tests: a repo's policy takes pr_tests, checked as the project-wide one is, refused at the repo's key", () => {
+    const tests = { command: "bun test --reporter=junit", report: "out/report.xml" };
+    expect(validateSetting("repos", { web: { base_branch: "main", pr_tests: tests } })).toEqual({ web: { base_branch: "main", pr_tests: tests } });
+    for (const [given, keyPath, says] of [
+      [{ command: "bun test" }, ["repos", "web", "pr_tests", "report"], "the repo web's pr_tests' report must be a non-empty text"],
+      [{ ...tests, format: "junit" }, ["repos", "web", "pr_tests", "format"], "the repo web's pr_tests takes command and report, not format"],
+      [{ ...tests, report: "../out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
+      [{ ...tests, report: "/tmp/out.xml" }, ["repos", "web", "pr_tests", "report"], "relative to the checkout and inside it"],
+      [{ ...tests, command: " " }, ["repos", "web", "pr_tests", "command"], "the repo web's pr_tests' command must be a non-empty text"],
+      ["bun test", ["repos", "web", "pr_tests"], "the repo web's pr_tests must be a table of command and report"],
+    ] as const) {
+      let caught: unknown;
+      try {
+        validateSetting("repos", { web: { base_branch: "main", pr_tests: given } });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SettingError);
+      expect((caught as SettingError).keyPath).toEqual(keyPath);
+      expect((caught as SettingError).message).toContain(says);
+    }
+    // The project-wide key's refusals are as before.
+    expect(() => validateSetting("pr_tests", { command: "bun test" })).toThrow("pr_tests' report must be a non-empty text");
+    expect(settingLines({ ...NO_SETTINGS_FOR_SYNC, repos: { web: { base_branch: "main", pr_tests: tests } } })).toContain('repos: web on main, pull request tests "bun test --reporter=junit", report out/report.xml');
+  });
+
+  test("per-repo pr_tests: a repo's own wins, a repo with none uses the project-wide one, and with neither set it is null", () => {
+    const own = { command: "bun run test:web", report: "web.xml" };
+    const projectWide = { command: "bun test", report: "all.xml" };
+    const repos = { web: { base_branch: "main", pr_tests: own }, api: { base_branch: "main" } };
+    expect(prTestsOf({ ...NO_SETTINGS_FOR_SYNC, pr_tests: projectWide, repos }, "web")).toEqual(own);
+    expect(prTestsOf({ ...NO_SETTINGS_FOR_SYNC, pr_tests: projectWide, repos }, "api")).toEqual(projectWide);
+    expect(prTestsOf({ ...NO_SETTINGS_FOR_SYNC, pr_tests: projectWide }, null)).toEqual(projectWide);
+    expect(prTestsOf({ ...NO_SETTINGS_FOR_SYNC, repos }, "api")).toBeNull();
+    expect(prTestsOf(NO_SETTINGS_FOR_SYNC, null)).toBeNull();
   });
 
   test("a repo's own issue remote wins over the workspace's, a repo with none follows the workspace's, and none at all means origin", () => {

@@ -214,6 +214,7 @@ function repoPolicies(value: unknown): RepoPolicies {
     if (fields.branching_strategy !== undefined) policy.branching_strategy = atKey([...at, "branching_strategy"], () => branchingStrategy(fields.branching_strategy));
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
+    if (fields.pr_tests !== undefined) policy.pr_tests = prTests(fields.pr_tests, [...at, "pr_tests"]);
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
   }
@@ -282,19 +283,21 @@ function labelList(value: unknown): LabelList {
 }
 
 /**
- * Checks the pr_tests table: a command, and the report's path, relative to the checkout and inside
- * it. Throws SettingError.
+ * Checks a pr_tests table: a command, and the report's path, relative to the checkout and inside
+ * it. `at` is the key it sits at, pr_tests or a repo's repos.<name>.pr_tests, and names it in each
+ * refusal. Throws SettingError.
  */
-function prTests(value: unknown): PrTests {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`pr_tests must be a table of command and report, got ${JSON.stringify(value)}`);
+function prTests(value: unknown, at: readonly string[] = ["pr_tests"]): PrTests {
+  const name = at.length === 1 ? "pr_tests" : `the repo ${at[1]}'s pr_tests`;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${name} must be a table of command and report, got ${JSON.stringify(value)}`, at.length === 1 ? null : at);
   const fields = value as Record<string, unknown>;
   const unknown = Object.keys(fields).filter((key) => key !== "command" && key !== "report");
-  if (unknown.length > 0) throw new SettingError(`pr_tests takes command and report, not ${unknown.join(", ")}`, ["pr_tests", unknown[0]!]);
-  const command = atKey(["pr_tests", "command"], () => nonEmptyText("pr_tests' command", fields.command));
-  const report = atKey(["pr_tests", "report"], () => nonEmptyText("pr_tests' report", fields.report));
+  if (unknown.length > 0) throw new SettingError(`${name} takes command and report, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
+  const command = atKey([...at, "command"], () => nonEmptyText(`${name}' command`, fields.command));
+  const report = atKey([...at, "report"], () => nonEmptyText(`${name}' report`, fields.report));
   const parts = report.split(/[\\/]/);
   if (report.startsWith("/") || /^[A-Za-z]:/.test(report) || parts.includes("..")) {
-    throw new SettingError(`pr_tests' report is a path relative to the checkout and inside it, such as .tmb-pr-tests.xml; got ${JSON.stringify(report)}`, ["pr_tests", "report"]);
+    throw new SettingError(`${name}' report is a path relative to the checkout and inside it, such as .tmb-pr-tests.xml; got ${JSON.stringify(report)}`, [...at, "report"]);
   }
   return { command, report };
 }

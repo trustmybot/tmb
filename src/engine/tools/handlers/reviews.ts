@@ -47,7 +47,7 @@ import {
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { validateInput } from "../input.ts";
-import { issueRemoteOf, presetOf, prMergerOf, type PrTests, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -193,7 +193,7 @@ export class FeatureReviewService {
         `the pull request of ${feature.name} opens only after the reviewer passes the branch at its tip ${brief.tip}, or the Human waives the review: ${why}. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, or ask the Human to run \`${runningName()} feature waive ${feature.name} --reason <text>\`.`,
       );
     }
-    const prTests = readSettings(store).pr_tests;
+    const prTests = prTestsOf(readSettings(store), feature.repo);
     if (prTests !== null) await this.requireNoTestRegressions(feature, dir, brief.tip, prTests);
 
     if (!hasOrigin(dir)) {

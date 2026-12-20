@@ -14,10 +14,30 @@ export type GitResult = { ok: boolean; stdout: string; stderr: string; /** git's
  */
 export type GitRunOptions = { maxOutputBytes?: number };
 
-/** Runs git in `cwd`; `env` adds variables to the inherited environment. */
+/** Set on a call the installed tmb hands over to a kept build, so it is handed over only once. */
+export const HANDED_OVER_VARIABLE = "TMB_HANDED_OVER";
+/** The installed file, for a kept build serving a handed-over call. */
+export const INSTALLED_FILE_VARIABLE = "TMB_INSTALLED_FILE";
+/** The variables that mark a handed-over call: a program the engine starts never inherits them. */
+export const HAND_OVER_VARIABLES = [HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE] as const;
+
+/**
+ * A copy of `env` without the hand-over variables, so a tmb that a subprocess starts, such as
+ * git's pre-push hook, hands over to the project's pinned build like any other call instead of
+ * acting as the build that marked the call. On Windows a name matches whatever its case.
+ */
+export function withoutHandOverVariables(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const key = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
+  const hidden = new Set(HAND_OVER_VARIABLES.map(key));
+  const kept = { ...env };
+  for (const name of Object.keys(kept)) if (hidden.has(key(name))) delete kept[name];
+  return kept;
+}
+
+/** Runs git in `cwd` with the inherited environment less the hand-over variables; `env` adds variables. */
 export function runGit(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult {
   const maxBuffer = options?.maxOutputBytes === undefined ? {} : { maxBuffer: options.maxOutputBytes };
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, env: env === undefined ? undefined : { ...process.env, ...env } });
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, env: { ...withoutHandOverVariables(process.env), ...env } });
   if (result.error) return { ok: false, stdout: "", stderr: result.error.message, status: null };
   return { ok: result.status === 0, stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status };
 }

@@ -63,6 +63,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | When | Layers |
 |---|---|
 | Every pull request | Lint, Unit, Integration, Workflow simulation, and the whole chain's steps that use no model |
+| Before each pull request | Everything `bun test` runs, on Linux, in [one container](#the-whole-suite-in-a-linux-container) |
 | Every rc or stable release | Install, after the publish. Before it, everything `bun test` runs (Lint, Unit, Integration, Workflow simulation), on macOS and on Linux |
 | On request | Agent run, Agent chain, the whole chain with its session steps |
 | Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
@@ -74,6 +75,17 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 - **No test fixes the OS, the model or the machine's setup.** Each is a setting of the run, so the same test runs unchanged on another OS, with another model, or on a machine set up differently. A test that only passes with one of them names it and says why.
 - **Every test is TypeScript run by bun,** the same on every OS. Only the installers ([scripts/install.sh](../scripts/install.sh), [scripts/install.ps1](../scripts/install.ps1)) stay shell, because they run before tmb or bun is on the machine.
 - **The Install, Agent run, Agent chain and Prompt cases layers are plain scripts,** not `bun test` files. Each prints `PASS` or `FAIL` lines and exits 0 when it passes, 1 when it fails and 2 when it cannot run (no claude, tmb, git or bun). They share one module, [tests/lib/driver.ts](lib/driver.ts): temp folders removed on exit, a fixture copied into a fresh git project, `claude -p` in unattended mode with its answer saved, `tmb ... --json` read back, and git checks.
+
+## The whole suite in a Linux container
+
+Everything `bun test` runs, run on Linux from any machine, so a test that passes on macOS and fails on Linux is caught before the pull request. [tests/container/suite.ts](container/suite.ts) builds an image from [tests/container/Dockerfile](container/Dockerfile) with the Linux dependencies installed, copies the checkout into the container without `node_modules` and `.git`, and runs `bun test` there; the checkout's own `node_modules` is never touched.
+
+```sh
+bun run test:container                       # the JUnit report lands at .tmb-pr-tests.xml
+bun tests/container/suite.ts --report <path> # the report at another path in the checkout
+```
+
+It needs Docker or Podman running; on a Mac, `colima start`. Without one it exits 2 and runs nothing on the host. It exits with `bun test`'s exit code otherwise.
 
 ## The whole chain in a container
 

@@ -24,6 +24,8 @@ export type Lease = {
   ancestors?: number[];
   /** Why the session could not move to the installed build, when it tried and failed. */
   moveError?: string | null;
+  /** Why the session waits for the installed build instead of moving to it (move-rule.ts), as one short line; cleared once it moves. A lease from an older build names none. */
+  waitReason?: string | null;
 };
 
 /** A kept build. `from` is the version that kept it: a reinstall of another version drops it. */

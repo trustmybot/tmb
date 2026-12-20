@@ -1,5 +1,6 @@
 // Suggests the base branch: the branch pull requests merge into.
 import { spawnSync } from "node:child_process";
+import { withoutHandOverVariables } from "../platform/index.ts";
 
 /** The fallback in a git work tree whose remote and current branch name none. */
 export const FALLBACK_BASE_BRANCH = "main";
@@ -8,7 +9,7 @@ const ORIGIN_PREFIX = "refs/remotes/origin/";
 
 /** A git command's trimmed output, or null when git is missing or the command fails. */
 function gitOutput(projectDir: string, args: string[]): string | null {
-  const result = spawnSync("git", args, { cwd: projectDir, encoding: "utf8", timeout: 10_000 });
+  const result = spawnSync("git", args, { cwd: projectDir, encoding: "utf8", timeout: 10_000, env: withoutHandOverVariables(process.env) });
   if (result.error || result.status !== 0) return null;
   const output = result.stdout.trim();
   return output === "" ? null : output;
