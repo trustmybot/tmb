@@ -1,0 +1,181 @@
+// The Codex adapter's role and skill files: one .codex/agents/<role>.toml per subagent role and tmb's
+// skills in .agents/skills/<name>/SKILL.md, marked as tmb's, kept as the Human's once edited, named by
+// doctor when missing or stale, kept out of git, and taken out by remove.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { agentFileText, CodexRoleFiles, namesCodexModel } from "../../../../src/adapters/codex/role-files.ts";
+import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const COMMAND = ["/opt/tmb/bin/tmb"];
+const MARKER = "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.";
+
+let dir: string;
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-roles-")));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const agentFile = (name: string) => path.join(dir, ".codex", "agents", `${name}.toml`);
+const skillFile = (name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
+const parsedAgent = (name: string) => Bun.TOML.parse(readFileSync(agentFile(name), "utf8")) as Record<string, unknown>;
+
+const role = (extra: Partial<SubagentRole> = {}): SubagentRole => ({ name: "helper", description: "Helps.", prompt: "Help.\n", capabilities: ["read-files"], ...extra });
+
+describe("role files", () => {
+  test("setup writes one agent file per subagent role, with its name, description and prompt, and a role on a Claude model gets no model", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    for (const shipped of SUBAGENT_ROLES) {
+      expect(lines).toContain(`Wrote the ${shipped.name} role to .codex/agents/${shipped.name}.toml.`);
+      const text = readFileSync(agentFile(shipped.name), "utf8");
+      expect(text.startsWith(`${MARKER}\n# checksum: sha256:`)).toBe(true);
+      expect(parsedAgent(shipped.name)).toEqual({ name: shipped.name, description: shipped.description, developer_instructions: `${shipped.prompt.trimEnd()}\n` });
+    }
+  });
+
+  test("a role on a Codex model gets model and model_reasoning_effort; any other model, the session's included, gets neither", () => {
+    const codexModels = ["codex-test-model"];
+    const parse = (r: SubagentRole) => Bun.TOML.parse(agentFileText(r, codexModels)) as Record<string, unknown>;
+    expect(parse(role({ model: "codex-test-model", effort: "low" }))).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "low" });
+    const noEffort = parse(role({ model: "codex-test-model" }));
+    expect(noEffort.model).toBe("codex-test-model");
+    expect(noEffort).not.toHaveProperty("model_reasoning_effort");
+    for (const model of [SESSION_MODEL, "opus", "another-model", undefined]) {
+      const parsed = parse(role({ model, effort: "high" }));
+      expect(parsed).not.toHaveProperty("model");
+      expect(parsed).not.toHaveProperty("model_reasoning_effort");
+      expect(namesCodexModel(role({ model }), codexModels)).toBe(false);
+    }
+  });
+
+  test("the role files write the model only from the Codex models they are given", () => {
+    const files = new CodexRoleFiles(["codex-test-model"]);
+    files.setUp(dir, [role({ model: "codex-test-model", effort: "medium" })]);
+    expect(parsedAgent("helper")).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "medium" });
+    expect(namesCodexModel(role({ model: "codex-test-model" }))).toBe(false);
+  });
+
+  test("the prompt round-trips through TOML whatever it holds", () => {
+    const prompt = 'Quotes """ and \'\'\' and "one", a \\ backslash, a tab\there, a bell \u0007, a DEL \u007f and a line\r\nend\\\n';
+    expect((Bun.TOML.parse(agentFileText(role({ prompt }))) as Record<string, unknown>).developer_instructions).toBe(`${prompt.trimEnd()}\n`);
+  });
+
+  test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {
+    adapter.setup(dir, COMMAND);
+    const lines = adapter.writeRoles(dir, [...SUBAGENT_ROLES, role()]);
+    expect(lines).toContain("Wrote the helper role to .codex/agents/helper.toml.");
+    expect(adapter.writeRoles(dir, SUBAGENT_ROLES)).toContain("Removed tmb's role file .codex/agents/helper.toml, for a role this version no longer has.");
+    expect(existsSync(agentFile("helper"))).toBe(false);
+  });
+
+  test("an agent file that is not tmb's is left alone", () => {
+    adapter.setup(dir, COMMAND);
+    writeFileSync(agentFile("worker"), 'name = "worker"\ndescription = "mine"\ndeveloper_instructions = "mine"\n');
+    expect(adapter.setup(dir, COMMAND)).toContain(".codex/agents/worker.toml is not tmb's, so it was kept as it is and the worker role was not written.");
+    expect(adapter.teamFiles.agentFiles(dir).map(({ name, tmb }) => ({ name, tmb }))).toEqual([
+      { name: "reviewer", tmb: true },
+      { name: "worker", tmb: false },
+    ]);
+    adapter.remove(dir);
+    expect(readFileSync(agentFile("worker"), "utf8")).toContain("mine");
+  });
+});
+
+describe("skill files", () => {
+  test("setup writes each of tmb's skills to .agents/skills/<name>/SKILL.md, marked, with its reference files", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    for (const skill of SKILLS) {
+      expect(lines).toContain(`Wrote the ${skill.name} skill to .agents/skills/${skill.name}/SKILL.md.`);
+      const text = readFileSync(skillFile(skill.name), "utf8");
+      expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
+      expect(text).toContain(`name: ${JSON.stringify(skill.name)}`);
+      for (const reference of skill.references ?? []) expect(readFileSync(path.join(path.dirname(skillFile(skill.name)), reference.path), "utf8")).toBe(reference.text);
+    }
+    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILLS.map((skill) => skill.name).sort());
+    expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
+    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
+  });
+});
+
+describe("remove", () => {
+  test("takes out tmb's agent and skill files and the folders it made, leaving none of tmb's", () => {
+    adapter.setup(dir, COMMAND);
+    const lines = adapter.remove(dir);
+    expect(lines).toContain("Removed tmb's role file .codex/agents/worker.toml.");
+    expect(lines).toContain("Removed tmb's skill file .agents/skills/tmb-planning/SKILL.md.");
+    expect(lines).toContain("Removed the now-empty .agents/ tmb created.");
+    expect(existsSync(path.join(dir, ".codex"))).toBe(false);
+    expect(existsSync(path.join(dir, ".agents"))).toBe(false);
+    expect(adapter.ownFiles(dir)).toEqual([]);
+  });
+
+  test("keeps the .agents folder the Human had", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    adapter.setup(dir, COMMAND);
+    const lines = adapter.remove(dir);
+    expect(lines).not.toContain("Removed the now-empty .agents/ tmb created.");
+    expect(existsSync(path.join(dir, ".agents"))).toBe(true);
+    expect(existsSync(path.join(dir, ".agents", "skills"))).toBe(false);
+  });
+});
+
+describe("edits, conflicts and gaps", () => {
+  test("an edited role or skill file is kept as the Human's and reported as a conflict", () => {
+    adapter.setup(dir, COMMAND);
+    expect(adapter.conflicts(dir)).toEqual([]);
+    writeFileSync(agentFile("worker"), `${readFileSync(agentFile("worker"), "utf8")}# mine\n`);
+    writeFileSync(skillFile("tmb-planning"), `${readFileSync(skillFile("tmb-planning"), "utf8")}mine\n`);
+    const edited = [readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")];
+
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain(".codex/agents/worker.toml differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's worker role back.");
+    expect(lines).toContain(".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's tmb-planning skill back.");
+    expect([readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")]).toEqual(edited);
+    expect(adapter.conflicts(dir)).toEqual([
+      { file: ".codex/agents/worker.toml", shipped: true },
+      { file: ".agents/skills/tmb-planning/SKILL.md", shipped: true },
+    ]);
+    expect(adapter.wiringGaps(dir)).toEqual([
+      ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back",
+      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back",
+    ].map((line) => line.split("/").join(path.sep)));
+  });
+
+  test("doctor's gaps name a missing or stale role or skill file, and none once setup wrote them", () => {
+    adapter.setup(dir, COMMAND);
+    expect(adapter.wiringGaps(dir)).toEqual([]);
+    adapter.writeRoles(dir, SUBAGENT_ROLES.map((shipped) => (shipped.name === "worker" ? { ...shipped, prompt: "An older prompt.\n" } : shipped)));
+    rmSync(agentFile("reviewer"));
+    rmSync(skillFile("tmb-docs"));
+    expect(adapter.wiringGaps(dir).sort()).toEqual(
+      [
+        `${path.join(".codex", "agents", "reviewer.toml")} is missing: the reviewer role is not written`,
+        `${path.join(".codex", "agents", "worker.toml")} is not this version's worker role`,
+        `${path.join(".agents", "skills", "tmb-docs", "SKILL.md")} is missing: the tmb-docs skill is not written`,
+      ].sort(),
+    );
+  });
+});
+
+describe.skipIf(process.platform === "win32")(".gitignore", () => {
+  test("setup keeps each agent file and skill folder of tmb's out of git, once", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain("Added .codex/agents/worker.toml to .gitignore.");
+    expect(lines).toContain("Added .agents/skills/tmb-planning/ to .gitignore.");
+    const gitignore = readFileSync(path.join(dir, ".gitignore"), "utf8");
+    expect(gitignore).toContain(".codex/agents/reviewer.toml\n");
+    expect(adapter.setup(dir, COMMAND).filter((line) => line.endsWith("to .gitignore."))).toEqual([]);
+    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(gitignore);
+  });
+});

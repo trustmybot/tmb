@@ -22,7 +22,7 @@ export function serverEntry(tmbCommand: readonly string[]): ServerEntry {
 }
 
 // JSON's escapes are all TOML basic-string escapes; TOML alone refuses a raw DEL.
-const tomlString = (text: string): string => JSON.stringify(text).replace(/\x7f/g, "\\u007f");
+export const tomlString = (text: string): string => JSON.stringify(text).replace(/\x7f/g, "\\u007f");
 
 /** tmb's table as the lines setup writes, header first. */
 function tableLines(entry: ServerEntry): string[] {

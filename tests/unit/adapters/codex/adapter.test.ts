@@ -80,7 +80,8 @@ describe("setup and remove", () => {
     const before = snapshot(dir);
 
     expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .codex/config.toml.");
-    expect(adapter.ownFiles(dir)).toEqual([".codex/config.toml", ".codex/hooks.json"]);
+    expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".codex/agents/worker.toml", ".codex/agents/reviewer.toml", ".agents/skills/tmb-planning/SKILL.md", ".codex/config.toml", ".codex/hooks.json"]));
+    expect(adapter.ownFiles(dir).slice(-2)).toEqual([".codex/config.toml", ".codex/hooks.json"]);
 
     const removed = adapter.remove(dir);
     expect(removed).toContain("Removed the tmb tool server from .codex/config.toml.");
@@ -123,8 +124,8 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(steps[1]).toContain("Review the project's hooks in Codex");
   });
 
-  test("limits: denies tool calls, no model per role, no agent named; the session start and the main agent's tmb tool calls are its events", () => {
-    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: false, namesAgentOnToolCall: false, events: ["session-start", "worker-in-folder", "agent-tool-call"] });
+  test("limits: denies tool calls, a model per role, no agent named; the session start and the main agent's tmb tool calls are its events", () => {
+    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: false, events: ["session-start", "worker-in-folder", "agent-tool-call"] });
   });
 
   test("the session listener starts at the session start, renews on a prompt or a tool call, stops at the session's end, on a 30-minute lease", () => {
@@ -135,9 +136,12 @@ describe("what is left to the Human, and what Codex can do", () => {
     const parts = {
       toolServer: { register: () => ({ file: path.join(dir, "x.toml"), changed: false, created: false, gitignoreChanged: false }) },
       hooksFile: { install: () => ({ file: path.join(dir, "y.json"), hooksAdded: [], created: false, gitignoreChanged: false }) },
+      roleFiles: { setUp: () => ["roles set up"], owned: () => [] },
+      skillFiles: { setUp: () => ["skills set up"], owned: () => [] },
     };
     const lines = new CodexAdapter(parts as never).setup(dir, COMMAND);
     expect(lines).toContain("x.toml already registers the tmb tool server; nothing to add.");
+    expect(lines).toEqual(expect.arrayContaining(["roles set up", "skills set up"]));
   });
 });
 

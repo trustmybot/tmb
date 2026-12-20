@@ -1,10 +1,10 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
 // it did not write, nor one of its own the Human edited since.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
-import { checksumState, MarkedFiles, withChecksum } from "../common/index.ts";
+import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 
@@ -51,22 +51,17 @@ export function roleDeniedTools(role: SubagentRole, install: ToolServerInstall =
   return [...hostTools, ...tmbTools];
 }
 
-/** The checksum line's place in a file of tmb's: right after the frontmatter's opening line and the marker. */
-const CHECKSUM_AT = 2;
-
-function normalisedText(file: string): string {
-  return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
-}
+/** tmb's mark on Claude Code's files: the marker opens the frontmatter, right after its `---`, and the checksum line follows it. Role files and skill files share it. */
+export const TMB_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** Whether tmb wrote the file: its frontmatter opens with tmb's marker or an earlier one, with or without a checksum after it. Role files and skill files share it. */
 export function isTmbFile(file: string): boolean {
-  const text = normalisedText(file);
-  return [MARKERS.current, ...MARKERS.earlier].some((marker) => text.startsWith(`---\n${marker}\n`));
+  return TMB_MARK.isOurs(file);
 }
 
 /** A file's text as tmb writes it, `---` and the marker first: its checksum line inserted right after the marker. */
 export function withTmbChecksum(text: string): string {
-  return withChecksum(text, CHECKSUM_LINE_PREFIX, CHECKSUM_AT);
+  return TMB_MARK.withChecksum(text);
 }
 
 /**
@@ -76,10 +71,7 @@ export function withTmbChecksum(text: string): string {
  * unchanged, so an update replaces it once. Role files and skill files share it.
  */
 export function isEditedTmbFile(file: string): boolean {
-  const text = normalisedText(file);
-  const state = checksumState(text, CHECKSUM_LINE_PREFIX);
-  if (state === "none") return text.startsWith(`---\n${MARKERS.current}\n`);
-  return state === "differs";
+  return TMB_MARK.isEdited(file);
 }
 
 /**

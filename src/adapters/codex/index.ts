@@ -1,23 +1,39 @@
 // The Codex adapter: one class over small collaborators, each owning one of the host's files or
-// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server and hooks: no role
-// or skill files yet.
-import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
-import type { HookReply, HookRun, HostAdapter, HostDetection, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server and hooks, and writes
+// tmb's subagent roles to .codex/agents and its skills to .agents/skills.
+import { existsSync, readdirSync, rmdirSync } from "node:fs";
+import path from "node:path";
+import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { detectProgram, ignoreInGit, keptRecordLine, listed, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { CodexConfigFile } from "./config-toml.ts";
+import { readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { FILES, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, RECONNECT_TOOL_SERVER } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER } from "./host.ts";
+import { CodexRoleFiles } from "./role-files.ts";
+
+/** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
+export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type CodexParts = {
   readonly toolServer: CodexConfigFile;
   readonly hooksFile: CodexHooksFile;
   readonly hooks: CodexHookTranslator;
+  readonly roleFiles: CodexRoleFiles;
+  readonly skillFiles: SkillFiles;
 };
 
 /** The parts as tmb ships them. */
 export function defaultParts(): CodexParts {
-  return { toolServer: new CodexConfigFile(), hooksFile: new CodexHooksFile(), hooks: new CodexHookTranslator() };
+  return {
+    toolServer: new CodexConfigFile(),
+    hooksFile: new CodexHooksFile(),
+    hooks: new CodexHookTranslator(),
+    roleFiles: new CodexRoleFiles(),
+    skillFiles: new SkillFiles({ skillsDir: FILES.skillsDir, skillFile: FILES.skillFile, mark: SKILL_FILE_MARK }),
+  };
 }
 
 /** The session listener's hooks, typed against tmb's Codex hook names. */
@@ -29,6 +45,11 @@ const SESSION_LISTENER = {
   leaseMs: LISTENER_LEASE_MS,
 } as const satisfies { start: readonly HookName[]; renew: readonly HookName[]; stop: readonly HookName[]; leaseMs: number };
 
+/** Adds each entry to .gitignore when git does not ignore its probe, a path the entry covers, yet; one line each. */
+function ignored(projectDir: string, entries: readonly { entry: string; probe: string }[]): string[] {
+  return entries.flatMap(({ entry, probe }) => (ignoreInGit(projectDir, entry, probe) ? [`Added ${entry} to .gitignore.`] : []));
+}
+
 const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${events.length > 1 ? "s" : ""}`;
 
 export class CodexAdapter implements HostAdapter {
@@ -38,20 +59,30 @@ export class CodexAdapter implements HostAdapter {
   readonly reconnectToolServer = RECONNECT_TOOL_SERVER;
   readonly limits: HostLimits = {
     canDenyToolCall: true,
-    modelPerRole: false,
+    modelPerRole: true,
     namesAgentOnToolCall: false,
     events: CODEX_EVENTS,
   };
 
-  constructor(readonly parts: CodexParts = defaultParts()) {}
+  /** A project skill sits where Codex reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
+  readonly projectSkills: ProjectSkillHost;
+  /** The folders under .agents/skills and the agent files in .codex/agents, each agent file with whether tmb's mark opens it. */
+  readonly teamFiles: TeamFilesHost;
+
+  constructor(readonly parts: CodexParts = defaultParts()) {
+    this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: (file) => parts.skillFiles.isTmbFile(file) };
+    this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
+  }
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
     return detectProgram(HOST_COMMAND, searchPath);
   }
 
-  setup(projectDir: string, tmbCommand: readonly string[]): string[] {
+  setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const lines = setUpRecord(projectDir);
+    // Read once the record is set up, so a record tmb cannot read is refused as one.
+    const roles = given ?? projectSubagentRoles(projectDir);
     const server = this.parts.toolServer.register(projectDir, tmbCommand);
     const configFile = shown(projectDir, server.file);
     if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
@@ -63,19 +94,61 @@ export class CodexAdapter implements HostAdapter {
     if (hooks.hooksAdded.length === 0) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
     else lines.push(hooks.created ? `Created ${hooksFile} with ${hooksNamed(hooks.hooksAdded)}.` : `Added ${hooksNamed(hooks.hooksAdded)} to ${hooksFile}.`);
     if (hooks.gitignoreChanged) lines.push(`Added ${hooksFile} to .gitignore.`);
+
+    lines.push(...this.writeRoles(projectDir, roles), ...this.writeSkills(projectDir));
     return lines;
   }
 
-  /** The config file, when it holds tmb's tool server, and the hooks file, when it wires tmb's hooks. */
+  /** Writes the roles to .codex/agents as setup does, and keeps each agent file of tmb's out of git. */
+  writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
+    const { roleFiles } = this.parts;
+    const lines = roleFiles.setUp(projectDir, roles);
+    const files = roleFiles.owned(projectDir).map((file) => gitignoreEntry(path.relative(projectDir, file)));
+    return [...lines, ...ignored(projectDir, files.map((file) => ({ entry: file, probe: file })))];
+  }
+
+  /** Writes tmb's skills to .agents/skills, records the .agents folder when it made it, and keeps each skill folder of tmb's out of git. */
+  private writeSkills(projectDir: string): string[] {
+    const { skillFiles } = this.parts;
+    const rootExisted = existsSync(path.join(projectDir, FILES.skillsRoot));
+    const lines = skillFiles.setUp(projectDir, SKILLS);
+    if (!rootExisted && existsSync(path.join(projectDir, FILES.skillsRoot))) recordCreated(projectDir, { skillsRoot: true });
+    const mains = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile);
+    // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
+    const folders = mains.map((main) => ({ entry: `${gitignoreEntry(path.relative(projectDir, path.dirname(main)))}/`, probe: gitignoreEntry(path.relative(projectDir, main)) }));
+    return [...lines, ...ignored(projectDir, folders)];
+  }
+
+  /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
+  conflicts(projectDir: string): HostFileConflict[] {
+    const { roleFiles, skillFiles } = this.parts;
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  /** tmb's agent and skill files, the config file, when it holds tmb's tool server, and the hooks file, when it wires tmb's hooks. */
   ownFiles(projectDir: string): string[] {
-    const files: string[] = [];
+    const { roleFiles, skillFiles } = this.parts;
+    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => gitignoreEntry(path.relative(projectDir, file)));
     if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configGitignoreEntry);
     if (this.parts.hooksFile.wiresTmb(projectDir)) files.push(FILES.hooksGitignoreEntry);
     return files;
   }
 
+  /** What `tmb doctor` finds missing or stale among tmb's agent and skill files, one line each. Reads only. */
+  wiringGaps(projectDir: string): string[] {
+    const { roleFiles, skillFiles } = this.parts;
+    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.gaps(projectDir, SKILLS)];
+  }
+
   remove(projectDir: string): string[] {
-    const lines: string[] = [];
+    const { roleFiles, skillFiles } = this.parts;
+    // Agent and skill files go first, so the config's removal can drop the .codex folder they leave empty.
+    const lines = [...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir)];
+    const skillsRoot = path.join(projectDir, FILES.skillsRoot);
+    if (readCreated(projectDir).skillsRoot && existsSync(skillsRoot) && readdirSync(skillsRoot).length === 0) {
+      rmdirSync(skillsRoot);
+      lines.push(`Removed the now-empty ${FILES.skillsRoot}/ tmb created.`);
+    }
     // The hooks go first: the config's removal then deletes the folder tmb created, when left empty, and the marker.
     const hooks = this.parts.hooksFile.remove(projectDir);
     const hooksFile = shown(projectDir, hooks.file);
