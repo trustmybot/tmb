@@ -13,6 +13,8 @@ type Message = { jsonrpc?: string; id?: string | number | null; method?: string;
 
 /** How long a new engine has to answer the opening exchange before the move counts as failed. */
 const MOVE_TIMEOUT_MS = 30_000;
+/** Why a session waits while a call it sent is still unanswered. */
+const OWN_CALL_RUNNING = "a call of its own is still running";
 /** Ids of the front's own requests to an engine, never one a host would use. */
 const FRONT_ID = "tmb-front-";
 
@@ -23,12 +25,14 @@ export type FrontOptions = {
   installedEngine: string[] | null;
   /** The version the installed file reports, or null when it cannot say. */
   installedVersion: () => string | null;
-  /** True when the session may move to the installed build now (move-rule.ts); asked before the installed engine starts, since starting it may upgrade the record. */
-  mayMove: () => boolean;
+  /** Why the session may not move to the installed build now, or null when it may (move-rule.ts); asked before the installed engine starts, since starting it may upgrade the record. */
+  moveWait: () => string | null;
   /** Env for every engine. A moved-in engine also gets TMB_MOVED_FROM, the version it replaces. */
   env: NodeJS.ProcessEnv;
   /** Called when the engine the session runs changes version: at its first answer, and after a move. */
   onVersion: (version: string) => void;
+  /** Called when the reason the session waits for another build changes, with null once it no longer waits. */
+  onWait: (reason: string | null) => void;
   /** Called when a move failed, with why. */
   onMoveFailed: (version: string, reason: string) => void;
   /** What the Human does in this host to restart the tool server, in the host's words. */
@@ -120,6 +124,13 @@ export async function runFront(options: FrontOptions): Promise<number> {
   /** A line to add to the answer of the tool call with this id. */
   const notes = new Map<string | number, string>();
   let hostClosed = false;
+  /** The reason the session waits, as last told to `onWait`. */
+  let waitReason: string | null = null;
+  const waitFor = (reason: string | null) => {
+    if (reason === waitReason) return;
+    waitReason = reason;
+    options.onWait(reason);
+  };
 
   const fromEngine = (from: Engine, message: Message, line: string) => {
     if (from !== engine) return;
@@ -162,10 +173,19 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** Moves the session to the installed build when one other than its own is there and the move rule lets it. Returns the line to tell the session, or null. */
   const maybeMove = async (): Promise<string | null> => {
-    if (options.installedEngine === null || opening === null || engineVersion === null || inFlight.size > 0) return null;
+    if (options.installedEngine === null || opening === null || engineVersion === null) return null;
     const installed = options.installedVersion();
-    if (installed === null || installed === engineVersion || installed === failedFor) return null;
-    if (!options.mayMove()) return null;
+    if (installed === null || installed === engineVersion || installed === failedFor) {
+      // No other build to wait for; a failed move is told by onMoveFailed.
+      waitFor(null);
+      return null;
+    }
+    const reason = inFlight.size > 0 ? OWN_CALL_RUNNING : options.moveWait();
+    if (reason !== null) {
+      waitFor(reason);
+      return null;
+    }
+    waitFor(null);
     const from = engineVersion;
     const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
     try {
@@ -208,6 +228,13 @@ export async function runFront(options: FrontOptions): Promise<number> {
         if (note !== null) notes.set(message.id!, note);
       }
       if (request) inFlight.add(message.id!);
+      // A host cancels a call it no longer waits for, and the engine never answers it, so the call
+      // no longer holds the session on its build. The engine still hears of it.
+      const cancelled = message.method === "notifications/cancelled" ? message.params?.requestId : undefined;
+      if (typeof cancelled === "string" || typeof cancelled === "number") {
+        inFlight.delete(cancelled);
+        notes.delete(cancelled);
+      }
       engine.send(line);
     });
   });

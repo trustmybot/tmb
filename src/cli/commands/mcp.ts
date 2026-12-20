@@ -7,7 +7,7 @@ import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, mayMoveNow, projectTasks, runFront, type Updater } from "../updates/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, moveWait, projectTasks, runFront, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -139,9 +139,10 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        mayMove: () => mayMoveNow(projectTasks(projectDir, hostSession), () => installedSchemaOf(installed)),
+        moveWait: () => moveWait(projectTasks(projectDir, hostSession), () => installedSchemaOf(installed)),
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
+        onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (_installed, reason) => updater.updateSession(pid, { moveError: reason }),
         reconnect: adapter?.reconnectToolServer ?? RECONNECT_FALLBACK,
         program: updater.program.name,

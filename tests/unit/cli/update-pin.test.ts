@@ -121,6 +121,16 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
     expect(installed.waiting("0.1.0-dev.1")).toEqual([]);
   });
+
+  test("tmb update shows the reason a session recorded for waiting, before any guess, and a move error before that", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
+    installed.updateSession(pid, { waitReason: "a call of its own is still running" });
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["a call of its own is still running"]);
+    installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
+  });
 });
 
 describe("a project with no open task is not pinned", () => {

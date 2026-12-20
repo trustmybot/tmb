@@ -221,7 +221,7 @@ export class Updater {
 
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
   startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[] } = {}): void {
-    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null };
+    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null };
     writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);
@@ -300,9 +300,10 @@ export class Updater {
   }
 
   /**
-   * The sessions still on a build other than the installed `version`, each with why: a task is
-   * open, a move failed, or it moves at its next tool call. With no task open its project is not
-   * pinned (`pinOf`), which the reason says.
+   * The sessions still on a build other than the installed `version`, each with why: a move
+   * failed, the reason its tool server recorded for waiting, or, for a session from a build that
+   * records none, a task is open or it moves at its next tool call. With no task open its project
+   * is not pinned (`pinOf`), which the reason says.
    */
   waiting(version: string): { lease: Lease; reason: string }[] {
     return this.leases(-1)
@@ -311,11 +312,13 @@ export class Updater {
         lease,
         reason: lease.moveError
           ? `it could not move: ${lease.moveError}`
-          : this.hasOpenTask(lease.project)
-            ? "a task is open there; it moves once the task closes"
-            : projectHasOpenTask(path.resolve(lease.project)) === false
-              ? `it moves at its next tool call; no task is open there, so commands typed there already run ${version}`
-              : "it moves at its next tool call",
+          : lease.waitReason
+            ? lease.waitReason
+            : this.hasOpenTask(lease.project)
+              ? "a task is open there; it moves once the task closes"
+              : projectHasOpenTask(path.resolve(lease.project)) === false
+                ? `it moves at its next tool call; no task is open there, so commands typed there already run ${version}`
+                : "it moves at its next tool call",
       }));
   }
 

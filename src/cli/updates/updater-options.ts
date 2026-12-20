@@ -53,10 +53,10 @@ export function updaterOptions(version: string, compiled: boolean, env: NodeJS.P
 }
 
 /**
- * The version of the tmb installed at `file`, as it reports it; null when it cannot say. Asked
- * again only when the file changes.
+ * The version of the tmb installed at `file`, as it reports it; null when it cannot say. An answer
+ * is asked again only when the file changes; a failure, at the next call.
  */
-const installedVersions = new Map<string, { stamp: string; version: string | null }>();
+const installedVersions = new Map<string, { stamp: string; version: string }>();
 export function installedVersionOf(file: string): string | null {
   return askInstalled(installedVersions, file, ["--version"], (stdout) => stdout.trim().split(/\s+/)[1] ?? null);
 }
@@ -66,16 +66,20 @@ export const SCHEMA_PROBE = ["mcp", "--schema-version"];
 
 /**
  * The record schema version of the tmb installed at `file`, read without starting its engine or
- * opening a record; null when it cannot say, as a build older than the probe cannot. Asked again
- * only when the file changes.
+ * opening a record; null when it cannot say, as a build older than the probe cannot. An answer is
+ * asked again only when the file changes; a failure, at the next call.
  */
-const installedSchemas = new Map<string, { stamp: string; version: number | null }>();
+const installedSchemas = new Map<string, { stamp: string; version: number }>();
 export function installedSchemaOf(file: string): number | null {
   return askInstalled(installedSchemas, file, SCHEMA_PROBE, (stdout) => (/^\d+$/.test(stdout.trim()) ? Number(stdout.trim()) : null));
 }
 
-/** Runs the installed tmb at `file` with `args` and reads its answer, kept in `cache` until the file changes; null when it fails. */
-function askInstalled<T>(cache: Map<string, { stamp: string; version: T | null }>, file: string, args: string[], read: (stdout: string) => T | null): T | null {
+/**
+ * Runs the installed tmb at `file` with `args` and reads its answer, kept in `cache` until the file
+ * changes; null when it fails. A failure (an exit other than 0, a timeout, an answer `read` cannot
+ * read) is not kept, so one slow or failed run never stands for the file.
+ */
+function askInstalled<T>(cache: Map<string, { stamp: string; version: T }>, file: string, args: string[], read: (stdout: string) => T | null): T | null {
   const stat = statSync(file, { throwIfNoEntry: false });
   if (!stat) return null;
   const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
@@ -84,6 +88,6 @@ function askInstalled<T>(cache: Map<string, { stamp: string; version: T | null }
   // Asked as a handed-over call, so the installed tmb answers for itself and hands nothing over.
   const result = spawnSync(file, args, { encoding: "utf8", timeout: 30_000, env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
   const version = result.status === 0 ? read(result.stdout) : null;
-  cache.set(file, { stamp, version });
+  if (version !== null) cache.set(file, { stamp, version });
   return version;
 }

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mayMoveNow, projectTasks, type ProjectTasks } from "../../../../src/cli/updates/index.ts";
+import { moveWait, projectTasks, type ProjectTasks } from "../../../../src/cli/updates/index.ts";
 import { installedSchemaOf } from "../../../../src/cli/updates/updater-options.ts";
 import { type Actor, openProjectStore, projectDbPath, SCHEMA_VERSION } from "../../../../src/engine/index.ts";
 
@@ -35,31 +35,35 @@ function facts(own: number, others: number, schema: number | null = SCHEMA_VERSI
 describe("the move rule", () => {
   test("with no task open the session moves, and the installed build is never asked its schema", () => {
     let asked = 0;
-    expect(mayMoveNow(facts(0, 0), () => (asked++, SCHEMA_VERSION + 1))).toBe(true);
+    expect(moveWait(facts(0, 0), () => (asked++, SCHEMA_VERSION + 1))).toBeNull();
     expect(asked).toBe(0);
   });
 
   test("with its own task open the session stays, whatever the schemas", () => {
-    expect(mayMoveNow(facts(1, 0), () => SCHEMA_VERSION)).toBe(false);
-    expect(mayMoveNow(facts(1, 2), () => SCHEMA_VERSION)).toBe(false);
+    expect(moveWait(facts(1, 0), () => SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
+    expect(moveWait(facts(1, 2), () => SCHEMA_VERSION)).toBe("one of its own tasks is in progress");
   });
 
   test("with only another session's task open and the same schema, the session moves", () => {
-    expect(mayMoveNow(facts(0, 1), () => SCHEMA_VERSION)).toBe(true);
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION)).toBeNull();
   });
 
-  test("with another session's task open and a newer or older schema, the session stays", () => {
-    expect(mayMoveNow(facts(0, 1), () => SCHEMA_VERSION + 1)).toBe(false);
-    expect(mayMoveNow(facts(0, 1), () => SCHEMA_VERSION - 1)).toBe(false);
+  test("with another session's task open and a newer or older schema, the session stays and names both versions", () => {
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION + 1)).toBe(
+      `another session's task is in progress, and the installed build's record schema ${SCHEMA_VERSION + 1} differs from the record's ${SCHEMA_VERSION}`,
+    );
+    expect(moveWait(facts(0, 1), () => SCHEMA_VERSION - 1)).toBe(
+      `another session's task is in progress, and the installed build's record schema ${SCHEMA_VERSION - 1} differs from the record's ${SCHEMA_VERSION}`,
+    );
   });
 
   test("an installed schema that cannot be read, or a record schema that cannot, stays", () => {
-    expect(mayMoveNow(facts(0, 1), () => null)).toBe(false);
-    expect(mayMoveNow(facts(0, 1, null), () => SCHEMA_VERSION)).toBe(false);
+    expect(moveWait(facts(0, 1), () => null)).toBe("the installed build's record schema cannot be read");
+    expect(moveWait(facts(0, 1, null), () => SCHEMA_VERSION)).toBe("the record cannot be read");
   });
 
   test("a record that cannot be read stays", () => {
-    expect(mayMoveNow(null, () => SCHEMA_VERSION)).toBe(false);
+    expect(moveWait(null, () => SCHEMA_VERSION)).toBe("the record cannot be read");
   });
 });
 
@@ -157,6 +161,20 @@ describe("the installed build's schema version", () => {
     expect(installedSchemaOf(installed("tmb-old", "unknown option", 2))).toBeNull();
     expect(installedSchemaOf(installed("tmb-word", "thirty", 0))).toBeNull();
     expect(installedSchemaOf(path.join(scratch, "missing"))).toBeNull();
+  });
+
+  test("a probe that fails once is asked again at the next call, and an answer is kept", () => {
+    // The file stays the same; it answers once `ready` exists, and counts each answer in `asked`.
+    const ready = path.join(scratch, "ready");
+    const asked = path.join(scratch, "asked");
+    const file = path.join(scratch, "tmb-flaky");
+    writeFileSync(file, `#!/bin/sh\n[ -f '${ready}' ] || exit 2\necho x >> '${asked}'\nprintf '%s\\n' '${SCHEMA_VERSION}'\n`);
+    chmodSync(file, 0o755);
+    expect(installedSchemaOf(file)).toBeNull();
+    writeFileSync(ready, "");
+    expect(installedSchemaOf(file)).toBe(SCHEMA_VERSION);
+    expect(installedSchemaOf(file)).toBe(SCHEMA_VERSION);
+    expect(readFileSync(asked, "utf8")).toBe("x\n");
   });
 
   test("this build's probe prints its schema version and leaves the record here untouched", () => {

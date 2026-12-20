@@ -14,15 +14,19 @@ export type ProjectTasks = { own: number; others: number; schema: number | null 
 export type HostSession = { host: string; hostSessionId: string };
 
 /**
- * Whether the session may move now. `project` is null when the record cannot be read;
- * `installedSchema` is asked only when other sessions' tasks are open, and is null when the
- * installed build cannot say.
+ * Why the session may not move now, as one short line the session file keeps (Lease.waitReason);
+ * null when it may move. `project` is null when the record cannot be read; `installedSchema` is
+ * asked only when other sessions' tasks are open, and is null when the installed build cannot say.
  */
-export function mayMoveNow(project: ProjectTasks | null, installedSchema: () => number | null): boolean {
-  if (project === null || project.own > 0) return false;
-  if (project.others === 0) return true;
-  if (project.schema === null) return false;
-  return installedSchema() === project.schema;
+export function moveWait(project: ProjectTasks | null, installedSchema: () => number | null): string | null {
+  if (project === null) return "the record cannot be read";
+  if (project.own > 0) return "one of its own tasks is in progress";
+  if (project.others === 0) return null;
+  if (project.schema === null) return "the record cannot be read";
+  const installed = installedSchema();
+  if (installed === null) return "the installed build's record schema cannot be read";
+  if (installed === project.schema) return null;
+  return `another session's task is in progress, and the installed build's record schema ${installed} differs from the record's ${project.schema}`;
 }
 
 /**
