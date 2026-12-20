@@ -96,10 +96,12 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const remoteIssues = remoteIssueWriter(projectDir);
     // The host's own id for the session that started this server, so each call names its row.
     const hostSessionId = adapter?.toolServerSessionId?.(process.env) ?? null;
+    // A host that puts no session id in the environment may name it in each call's metadata instead.
+    const hostSessionOf = adapter?.toolCallSessionId === undefined ? undefined : (meta: unknown) => adapter.toolCallSessionId!(meta);
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
     // A check that starts tmb must not find the host's variables naming the real project.
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostCheckVariables: adapter?.checkHiddenVariables });
+    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables });
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */

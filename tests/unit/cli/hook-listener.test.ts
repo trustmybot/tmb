@@ -4,13 +4,13 @@
 // an adapter without the part never runs one. Every process is a stand-in: no real gh, no detached process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts";
 import { followSession, HookCommand, type ListenerSeams, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { emptySyncRow, openProjectStore, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import { emptySyncRow, openProjectStore, projectDbPath, type Store, type SyncRow } from "../../../src/engine/index.ts";
 import { LISTENER_ROW, listenerId } from "../../../src/syncer/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -77,14 +77,15 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
 /** A session start's poll that has already ended with nothing to say. */
 const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
-/** Runs `tmb hook <event>` for Claude Code in this process; returns its exit code and stdout. */
-async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams, env: Record<string, string | undefined> = { TMB_HANDED_OVER: undefined }) {
+/** Runs `tmb hook <event>` in this process, for Claude Code unless `hostArgs` name another host; returns its exit code, stdout and stderr. */
+async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams, env: Record<string, string | undefined> = { TMB_HANDED_OVER: undefined }, hostArgs: readonly string[] = []) {
   let out = "";
+  let err = "";
   const ports = {
     env: { ...process.env, ...env },
     stdin: { isTTY: false },
     stdout: { write: (text: string) => ((out += text), true), isTTY: false },
-    stderr: { write: () => true, isTTY: false },
+    stderr: { write: (text: string) => ((err += text), true), isTTY: false },
     execPath: "/opt/bun",
     pid: process.pid,
     ppid: process.ppid,
@@ -95,8 +96,8 @@ async function hook(event: string, input: Record<string, unknown>, seams: Listen
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run([event]);
-  return { code, out };
+  const code = await new HookCommand(new Runtime(ports), noPoll, seams).run([...hostArgs, event]);
+  return { code, out, err };
 }
 
 describe("Claude Code's hooks drive the listener", () => {
@@ -305,5 +306,46 @@ describe("the adapter alone names the listener's hooks", () => {
     const fake = standIns();
     expect(() => followSession(broken, "begin", "{}", ["/bin/tmb"], fake.seams)).not.toThrow();
     expect(fake.spawned).toHaveLength(0);
+  });
+});
+
+describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
+  const CODEX = ["--host", "codex"];
+  const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: null, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
+
+  test("a session start starts the listener and prints the session start text as plain text", async () => {
+    const fake = standIns();
+    const { code, out } = await hook("session-start", codexInput("SessionStart", { source: "startup" }), fake.seams, undefined, CODEX);
+    expect(code).toBe(0);
+    expect(out.trimStart().startsWith("{")).toBe(false);
+    expect(out).toContain("bro");
+    expect(fake.spawned).toEqual([["/opt/bun", "/opt/tmb/src/cli/index.ts", "sync", "listen"]]);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
+  });
+
+  test("a tool call and a prompt from an open session renew the lease; the session's end stops the listener", async () => {
+    openSession("c1", "codex");
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    const fake = standIns();
+    const call = await hook("pre-tool-use", codexInput("PreToolUse", { turn_id: "t1", tool_name: "shell", tool_input: { command: ["ls"] }, tool_use_id: "u1" }), fake.seams, undefined, CODEX);
+    expect(call).toEqual({ code: 0, out: "", err: "" });
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
+    putListenerRow({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + 60_000).toISOString() });
+    await hook("user-prompt-submit", codexInput("UserPromptSubmit", { turn_id: "t2", prompt: "go on" }), fake.seams, undefined, CODEX);
+    expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
+
+    await hook("session-end", { session_id: "c1", transcript_path: null, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" }, fake.seams, undefined, CODEX);
+    expect(fake.killed).toEqual([4000]);
+  });
+
+  test("a tmb tool call the engine denies ends with exit code 2 and the reason on stderr", async () => {
+    const dbFile = projectDbPath(project);
+    for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
+    writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
+    const input = codexInput("PreToolUse", { turn_id: "t1", tool_name: "mcp__tmb__task_close", tool_input: { id: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }, tool_use_id: "u1" });
+    const { code, out, err } = await hook("pre-tool-use", input, standIns().seams, undefined, CODEX);
+    expect(code).toBe(2);
+    expect(out).toBe("");
+    expect(err).toContain("cannot read the project's record");
   });
 });
