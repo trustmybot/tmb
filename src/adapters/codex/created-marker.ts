@@ -1,0 +1,34 @@
+// tmb's note of the Codex files and folder it created, so remove deletes only what was tmb's and
+// what tmb's removal left empty. Each part records its own file; a record is never taken back but by clearing it.
+import { existsSync, rmSync } from "node:fs";
+import path from "node:path";
+import { readJsonObject, writeJsonObject } from "../common/index.ts";
+import { FILES } from "./host.ts";
+
+/** What setup created: the config file, the hooks file, and the .codex folder. */
+export type Created = { config: boolean; hooks: boolean; folder: boolean };
+
+const markerPath = (projectDir: string) => path.join(projectDir, FILES.createdMarker);
+
+/** What the marker records; nothing when there is no marker. */
+export function readCreated(projectDir: string): Created {
+  const marker = markerPath(projectDir);
+  if (!existsSync(marker)) return { config: false, hooks: false, folder: false };
+  const recorded = readJsonObject(marker);
+  return { config: recorded.config === true, hooks: recorded.hooks === true, folder: recorded.folder === true };
+}
+
+/** Adds what setup just created to the marker, keeping what it already records. */
+export function recordCreated(projectDir: string, created: Partial<Created>): void {
+  const now = readCreated(projectDir);
+  writeJsonObject(markerPath(projectDir), {
+    config: now.config || created.config === true,
+    hooks: now.hooks || created.hooks === true,
+    folder: now.folder || created.folder === true,
+  });
+}
+
+/** Deletes the marker, once remove has acted on it. */
+export function clearCreated(projectDir: string): void {
+  rmSync(markerPath(projectDir), { force: true });
+}

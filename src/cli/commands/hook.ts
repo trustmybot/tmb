@@ -96,15 +96,18 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession),
           }
         : this.runtime.hookRun();
-    const output = adapter.answerHook(event, stdinText, run);
+    const reply = adapter.answerHook(event, stdinText, run);
+    const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
-    if (output !== "") this.runtime.out(output);
+    if (stdout !== "") this.runtime.out(stdout);
+    if (stderr !== "") this.runtime.err(stderr);
     // The listener runs this build, not the installed file the wiring names (tmbCommand): under
     // hand-over that is the session's kept build, so the listener never moves the record past the
     // build its sessions are pinned to (trustmybot/tmb#159). It inherits TMB_HANDED_OVER=1 and so
     // never hands over again: the spawned process is the listener, whose pid the start's claim names.
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
-    return 0;
+    // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
+    return exitCode;
   }
 
   /** What a session start says about this tmb's own state: the host files' refresh, the files of tmb's the Human edited, and old builds; it also names the session. Never throws. */

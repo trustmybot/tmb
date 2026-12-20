@@ -97,7 +97,9 @@ export const claudeCodeHarness: HostHarness = {
     }
   },
 
-  readAnswer(_event, stdout) {
+  readAnswer(_event, { status, stdout, stderr }) {
+    // Claude Code reads every answer, a deny too, from stdout of a hook that exits 0.
+    if (status !== 0 || stderr !== "") throw new Error(`a Claude Code hook answers on stdout with exit 0, got exit ${status} and stderr ${JSON.stringify(stderr)}`);
     // Several hooks on one event answer a line each; Claude Code gives the model every text.
     const outputs = stdout
       .split("\n")

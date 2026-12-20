@@ -157,21 +157,22 @@ export class InitRun extends SetupRun {
     return { adapter, role, recorded, warning, conflicts };
   }
 
-  /** The host init wires: the one --host names, else the one installed, else the stored one, else the first. Never asks. */
+  /** The host init wires: the one --host names, else the one supported host installed, else the stored one, else the first supported one installed. Never asks. */
   private chooseHost(storedHost: string | null): HostAdapter {
     const { out, flags } = this;
     const { adapters } = this.options;
+    const supportedAdapters = adapters.filter((adapter) => (this.options.supportedHostIds ?? SUPPORTED_HOST_IDS).includes(adapter.id));
     if (flags.host !== undefined) {
       const named = adapters.find((adapter) => adapter.id === flags.host);
-      if (!named) throw new SetupError(`unknown host '${flags.host}'; tmb supports ${supportedHosts(adapters)}`);
+      if (!named) throw new SetupError(`unknown host '${flags.host}'; tmb supports ${supportedHosts(supportedAdapters)}`);
       if (!named.detect().installed) throw new SetupError(`${named.name} is not installed; install it, then run ${runningName()} init again`);
       out(`Setting tmb up for ${named.name}, as --host asked.`);
       return named;
     }
 
-    const installed = adapters.filter((adapter) => adapter.detect().installed);
+    const installed = supportedAdapters.filter((adapter) => adapter.detect().installed);
     if (installed.length === 0) {
-      throw new SetupError(`no supported host is installed; tmb supports ${supportedHosts(adapters)}. Install one, then run ${runningName()} init again.`);
+      throw new SetupError(`no supported host is installed; tmb supports ${supportedHosts(supportedAdapters)}. Install one, then run ${runningName()} init again.`);
     }
     if (installed.length === 1) {
       out(`Found ${installed[0]!.name}, the one supported host installed; setting tmb up for it.`);
