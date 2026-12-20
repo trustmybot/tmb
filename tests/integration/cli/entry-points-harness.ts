@@ -79,6 +79,7 @@ export const TOOLS = [
   "code_graph_path",
   "code_graph_tests_for",
   "code_graph_dead",
+  "code_graph_diff",
   "code_graph_duplicates",
   "code_graph_unresolved",
   "code_graph_stats",
