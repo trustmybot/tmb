@@ -1,0 +1,129 @@
+// Loads code-graph at run time from its one copy in tmb's state folder, checking first that the copy's
+// version is in the range this tmb works with. With no usable copy, tmb keeps working without the
+// graph: the answer is a reason, which graph tools and graph reads give back in place of an answer.
+//
+// The copy: `<programStateDir(runningName())>/code-graph`, or the folder TMB_CODE_GRAPH_DIR names (a
+// dev build pointed at another copy). It holds code-graph's main release tarball unpacked, with this
+// platform's tarball's files beside it:
+//
+//   package.json                     the main package's, whose `version` the range is checked against
+//   dist/index.js                    code-graph's TS layer
+//   dist/mcp/index.js                its MCP layer (GraphSession, TOOLS)
+//   code-graph.<platform>.node       the native addon, such as code-graph.darwin-arm64.node
+//   typescript-process.js            the TypeScript reader the addon starts beside itself
+//   sql-tables-*.wasm                the SQL reader
+//
+// tmb update installs and replaces the copy; uninstalling tmb removes it with the state folder.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type * as CodeGraphMain from "@trustmybot/code-graph";
+import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
+import { programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
+
+/** The code-graph versions this tmb works with, checked against the copy's package.json with Bun.semver. */
+export const CODE_GRAPH_RANGE = ">=0.1.0-dev.17.gh50 <0.2.0";
+
+/** Names a code-graph copy to load in place of the one in tmb's state folder. */
+export const CODE_GRAPH_DIR_ENV = "TMB_CODE_GRAPH_DIR";
+
+/** code-graph's ADDON_ENV: the addon file its TS layer loads. A literal, since reading the package's own would load it. */
+export const CODE_GRAPH_ADDON_ENV = "CODE_GRAPH_ADDON";
+
+/** The code AddonMissingError carries: code-graph's addon is not there or did not load. */
+const ADDON_MISSING = "CODE_GRAPH_ADDON_MISSING";
+
+export type CodeGraphModules = {
+  main: typeof CodeGraphMain;
+  mcp: typeof CodeGraphMcp;
+  /** The copy's folder, or null for the code-graph tmb is built with. */
+  from: string | null;
+};
+
+/** Why the graph is unavailable: CODE_GRAPH_ADDON_MISSING is AddonMissingError's code. */
+export type CodeGraphUnavailableCode = "CODE_GRAPH_NOT_INSTALLED" | "CODE_GRAPH_OUT_OF_RANGE" | typeof ADDON_MISSING | "CODE_GRAPH_DID_NOT_LOAD";
+
+export type CodeGraphLoad = { ok: true; modules: CodeGraphModules } | { ok: false; code: CodeGraphUnavailableCode; message: string };
+
+/** The code-graph tmb is built with (in a compiled binary, the embedded one). Temporary: the installer task removes it. */
+export type CodeGraphFallback = () => Promise<Omit<CodeGraphModules, "from">>;
+
+/** The fallback until an installer puts a copy in tmb's state folder. */
+export const builtInCodeGraph: CodeGraphFallback = async () => ({ main: await import("@trustmybot/code-graph"), mcp: await import("@trustmybot/code-graph/mcp") });
+
+/** Where the copy lives: TMB_CODE_GRAPH_DIR when set, else `code-graph` in the running program's state folder. */
+export function codeGraphHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env[CODE_GRAPH_DIR_ENV] || path.join(programStateDir(runningName(), env), "code-graph");
+}
+
+/** The copy's addon file for this platform, or null when it holds none. */
+function addonIn(dir: string): string | null {
+  const addons = readdirSync(dir).filter((name) => name.startsWith("code-graph.") && name.endsWith(".node")).sort();
+  const own = addons.find((name) => name.startsWith(`code-graph.${process.platform}-${process.arch}`));
+  const chosen = own ?? addons[0];
+  return chosen === undefined ? null : path.join(dir, chosen);
+}
+
+function versionOf(dir: string): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { version?: unknown };
+    return typeof parsed.version === "string" ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An error code-graph threw while it loaded, as a reason: its addon missing, or anything else. */
+function reasonOf(error: unknown, fix: string): CodeGraphLoad {
+  const message = error instanceof Error ? error.message : String(error);
+  if ((error as { code?: unknown } | null)?.code === ADDON_MISSING) return { ok: false, code: ADDON_MISSING, message: `${message}; ${fix}` };
+  return { ok: false, code: "CODE_GRAPH_DID_NOT_LOAD", message: `code-graph did not load (${message}); ${fix}` };
+}
+
+/**
+ * Loads code-graph from the copy codeGraphHome names. The copy wins when TMB_CODE_GRAPH_DIR is set or
+ * the state folder holds one; else `fallback`, the code-graph tmb is built with, when given. A copy
+ * outside CODE_GRAPH_RANGE is refused before its import. CODE_GRAPH_ADDON is set to the copy's addon
+ * before the import, unless `env` sets it already: code-graph's MCP layer loads its addon when it is
+ * evaluated. A failed import stays failed for the process, so a caller loads at most once.
+ *
+ * Bun.semver follows npm's ranges: a prerelease satisfies the range only when the range names one with
+ * the same major, minor and patch (0.1.0-dev.18 does, 0.1.1-dev.1 does not).
+ */
+export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback?: CodeGraphFallback | null; range?: string } = {}): Promise<CodeGraphLoad> {
+  const env = options.env ?? process.env;
+  const range = options.range ?? CODE_GRAPH_RANGE;
+  const fallback = options.fallback === undefined ? builtInCodeGraph : options.fallback;
+  const program = runningName();
+  const dir = codeGraphHome(env);
+  const named = Boolean(env[CODE_GRAPH_DIR_ENV]);
+  const update = `run \`${program} update\` to reinstall code-graph`;
+  const fix = named ? `point ${CODE_GRAPH_DIR_ENV} at a code-graph copy, or unset it and ${update}` : update;
+  if (!existsSync(path.join(dir, "package.json"))) {
+    if (!named && fallback !== null) {
+      try {
+        return { ok: true, modules: { ...(await fallback()), from: null } };
+      } catch (error) {
+        return reasonOf(error, update);
+      }
+    }
+    const where = named ? `${dir}, which ${CODE_GRAPH_DIR_ENV} names,` : dir;
+    return { ok: false, code: "CODE_GRAPH_NOT_INSTALLED", message: `code-graph is not installed: ${where} holds no copy (no package.json); ${fix}` };
+  }
+  const found = versionOf(dir);
+  if (found === null || !Bun.semver.satisfies(found, range)) {
+    const shown = found ?? "no version";
+    return { ok: false, code: "CODE_GRAPH_OUT_OF_RANGE", message: `code-graph ${shown} at ${dir} is outside the range ${range} that ${program} ${tmbVersion} works with; ${fix.replace("to reinstall code-graph", "to install a code-graph in range")}` };
+  }
+  if (!env[CODE_GRAPH_ADDON_ENV]) {
+    const addon = addonIn(dir);
+    if (addon === null) return { ok: false, code: ADDON_MISSING, message: `code-graph's native addon is not there: ${dir} holds no code-graph.<platform>.node; ${fix}` };
+    env[CODE_GRAPH_ADDON_ENV] = addon;
+  }
+  try {
+    const main = (await import(path.join(dir, "dist", "index.js"))) as typeof CodeGraphMain;
+    const mcp = (await import(path.join(dir, "dist", "mcp", "index.js"))) as typeof CodeGraphMcp;
+    return { ok: true, modules: { main, mcp, from: dir } };
+  } catch (error) {
+    return reasonOf(error, fix);
+  }
+}

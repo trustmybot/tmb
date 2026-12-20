@@ -16,7 +16,7 @@ import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
 import * as graphConcepts from "./graph-concepts.ts";
 import * as graphDatabases from "./graph-databases.ts";
-import type { ToolGroup } from "@trustmybot/code-graph/mcp";
+import type { ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
