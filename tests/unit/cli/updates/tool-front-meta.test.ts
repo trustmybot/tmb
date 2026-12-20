@@ -9,7 +9,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, SCHEMA_VERSION } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -49,7 +49,10 @@ describe("the front forwards a tool call's _meta", () => {
       ownEngine: [process.execPath, ENGINE, project],
       installedEngine: null,
       installedVersion: () => null,
-      mayMove: () => false,
+      moveWait: () => null,
+      ownSchema: SCHEMA_VERSION,
+      installedSchema: () => null,
+      onWait: () => {},
       env: { ...process.env },
       onVersion: () => {},
       onMoveFailed: () => {},

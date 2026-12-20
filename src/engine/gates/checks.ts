@@ -2,6 +2,7 @@
 // time limit. Every command gets a result, including the ones that never ran, so nothing
 // is skipped silently.
 import { spawn } from "node:child_process";
+import { HAND_OVER_VARIABLES } from "../platform/index.ts";
 
 export const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 /** How much of a command's combined output is kept: the end, where the failure usually is. */
@@ -24,13 +25,6 @@ export type CheckCommandResult = {
 const IS_WINDOWS = process.platform === "win32";
 
 /**
- * Variables a check never inherits from tmb: they mark a handed-over tmb binary
- * (src/cli/updates/updater-options.ts names them; the engine cannot import the command line),
- * so a check that starts tmb would otherwise act as that binary. A check's project is its cwd.
- */
-const VARIABLES_KEPT_FROM_CHECKS = ["TMB_HANDED_OVER", "TMB_INSTALLED_FILE"] as const;
-
-/**
  * tmb's environment without the engine's own variables and the host's `hostVariables`. On Windows
  * a name matches whatever its case: the system ignores case, and the copy keeps the case a variable
  * was set with. POSIX names are case-sensitive, so elsewhere a name matches exactly.
@@ -39,7 +33,9 @@ export function checkEnvironment(hostVariables: readonly string[], platform: Nod
   const env = { ...process.env };
   const ignoreCase = platform === "win32";
   const key = (name: string) => (ignoreCase ? name.toUpperCase() : name);
-  const hidden = new Set([...VARIABLES_KEPT_FROM_CHECKS, ...hostVariables].map(key));
+  // A check never inherits the hand-over variables: a check that starts tmb would otherwise act as
+  // the handed-over build. A check's project is its cwd.
+  const hidden = new Set([...HAND_OVER_VARIABLES, ...hostVariables].map(key));
   for (const name of Object.keys(env)) if (hidden.has(key(name))) delete env[name];
   return env;
 }

@@ -1,7 +1,7 @@
 // Truest mode's reads of the base branch with git: the commit a task is cut from, the base a
 // worker rebased onto, and the patch id that tells whether a rebase kept the change.
 import { spawnSync } from "node:child_process";
-import { runGit } from "../../platform/index.ts";
+import { runGit, withoutHandOverVariables } from "../../platform/index.ts";
 import type { Task } from "../../record/index.ts";
 import { baseBranchTip } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
@@ -31,7 +31,7 @@ export function patchId(cwd: string, from: string, to: string): string | null {
   const diff = runGit(cwd, ["diff", "--binary", "--no-color", from, to]);
   if (!diff.ok) return null;
   if (diff.stdout === "") return "";
-  const result = spawnSync("git", ["patch-id", "--stable"], { cwd, input: `${diff.stdout}\n`, encoding: "utf8", timeout: PATCH_ID_TIMEOUT_MS });
+  const result = spawnSync("git", ["patch-id", "--stable"], { cwd, input: `${diff.stdout}\n`, encoding: "utf8", timeout: PATCH_ID_TIMEOUT_MS, env: withoutHandOverVariables(process.env) });
   if (result.error || result.status !== 0) return null;
   return result.stdout.trim().split(/\s+/)[0] ?? null;
 }

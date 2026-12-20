@@ -1,7 +1,7 @@
 // Reads a repo at one commit through git, never the working tree: the commit's id and time, every
 // tracked path, and the text of the files asked for, in one `git cat-file --batch` call.
 import { spawnSync } from "node:child_process";
-import { HandlerError } from "../platform/index.ts";
+import { HandlerError, withoutHandOverVariables } from "../platform/index.ts";
 
 const GIT_TIMEOUT_MS = 60_000;
 /** Room for a large docs tree in one read; spawnSync's 1 MB default is too small for it. */
@@ -11,7 +11,7 @@ const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 export type CommitTree = { commit: string; committedAt: string; files: string[] };
 
 function git(dir: string, args: readonly string[], input?: string): Buffer | null {
-  const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES });
+  const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, env: withoutHandOverVariables(process.env) });
   return result.error || result.status !== 0 ? null : result.stdout;
 }
 
