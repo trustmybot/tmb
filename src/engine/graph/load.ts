@@ -13,7 +13,9 @@
 //   typescript-process.js            the TypeScript reader the addon starts beside itself
 //   sql-tables-*.wasm                the SQL reader
 //
-// tmb update installs and replaces the copy; uninstalling tmb removes it with the state folder.
+// Uninstalling tmb removes the copy with the state folder. Placing and replacing it, at install and at
+// `tmb update`, is planned with the installer; until then nothing writes it, and builtInCodeGraph loads
+// the code-graph tmb is built with.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type * as CodeGraphMain from "@trustmybot/code-graph";
