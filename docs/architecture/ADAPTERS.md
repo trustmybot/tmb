@@ -60,7 +60,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | Support | Tools | Roles | Skills |
 |---|---|---|---|---|
 | Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project's `.claude/agents/<role>.md` | `.claude/skills/<name>/SKILL.md` in the project |
-| Codex, command line | Planned | Tool server from the project's `.codex/config.toml`, pre-approved | Planned: agent files in the project's `.codex/agents/<role>.toml`, with `name`, `description` and the prompt as `developer_instructions`, and `model` and `model_reasoning_effort` only for a role on a Codex model, of which the adapter lists none yet. The sandbox, approvals and tool servers come from the parent session | Planned: `.agents/skills/<name>/SKILL.md` in the project, in the same format as Claude Code's |
+| Codex, command line | Planned | Tool server from the project's `.codex/config.toml`, pre-approved | Planned: agent files in the project's `.codex/agents/<role>.toml`, with `name`, `description` and the prompt as `developer_instructions`, and `model` and `model_reasoning_effort` only for a role on a Codex model, of which the adapter lists one, `gpt-6-luna`. The sandbox, approvals and tool servers come from the parent session, so the pre-tool hook denies Codex's file-edit tool, `apply_patch`, to a role with no `edit-files`; shell commands are left to Codex's own sandbox | Planned: `.agents/skills/<name>/SKILL.md` in the project, in the same format as Claude Code's |
 
 ## The tool server learns its session the host's way
 
@@ -83,9 +83,9 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | Host | What setup writes | What is left to the Human |
 |---|---|---|
 | Claude Code | The tool server and the hooks in the project's settings | Trusting the project, when the host asks |
-| Codex. Planned | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path, and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path |
+| Codex. Planned | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path; adding `[sandbox_workspace_write] writable_roots` for the `objects`, `refs`, `logs` and `worktrees` folders under the git common dir, as absolute paths, to `.codex/config.toml`; and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path. Codex's sandbox keeps `.git` read-only, and a linked worktree's commits write under the main repository's git dir, so without those roots a worker cannot commit. tmb names the lines and never writes them: loosening the sandbox is the Human's call |
 
-- **Example. Planned.** `tmb init` runs in a project with Codex installed. It writes both files and prints two steps: trust this folder in Codex, and review the hooks there.
+- **Example. Planned.** `tmb init` runs in a project with Codex installed. It writes both files and prints three steps: trust this folder in Codex, add the sandbox lines it names, and review the hooks there.
 - **Edge case 1. Planned.** Codex runs with no one to ask, as a worker does. A tool that needs approval is cancelled there, which is why setup marks tmb's server as approved: without it no headless agent can call a tmb tool.
 - **Edge case 2.** The Human has not trusted the project. Codex loads neither the tool server nor the hooks, so no gate is asked. The close and the push still check every change.
 
@@ -200,9 +200,9 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 
 | Question | Claude Code | Codex. Planned |
 |---|---|---|
-| Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run too. Inside its subagents: not tested yet |
-| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools |
-| Does it name the agent that makes a call? | Yes | It names the session and the model. An agent's name: not tested yet |
+| Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run and inside its subagents too |
+| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools: a subagent's start is its `spawn_agent` call, whose gate reads the task from the plain `task_name` (`task_<id>`, `review_task_<id>` or `feature_<feature id>`), because Codex encrypts the call's `message` before the hook sees it, and SubagentStart and SubagentStop name the subagent. Also `apply_patch`, for a role with no edit right |
+| Does it name the agent that makes a call? | Yes | Yes: inside a subagent a hook's input names its `agent_type`, the role, and its `agent_id`; the main agent's names neither |
 | Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does | The `cwd` in the event's input: Codex sets no variable that names the project. tmb walks up from it the same way |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.

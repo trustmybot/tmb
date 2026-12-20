@@ -16,6 +16,9 @@ export const TMB_HOOKS = [
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "PreToolUse", name: "pre-tool-use" },
+  // A subagent's first turn and the end of each of its turns, with its agent_id and agent_type: they open and end its run.
+  { hookEvent: "SubagentStart", name: "subagent-start" },
+  { hookEvent: "SubagentStop", name: "subagent-stop" },
   { hookEvent: "SessionEnd", name: "session-end" },
 ] as const;
 

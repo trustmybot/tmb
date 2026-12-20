@@ -1,21 +1,21 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
-import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
-import { DENY_EXIT_CODE, HOST_ID, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
 const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES.map(toolName);
 
 /**
- * The tmb events Codex's hooks raise: the session start, and the main agent's calls of tmb's tools
- * a worker names its task with and those that need a run open. Codex's own subagents are not wired
- * yet, so no agent start, start failure or stop.
+ * The tmb events Codex's hooks raise: the session start, a subagent's start and stop, and the calls of
+ * tmb's tools a worker names its task with and those that need a run open. Codex's PreToolUse fires for
+ * no failed spawn, so no start failure.
  */
-export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "worker-in-folder", "agent-tool-call"];
+export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"];
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
@@ -32,10 +32,40 @@ function hostSessionIdOf(input: JsonObject): string | undefined {
   return stringField(input, "session_id");
 }
 
-/** An event of the session's main agent: Codex names no agent on a hook, so the engine takes the host's role in the record. */
-function eventOf(input: JsonObject, type: TmbEventType, action: string): TmbEvent {
+/** Inside a subagent Codex names its agent file's `name`, which is tmb's role name; the main agent takes the host's role in the record. */
+function roleOf(input: JsonObject): string {
+  return stringField(input, "agent_type") ?? MAIN_AGENT;
+}
+
+/** Codex's own id for the subagent a hook came from, its thread id; none for the main agent's hooks. */
+function hostAgentIdOf(input: JsonObject): string | undefined {
+  return stringField(input, "agent_id");
+}
+
+/** An event of the agent the hook came from, or of `role` for a start; a subagent's own hook names it, so its stop and resumed calls find the same run. */
+function eventOf(input: JsonObject, type: TmbEventType, action: string, role: string = roleOf(input)): TmbEvent {
   const hostSessionId = hostSessionIdOf(input);
-  return { type, projectDir: projectDirOf(input), host: HOST_ID, role: MAIN_AGENT, action, ...(hostSessionId === undefined ? {} : { hostSessionId }) };
+  const hostAgentId = role === roleOf(input) ? hostAgentIdOf(input) : undefined;
+  return {
+    type,
+    projectDir: projectDirOf(input),
+    host: HOST_ID,
+    role,
+    action,
+    ...(hostSessionId === undefined ? {} : { hostSessionId }),
+    ...(hostAgentId === undefined ? {} : { hostAgentId }),
+  };
+}
+
+/**
+ * Why a subagent's role may not use Codex's file-edit tool, or null when it may: a role of the project's
+ * whose tools have no edit right. An agent file cannot limit Codex's tools, so the pre-tool hook does.
+ * Throws when the record cannot be read.
+ */
+function editRefusal(projectDir: string, role: string): string | null {
+  const subagent = projectSubagentRoles(projectDir).find((each) => each.name === role);
+  if (subagent === undefined || subagent.capabilities.includes("edit-files")) return null;
+  return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
 }
 
 /** The engine's deny as Codex's: exit code 2 with the reason on stderr, which Codex gives the model. An allow says nothing. */
@@ -55,6 +85,8 @@ export class CodexHookTranslator {
     "session-start": (input, run) => this.sessionStart(input, run),
     "user-prompt-submit": (input) => this.userPromptSubmit(input),
     "pre-tool-use": (input) => this.preToolUse(input),
+    "subagent-start": (input) => this.subagentStart(input),
+    "subagent-stop": (input) => this.subagentStop(input),
     "session-end": (input) => this.sessionEnd(input),
   };
 
@@ -74,29 +106,97 @@ export class CodexHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
-      texts: { withRole: true },
+      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
       hostSessionId: hostSessionIdOf(input),
     });
     return answer.context;
   }
 
   /**
-   * A call of one of tmb's tools a worker names its task with, or one that needs a run open; any
-   * other tool raises nothing. Every deny the engine gives reaches Codex, such as a record tmb cannot
+   * A subagent's start, a subagent's edit, or a call of one of tmb's tools a worker names its task with
+   * or that needs a run open; any other tool, shell commands included, raises nothing: tmb relies on
+   * Codex's own sandbox for those. Every deny the engine gives reaches Codex, such as a record tmb cannot
    * read, as the gates fail closed; the tool's own handler would refuse such a call too.
    */
   private preToolUse(input: JsonObject): string | HookReply {
     const tool = stringField(input, "tool_name");
     if (tool === undefined) return "";
-    if (TASK_NAMING_TOOLS.includes(tool)) {
-      const toolInput = isObject(input.tool_input) ? input.tool_input : {};
-      const folder = stringField(input, "cwd");
-      const task = stringField(toolInput, "id");
-      if (folder === undefined || task === undefined) return "";
-      const closing = tool === TASK_CLOSE_TOOL;
-      return denyReply(decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) }));
+    const toolInput = isObject(input.tool_input) ? input.tool_input : {};
+    if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput);
+    if (tool === EDIT_TOOL) return this.edit(input);
+    if (TASK_NAMING_TOOLS.includes(tool)) return this.taskNaming(input, tool, toolInput);
+    if (RUN_TOOLS.includes(tool)) return this.runToolCall(input, tool);
+    return "";
+  }
+
+  /**
+   * The main agent's start of a subagent: the gate judges it under the agent it names, Codex's default
+   * agent when it names none, from the start line its `task_name` stands for, as Codex encrypts its
+   * message. An allowed start of a tmb role opens its run; a denied one says how to set `task_name`.
+   */
+  private spawn(input: JsonObject, toolInput: JsonObject): string | HookReply {
+    const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
+    const model = stringField(toolInput, SPAWN_FIELDS.model);
+    const name = stringField(toolInput, SPAWN_FIELDS.name);
+    const nameLine = name === undefined ? null : startLineOfSpawnName(name);
+    // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
+    const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
+    const answer = decide({ ...eventOf(input, "before-agent-start", action, role), runner: role, ...(model === undefined ? {} : { model }) });
+    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE}` } : answer);
+  }
+
+  /** A subagent's edit, denied when its role's tools have no edit right; the main agent's edits are not judged. */
+  private edit(input: JsonObject): string | HookReply {
+    const role = stringField(input, "agent_type");
+    if (role === undefined) return "";
+    let refusal: string | null;
+    try {
+      refusal = editRefusal(projectDirOf(input), role);
+    } catch (error) {
+      refusal = `tmb cannot read the ${role} role's tools, so it allows no edit: ${error instanceof Error ? error.message : String(error)}`;
     }
-    if (RUN_TOOLS.includes(tool)) return denyReply(decide(eventOf(input, "agent-tool-call", tool)));
+    return refusal === null ? "" : denyReply({ decision: "deny", reason: refusal });
+  }
+
+  /**
+   * A tmb tool a worker names its task with: from the main agent or a worker, the engine adopts the
+   * input's cwd as the task's worktree; any other subagent's call is one that may need its run open.
+   */
+  private taskNaming(input: JsonObject, tool: string, toolInput: JsonObject): string | HookReply {
+    const subagent = stringField(input, "agent_type");
+    if (subagent !== undefined && subagent !== "worker") return this.runToolCall(input, tool);
+    const folder = stringField(input, "cwd");
+    const task = stringField(toolInput, "id");
+    if (folder === undefined || task === undefined) return "";
+    const closing = tool === TASK_CLOSE_TOOL;
+    return denyReply(decide({ ...eventOf(input, "worker-in-folder", folder), task: task.toUpperCase(), ...(closing ? { closing } : {}) }));
+  }
+
+  /** A tmb tool that needs a run open: a subagent Codex resumed after its stop ended the run gets that run reopened. */
+  private runToolCall(input: JsonObject, tool: string): string | HookReply {
+    return denyReply(decide(eventOf(input, "agent-tool-call", tool)));
+  }
+
+  /**
+   * A subagent's first turn, fresh or forked. Its run was opened by the gate at its spawn, the only
+   * hook that carries its message; this start names the subagent, so a run its earlier stop ended is
+   * reopened. Codex takes no answer.
+   */
+  private subagentStart(input: JsonObject): string {
+    if (stringField(input, "agent_type") === undefined || hostAgentIdOf(input) === undefined) return "";
+    decide(eventOf(input, "agent-tool-call", "SubagentStart"));
+    return "";
+  }
+
+  /**
+   * A subagent's turn ended: the engine ends its run and records the subagent on it, so a later resume
+   * reopens it. Codex gives no token use, so the run has no cost. Codex takes no answer.
+   */
+  private subagentStop(input: JsonObject): string {
+    const role = stringField(input, "agent_type");
+    // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
+    if (role === undefined) return "";
+    decide({ ...eventOf(input, "after-agent-stop", role), cost: null });
     return "";
   }
 
