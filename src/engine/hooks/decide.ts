@@ -45,7 +45,7 @@ export type TmbEvent = {
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
   toolCalls?: number;
   tools?: Record<string, ToolUse>;
-  /** For an agent starting: the effort its host runs it at, when the host says. */
+  /** For an agent starting or stopping: the effort its host runs it at, when the host says; a stop's fills a run whose start gave none. */
   effort?: string;
   /** For an agent starting: the model its host runs it on, when the host says (trustmybot/tmb#411). */
   model?: string;
@@ -521,6 +521,7 @@ class EventRules {
       outcome,
       ...this.stopCostOn(run),
       model: transcriptModel(event),
+      ...(run.effort === null && event.effort !== undefined ? { effort: event.effort } : {}),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
     this.run = run.id;

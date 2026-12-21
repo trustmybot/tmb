@@ -229,6 +229,50 @@ describe("a subagent's start", () => {
     expect(ended).toMatchObject({ taskId: task, cost: null });
   });
 
+  describe("with a rollout", () => {
+    const rolloutFile = (...lines: string[]) => {
+      const file = path.join(project, "rollout.jsonl");
+      writeFileSync(file, `${lines.join("\n")}\n`);
+      return file;
+    };
+    const FULL = [
+      JSON.stringify({ type: "turn_context", payload: { model: "gpt-5-codex", effort: "high" } }),
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90 } } } }),
+    ];
+    const stopWith = (transcript: string | null) => {
+      const task = openTask();
+      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN);
+      adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
+      const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: transcript });
+      adapter.answerHook("subagent-stop", stop, RUN);
+      return withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_ID)!);
+    };
+
+    test("a stop ends the run with the resolved model, effort and usage from the transcript", () => {
+      const run = stopWith(rolloutFile(...FULL));
+      expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+    });
+
+    const unmeasured = [
+      ["null", () => null],
+      ["missing", () => path.join(project, "absent.jsonl")],
+      ["line-less", () => rolloutFile(JSON.stringify({ type: "session_meta", payload: {} }))],
+    ] as const;
+    for (const [name, transcript] of unmeasured) {
+      test(`a ${name} transcript ends the run with no cost and no guessed model`, () => {
+        const run = stopWith(transcript());
+        expect(run).toMatchObject({ cost: null, usageSource: "not_measured", effort: null });
+        expect(run.model).not.toBe("gpt-5-codex");
+      });
+    }
+
+    test("the session's end records the main rollout's usage on the session row", () => {
+      adapter.answerHook("session-start", sessionStart(), RUN);
+      adapter.answerHook("session-end", JSON.stringify({ ...JSON.parse(sessionEnd()), transcript_path: rolloutFile(...FULL) }), RUN);
+      expect(withStore((store) => store.sessionOf("codex", SESSION))!.cost).toEqual([{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }]);
+    });
+  });
+
   // codex-cli 0.179.0 encrypts a spawn's message before the hook sees it; only task_name is plain.
   const CIPHER = "gAAAAABpZ3x0T1d2cXlKbm9fZ2lYa0xwR3Z6UWJfT2ZrZ3dKc0pQN0VfX1lqVnNlRk5mR2tqT0x6c0dHZ0pB";
 

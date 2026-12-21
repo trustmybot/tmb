@@ -95,7 +95,7 @@ export type Run = {
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
  * subagent finds its run again (trustmybot/tmb#736).
  */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; hostAgentId?: string };
+export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -330,6 +330,7 @@ export class RunRepository {
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
       ...modelData(end.model),
+      ...(end.effort === undefined || end.effort === null ? {} : { effort: end.effort }),
       ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
     });
   }
