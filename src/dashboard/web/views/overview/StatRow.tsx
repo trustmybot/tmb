@@ -26,7 +26,7 @@ export function StatRow({ summary }: { summary: Summary }) {
           <StatIcon size={24} className={`shrink-0 ${iconClass}`} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block text-2xl font-semibold leading-tight text-fg"><CountUp value={value} /></span>
-            <span className="block truncate text-sm text-fg-muted group-hover:text-fg">{label}</span>
+            <span className="block text-sm text-fg-muted break-words group-hover:text-fg">{label}</span>
           </span>
         </a>
       ))}
