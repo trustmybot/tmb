@@ -16,6 +16,12 @@ export type RemoteItem = {
   url: string;
   /** The remote account that wrote it, or null when the remote names none. */
   author: string | null;
+  /**
+   * The author's role on the remote in the remote's words: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR,
+   * FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE or MANNEQUIN; null or left out when the remote names none. It tells
+   * a maintainer's text from a stranger's, as a public repository lets anyone comment.
+   */
+  authorAssociation?: string | null;
   createdAt: string;
 };
 

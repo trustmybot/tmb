@@ -76,6 +76,8 @@ export type Comment = {
   body: string;
   /** The remote account that wrote a mirrored comment. */
   remoteAuthor: string | null;
+  /** That author's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, NONE, ...); null when unknown, as on a comment mirrored before the role was kept. */
+  authorAssociation: string | null;
   createdBy: Actor;
   createdAt: string;
 };
@@ -146,7 +148,7 @@ type IssueRow = {
 };
 type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
-type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; created_by: string; created_at: string };
+type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
@@ -298,6 +300,7 @@ function toComment(row: CommentRow): Comment {
     kind: row.kind,
     body: row.body,
     remoteAuthor: row.remote_author,
+    authorAssociation: row.author_association,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
   };

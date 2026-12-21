@@ -75,6 +75,12 @@ export type SyncOptions = {
   fetchGit?: FetchGit;
   /** How long that fetch may run before it is stopped and kept as failed; FETCH_TIMEOUT_MS unless a test shortens it. */
   fetchTimeoutMs?: number;
+  /**
+   * Reads only these lists, such as the listener's tick of the comment lists. Such a read claims
+   * and keeps only these lists, makes no full pass and no batched ask, and keeps a comment list's
+   * old place when a comment was skipped, so one whose parent is not held yet comes again.
+   */
+  lists?: readonly ListName[];
 };
 
 /** What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names. */
@@ -254,30 +260,32 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const by = options.by ?? `${process.pid}@${os.hostname()}`;
   // The remote's row names the repo polled for it (trustmybot/tmb#467).
   store.mirror.remoteOf(syncerActor(null), remote, path);
-  const refused = store.mirror.claim(remote, LISTS, by, iso(new Date(started.getTime() + FLOOR_MS)), iso(started), options.force === true);
+  const lists = options.lists ?? LISTS;
+  const subset = options.lists !== undefined;
+  const refused = store.mirror.claim(remote, lists, by, iso(new Date(started.getTime() + FLOOR_MS)), iso(started), options.force === true);
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 
   const rows = store.mirror.syncRows(remote);
   const chosenAt = allChosenAt(store);
-  const fullPass = fullPassDue(rows, started, chosenAt);
+  const fullPass = !subset && fullPassDue(rows, started, chosenAt);
   const kept = keptOf(rows);
   if (fullPass) for (const list of FULL_PASS_LISTS) delete kept.lists[list];
   // One read of the whole comments list costs a request per hundred comments, fewer than one
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
-  const resetLists: ListName[] = widened(rows, chosenAt) ? ["comments"] : [];
+  const resetLists: ListName[] = !subset && widened(rows, chosenAt) ? ["comments"] : [];
   for (const list of resetLists) delete kept.lists[list];
   const ask = (options.askFor ?? askThroughGh)(dir);
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.
-    answer = await readRemote({ repo, kept, ask, now: started, force: true, pageLimit: options.pageLimit, openIssuesOnly: openOnly });
+    answer = await readRemote({ repo, kept, ask, now: started, force: true, pageLimit: options.pageLimit, openIssuesOnly: openOnly, lists: options.lists });
   } catch (error) {
     answer = { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error), keep: kept };
   }
   const floor = iso(new Date(clock().getTime() + FLOOR_MS));
   const byList = new Map(rows.map((row) => [row.list, row]));
   if (!answer.ok) {
-    for (const list of LISTS) {
+    for (const list of lists) {
       const row = byList.get(list) ?? emptySyncRow(remote, list);
       store.mirror.putSyncRow({ ...row, waitUntil: answer.keep.waitUntil, claimedBy: null, claimUntil: floor, lastError: `${answer.cannot}: ${answer.why}` });
     }
@@ -308,8 +316,12 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // them. The claim is held through that ask: no other poll overlaps it, and a poll given up during
   // it gives the claim back with no floor left, so the next read polls at once.
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
-  keepLists(store, remote, byList, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
+  keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
+  if (subset) {
+    for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
+    return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
+  }
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
   if (merged.size > 0) {
     try {
@@ -470,7 +482,8 @@ type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
  * place, so the next read asks again; so do the comment lists while issues or pull requests were
  * cut short, as a comment whose issue or pull request is not in the record yet comes again with
  * the next read, not never. A list in `resetLists` was read from the start, so its old place is
- * the start. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
+ * the start. `commentSkipped`: a read of the comment lists alone skipped a comment, as one whose
+ * issue is not held yet, so they keep their old place and the next whole read finds it. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
  * that wait holds the next read back and the poll counts neither as synced nor as a full pass; with
  * none, the poll counts as both, so the next one reads from the kept places, not the start.
  */
@@ -478,6 +491,8 @@ function keepLists(
   store: Store,
   remote: string,
   byList: ReadonlyMap<string, SyncRow>,
+  lists: readonly ListName[],
+  commentSkipped: boolean,
   answer: Extract<ReadAnswer, { ok: true }>,
   lastError: string | null,
   refused: Refusal | null,
@@ -487,9 +502,9 @@ function keepLists(
   finished: string,
   claimedBy: string | null,
 ): void {
-  for (const list of LISTS) {
+  for (const list of lists) {
     const row = byList.get(list) ?? emptySyncRow(remote, list);
-    const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && PARENT_LISTS.some((parent) => answer.incomplete.includes(parent)));
+    const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && (commentSkipped || PARENT_LISTS.some((parent) => answer.incomplete.includes(parent))));
     const old = resetLists.includes(list) ? { tag: null, since: null, resume: null } : { tag: row.tag, since: row.since, resume: row.resume };
     const next = keepOld ? old : (answer.keep.lists[list] ?? { tag: null, since: null });
     const ok = lastError === null && (refused === null || refused.waitUntil === null);
