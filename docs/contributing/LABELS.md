@@ -2,7 +2,7 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as [`.github/labels.toml`](../../.github/labels.toml) holds them, and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-Type, status and priority are not labels: type is GitHub's issue type (trustmybot/tmb#403) status is GitHub's [issue status](#status--exactly-one), and priority is GitHub's Priority field. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
+Type, status and priority are not labels: type is GitHub's issue type (trustmybot/tmb#403), status is GitHub's [issue status](#status--exactly-one), and priority is GitHub's Priority field. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
 
 ## Rule: one area label, the Priority field and the issue type
 
