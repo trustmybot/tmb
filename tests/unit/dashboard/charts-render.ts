@@ -13,7 +13,27 @@ export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: 
 const UI = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts");
 const mode = process.argv[2] ?? "motion";
 
+type El = {
+  tagName: string;
+  textContent: string | null;
+  children: ArrayLike<El> & Iterable<El>;
+  style: { transform: string };
+  download: string;
+  href: string;
+  click(): void;
+  appendChild(child: El): void;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El> & Iterable<El>;
+};
+type Dom = {
+  document: El & { body: El; activeElement: El | null; createElement(tag: string): El };
+  HTMLAnchorElement: { prototype: { click(this: El): void } };
+  URL: { createObjectURL(blob: Blob): string; revokeObjectURL(url: string): void };
+};
+
 GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+const dom = globalThis as unknown as Dom;
+const document = dom.document;
 const win = globalThis as unknown as { matchMedia(q: string): unknown; IS_REACT_ACT_ENVIRONMENT: boolean };
 win.matchMedia = (q: string) => ({ matches: mode === "calm" && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 win.IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,7 +51,7 @@ const SERIES = [
   { key: "b", label: "Model B" },
 ];
 const days = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `d${i}`, label: `Dec ${i + 1}`, values: { a: i + 1, b: 2 } }));
-const transforms = () => [...document.querySelectorAll("[data-bar]")].map((g) => (g as HTMLElement).style.transform || "none");
+const transforms = () => [...document.querySelectorAll("[data-bar]")].map((g) => g.style.transform || "none");
 const column = (categories: ReturnType<typeof days>) => createElement(ui.ColumnChart, { label: "Tokens rise", series: SERIES, categories });
 
 async function motion(): Promise<MotionReport> {
@@ -52,15 +72,15 @@ async function card(): Promise<CardReport> {
   let csv: string | null = null;
   let fileName: string | null = null;
   const blobs = new Map<string, Blob>();
-  URL.createObjectURL = (blob: Blob) => {
+  dom.URL.createObjectURL = (blob: Blob) => {
     const url = `blob:chart-${blobs.size}`;
     blobs.set(url, blob);
     return url;
   };
-  URL.revokeObjectURL = () => {};
-  const anchorClick = HTMLAnchorElement.prototype.click;
+  dom.URL.revokeObjectURL = () => {};
+  const anchorClick = dom.HTMLAnchorElement.prototype.click;
   let pending: Promise<void> = Promise.resolve();
-  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+  dom.HTMLAnchorElement.prototype.click = function (this: El) {
     fileName = this.download;
     pending = blobs.get(this.href)!.text().then((t) => void (csv = t));
   };
@@ -76,9 +96,9 @@ async function card(): Promise<CardReport> {
   );
   const state = () => ({ table: document.querySelector("table") !== null, svg: document.querySelector("svg[role=img]") !== null });
   const before = state();
-  await act(async () => (document.querySelector("[aria-haspopup=menu]") as HTMLElement).click());
+  await act(async () => document.querySelector("[aria-haspopup=menu]")!.click());
   const menuItems = [...document.querySelectorAll("[role=menuitem]")].map((b) => b.textContent ?? "");
-  await act(async () => (document.querySelector("[data-action=toggle-view]") as HTMLElement).click());
+  await act(async () => document.querySelector("[data-action=toggle-view]")!.click());
   const active = document.activeElement;
   const after = {
     ...state(),
@@ -86,10 +106,10 @@ async function card(): Promise<CardReport> {
     caption: document.querySelector("caption")?.textContent ?? null,
     rows: [...document.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent ?? "")),
   };
-  await act(async () => (document.querySelector("[aria-haspopup=menu]") as HTMLElement).click());
-  await act(async () => (document.querySelector("[data-action=download-csv]") as HTMLElement).click());
+  await act(async () => document.querySelector("[aria-haspopup=menu]")!.click());
+  await act(async () => document.querySelector("[data-action=download-csv]")!.click());
   await pending;
-  HTMLAnchorElement.prototype.click = anchorClick;
+  dom.HTMLAnchorElement.prototype.click = anchorClick;
   return { before, menuItems, after, csv, fileName };
 }
 

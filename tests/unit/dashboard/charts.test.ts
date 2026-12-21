@@ -5,29 +5,19 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { statusLook } from "../../../src/dashboard/web/shared/status.ts";
-import {
-  BarList,
-  ChartCard,
-  ColumnChart,
-  csvCell,
-  Histogram,
-  Legend,
-  MAX_LEGEND_ENTRIES,
-  placeMarkers,
-  RateTile,
-  type Series,
-  SERIES_PATTERNS,
-  seriesLook,
-  StackedBar,
-  toCsv,
-} from "../../../src/dashboard/web/ui/index.ts";
 import type { CardReport, MotionReport } from "./charts-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+// The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
+const { BarList, ChartCard, ColumnChart, csvCell, Histogram, Legend, MAX_LEGEND_ENTRIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, StackedBar, toCsv } = await import(path.join(WEB, "ui", "index.ts"));
+const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
+
+type Series = { key: string; label?: string; other?: boolean; kind?: "status" };
+type Placed = { lane: number; left: number; right: number };
 const html = (element: ReactElement) => renderToStaticMarkup(element);
 /** The markup's words: text between tags and the labels screen readers read. */
 const words = (markup: string) => [...markup.matchAll(/>([^<]+)</g), ...markup.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]!).join(" | ");
@@ -114,7 +104,7 @@ describe("each building block draws from its props alone, every value and label 
   });
 
   test("Histogram's marker labels never overlap, however close their values", () => {
-    const placed = placeMarkers(
+    const placed: Placed[] = placeMarkers(
       [
         { key: "p50", x: 100, text: "p50 1.2s" },
         { key: "p95", x: 104, text: "p95 1.3s" },
@@ -175,7 +165,7 @@ describe("each building block draws from its props alone, every value and label 
 describe("series are told apart by pattern and word, not by colour alone", () => {
   test("the patterns are solid, diagonal hatch, dots and outline, each a different look", () => {
     expect([...SERIES_PATTERNS]).toEqual(["solid", "hatch", "dots", "outline"]);
-    const looks = MODELS.map(seriesLook);
+    const looks: { pattern: string }[] = MODELS.map(seriesLook);
     expect(new Set(looks.map((l) => l.pattern)).size).toBe(looks.length);
   });
 
