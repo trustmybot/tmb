@@ -3,24 +3,35 @@
 // that renders the page after another one did in the same run would see nothing; its own process
 // gives each such file a fresh React.
 //
-// Usage: bun render-page.ts <base url> '<steps as JSON>'
+// Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
 // A step is { hash, texts, selectors }: the page goes to `hash`, waits until it shows every text,
-// and reports its text and, for each selector, the text of each element it matches.
+// and reports its text, every aria-label it holds, the API paths it has read so far and, for each
+// selector, the text of each element it matches. An optional third argument, a JSON list of path
+// fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[] };
-export type RenderedStep = { text: string; found: Record<string, string[]> };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[] };
 
-type Found = { textContent: string | null };
+type Found = { textContent: string | null; getAttribute(name: string): string | null };
 type Root = Found & { querySelectorAll(selector: string): ArrayLike<Found> };
 type Dom = { document: { body: { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
 
 async function main(): Promise<void> {
-  const [base, stepsJson] = process.argv.slice(2);
-  if (base === undefined || stepsJson === undefined) throw new Error("usage: bun render-page.ts <base url> '<steps as JSON>'");
+  const [base, stepsJson, failJson] = process.argv.slice(2);
+  if (base === undefined || stepsJson === undefined) throw new Error("usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']");
   const steps = JSON.parse(stepsJson) as RenderStep[];
+  const failing = failJson === undefined ? [] : (JSON.parse(failJson) as string[]);
   GlobalRegistrator.register({ url: base });
+  const reads: string[] = [];
+  const pageFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    reads.push(url);
+    if (failing.some((fragment) => url.includes(fragment))) return Promise.resolve(new Response("{}", { status: 500 }));
+    return pageFetch(input, init);
+  }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
   const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([import(app), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
@@ -41,7 +52,8 @@ async function main(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(root.querySelectorAll(s), (e) => e.textContent ?? "")]));
-    out.push({ text: root.textContent ?? "", found });
+    const labels = Array.from(root.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
+    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads] });
   }
   process.stdout.write(JSON.stringify(out));
 }

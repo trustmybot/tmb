@@ -1,0 +1,195 @@
+// The Insights page and the Overview's two small charts, rendered against `tmb dashboard` over a
+// record this file prepares, its times counted back from today: the dock's entry, the seven
+// sections with the values the reads return, the range in the address and on every read, the
+// not-measured notes, the no-data text, and a failing read beside cards that keep working.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+import type { RenderedStep, RenderStep } from "./render-page.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(60_000);
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const DAY_MS = 86_400_000;
+const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
+const SECTIONS = ["Tokens", "Time", "Quality", "Throughput", "Tools", "Outcomes", "Checks"];
+
+const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
+const at = (daysAgo: number, time: string) => `${dayBack(daysAgo)}T${time}:00.000Z`;
+/** The page's time zone, one with no daylight saving time, so its offset is fixed: 5 h 30 min east of UTC. */
+const PAGE_TZ = "Asia/Kolkata";
+const PAGE_TZ_OFFSET = 330;
+/** The label the page gives the day an instant falls on in its time zone. */
+const dayLabelOf = (instant: string) =>
+  new Date(Date.parse(instant) + PAGE_TZ_OFFSET * 60_000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+const model = (name: string, input: number, output: number, cacheRead = 0, cacheWrite = 0) => ({ model: name, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite });
+const tool = (calls: number) => ({ calls, resultChars: 10 * calls });
+
+const RUN_START = at(1, "12:00");
+const CLOSED_AT = new Date().toISOString();
+
+let scratch: string;
+let dashboard: RunningDashboard;
+
+beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-page-")));
+  gitRepo(scratch, { "README.md": "insights page\n" });
+  const opened = openProjectStore(scratch, { create: true });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    const issueId = store.createIssue(PLANNER, { title: "Charts" });
+    const feature = store.createFeature(PLANNER, { name: "charts", baseBranch: "main", baseCommit: COMMIT });
+    const passedTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: feature });
+    const failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: feature });
+
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START });
+    store.endRun(WORKER, finished, { endedAt: at(1, "12:05"), outcome: "finished", cost: [model("opus", 100, 50, 300, 100)], usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } } });
+    const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10") });
+    store.endRun(WORKER, stopped, {
+      endedAt: at(1, "12:25"),
+      outcome: "stopped",
+      stopCause: "max_turns",
+      cost: [model("opus", 200, 100), model("haiku", 10, 1)],
+      usage: { usageSource: "transcript", toolCalls: 10, tools: { Bash: tool(6), Edit: tool(4) } },
+    });
+    store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:30") });
+    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: at(1, "12:40") });
+    store.endRun(REVIEWER, reviewer, { endedAt: at(1, "12:41"), outcome: "finished", cost: null, usage: { usageSource: "transcript", toolCalls: 2 } });
+
+    const review = (target: { featureId?: string; taskId?: string }, verdict: string) => store.backdated(at(1, "13:00"), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict, carriedFrom: null }));
+    for (const verdict of ["fail", "fail", "pass"]) review({ featureId: feature }, verdict);
+    review({ taskId: passedTask }, "pass");
+    review({ taskId: failedTask }, "fail");
+
+    // The only check run is 40 days old: in the 90-day range, and no data in the 30-day one.
+    const check = store.appendCheckRun(WORKER, { taskId: failedTask, commitSha: COMMIT, startedAt: at(40, "10:00") });
+    const command = (name: string, startedAt: string, endedAt: string) => ({ command: name, status: "passed", exitCode: 0, startedAt, endedAt, outputTail: "" });
+    store.endCheckRun(WORKER, check, { result: "passed", commands: [command("bun test", at(40, "10:00"), `${dayBack(40)}T10:00:20.000Z`), command("bun run lint", `${dayBack(40)}T10:00:20.000Z`, `${dayBack(40)}T10:00:30.000Z`)] });
+  } finally {
+    store.close();
+  }
+  dashboard = await spawnDashboard(scratch);
+}, 60_000);
+
+afterAll(() => {
+  dashboard?.process.kill("SIGTERM");
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** The page rendered against the server, in a process of its own (render-page.ts says why). */
+function render(steps: RenderStep[], failing: string[] = []): RenderedStep[] {
+  const script = path.join(import.meta.dir, "render-page.ts");
+  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, script, dashboard.url, JSON.stringify(steps), JSON.stringify(failing)], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...process.env, TZ: PAGE_TZ },
+  });
+  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
+  return JSON.parse(result.stdout) as RenderedStep[];
+}
+
+/** Everything a reader of the page gets in words: its text and the labels of its images and bars. */
+const words = (step: RenderedStep) => `${step.text}\n${step.labels.join("\n")}`;
+
+const insightReads = (step: RenderedStep, name: string) => step.reads.filter((url) => url.includes(`/api/insights/${name}?`));
+
+describe("the Insights page", () => {
+  let page: RenderedStep;
+  let wide: RenderedStep;
+
+  beforeAll(() => {
+    [page, wide] = render([
+      { hash: "#/insights", texts: [...SECTIONS, "Calls per tool", "Bash", "Run duration: worker", "No data in the last 30 days", "max turns"] },
+      { hash: "#/insights?days=90", texts: ["bun test", "bun run lint"] },
+    ]);
+  });
+
+  test("the dock lists Insights after Runs & Gates, and the page shows its seven sections in order", () => {
+    const text = page!.text;
+    expect(text.indexOf("Runs & Gates")).toBeLessThan(text.lastIndexOf("Insights"));
+    const at = SECTIONS.map((s) => text.indexOf(`${s}`, text.indexOf("Tokens per day") - 20));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(page!.labels).toContain("Range");
+  });
+
+  test("each read is called with the default 30 days and the browser's time zone offset", () => {
+    for (const name of READS) {
+      const urls = insightReads(page!, name);
+      expect(urls.length).toBeGreaterThan(0);
+      for (const url of urls) expect(url).toContain(`days=30&tz_offset=${PAGE_TZ_OFFSET}`);
+    }
+  });
+
+  test("the tokens, time, quality, throughput, tools and outcomes values are on the page in words", () => {
+    const shown = words(page!);
+    const day = dayLabelOf(RUN_START);
+    // Tokens: input plus output per model on the run day; the running worker and the reviewer have no cost.
+    for (const value of [`${day}, opus: 450`, `${day}, haiku: 11`, "2 not measured"]) expect(shown).toContain(value);
+    // Time: the worker's 5 and 15 minute runs, its tool calls 4 and 10.
+    for (const value of ["p50 5 min", "p95 15 min", "max 15 min", "worker: p95 10 · p50 4", "reviewer: p95 2 · p50 2"]) expect(shown).toContain(value);
+    // Quality: 1 of 3 reviewed things passed first; 2 pass and 3 fail verdicts; the feature took 3 reviews.
+    for (const value of ["33%", "1 of 3 reviewed branches and tasks passed their first review", "pass", "fail", "2 reviews (40%)", "3 reviews (60%)", "charts: 3 reviews", "Fails once (no pass yet)"]) {
+      expect(shown).toContain(value);
+    }
+    // Throughput: the task closed today.
+    expect(shown).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
+    // Tools: Bash 7, Edit 4, Read 3.
+    for (const value of ["Bash: calls 7", "Edit: calls 4", "Read: calls 3"]) expect(shown).toContain(value);
+    // Outcomes: two finished and one stopped by max turns; the running worker is not measured.
+    for (const value of [`${day}, finished: 2`, `${day}, stopped: 1`, "max turns", "1 not measured"]) expect(shown).toContain(value);
+  });
+
+  test("a range with no rows says so instead of drawing an empty chart", () => {
+    expect(page!.text).toContain("No data in the last 30 days");
+    expect(page!.text).not.toContain("Slowest check commands: p95");
+  });
+
+  test("the range is kept in the address and every read takes it; 90 days reach the old check run", () => {
+    for (const name of READS) expect(insightReads(wide!, name).some((url) => url.includes("days=90&"))).toBe(true);
+    const shown = words(wide!);
+    expect(shown).toContain("bun test: p95 20 s · p50 20 s");
+    expect(shown).toContain("bun run lint: p95 10 s · p50 10 s");
+  });
+
+  test("7 days reads every section over 7 days", () => {
+    const [week] = render([{ hash: "#/insights?days=7", texts: [...SECTIONS, "No data in the last 7 days"] }]);
+    for (const name of READS) {
+      const urls = insightReads(week!, name);
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every((url) => url.includes("days=7&"))).toBe(true);
+    }
+  });
+
+  test("a failing read shows its error and Retry while the other cards still render", () => {
+    const [failed] = render([{ hash: "#/insights", texts: ["HTTP 500", "Retry", "Calls per tool", "Tool calls per run", "Run duration: worker"], selectors: ['[data-card-state="error"]'] }], ["/api/insights/tools?"]);
+    expect(failed!.found['[data-card-state="error"]']).toHaveLength(1);
+    expect(failed!.found['[data-card-state="error"]']![0]).toContain("Retry");
+    expect(failed!.text).not.toContain("Bash");
+    expect(words(failed!)).toContain("worker: p95 10 · p50 4");
+    expect(words(failed!)).toContain(`${dayLabelOf(RUN_START)}, opus: 450`);
+  });
+});
+
+describe("the Overview", () => {
+  test("shows tokens and closed tasks per day as small charts linking to their Insights sections, with Needs attention unchanged", () => {
+    const [overview] = render([{ hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Tokens per day", "Closed tasks per day"], selectors: ["[data-insights-link]", "[data-overview-charts]"] }]);
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Throughput in Insights"]);
+    const shown = words(overview!);
+    expect(shown).toContain(`${dayLabelOf(RUN_START)}, opus: 450`);
+    expect(shown).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
+    for (const name of ["tokens", "throughput"]) expect(insightReads(overview!, name).every((url) => url.includes("days=30&"))).toBe(true);
+  });
+});
