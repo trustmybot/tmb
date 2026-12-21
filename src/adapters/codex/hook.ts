@@ -1,10 +1,10 @@
 // Codex's hooks in, the engine's events out; the engine's answers back as Codex reads a hook: plain
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
-import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -20,6 +20,16 @@ export const CODEX_EVENTS: readonly TmbEventType[] = ["session-start", "before-a
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+/** How many valid spawn names a denied spawn's reason lists. */
+const LISTED_SPAWN_NAMES = 5;
+
+/** The valid `task_name`s a denied spawn may use now, each with its title, or the line saying there are none. */
+function validSpawnNames(projectDir: string): string {
+  const candidates: SpawnCandidate[] = startableSpawns(projectDir, LISTED_SPAWN_NAMES);
+  if (candidates.length === 0) return "No task waits for a worker and no task or feature branch waits for a review now.";
+  return `Valid task_name now: ${candidates.map((candidate) => `\`${spawnNameOf(candidate.kind, candidate.id)}\` (${candidate.title})`).join("; ")}.`;
 }
 
 /** The project the session runs in: Codex sets no variable that names it, so from the input's cwd tmb looks up to the folder holding its record. */
@@ -142,7 +152,7 @@ export class CodexHookTranslator {
     // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
     const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
     const answer = decide({ ...eventOf(input, "before-agent-start", action, role), runner: role, ...(model === undefined ? {} : { model }) });
-    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE}` } : answer);
+    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
   }
 
   /** A subagent's edit, denied when its role's tools have no edit right; the main agent's edits are not judged. */

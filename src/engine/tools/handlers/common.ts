@@ -17,6 +17,7 @@ import { HandlerError } from "../errors.ts";
 /** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
+/** `spawnName` is the host's `task_name` for a start of a worker or reviewer, given by the entry point from the host's adapter; without it a brief carries no spawn name. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 /** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of feature_pr's pr_tests command; tests set them, and unset each keeps its own default. */
@@ -33,8 +34,15 @@ export type OperationContext = {
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];
+  spawnName?: SpawnNamer;
   toolCatalog?: ToolCatalog;
 };
+
+/** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
+export type SpawnNameKind = "task" | "review_task" | "feature";
+
+/** The host's `task_name` for a start of `kind` on the record `id`. */
+export type SpawnNamer = (kind: SpawnNameKind, id: string) => string;
 
 /** What a skill evaluation starts with: the project, the skill's folder in it, and the host's options, passed as given. */
 export type SkillEvalStart = { projectDir: string; skillDir: string; runs?: number; model?: string };

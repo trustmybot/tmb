@@ -24,7 +24,7 @@ import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
+import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
@@ -202,7 +202,7 @@ export class TaskService {
       throw error;
     }
     const warnings = this.areaWarnings(spec.files, repo.name, feature?.id ?? null);
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
+    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
   }
 
   /**
@@ -267,12 +267,12 @@ export class TaskService {
       throw error;
     }
     const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
+    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return briefOf(this.store, requireTask(this.store, id), this.projectDir());
+    return withSpawnNames(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName);
   }
 
   list(input: unknown): TaskSummary[] {
@@ -334,7 +334,8 @@ export class TaskService {
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const result = await this.closeTask(id);
+    const closed = await this.closeTask(id);
+    const result = { ...closed, brief: withSpawnNames(closed.brief, this.context?.spawnName) };
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }

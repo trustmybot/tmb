@@ -70,6 +70,8 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
+  /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
+  spawnName?: string;
   /**
    * The open feature branches of the same repo and base branch it waits on, derived from issue links on
    * each read and never stored: one per blocked_by link, with its issues and stage (IP-13). An uncertain

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
 import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -253,6 +254,34 @@ describe("a subagent's start", () => {
     expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
   });
 
+  test("a denied spawn lists the valid spawn names with their titles, and keeps the instruction", () => {
+    const task = openTask();
+    for (const taskName of ["worker", `task_${TASK.toLowerCase()}`]) {
+      const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName, message: CIPHER }), RUN) as { stderr: string; exitCode: number };
+      expect(reply.exitCode).toBe(2);
+      expect(reply.stderr).toContain("`task_name` to `task_<task id in lowercase>`");
+      expect(reply.stderr).toContain(`\`task_${task.toLowerCase()}\` (task)`);
+    }
+  });
+
+  test("a denied spawn lists no worker already running, and says so when nothing is startable", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: CIPHER }), RUN);
+    const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
+    expect(reply.stderr).not.toContain(`task_${task.toLowerCase()}`);
+    expect(reply.stderr).toContain("No task waits for a worker");
+  });
+
+  test("a denied spawn lists at most five names", () => {
+    const tasks = [1, 2, 3, 4, 5, 6].map((n) => {
+      const worktree = path.join(project, ".tmb", "worktrees", `many-${n}`);
+      mkdirSync(worktree, { recursive: true });
+      return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: `goal ${n}` }), title: `task ${n}`, spec: "{}", state: "in_progress", worktree }));
+    });
+    const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
+    expect(tasks.filter((task) => reply.stderr.includes(`task_${task.toLowerCase()}`))).toHaveLength(5);
+  });
+
   test("review_task_<id> starts a reviewer's run on that task, as a review_task= line does", () => {
     const task = openTask();
     expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `review_task_${task.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
@@ -394,6 +423,15 @@ describe("a subagent's edit", () => {
   });
 });
 
+describe("the adapter's spawn name", () => {
+  test("is the lowercase id after the kind, and startLineOfSpawnName reads it back", () => {
+    expect(adapter.spawnName("task", TASK)).toBe(`task_${TASK.toLowerCase()}`);
+    expect(startLineOfSpawnName(adapter.spawnName("task", TASK))).toBe(`task_id=${TASK}`);
+    expect(startLineOfSpawnName(adapter.spawnName("review_task", TASK))).toBe(`review_task=${TASK}`);
+    expect(startLineOfSpawnName(adapter.spawnName("feature", TASK))).toBe(`feature=${TASK}`);
+  });
+});
+
 describe("the planner's session start", () => {
   test("carries the host note on starting a subagent with Codex's spawn tool", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
@@ -402,6 +440,7 @@ describe("the planner's session start", () => {
     expect(text).toContain("`task_name` to `task_<task id in lowercase>`");
     expect(text).toContain("`feature_<feature id in lowercase>`");
     expect(text).toContain("encrypts the `message`");
+    expect(text).toContain("`spawnName`");
     expect(text).toContain("wait_agent");
   });
 });
