@@ -1,5 +1,6 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
-// its day buckets, and every percentile and histogram, computed here and nowhere else.
+// its day buckets, every percentile and histogram, and Compare Periods' measures and their change,
+// computed here and nowhere else.
 
 /** The presets the Insights page offers, in days back from today, today included. */
 export const INSIGHT_RANGES = [7, 30, 90] as const;
@@ -60,6 +61,103 @@ export function parsePeriod(params: PeriodParams, today: string): Period {
   }
   if (from > to) throw new PeriodError(`from ${from} is after to ${to}`);
   return { from, to };
+}
+
+/** The parameter names of Compare Periods' Period 1, the baseline: Period 2 keeps `days`, `from` and `to`. */
+export const BASELINE_PARAMS = { days: "p1_days", from: "p1_from", to: "p1_to" } as const;
+
+/**
+ * Period 1 of a comparison, as parsePeriod reads it; when the parameters name none, the 30 days
+ * before the last 30, so that it sits right before Period 2's default.
+ */
+export function parseBaselinePeriod(params: PeriodParams, today: string): Period {
+  if (!params.days && !params.from && !params.to) return { from: addDays(today, 1 - 2 * DEFAULT_INSIGHT_RANGE), to: addDays(today, -DEFAULT_INSIGHT_RANGE) };
+  return parsePeriod(params, today);
+}
+
+/** The days two periods share, both inclusive; null when they share none. */
+export function periodOverlap(a: { from: string; to: string }, b: { from: string; to: string }): { from: string; to: string } | null {
+  const from = a.from > b.from ? a.from : b.from;
+  const to = a.to < b.to ? a.to : b.to;
+  return from <= to ? { from, to } : null;
+}
+
+/** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
+export type MeasureUnit = "count" | "tokens" | "duration" | "rate";
+/** Which way a measure gets better; "none" for a measure that is neither, such as how many runs there were. */
+export type BetterDirection = "higher" | "lower" | "none";
+
+/**
+ * How far a change must go before it is called better or worse, else "about the same": in percent of
+ * Period 1 for a count, tokens or a duration, in percentage points for a rate.
+ */
+export const CHANGE_THRESHOLDS = { percent: 5, points: 1 } as const;
+
+export type CompareMeasureKey =
+  | "totalTokens"
+  | "inputTokens"
+  | "outputTokens"
+  | "cacheReadTokens"
+  | "cacheHitShare"
+  | "agentRuns"
+  | "tokensPerRun"
+  | "medianRunDurationMs"
+  | "closedTasks"
+  | "firstPassRate"
+  | "checkPassRate"
+  | "toolCallsPerRun";
+
+/** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
+export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: { one: string; many: string } };
+
+/** Every measure Compare Periods shows, in the order the table lists them. */
+export const COMPARE_MEASURES: readonly CompareMeasure[] = [
+  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
+  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
+  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
+  { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: { one: "measured run", many: "measured runs" } },
+  { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: { one: "measured run", many: "measured runs" } },
+  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs" } },
+  { key: "tokensPerRun", name: "Tokens per run", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
+  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs" } },
+  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks" } },
+  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks" } },
+  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs" } },
+  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts" } },
+];
+
+/** The word a change is called by. */
+export type ChangeWord = "better" | "worse" | "about the same" | "up" | "down";
+
+/**
+ * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
+ * without a Period 2 value, else its amount, in percent of Period 1 or in percentage points for a rate,
+ * its direction and its word.
+ */
+export type MeasureChange =
+  | { kind: "no_baseline" }
+  | { kind: "no_data" }
+  | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
+
+/**
+ * The change of `measure` from `before`, Period 1's value, to `after`, Period 2's. A count, tokens or
+ * a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
+ * changes in percentage points. Within the threshold the change is "about the same"; past it, better
+ * or worse in the measure's own direction, or up or down for a measure with none.
+ */
+export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, before: number | null, after: number | null): MeasureChange {
+  const rate = measure.unit === "rate";
+  if (before === null || (!rate && before === 0)) return { kind: "no_baseline" };
+  if (after === null) return { kind: "no_data" };
+  const amount = rate ? (after - before) * 100 : ((after - before) / before) * 100;
+  const direction = amount > 0 ? "up" : amount < 0 ? "down" : "flat";
+  const threshold = rate ? CHANGE_THRESHOLDS.points : CHANGE_THRESHOLDS.percent;
+  let word: ChangeWord = "about the same";
+  if (Math.abs(amount) > threshold) {
+    if (measure.better === "none") word = amount > 0 ? "up" : "down";
+    else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
+  }
+  return { kind: "change", amount, scale: rate ? "points" : "percent", direction, word };
 }
 
 /** The dimensions an Insights read filters its runs by, each a column of the run. */

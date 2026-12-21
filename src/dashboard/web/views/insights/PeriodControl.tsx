@@ -5,8 +5,7 @@ import { AlertIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useEffect, useId, useState } from 'react';
 import { FIELD, goQuery } from '../../shared/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { addDays, datesRefusal, type InsightPeriod, PERIOD_CHOICES, type PeriodChoice, periodChanges, periodSpan, type PresetKey, spanWords } from './period.ts';
-import type { InsightScope } from './reads.ts';
+import { addDays, datesRefusal, type InsightPeriod, PERIOD_CHOICES, PERIOD_NAMES, type PeriodChoice, periodChanges, type PeriodNames, periodSpan, type PresetKey, spanWords } from './period.ts';
 
 const SEGMENTS = PERIOD_CHOICES.map(({ value, label }) => ({ value, label }));
 
@@ -16,19 +15,19 @@ function customFrom(period: InsightPeriod, today: string): InsightPeriod {
   return { preset: 'custom', from: span.from ?? addDays(today, -29), to: span.to };
 }
 
-export function PeriodControl({ scope }: { scope: InsightScope }) {
-  const { period, today } = scope;
+/** One period's presets and Custom Dates, kept in the address under `names`; `label` names the period to assistive tech. */
+export function PeriodControl({ period, today, names = PERIOD_NAMES, label = 'Period' }: { period: InsightPeriod; today: string; names?: PeriodNames; label?: string }) {
   const choose = (value: PeriodChoice) =>
-    goQuery(periodChanges(value === 'custom' ? customFrom(period, today) : { preset: value as PresetKey }));
+    goQuery(periodChanges(value === 'custom' ? customFrom(period, today) : { preset: value as PresetKey }, names));
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-period-control="">
-      <SegmentedControl label="Period" segments={SEGMENTS} value={period.preset} onChange={choose} />
-      {period.preset === 'custom' && <CustomDates from={period.from} to={period.to} today={today} />}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-period-control={names.days}>
+      <SegmentedControl label={label} segments={SEGMENTS} value={period.preset} onChange={choose} />
+      {period.preset === 'custom' && <CustomDates from={period.from} to={period.to} today={today} names={names} label={label} />}
     </div>
   );
 }
 
-function CustomDates({ from, to, today }: { from: string; to: string; today: string }) {
+function CustomDates({ from, to, today, names, label }: { from: string; to: string; today: string; names: PeriodNames; label: string }) {
   const [draft, setDraft] = useState({ from, to });
   const [refusal, setRefusal] = useState<string | null>(null);
   const messageId = useId();
@@ -40,7 +39,7 @@ function CustomDates({ from, to, today }: { from: string; to: string; today: str
     if (draft.from === from && draft.to === to) return setRefusal(null);
     const why = datesRefusal(draft.from, draft.to, today);
     setRefusal(why);
-    if (why === null) goQuery(periodChanges({ preset: 'custom', from: draft.from, to: draft.to }));
+    if (why === null) goQuery(periodChanges({ preset: 'custom', from: draft.from, to: draft.to }, names));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -53,7 +52,7 @@ function CustomDates({ from, to, today }: { from: string; to: string; today: str
       {label}
       <input
         type="date"
-        name={key}
+        name={names[key]}
         value={draft[key]}
         max={today}
         aria-invalid={refusal !== null}
@@ -67,7 +66,7 @@ function CustomDates({ from, to, today }: { from: string; to: string; today: str
   );
   return (
     <>
-      <div role="group" aria-label="Custom dates" className="flex flex-wrap items-center gap-x-3 gap-y-2" data-custom-dates="">
+      <div role="group" aria-label={label === 'Period' ? 'Custom dates' : `${label}: custom dates`} className="flex flex-wrap items-center gap-x-3 gap-y-2" data-custom-dates="">
         {input('from', 'From')}
         {input('to', 'To')}
       </div>

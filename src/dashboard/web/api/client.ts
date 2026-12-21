@@ -164,6 +164,45 @@ export interface InsightChecks {
   notMeasured: number;
 }
 
+/** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
+export type MeasureUnit = 'count' | 'tokens' | 'duration' | 'rate';
+
+/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate. */
+export type MeasureChange =
+  | { kind: 'no_baseline' }
+  | { kind: 'no_data' }
+  | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
+
+/** One measure of GET /api/insights/compare: its value in each period, null when nothing was there to measure, with the rows it rests on. */
+export interface ComparedMeasure {
+  key: string;
+  name: string;
+  unit: MeasureUnit;
+  better: 'higher' | 'lower' | 'none';
+  /** What a value rests on, such as "measured runs", for one and for many. */
+  basis: { one: string; many: string };
+  period1: { value: number | null; basis: number };
+  period2: { value: number | null; basis: number };
+  change: MeasureChange;
+}
+
+/** One period of a comparison: its days, whether anything fell on them, and its tokens per day. */
+export interface ComparedPeriod {
+  from: string;
+  to: string;
+  hasData: boolean;
+  tokensPerDay: Array<{ day: string; tokens: number }>;
+}
+
+/** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
+export interface InsightCompare {
+  period1: ComparedPeriod;
+  period2: ComparedPeriod;
+  overlap: { from: string; to: string } | null;
+  thresholds: { percent: number; points: number };
+  measures: ComparedMeasure[];
+}
+
 export const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
 const POLL_MS = 2000;

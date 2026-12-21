@@ -6,6 +6,12 @@ export const DAYS_PARAM = 'days';
 export const FROM_PARAM = 'from';
 export const TO_PARAM = 'to';
 
+/** The address's names for one period: Period 2, and the single period, keep `days`, `from` and `to`. */
+export type PeriodNames = { days: string; from: string; to: string };
+export const PERIOD_NAMES: PeriodNames = { days: DAYS_PARAM, from: FROM_PARAM, to: TO_PARAM };
+/** Compare Periods' Period 1, the baseline, under its own names, which the compare read takes too. */
+export const BASELINE_NAMES: PeriodNames = { days: 'p1_days', from: 'p1_from', to: 'p1_to' };
+
 export type PresetKey = '7' | '30' | '90' | 'all';
 export type PeriodChoice = PresetKey | 'custom';
 
@@ -52,31 +58,34 @@ export function datesRefusal(from: string, to: string, today: string): string | 
   return null;
 }
 
-/** The period the address names: a valid From and To, else a preset, else the default. */
-export function periodOf(params: URLSearchParams, today: string): InsightPeriod {
-  const from = params.get(FROM_PARAM);
-  const to = params.get(TO_PARAM);
+/** The period the address names under `names`: a valid From and To, else a preset, else `fallback`. */
+export function periodOf(params: URLSearchParams, today: string, names: PeriodNames = PERIOD_NAMES, fallback: InsightPeriod = DEFAULT_PERIOD): InsightPeriod {
+  const from = params.get(names.from);
+  const to = params.get(names.to);
   if (from !== null && to !== null && datesRefusal(from, to, today) === null) return { preset: 'custom', from, to };
-  const days = params.get(DAYS_PARAM);
+  const days = params.get(names.days);
   const preset = PERIOD_CHOICES.find((c) => c.value === days && c.value !== 'custom');
-  return preset ? { preset: preset.value as PresetKey } : DEFAULT_PERIOD;
+  return preset ? { preset: preset.value as PresetKey } : fallback;
 }
 
-/** The parameters a read and the address take for `period`, in that order. */
-export const periodParams = (period: InsightPeriod): Array<[string, string]> =>
+/** The parameters a read and the address take for `period` under `names`, in that order. */
+export const periodParams = (period: InsightPeriod, names: PeriodNames = PERIOD_NAMES): Array<[string, string]> =>
   period.preset === 'custom'
     ? [
-        [FROM_PARAM, period.from],
-        [TO_PARAM, period.to],
+        [names.from, period.from],
+        [names.to, period.to],
       ]
-    : [[DAYS_PARAM, period.preset]];
+    : [[names.days, period.preset]];
 
-/** The address's changes once `period` is chosen: every period parameter it does not use dropped. */
-export function periodChanges(period: InsightPeriod): Record<string, string | null> {
-  const changes: Record<string, string | null> = { [DAYS_PARAM]: null, [FROM_PARAM]: null, [TO_PARAM]: null };
-  for (const [key, value] of periodParams(period)) changes[key] = value;
+/** The address's changes once `period` is chosen under `names`: every period parameter it does not use dropped. */
+export function periodChanges(period: InsightPeriod, names: PeriodNames = PERIOD_NAMES): Record<string, string | null> {
+  const changes: Record<string, string | null> = { [names.days]: null, [names.from]: null, [names.to]: null };
+  for (const [key, value] of periodParams(period, names)) changes[key] = value;
   return changes;
 }
+
+/** Compare Periods' default Period 1: the 30 days before the default Period 2, the last 30. */
+export const defaultBaseline = (today: string): InsightPeriod => ({ preset: 'custom', from: addDays(today, -59), to: addDays(today, -30) });
 
 /** The days a period spans, From null for All Time, whose first day only the reads know. */
 export function periodSpan(period: InsightPeriod, today: string): { from: string | null; to: string } {

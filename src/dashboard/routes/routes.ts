@@ -4,7 +4,7 @@
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type PullRequestRefresher, clampLimit, type InsightScope, parseFilters, parsePeriod, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 
 /** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
 function tzOffsetOf(req: Request): number {
@@ -73,6 +73,10 @@ export class DashboardRoutes {
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
+      "/api/insights/compare": this.read((req) => {
+        const period2 = this.insightScopeOf(req);
+        return q.insightCompare({ ...period2, period: this.baselineOf(req, period2.tzOffset) }, period2);
+      }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
       "/api/audit": this.read((req) => q.audit(limit(req), this.repoOf(req))),
@@ -122,6 +126,20 @@ export class DashboardRoutes {
       return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req) };
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Compare Periods' Period 1 from its own parameters, `p1_days` or `p1_from` and `p1_to`, read as
+   * `days`, `from` and `to` are; none names the 30 days before the last 30. Refused as they are.
+   */
+  private baselineOf(req: Request, tzOffset: number): Period {
+    const params = new URL(req.url).searchParams;
+    try {
+      return parseBaselinePeriod({ days: params.get(BASELINE_PARAMS.days), from: params.get(BASELINE_PARAMS.from), to: params.get(BASELINE_PARAMS.to) }, this.queries.today(tzOffset));
+    } catch (error) {
+      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", `Period 1: ${error.message.replace(/\b(days|from|to)\b/g, (name) => `p1_${name}`)}`);
       throw error;
     }
   }

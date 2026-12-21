@@ -20,7 +20,29 @@ import {
   Store,
   type ToolUse,
 } from "../../engine/index.ts";
-import { addDays, daysBetween, type DimensionValues, INSIGHT_DIMENSIONS, type InsightDimension, type InsightFilters, type InsightScope, NO_FILTERS, passesFilters, percentile, type Spread, spreadOf, TOP_TOOLS, topWithOther } from "./insights.ts";
+import {
+  addDays,
+  CHANGE_THRESHOLDS,
+  COMPARE_MEASURES,
+  type CompareMeasure,
+  type CompareMeasureKey,
+  daysBetween,
+  type DimensionValues,
+  INSIGHT_DIMENSIONS,
+  type InsightDimension,
+  type InsightFilters,
+  type InsightScope,
+  type MeasureChange,
+  measureChange,
+  NO_FILTERS,
+  passesFilters,
+  percentile,
+  periodOverlap,
+  type Spread,
+  spreadOf,
+  TOP_TOOLS,
+  topWithOther,
+} from "./insights.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -256,6 +278,21 @@ export type OutcomeDay = { day: string; finished: number; stopped: number; stopC
 export type InsightOutcomes = { causes: readonly StopCause[]; days: OutcomeDay[]; notMeasured: number; stopCauseNotMeasured: number };
 /** GET /api/insights/checks: per command, slowest p95 first, over its runs with both times. */
 export type InsightChecks = { commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>; notMeasured: number };
+
+/** One period of a comparison: its days, whether any run, review, check run or closed task fell on them, and its tokens on each day, oldest first. */
+export type ComparedPeriod = { from: string; to: string; hasData: boolean; tokensPerDay: Array<{ day: string; tokens: number }> };
+/** A measure's value in one period, null when nothing was there to measure, and how many rows it rests on. */
+export type ComparedValue = { value: number | null; basis: number };
+/** One row of GET /api/insights/compare: the measure, its value in each period and its change from Period 1 to Period 2. */
+export type ComparedMeasure = CompareMeasure & { period1: ComparedValue; period2: ComparedValue; change: MeasureChange };
+/** GET /api/insights/compare: two periods under one repo and one set of filters, measure by measure, and the days they share. */
+export type InsightCompare = {
+  period1: ComparedPeriod;
+  period2: ComparedPeriod;
+  overlap: { from: string; to: string } | null;
+  thresholds: typeof CHANGE_THRESHOLDS;
+  measures: ComparedMeasure[];
+};
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
@@ -721,6 +758,75 @@ export class RecordQueries {
     const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p95Ms: percentile(values, 95)! }));
     commands.sort((a, b) => b.p95Ms - a.p95Ms || a.command.localeCompare(b.command));
     return { commands, notMeasured };
+  }
+
+  /**
+   * Compare Periods: every measure of COMPARE_MEASURES over `period1`, the baseline, and over
+   * `period2`, each scope with the same repo and filters, from the reads above; and each measure's
+   * change from Period 1 to Period 2.
+   */
+  insightCompare(period1: InsightScope, period2: InsightScope): InsightCompare {
+    const first = this.comparedPeriod(period1);
+    const second = this.comparedPeriod(period2);
+    return {
+      period1: first.period,
+      period2: second.period,
+      overlap: periodOverlap(first.period, second.period),
+      thresholds: CHANGE_THRESHOLDS,
+      measures: COMPARE_MEASURES.map((measure) => {
+        const before = first.values[measure.key];
+        const after = second.values[measure.key];
+        return { ...measure, period1: before, period2: after, change: measureChange(measure, before.value, after.value) };
+      }),
+    };
+  }
+
+  /** One period of a comparison: its days and tokens per day, and each measure's value. */
+  private comparedPeriod(scope: InsightScope): { period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
+    const tokens = this.insightTokens(scope);
+    const outcomes = this.insightOutcomes(scope);
+    const quality = this.insightQuality(scope);
+    const tools = this.insightTools(scope);
+    const closed = this.insightThroughput(scope).days.reduce((sum, d) => sum + d.closed, 0);
+    const durations = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.ended_at").flatMap((run) => {
+      const ms = durationMs(run.at, run.ended_at);
+      return ms === null ? [] : [ms];
+    });
+    const runs = outcomes.days.reduce((sum, d) => sum + d.finished + d.stopped, 0) + outcomes.notMeasured;
+    const measuredRuns = runs - tokens.notMeasured;
+    const toolRuns = runs - tools.notMeasured;
+    const total = noTokens();
+    const tokensPerDay = tokens.days.map(({ day, models }) => {
+      let sum = 0;
+      for (const m of models) {
+        total.input += m.input;
+        total.output += m.output;
+        total.cacheRead += m.cacheRead;
+        total.cacheWrite += m.cacheWrite;
+        sum += m.input + m.output + m.cacheRead + m.cacheWrite;
+      }
+      return { day, tokens: sum };
+    });
+    const allTokens = total.input + total.output + total.cacheRead + total.cacheWrite;
+    const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
+    const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
+    const values: Record<CompareMeasureKey, ComparedValue> = {
+      totalTokens: { value: allTokens, basis: measuredRuns },
+      inputTokens: { value: total.input, basis: measuredRuns },
+      outputTokens: { value: total.output, basis: measuredRuns },
+      cacheReadTokens: { value: total.cacheRead, basis: measuredRuns },
+      cacheHitShare: { value: cacheHitShare(total), basis: measuredRuns },
+      agentRuns: { value: runs, basis: runs },
+      tokensPerRun: { value: per(allTokens, measuredRuns), basis: measuredRuns },
+      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length },
+      closedTasks: { value: closed, basis: closed },
+      firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
+      checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },
+      toolCallsPerRun: { value: per(calls, toolRuns), basis: toolRuns },
+    };
+    const hasData = runs > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
+    const days = tokens.days;
+    return { period: { from: days[0]!.day, to: days[days.length - 1]!.day, hasData, tokensPerDay }, values };
   }
 
   checkRuns(limit: number, repo?: string): Row[] {
