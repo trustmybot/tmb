@@ -26,14 +26,28 @@ describe("the Code page while the graph rebuilds", () => {
   test("says which commit the graph is being updated to, and no bare Loading…", async () => {
     const html = await codePage({ commit: "1111111aaaa", rebuilding: true, since: new Date(Date.now() - 75_000).toISOString(), target: "2222222bbbbcccc" });
     expect(html).toContain("Updating the code graph to");
-    // The running badge, its word and the time since the rebuild began, in sliding digits.
+    // The running badge, its word and the hours and minutes since the rebuild began, in sliding digits.
     expect(html).toContain('data-rebuild-badge=""');
     expect(html).toContain('data-status-tone="run"');
     expect(html).toContain("running");
     expect(Number(/data-elapsed="(\d+)"/.exec(html)?.[1])).toBeGreaterThanOrEqual(75);
+    expect(html).toContain("running for 1 minute<");
     expect(html).toContain("2222222");
     expect(html).not.toContain("2222222b");
     expect(html).not.toContain("Loading…");
+  });
+
+  test("the rebuild badge shows hours and minutes only, timed from the browser's clock", async () => {
+    const { RebuildBadge } = await import(path.join(path.dirname(CODE_VIEW), "RebuildBadge.tsx"));
+    for (const [seconds, words, digits] of [
+      [125, "2 minutes", 4],
+      [4020, "1 hour 7 minutes", 4],
+      [360_000, "100 hours 0 minutes", 5],
+    ] as const) {
+      const html = renderToStaticMarkup(createElement(RebuildBadge, { since: new Date(Date.now() - seconds * 1000).toISOString() }));
+      expect(html).toContain(`running for ${words}<`);
+      expect(html.match(/w-\[1ch\]/g)?.length).toBe(digits);
+    }
   });
 
   test("with no rebuild running, the page waits for its read as before", async () => {

@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,7 +19,7 @@ const { keyWords } = (await import(path.join(AUDIT, "fields.tsx"))) as { keyWord
 
 /** The Detail cell of `row`, rendered. */
 const detail = (row: Record<string, unknown>) => renderToStaticMarkup(createElement("div", null, AUDIT_COLUMNS.find((c) => c.key === "detail")!.cell!(row)));
-const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (html: string) => textOf(html, " ").replace(/\s+/g, " ").trim();
 
 describe("the Audit page's detail", () => {
   test("an object value shows each field labelled by its key in words, nested ones too, and no JSON", () => {

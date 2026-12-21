@@ -3,7 +3,7 @@
 //
 // Usage: bun skin-motion-render.ts [calm | spotlight]
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
-// badge, the clock and the spotlight show then. With spotlight, it prints the tone and row the
+// badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and row the
 // spotlight takes for each point in a page of cards and rows.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
@@ -16,7 +16,7 @@ export type SearchStep = {
   value: string | null;
   focus: string;
 };
-export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null };
+export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
 export type SpotReport = Record<string, { tone: string; row: string | null } | null>;
 
@@ -60,7 +60,9 @@ async function calm(): Promise<void> {
     import("react-dom/client"),
     import("react"),
   ]);
-  const { act, createElement } = react;
+  const { act, createElement, Profiler } = react;
+  const renders = { turning: 0, steady: 0 };
+  const counted = (id: keyof typeof renders, child: import("react").ReactNode) => createElement(Profiler, { id, onRender: () => renders[id]++ }, child);
   const dom = globalThis as unknown as Dom & { document: { querySelector(s: string): (El & { textContent: string | null; hidden?: boolean }) | null } };
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   const { document, PointerEvent } = dom;
@@ -74,7 +76,8 @@ async function calm(): Promise<void> {
         createElement(AppHeader),
         createElement(Box, null, createElement("span", { "data-count": "" }, createElement(CountUp, { value: 448 }))),
         createElement(Badge, { value: "running" }),
-        createElement("span", { "data-run-time": "" }, createElement(Elapsed, { since: new Date(Date.now() - 65_000).toISOString() })),
+        counted("turning", createElement("span", { "data-run-time": "" }, createElement(Elapsed, { since: new Date(Date.now() - 119_600).toISOString() }))),
+        counted("steady", createElement("span", { "data-steady-time": "" }, createElement(Elapsed, { since: new Date(Date.now() - 65_000).toISOString() }))),
       ),
     ),
   );
@@ -98,6 +101,8 @@ async function calm(): Promise<void> {
     slidingElapsed: document.querySelector("[data-run-time] [data-sliding]") !== null,
     elapsed: elapsedFirst,
     elapsedLater: elapsed(),
+    steadyElapsed: document.querySelector("[data-steady-time] [aria-hidden]")?.textContent ?? null,
+    renders,
   };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
