@@ -1,0 +1,129 @@
+// Google's Gemini API pricing page: one "## " section per model family, its ids in the italic lines under the
+// heading, and one HTML table per service tier with the price in the paid column.
+import { isoDate } from "./amounts.ts";
+import { Collector, type Key, type ParsedVendor, type Step } from "./types.ts";
+
+export const PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
+
+const TIERS = ["standard", "batch", "flex", "priority", "contributor"] as const;
+type Variant = { over: number | null; upTo: number | null; steps: Step[] };
+
+function decode(text: string): string {
+  return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+
+/** The text prices of a cell (none = null); a cell that has prices in a form we do not know throws. */
+export function parseCell(raw: string): Variant[] | null {
+  let text = decode(raw)
+    .replace(/\\/g, "")
+    .replace(/\*/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/Equivalent to.*$/, "")
+    .replace(/\$[\d.,]+ \/ [\d,]+ tokens per hour \(storage price\)(?: (?:through|starting) [A-Za-z]+ \d{1,2}, \d{4}\.?)?/g, "")
+    .replace(/\s+or ~?\$[\d.,]+ ?\/ ?min/g, "")
+    .replace(/^Same as Standard\s*/i, "")
+    .trim();
+  if (/prompts\s*(<=|>)/.test(text)) {
+    const tiers = [...text.matchAll(/\$([\d.,]+),\s*prompts\s*(<=|>)\s*(\d+)k/g)];
+    if (tiers.length < 2) throw new Error(`cannot read the prompt-size prices in "${raw.trim()}"`);
+    return tiers.map((t) => {
+      const limit = Number(t[3]) * 1000;
+      return { over: t[2] === ">" ? limit : null, upTo: t[2] === "<=" ? limit : null, steps: [{ from: null, amount: Number(t[1]!.replace(/,/g, "")) }] };
+    });
+  }
+  text = text.replace(/\s+$/, "");
+  const steps: Step[] = [];
+  let undated = 0;
+  for (const m of text.matchAll(/\$(\d[\d,]*(?:\.\d+)?)(\s*\([^)]*\))?(?:\s+(through|starting) ([A-Za-z]+ \d{1,2}, \d{4}))?\.?(\s+per\b)?/g)) {
+    const qualifier = m[2];
+    if (m[5] || (qualifier && !/\btext\b/i.test(qualifier))) continue;
+    const amount = Number(m[1]!.replace(/,/g, ""));
+    if (m[3] === "starting") steps.push({ from: isoDate(m[4]!), amount });
+    else if (m[3] === "through") steps.push({ from: null, amount });
+    else {
+      undated++;
+      steps.push({ from: null, amount });
+    }
+  }
+  if (steps.length === 0) return null;
+  const nullFirst = steps.filter((s) => s.from === null).length;
+  if (nullFirst > 1 || (undated > 0 && steps.length > 1)) throw new Error(`cannot tell which price is which in "${raw.trim()}"`);
+  return [{ over: null, upTo: null, steps: steps.sort((a, b) => (a.from ?? "").localeCompare(b.from ?? "")) }];
+}
+
+type Table = { tier: (typeof TIERS)[number]; rows: Map<string, string> };
+
+function tables(section: string): Table[] {
+  const found: Table[] = [];
+  let previousEnd = 0;
+  for (const m of section.matchAll(/<table>([\s\S]*?)<\/table>/g)) {
+    const between = section.slice(previousEnd, m.index);
+    previousEnd = m.index + m[0].length;
+    const headers = [...(/<thead>([\s\S]*?)<\/thead>/.exec(m[1]!)?.[1] ?? "").matchAll(/<th>([\s\S]*?)<\/th>/g)].map((h) => h[1]!.replace(/\s+/g, " ").trim());
+    const paid = headers.findIndex((h) => /^Paid Tier, per 1M tokens/.test(h));
+    if (headers[0] !== "Feature" || paid < 0) continue;
+    const label = between.split("\n").map((l) => TIERS.find((t) => t === l.trim().toLowerCase())).findLast((t) => t);
+    const rows = new Map<string, string>();
+    for (const r of (/<tbody>([\s\S]*?)<\/tbody>/.exec(m[1]!)?.[1] ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
+      const cells = [...r[1]!.matchAll(/<t[hd]>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1]!.trim());
+      if (cells.length !== headers.length) throw new Error(`a pricing row has ${cells.length} cells under ${headers.length} headers`);
+      rows.set(cells[0]!.replace(/\s+/g, " "), cells[paid]!);
+    }
+    found.push({ tier: label ?? "standard", rows });
+  }
+  return found;
+}
+
+const ROW_KINDS: [RegExp, Key["kind"]][] = [
+  [/^(?:Input price|Text input price)(?: \(text[^)]*\))?$/, "input"],
+  [/^Output price(?: \(including thinking tokens\))?$/, "output"],
+  [/^Context caching price$/, "cache_read"],
+];
+
+export function parseGoogle(text: string): ParsedVendor {
+  const out = new Collector();
+  const cacheWrite = /Starting ([A-Za-z]+ \d{1,2}, \d{4}), cache writes on all Gemini 4 models cost ([\d.]+)x your service tier's base input rate/.exec(text);
+  const sections = text.split(/^## /m).slice(1);
+  for (const section of sections) {
+    const heading = section.slice(0, section.indexOf("\n")).trim();
+    const ids: string[] = [];
+    for (const paragraph of section.slice(heading.length).split(/\n\s*\n/)) {
+      const p = paragraph.trim();
+      if (!p) continue;
+      if (!(p.startsWith("*") && p.endsWith("*"))) break;
+      ids.push(...[...p.matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
+    }
+    const found = tables(section);
+    if (found.length === 0) continue;
+    if (ids.length === 0) {
+      if (!found.some((t) => [...t.rows.keys()].some((label) => /^Input price/.test(label)))) continue;
+      out.skip(heading.replace(/ \{#.*$/, ""), "no model id under its heading");
+      continue;
+    }
+    for (const table of found) {
+      const prices = new Map<Key["kind"], Variant[]>();
+      for (const [label, cell] of table.rows) {
+        const kind = ROW_KINDS.find(([re]) => re.test(label))?.[1];
+        const variants = kind ? parseCell(cell) : null;
+        if (kind && variants) prices.set(kind, variants);
+      }
+      for (const id of ids) {
+        if (!prices.has("input") || !prices.has("output")) {
+          out.skip(`${id} (${table.tier})`, "no text input price and text output price");
+          continue;
+        }
+        for (const [kind, variants] of prices) {
+          for (const v of variants) out.add({ model: id, kind, tier: table.tier, prompt_over: v.over, prompt_up_to: v.upTo }, v.steps);
+        }
+        if (cacheWrite && id.startsWith("gemini-4-") && prices.has("cache_read") && table.tier !== "batch") {
+          const from = isoDate(cacheWrite[1]!);
+          for (const v of prices.get("input")!) {
+            const base = [...v.steps].reverse().find((s) => s.from === null || s.from <= from);
+            if (base) out.add({ model: id, kind: "cache_write", cache_ttl: "5m", tier: table.tier, prompt_over: v.over, prompt_up_to: v.upTo }, [{ from, amount: Number((base.amount * Number(cacheWrite[2])).toPrecision(12)) }]);
+          }
+        }
+      }
+    }
+  }
+  return out.result();
+}
