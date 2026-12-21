@@ -10,6 +10,20 @@ export function excludeLine(folder: string): string {
   return `/${folder.replace(/[\\*?[]/g, (char) => `\\${char}`)}`;
 }
 
+/** The lockfiles whose content decides whether the main folder's dependencies fit a worktree, at the repo's top. */
+export const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock", "Cargo.lock", "go.sum", "Gemfile.lock"] as const;
+
+/** What `link` left undone: `missing` folders the main folder lacks, and `stale` folders it did not link because a lockfile differs. */
+export type LinkOutcome = { missing: string[]; stale: StaleFolders | null };
+
+/** The folders left unlinked, and the lockfiles that differ between the main folder and the worktree. */
+export type StaleFolders = { folders: string[]; lockfiles: string[] };
+
+/** The one actionable line for folders left unlinked because of a differing lockfile. */
+export function staleFoldersLine(stale: StaleFolders): string {
+  return `not linked: ${stale.folders.join(", ")}, because ${stale.lockfiles.join(", ")} differs between the main folder and this worktree; install the dependencies in the worktree with the project's own install command`;
+}
+
 export class SharedFolders {
   constructor(private readonly git: Git = SYSTEM_GIT) {}
 
@@ -36,11 +50,15 @@ export class SharedFolders {
   /**
    * Links each shared folder of the main folder `mainDir` into the worktree `worktreeDir`, and hides
    * the links from git status. A folder the main folder lacks, or the worktree already has, is left
-   * alone. Returns the folders it could not link because the main folder lacks them.
+   * alone. When a lockfile at the repo's top differs between the two, by content or by existing on one
+   * side only, no folder is linked: the main folder's dependencies were built for another lockfile.
+   * Returns the folders the main folder lacks, and the folders left unlinked with the differing lockfiles.
    */
-  link(mainDir: string, worktreeDir: string, folders: readonly string[]): string[] {
+  link(mainDir: string, worktreeDir: string, folders: readonly string[]): LinkOutcome {
     this.hide(mainDir, folders);
     const missing: string[] = [];
+    const lockfiles = differingLockfiles(mainDir, worktreeDir);
+    const stale: string[] = [];
     for (const folder of folders) {
       const source = path.join(mainDir, ...folder.split("/"));
       const target = path.join(worktreeDir, ...folder.split("/"));
@@ -49,11 +67,22 @@ export class SharedFolders {
         continue;
       }
       if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) continue;
+      if (lockfiles.length > 0) {
+        stale.push(folder);
+        continue;
+      }
       mkdirSync(path.dirname(target), { recursive: true });
       if (path.basename(source) === "node_modules") this.linkNodeModules(mainDir, worktreeDir, source, target);
       else symlinkDir(source, target);
     }
-    return missing;
+    return { missing, stale: stale.length === 0 ? null : { folders: stale, lockfiles } };
+  }
+
+  /** The line for the shared folders a worktree would not get because a lockfile differs, or null when none would be withheld. */
+  staleLine(mainDir: string, worktreeDir: string, folders: readonly string[]): string | null {
+    const lockfiles = differingLockfiles(mainDir, worktreeDir);
+    const stale = folders.filter((folder) => existsSync(path.join(mainDir, ...folder.split("/"))) && lstatSync(path.join(worktreeDir, ...folder.split("/")), { throwIfNoEntry: false }) === undefined);
+    return lockfiles.length === 0 || stale.length === 0 ? null : staleFoldersLine({ folders: stale, lockfiles });
   }
 
   /**
@@ -93,6 +122,19 @@ export class SharedFolders {
     if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
     return relative.split(path.sep).includes("node_modules") ? undefined : relative;
   }
+}
+
+/** The lockfiles at the top of both folders whose content differs, or that only one has. */
+function differingLockfiles(mainDir: string, worktreeDir: string): string[] {
+  const read = (dir: string, name: string): Buffer | null => {
+    const file = path.join(dir, name);
+    return existsSync(file) ? readFileSync(file) : null;
+  };
+  return LOCKFILES.filter((name) => {
+    const main = read(mainDir, name);
+    const worktree = read(worktreeDir, name);
+    return main === null || worktree === null ? main !== worktree : !main.equals(worktree);
+  });
 }
 
 function symlinkDir(source: string, target: string): void {

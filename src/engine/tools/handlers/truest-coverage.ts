@@ -23,6 +23,8 @@ export type TruestReview = {
   prUrl: string | null;
   /** The line a reviewer's start prompt carries for this task. */
   reviewLine: string;
+  /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
+  spawnName?: string;
 };
 
 /** The line that names a truest task to the reviewer. */

@@ -57,7 +57,7 @@ function expectRebuildEqual(s: Store): void {
 
 describe("schema version 40 adds repos.root_commit", () => {
   test("the schema is at version 40", () => {
-    expect(SCHEMA_VERSION).toBe(40);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(40);
   });
 
   test("an upgrade from v39 adds a nullable root_commit, NULL on every row it finds, writes no event, and keeps each row's id and path", () => {

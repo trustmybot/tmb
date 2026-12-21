@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
 import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -229,6 +230,50 @@ describe("a subagent's start", () => {
     expect(ended).toMatchObject({ taskId: task, cost: null });
   });
 
+  describe("with a rollout", () => {
+    const rolloutFile = (...lines: string[]) => {
+      const file = path.join(project, "rollout.jsonl");
+      writeFileSync(file, `${lines.join("\n")}\n`);
+      return file;
+    };
+    const FULL = [
+      JSON.stringify({ type: "turn_context", payload: { model: "gpt-5-codex", effort: "high" } }),
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90 } } } }),
+    ];
+    const stopWith = (transcript: string | null) => {
+      const task = openTask();
+      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN);
+      adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
+      const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: transcript });
+      adapter.answerHook("subagent-stop", stop, RUN);
+      return withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_ID)!);
+    };
+
+    test("a stop ends the run with the resolved model, effort and usage from the transcript", () => {
+      const run = stopWith(rolloutFile(...FULL));
+      expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+    });
+
+    const unmeasured = [
+      ["null", () => null],
+      ["missing", () => path.join(project, "absent.jsonl")],
+      ["line-less", () => rolloutFile(JSON.stringify({ type: "session_meta", payload: {} }))],
+    ] as const;
+    for (const [name, transcript] of unmeasured) {
+      test(`a ${name} transcript ends the run with no cost and no guessed model`, () => {
+        const run = stopWith(transcript());
+        expect(run).toMatchObject({ cost: null, usageSource: "not_measured", effort: null });
+        expect(run.model).not.toBe("gpt-5-codex");
+      });
+    }
+
+    test("the session's end records the main rollout's usage on the session row", () => {
+      adapter.answerHook("session-start", sessionStart(), RUN);
+      adapter.answerHook("session-end", JSON.stringify({ ...JSON.parse(sessionEnd()), transcript_path: rolloutFile(...FULL) }), RUN);
+      expect(withStore((store) => store.sessionOf("codex", SESSION))!.cost).toEqual([{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }]);
+    });
+  });
+
   // codex-cli 0.179.0 encrypts a spawn's message before the hook sees it; only task_name is plain.
   const CIPHER = "gAAAAABpZ3x0T1d2cXlKbm9fZ2lYa0xwR3Z6UWJfT2ZrZ3dKc0pQN0VfX1lqVnNlRk5mR2tqT0x6c0dHZ0pB";
 
@@ -251,6 +296,34 @@ describe("a subagent's start", () => {
       expect(reply).toEqual({ stdout: "", stderr: expect.stringContaining("`task_name` to `task_<task id in lowercase>`"), exitCode: 2 });
     }
     expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+  });
+
+  test("a denied spawn lists the valid spawn names with their titles, and keeps the instruction", () => {
+    const task = openTask();
+    for (const taskName of ["worker", `task_${TASK.toLowerCase()}`]) {
+      const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: taskName, message: CIPHER }), RUN) as { stderr: string; exitCode: number };
+      expect(reply.exitCode).toBe(2);
+      expect(reply.stderr).toContain("`task_name` to `task_<task id in lowercase>`");
+      expect(reply.stderr).toContain(`\`task_${task.toLowerCase()}\` (task)`);
+    }
+  });
+
+  test("a denied spawn lists no worker already running, and says so when nothing is startable", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: CIPHER }), RUN);
+    const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
+    expect(reply.stderr).not.toContain(`task_${task.toLowerCase()}`);
+    expect(reply.stderr).toContain("No task waits for a worker");
+  });
+
+  test("a denied spawn lists at most five names", () => {
+    const tasks = [1, 2, 3, 4, 5, 6].map((n) => {
+      const worktree = path.join(project, ".tmb", "worktrees", `many-${n}`);
+      mkdirSync(worktree, { recursive: true });
+      return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: `goal ${n}` }), title: `task ${n}`, spec: "{}", state: "in_progress", worktree }));
+    });
+    const reply = adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: "worker", message: CIPHER }), RUN) as { stderr: string };
+    expect(tasks.filter((task) => reply.stderr.includes(`task_${task.toLowerCase()}`))).toHaveLength(5);
   });
 
   test("review_task_<id> starts a reviewer's run on that task, as a review_task= line does", () => {
@@ -394,6 +467,15 @@ describe("a subagent's edit", () => {
   });
 });
 
+describe("the adapter's spawn name", () => {
+  test("is the lowercase id after the kind, and startLineOfSpawnName reads it back", () => {
+    expect(adapter.spawnName("task", TASK)).toBe(`task_${TASK.toLowerCase()}`);
+    expect(startLineOfSpawnName(adapter.spawnName("task", TASK))).toBe(`task_id=${TASK}`);
+    expect(startLineOfSpawnName(adapter.spawnName("review_task", TASK))).toBe(`review_task=${TASK}`);
+    expect(startLineOfSpawnName(adapter.spawnName("feature", TASK))).toBe(`feature=${TASK}`);
+  });
+});
+
 describe("the planner's session start", () => {
   test("carries the host note on starting a subagent with Codex's spawn tool", () => {
     const text = adapter.answerHook("session-start", sessionStart(), RUN) as string;
@@ -402,6 +484,7 @@ describe("the planner's session start", () => {
     expect(text).toContain("`task_name` to `task_<task id in lowercase>`");
     expect(text).toContain("`feature_<feature id in lowercase>`");
     expect(text).toContain("encrypts the `message`");
+    expect(text).toContain("`spawnName`");
     expect(text).toContain("wait_agent");
   });
 });

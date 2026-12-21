@@ -77,8 +77,10 @@ export type Run = {
   usageSource: UsageSource | null;
   toolCalls: number | null;
   tools: Record<string, ToolUse> | null;
-  /** The model it ran on: the one its host named at its start, else the one its transcript shows did most of its work; null when the host gave neither (trustmybot/tmb#411). */
+  /** The model it ran on: the one its stop's transcript shows did most of its work, else the one its host named at its start; null when the host gave neither (trustmybot/tmb#411). */
   model: string | null;
+  /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41. */
+  requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
   /** The installed agent extension its runner names, when it opened; null for a shipped role (trustmybot/tmb#468). */
@@ -89,11 +91,11 @@ export type Run = {
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
 /**
- * A run's end; its `model` is written only when the run has none yet (trustmybot/tmb#411). `hostAgentId`
+ * A run's end; its `model`, when given, is the one its transcript resolved, and replaces the start's (trustmybot/tmb#411). `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
  * subagent finds its run again (trustmybot/tmb#736).
  */
-export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; hostAgentId?: string };
+export type RunEnd = { endedAt?: string; outcome?: string | null; cost?: ModelUsage[] | null; stopCause?: StopCause; stopDetail?: string; usage?: RunUsage; model?: string | null; effort?: string | null; hostAgentId?: string };
 export type CheckRun = {
   id: string;
   taskId: string;
@@ -171,6 +173,7 @@ type RunRow = {
   tool_calls: number | null;
   tools: string | null;
   model: string | null;
+  requested_model: string | null;
   runner: string | null;
   extension_id: string | null;
   tmb_version: string | null;
@@ -206,6 +209,7 @@ function toRun(row: RunRow): Run {
     toolCalls: row.tool_calls,
     tools: row.tools === null ? null : (JSON.parse(row.tools) as Record<string, ToolUse>),
     model: row.model,
+    requestedModel: row.requested_model ?? null,
     runner: row.runner,
     extensionId: row.extension_id,
     tmbVersion: row.tmb_version ?? null,
@@ -241,6 +245,11 @@ function toCheckRun(row: CheckRunRow): CheckRun {
   };
 }
 
+/** The event data that sets a run's model: none when no model is given, so a run with no transcript evidence keeps the one its start named. */
+function modelData(model: string | null | undefined): { model?: string } {
+  return model === undefined || model === null ? {} : { model };
+}
+
 export class RunRepository {
   constructor(private readonly log: EventLog) {}
 
@@ -262,7 +271,7 @@ export class RunRepository {
     return this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
-      ...(run.model === undefined || run.model === null ? {} : { model: run.model }),
+      ...(run.model === undefined || run.model === null ? {} : { model: run.model, requested_model: run.model }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
       ...(extensionId === null ? {} : { extension_id: extensionId }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
@@ -305,7 +314,7 @@ export class RunRepository {
 
   /**
    * Ends a run. A stop cause on any outcome but stopped is refused: a finished run did not stop
-   * (trustmybot/tmb#256). A model is written only onto a run that has none (trustmybot/tmb#411).
+   * (trustmybot/tmb#256). A model, when given, replaces the one the start named; the start's stays in `requested_model` (trustmybot/tmb#411).
    */
   endRun(actor: Actor, id: string, end: RunEnd = {}): void {
     assertName("model", end.model);
@@ -320,7 +329,8 @@ export class RunRepository {
       ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
-      ...this.modelData(id, end.model),
+      ...modelData(end.model),
+      ...(end.effort === undefined || end.effort === null ? {} : { effort: end.effort }),
       ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
     });
   }
@@ -417,12 +427,7 @@ export class RunRepository {
     this.log.update(actor, "run", id, { ended_at: null, outcome: null, reopened_for: hostAgentId });
   }
 
-  /** The event data that sets a run's model: none when no model is given or the run has one already. */
-  private modelData(id: string, model: string | null | undefined): { model?: string } {
-    if (model === undefined || model === null) return {};
-    const row = this.log.db.query("SELECT model FROM runs WHERE id = ?").get(id) as { model: string | null } | null;
-    return row === null || row.model !== null ? {} : { model };
-  }
+
 
   /** Links a branch review's run to the feature branch it reviewed. */
   setRunFeature(actor: Actor, id: string, featureId: string): void {
@@ -474,11 +479,11 @@ export class RunRepository {
 
   /**
    * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
-   * as they are (trustmybot/tmb#133). A model is written only onto a run that has none (trustmybot/tmb#411).
+   * as they are (trustmybot/tmb#133). A model, when given, replaces the one the start named (trustmybot/tmb#411).
    */
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void {
     assertName("model", model);
-    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...this.modelData(id, model) });
+    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model) });
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

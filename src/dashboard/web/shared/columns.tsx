@@ -106,6 +106,13 @@ export const modelTokensCell = (key: string) => (r: Row) => {
 
 const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
 
+/** The resolved model, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)". */
+export const runModelCell = (r: Row) => {
+  const model = textCell('model')(r);
+  const asked = r['requested_model'];
+  return typeof asked === 'string' && asked !== '' && asked !== r['model'] ? `${model} (asked: ${asked})` : model;
+};
+
 const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));
   const ended = Date.parse(String(r['ended_at'] ?? ''));
@@ -122,7 +129,7 @@ export const RUN_COLUMNS: Column[] = [
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
   { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
-  { key: 'model', header: 'Model', cell: textCell('model'), truncate: true, hideBelow: 'sm' },
+  { key: 'model', header: 'Model', cell: runModelCell, truncate: true, hideBelow: 'sm' },
   { key: 'runner', header: 'Runner', cell: textCell('runner'), truncate: true, hideBelow: 'md' },
   { key: 'tokens', header: 'Tokens', cell: runTokensCell },
   { key: 'duration', header: 'Duration', cell: runDurationCell, hideBelow: 'sm' },

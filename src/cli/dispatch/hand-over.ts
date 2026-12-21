@@ -6,14 +6,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { projectRootOf, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Command, Runtime } from "../program/index.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Updater } from "../updates/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type PinHold, pinLines, type Updater } from "../updates/index.ts";
 
 /** A call the kept build `build` ran, and its exit code. */
-export type HandedOver = { status: number; build: string };
+export type HandedOver = { status: number; build: string; hold: PinHold };
 
 /** What `--version` adds below the kept build's own line in a pinned project: the installed build, and why this project is not on it yet. */
-export function pinnedVersionLine(program: string, installed: string, kept: string): string {
-  return `${program} ${installed} is installed; this project stays on ${kept} while a task is open there, and its sessions move at their next tool call once the task closes.`;
+export function pinnedVersionLine(program: string, installed: string, kept: string, hold?: PinHold): string {
+  const line = `${program} ${installed} is installed; this project stays on ${kept} while a task is open there, and its sessions move at their next tool call once the task closes.`;
+  return hold === undefined ? line : [line, ...pinLines(hold)].join("\n");
 }
 
 export class HandOver {
@@ -27,15 +28,16 @@ export class HandOver {
     const { runtime } = this;
     if (runtime.env[HANDED_OVER_VARIABLE] === "1") return null;
     let updater: Updater;
-    let pinned: string | null;
+    let hold: PinHold | null;
     try {
       updater = runtime.updater();
       if (!updater.active) return null;
-      pinned = updater.pinOf(command?.projectOf?.(rest) ?? projectRootOf(runtime.cwd()));
+      hold = updater.holdOf(command?.projectOf?.(rest) ?? projectRootOf(runtime.cwd()));
     } catch {
       return null;
     }
-    if (pinned === null) return null;
+    if (hold === null) return null;
+    const pinned = hold.build;
     const kept = updater.keptFile(pinned);
     if (!existsSync(kept)) {
       runtime.err(`tmb: a session in this project started on ${updater.program.name} ${pinned}, which is no longer kept; this call runs ${runtime.version}.`);
@@ -50,6 +52,6 @@ export class HandOver {
       runtime.err(`tmb: could not run ${updater.program.name} ${pinned} for this project (${result.error.message}); this call runs ${runtime.version}.`);
       return null;
     }
-    return { status: result.status ?? 1, build: pinned };
+    return { status: result.status ?? 1, build: pinned, hold };
   }
 }
