@@ -1,6 +1,6 @@
 // Renders the dashboard's header and a DataTable in a DOM of their own process, as theme-menu-render.ts
 // does, and prints what a user would meet in them as JSON: the header's controls in order, its home
-// link, and a sortable header cell before and after a click.
+// link, its help button, and a sortable header cell before and after a click.
 //
 // Usage: bun header-and-table-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -9,6 +9,7 @@ import path from "node:path";
 export type SortCell = { thClass: string; button: { tag: string; className: string; text: string }; arrowClass: string | null; ariaSort: string | null };
 export type HeaderReport = {
   controls: string[];
+  help: { className: string; label: string | null; panelInHeader: boolean } | null;
   home: { tag: string; href: string | null; name: string | null; tabIndex: number; className: string; heading: string | null; images: number } | null;
   focusable: boolean;
   sort: { before: SortCell; after: SortCell };
@@ -31,6 +32,7 @@ type El = {
 type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; activeElement: El | null; createElement(tag: string): El } };
 
 const controlName = (el: El): string => {
+  if (el.className.split(" ").includes("tmb-page-help")) return "Help";
   if (el.getAttribute("aria-label") === "Theme settings" || el.querySelector("[aria-label=\"Theme settings\"]")) return "Theme";
   if (el.hasAttribute("data-live")) return "Live";
   if (el.getAttribute("data-filter") !== null) return "Repo";
@@ -40,9 +42,10 @@ const controlName = (el: El): string => {
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/issues/7" });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ AppHeader }, { DataTable }, { createRoot }, react] = await Promise.all([
+  const [{ AppHeader }, { DataTable }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "AppHeader.tsx")),
     import(path.join(web, "shared", "DataTable.tsx")),
+    import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),
   ]);
@@ -55,11 +58,17 @@ async function main(): Promise<void> {
   const rows = [{ ended: "2026-12-20" }, { ended: "2026-12-21" }];
   await act(async () =>
     createRoot(root).render(
-      createElement("div", null, createElement(AppHeader, { home: "#/overview", filter }), createElement(DataTable, { rows, columns: [{ key: "ended", header: "Ended" }], filter: false })),
+      createElement("div", null, createElement(AppHeader, { home: "#/overview", help: createElement(PageHelp, { page: "Overview", help: HELP.overview }), filter }), createElement(DataTable, { rows, columns: [{ key: "ended", header: "Ended" }], filter: false })),
     ),
   );
 
   const controls = Array.from(root.querySelector("header .ml-auto")?.children ?? [], controlName);
+  const helpButton = root.querySelector("header .tmb-page-help button");
+  const help = helpButton && {
+    className: helpButton.className,
+    label: helpButton.getAttribute("aria-label"),
+    panelInHeader: root.querySelector(`header #${CSS.escape(helpButton.getAttribute("aria-controls") ?? "")}`) !== null,
+  };
   const link = root.querySelector("header a");
   link?.focus();
   const home = link && {
@@ -84,7 +93,7 @@ async function main(): Promise<void> {
   };
   const before = cell();
   await act(async () => root.querySelector("th button")!.click());
-  const report: HeaderReport = { controls, home, focusable: dom.document.activeElement === link, sort: { before, after: cell() } };
+  const report: HeaderReport = { controls, help, home, focusable: dom.document.activeElement === link, sort: { before, after: cell() } };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

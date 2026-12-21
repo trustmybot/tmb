@@ -140,7 +140,7 @@ export function HelpToggletip({
       >
         <QuestionIcon size={term ? 12 : 16} aria-hidden="true" />
       </button>
-      <div id={panelId} role="region" aria-labelledby={headingId} className={`${PANEL} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}>
+      <div id={panelId} data-section-rail-skip="" role="region" aria-labelledby={headingId} className={`${PANEL} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}>
         <h2 id={headingId} className="text-sm font-semibold">{page}</h2>
         <p className="text-fg-muted">{help.intro}</p>
         {help.layers && (
@@ -169,7 +169,7 @@ export function HelpToggletip({
 export function PageHelp({ page, help }: { page: string; help: HelpEntry }) {
   const themeMenuOpen = useThemeMenuOpen();
   return (
-    <div className="tmb-page-help flex justify-end" inert={themeMenuOpen}>
+    <div className="tmb-page-help flex" inert={themeMenuOpen}>
       <HelpToggletip page={page} help={help} />
     </div>
   );

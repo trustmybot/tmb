@@ -117,9 +117,11 @@ describe("the Insights page", () => {
     ]);
   });
 
-  test("the dock lists Insights after Runs & Gates, and the page shows its seven sections in order", () => {
+  test("the dock lists Insights right after Overview, and the page shows its seven sections in order", () => {
     const text = page!.text;
-    expect(text.indexOf("Runs & Gates")).toBeLessThan(text.lastIndexOf("Insights"));
+    const dock = text.slice(text.lastIndexOf("Overview"));
+    const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Audit", "Code Graph"].map((name) => dock.indexOf(name));
+    expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
     const at = SECTIONS.map((s) => text.indexOf(`${s}`, text.indexOf("Tokens per day") - 20));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(page!.labels).toContain("Range");

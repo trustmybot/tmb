@@ -21,8 +21,23 @@ beforeAll(async () => {
 });
 
 describe("the header", () => {
-  test("puts Live with its clock last, after the Repo filter and the Theme button", () => {
-    expect(report.controls).toEqual(["Repo", "Theme", "Live"]);
+  test("reads Help, Theme, Repo, then Live with its clock last", () => {
+    expect(report.controls).toEqual(["Help", "Theme", "Repo", "Live"]);
+  });
+
+  test("holds the page's help as a control of the Theme button's size and radius, its panel inside the header", () => {
+    expect(report.help?.label).toBe("About this page: Overview");
+    expect(report.help?.className).toContain("tmb-control");
+    expect(report.help?.className).toContain("size-(--tmb-ctl-h)");
+    expect(report.help?.panelInHeader).toBe(true);
+  });
+
+  test("the app puts the page's help in the header, so no page reserves a column for it", () => {
+    const app = readFileSync(path.join(WEB, "App.tsx"), "utf8");
+    expect(app).toMatch(/<AppHeader[^>]*help=\{<PageHelp /);
+    const main = /<main\b[\s\S]*?<\/main>/.exec(app)?.[0] ?? "";
+    expect(main).not.toBe("");
+    expect(main).not.toContain("PageHelp");
   });
 
   test("makes the logo and title one link to the Overview address, named for home and reachable by keyboard", () => {
