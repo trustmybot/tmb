@@ -151,6 +151,8 @@
   --tmb-graph-file: var(--tmb-surface-muted);
   --tmb-graph-edge: light-dark(rgb(12 60 54 / 0.38), rgb(255 255 255 / 0.3));
   --tmb-graph-edge-hi: var(--tmb-teal);
+  --tmb-dock-clearance: calc(7.5rem + env(safe-area-inset-bottom, 0px));
+  --tmb-graph-viewport: calc(100dvh - var(--tmb-dock-clearance) - 1rem);
 }
 
 /* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */

@@ -18,6 +18,9 @@ const MAXSHOW = 4;
 const DUR = 520;
 const HIST_MAX = 8;
 const RESIZE_DEBOUNCE = 120;
+const LANE_HEAD = 36;
+const TIP_W = 320;
+const TIP_GAP = 6;
 
 const DASH: Record<FileEdgeKind, string> = {
   calls: '',
@@ -28,7 +31,7 @@ const DASH: Record<FileEdgeKind, string> = {
 };
 const LANG: Record<string, string> = { tsx: 'ts', mjs: 'js', cjs: 'js' };
 
-import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_HI, FAINT, GRAPH_CARD, GRAPH_HEADER, HOVER, HOVER_BORDER, languageSwatch, MUTED, SEG, SEG_BTN, STAT_TILE, SURFACE } from './graphStyle.ts';
+import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE } from './graphStyle.ts';
 
 interface FileNode {
   i: number;
@@ -61,7 +64,9 @@ interface Box {
   h: number;
 }
 
-type Item = Box &
+type Side = -1 | 0 | 1;
+
+type Item = Box & { side: Side } &
   (
     | { kind: 'cl'; label: string; count: number }
     | { kind: 'more'; ck: string; count: number }
@@ -82,6 +87,8 @@ interface Layout {
   H: number;
   hd: Array<{ x: number; w: number; t: string }>;
   CW: number;
+  /** Where the focus column starts and ends: the "Used by" side scrolls left of it, the "Uses" side right. */
+  split: { left: number; right: number };
 }
 
 interface Shown {
@@ -171,7 +178,7 @@ function weightTo(m: Model, focus: number, i: number, lane: number, L: Map<numbe
   return w;
 }
 
-function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W: number): Layout {
+function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W: number, viewH: number): Layout {
   const L = lanes(m, focus, depth);
   const order = depth > 1 ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
   const pad = 24;
@@ -193,6 +200,7 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
   let H = TOP;
   for (const l of [-1, 1, -2, 2].filter((v) => order.includes(v))) {
     const lx = xs.get(l)!;
+    const side = Math.sign(l) as Side;
     const groups = new Map<string, Array<{ i: number; w: number }>>();
     for (const i of L.get(l)!) {
       const k = m.files[i]!.dirPath;
@@ -230,17 +238,17 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
       const shown = open ? g.arr : g.arr.slice(0, MAXSHOW);
       const rows = shown.length + (open ? 0 : 1);
       const h = CHEAD + rows * (NH + GAP) - GAP + CPAD;
-      next.set(`c:${ck}`, { kind: 'cl', x: lx, y, w: lw, h, label: g.dir || '(root)', count: g.arr.length });
+      next.set(`c:${ck}`, { kind: 'cl', side, x: lx, y, w: lw, h, label: g.dir || '(root)', count: g.arr.length });
       let ny = y + CHEAD;
       for (const a of shown) {
-        next.set(`n:${a.i}`, { kind: 'n', id: a.i, x: lx + CPAD, y: ny, w: lw - CPAD * 2, h: NH });
+        next.set(`n:${a.i}`, { kind: 'n', side, id: a.i, x: lx + CPAD, y: ny, w: lw - CPAD * 2, h: NH });
         visKey.set(a.i, `n:${a.i}`);
         ypos.set(a.i, ny);
         ny += NH + GAP;
       }
       if (!open) {
         const mk = `m:${ck}`;
-        next.set(mk, { kind: 'more', ck, x: lx + CPAD, y: ny, w: lw - CPAD * 2, h: NH, count: g.arr.length - MAXSHOW });
+        next.set(mk, { kind: 'more', side, ck, x: lx + CPAD, y: ny, w: lw - CPAD * 2, h: NH, count: g.arr.length - MAXSHOW });
         for (const a of g.arr.slice(MAXSHOW)) {
           visKey.set(a.i, mk);
           ypos.set(a.i, ny);
@@ -252,7 +260,7 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
   }
   const fh = Math.max(96, NH);
   H = Math.max(H, TOP + fh + 40);
-  next.set(`n:${focus}`, { kind: 'focus', id: focus, x: xs.get(0)!, y: Math.max(TOP, Math.min(H / 2 - fh / 2, 220)), w: fw, h: fh });
+  next.set(`n:${focus}`, { kind: 'focus', side: 0, id: focus, x: xs.get(0)!, y: Math.max(TOP, Math.min(H / 2 - fh / 2, 220, viewH - fh - CGAP)), w: fw, h: fh });
   visKey.set(focus, `n:${focus}`);
   const hd = order.map((l) => {
     const n = L.get(l)!.length;
@@ -286,7 +294,7 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
   }
   const L1set = new Set(L1);
   usedBy(m, focus).forEach((e) => { if (L1set.has(e.id)) link(e.id, focus, e); });
-  return { next, edges: [...pairs.values()], H: H + 24, hd, CW: Math.max(W, x - gap + pad) };
+  return { next, edges: [...pairs.values()], H: H + 24, hd, CW: Math.max(W, x - gap + pad), split: { left: xs.get(0)!, right: xs.get(0)! + fw } };
 }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -332,6 +340,12 @@ export function nextTrail(trail: string[], prev: string, next: string): string[]
   return at >= 0 ? trail.slice(0, at) : [...trail, prev].slice(-HIST_MAX);
 }
 
+/** Where a node of `side` sits inside its column's scroll box: the box's own left and top. */
+function sideOrigin(lay: Layout, side: Side): { x: number; y: number } {
+  if (side === 0) return { x: 0, y: 0 };
+  return { x: side < 0 ? 0 : lay.split.right, y: LANE_HEAD };
+}
+
 function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   const m = useMemo(() => buildModel(data), [data]);
   const [depth, setDepth] = useState(1);
@@ -340,15 +354,19 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [sort, setSort] = useState<{ in: 'w' | 'n'; out: 'w' | 'n' }>({ in: 'w', out: 'w' });
   const [hover, setHover] = useState<string | null>(null);
-  const [tip, setTip] = useState<{ x: number; y: number; id: number; on: boolean } | null>(null);
-  const [width, setWidth] = useState(0);
+  const [tip, setTip] = useState<{ x: number; top?: number; bottom?: number; id: number; on: boolean } | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const [settled, setSettled] = useState<Layout | null>(null);
   const [term, setTerm] = useState('');
   const stage = useRef<HTMLDivElement>(null);
+  const usedByLane = useRef<HTMLDivElement>(null);
+  const usesLane = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLDivElement>());
   const paths = useRef(new Map<string, SVGPathElement>());
   const cur = useRef(new Map<string, Anim>());
   const rendered = useRef(new Map<string, Shown>());
+  const hovered = useRef<string | null>(null);
+  const redraw = useRef<() => void>(() => {});
   const uid = domId(useId());
   // The address moved to another file: the trail follows, and the folders opened close again.
   if (shownFocus !== focusPath) {
@@ -364,11 +382,12 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   useLayoutEffect(() => {
     const el = stage.current;
     if (!el) return;
-    setWidth(el.clientWidth);
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    measure();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => setWidth(el.clientWidth), RESIZE_DEBOUNCE);
+      timer = setTimeout(measure, RESIZE_DEBOUNCE);
     });
     ro.observe(el);
     return () => {
@@ -377,7 +396,11 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
     };
   }, []);
 
-  const lay = useMemo(() => (width ? layout(m, focus, depth, expanded, width) : null), [m, focus, depth, expanded, width]);
+  useLayoutEffect(() => {
+    for (const lane of [usedByLane.current, usesLane.current]) if (lane) lane.scrollTop = 0;
+  }, [focus, depth]);
+
+  const lay = useMemo(() => (size.w ? layout(m, focus, depth, expanded, size.w, size.h) : null), [m, focus, depth, expanded, size]);
 
   const view = useMemo(() => {
     const next = new Map<string, Shown>();
@@ -409,21 +432,50 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
       from.set(ck, c ? { ...c } : { ...box, a: 0 });
     }
     for (const ck of [...cur.current.keys()]) if (!view.has(ck)) cur.current.delete(ck);
-    const edgeEnds = lay.edges.map((e) => ({
-      e,
-      a: composite(e.a, lay.next.get(e.a)!),
-      b: composite(e.b, lay.next.get(e.b)!),
-    }));
-    const drawEdges = (t: number) => {
-      for (const { e, a, b } of edgeEnds) {
-        const A = cur.current.get(a);
-        const B = cur.current.get(b);
+    const edgeEnds = lay.edges.map((e) => {
+      const ia = lay.next.get(e.a)!;
+      const ib = lay.next.get(e.b)!;
+      return { e, a: composite(e.a, ia), b: composite(e.b, ib), sa: ia.side, sb: ib.side };
+    });
+    const viewH = stage.current?.clientHeight ?? 0;
+    const scrolled = (side: Side) => (side < 0 ? usedByLane.current?.scrollTop ?? 0 : side > 0 ? usesLane.current?.scrollTop ?? 0 : 0);
+    const inView = (box: Anim, side: Side) => {
+      if (side === 0) return true;
+      const mid = box.y + box.h / 2;
+      return mid >= LANE_HEAD && mid <= viewH;
+    };
+    let fade = 0;
+    const drawEdges = () => {
+      const hi = hovered.current;
+      const drawn: Array<{ key: string; p: SVGPathElement; A: Anim; B: Anim; on: boolean; a: string; b: string }> = [];
+      for (const { e, a, b, sa, sb } of edgeEnds) {
         const p = paths.current.get(`${e.a}>${e.b}`);
-        if (!A || !B || !p) continue;
+        const A0 = cur.current.get(a);
+        const B0 = cur.current.get(b);
+        if (!A0 || !B0 || !p) continue;
+        const A = { ...A0, y: A0.y - scrolled(sa) };
+        const B = { ...B0, y: B0.y - scrolled(sb) };
+        if (!inView(A, sa) || !inView(B, sb)) {
+          p.style.visibility = 'hidden';
+          continue;
+        }
+        p.style.visibility = '';
         p.setAttribute('d', edgePath(A, B));
-        p.style.opacity = (Math.min(A.a, B.a) * Math.max(0, (t - 0.35) / 0.65) * 0.85).toFixed(3);
+        drawn.push({ key: `${e.a}>${e.b}`, p, A, B, on: hi !== null && (e.a === hi || e.b === hi), a: e.a, b: e.b });
+      }
+      const sharing = new Map<string, number>();
+      const count = (k: string) => sharing.set(k, (sharing.get(k) ?? 0) + 1);
+      for (const d of drawn) {
+        count(`${d.on}>${d.a}`);
+        count(`${d.on}<${d.b}`);
+      }
+      for (const d of drawn) {
+        const n = Math.max(sharing.get(`${d.on}>${d.a}`)!, sharing.get(`${d.on}<${d.b}`)!);
+        const dim = hi !== null && !d.on ? EDGE_DIMMED : 1;
+        d.p.style.opacity = (Math.min(d.A.a, d.B.a) * fade * edgeOpacity(n) * dim).toFixed(4);
       }
     };
+    redraw.current = drawEdges;
     const reduce = reducedMotion();
     const t0 = performance.now();
     let raf = 0;
@@ -442,19 +494,26 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
         cur.current.set(ck, c);
         const el = els.current.get(ck);
         if (el) {
-          el.style.transform = `translate(${c.x}px,${c.y}px)`;
+          const o = sideOrigin(lay, view.get(ck)!.item.side);
+          el.style.transform = `translate(${c.x - o.x}px,${c.y - o.y}px)`;
           el.style.width = `${c.w}px`;
           el.style.height = `${c.h}px`;
           el.style.opacity = String(c.a);
         }
       }
-      drawEdges(t);
+      fade = Math.max(0, (t - 0.35) / 0.65);
+      drawEdges();
       if (t < 1) raf = requestAnimationFrame(step);
       else setSettled(lay);
     };
     step(t0);
     return () => cancelAnimationFrame(raf);
   }, [lay, view]);
+
+  useLayoutEffect(() => {
+    hovered.current = hover;
+    redraw.current();
+  }, [hover]);
 
   const hiKeys = useMemo(() => {
     const hi = new Set<string>();
@@ -482,9 +541,10 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
     }
     const r = el.getBoundingClientRect();
     const s = stage.current.getBoundingClientRect();
-    let x = r.left - s.left + stage.current.scrollLeft;
-    if (r.left - s.left + 320 > s.width) x = s.width - 326 + stage.current.scrollLeft;
-    setTip({ x, y: r.bottom - s.top + 6, id: item.id, on: true });
+    const left = Math.max(TIP_GAP, Math.min(r.left - s.left, s.width - TIP_W - TIP_GAP));
+    const x = left + stage.current.scrollLeft;
+    const below = r.bottom - s.top < s.height / 2;
+    setTip(below ? { x, top: r.bottom - s.top + TIP_GAP, id: item.id, on: true } : { x, bottom: s.bottom - r.top + TIP_GAP, id: item.id, on: true });
   };
 
   const refocus = (id: number) => {
@@ -517,10 +577,62 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   const arrow = `${uid}-ah`;
   const arrowHi = `${uid}-ahh`;
   const tipNode = tip ? m.files[tip.id] : undefined;
+  const onSide = (side: Side) => [...shown].filter(([, v]) => v.item.side === side);
+  const nodes = (side: Side) => {
+    const entries = onSide(side);
+    return (
+      <>
+        {entries.filter(([, v]) => v.item.kind === 'cl').map(([ck, v]) => (
+          <Cluster key={ck} item={v.item} bind={(el) => bindEl(els.current, ck, el)} />
+        ))}
+        {entries.filter(([, v]) => v.item.kind !== 'cl').map(([ck, v]) => {
+          const dim = hover !== null && !hiKeys.has(v.base);
+          const hi = hover !== null && !dim && v.base !== hover;
+          return (
+            <GraphNode
+              key={ck}
+              m={m}
+              item={v.item}
+              dim={dim}
+              hi={hi}
+              bind={(el) => bindEl(els.current, ck, el)}
+              onEnter={() => hoverNode(v.base, v.item, els.current.get(ck))}
+              onLeave={clearHover}
+              onFocusFile={refocus}
+              onExpand={(k) => setExpanded((s) => new Set(s).add(k))}
+            />
+          );
+        })}
+      </>
+    );
+  };
+  const lane = (side: -1 | 1, ref: typeof usedByLane, label: string) => {
+    if (!lay) return null;
+    const left = side < 0 ? 0 : lay.split.right;
+    const width = side < 0 ? lay.split.left : lay.CW - lay.split.right;
+    return (
+      <div
+        ref={ref}
+        role="group"
+        aria-label={label}
+        data-lane={side < 0 ? 'used-by' : 'uses'}
+        className="absolute bottom-0 overflow-y-auto overflow-x-hidden overscroll-y-contain"
+        style={{ left, width, top: LANE_HEAD }}
+        onScroll={() => {
+          clearHover();
+          redraw.current();
+        }}
+      >
+        <div className="relative" style={{ height: Math.max(0, lay.H - LANE_HEAD) }}>
+          {nodes(side)}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <section className={GRAPH_CARD}>
-      <header className={`flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
+    <section className={`flex flex-col ${GRAPH_VIEWPORT} ${GRAPH_CARD}`} data-graph-viewport>
+      <header className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
         <h2 className="m-0 text-[15px] font-semibold">Dependency graph</h2>
         <ExpandingSearch
           label="Focus a file"
@@ -556,7 +668,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
           </datalist>
         </ExpandingSearch>
         <span className={`text-xs ${MUTED}`}>Depth</span>
-        <div className={SEG}>
+        <div className={SEG} role="group" aria-label="Depth">
           {[1, 2].map((d) => (
             <button
               key={d}
@@ -596,7 +708,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
           ))}
         </ul>
       </header>
-      <nav className={`flex min-h-[38px] flex-wrap items-center gap-1.5 px-4 py-2.5 text-xs sm:px-6 ${MUTED}`} aria-label="Focus history">
+      <nav className={`flex min-h-[38px] shrink-0 flex-wrap items-center gap-1.5 px-4 py-2.5 text-xs sm:px-6 ${MUTED}`} aria-label="Focus history">
         {hist.map((p, ix) => {
           const i = m.byPath.get(p);
           if (i === undefined) return null;
@@ -614,89 +726,74 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
             </span>
           );
         })}
-        <span className="break-all font-mono text-xs font-semibold text-fg">{node.path}</span>
+        <span data-focus-path className="break-all font-mono text-xs font-semibold text-fg">{node.path}</span>
       </nav>
-      <div className={`grid border-t lg:grid-cols-[minmax(0,1fr)_340px] ${BORDER}`}>
+      <div className={`grid min-h-0 flex-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] border-t lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] ${BORDER}`}>
         <div
           ref={stage}
-          className="relative min-h-[520px] overflow-x-auto overflow-y-hidden overscroll-x-contain"
+          data-graph-stage
+          className="relative max-h-full min-h-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
           style={{ height: SH }}
           onMouseLeave={clearHover}
         >
-          <svg className="pointer-events-none absolute left-0 top-0" style={{ width: lay?.CW ?? 0, height: SH }}>
-            <defs>
-              <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" markerUnits="userSpaceOnUse" orient="auto">
-                <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.3" className={EDGE} />
-              </marker>
-              <marker id={arrowHi} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
-                <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.4" className={EDGE_HI} />
-              </marker>
-            </defs>
-            <g>
-              {lay?.edges.map((e) => {
-                const key = `${e.a}>${e.b}`;
-                const on = hover !== null && (e.a === hover || e.b === hover);
-                const tone = hover === null ? EDGE : on ? `${EDGE_HI} opacity-100!` : `${EDGE} opacity-[.12]!`;
-                return (
-                  <path
-                    key={key}
-                    ref={(el) => {
-                      if (el) paths.current.set(key, el);
-                      else paths.current.delete(key);
-                    }}
-                    fill="none"
-                    strokeDasharray={DASH[e.kind] || undefined}
-                    strokeLinecap={e.kind === 'calls' ? undefined : 'round'}
-                    markerEnd={`url(#${on ? arrowHi : arrow})`}
-                    style={{ strokeWidth: (1 + Math.min(1.2, Math.log10(e.w) * 0.6)).toFixed(2) }}
-                    className={`transition-[stroke,opacity] duration-150 ${tone}`}
-                  />
-                );
-              })}
-            </g>
-          </svg>
-          {lay?.hd.map((h) => (
-            <div
-              key={`${h.x}:${h.t}`}
-              className={`absolute top-3.5 text-center text-[11px] tracking-[.02em] ${FAINT}`}
-              style={{ left: h.x, width: h.w }}
-            >
-              {h.t}
-            </div>
-          ))}
-          <div>
-            {[...shown].filter(([, v]) => v.item.kind === 'cl').map(([ck, v]) => (
-              <Cluster key={ck} item={v.item} bind={(el) => bindEl(els.current, ck, el)} />
+          <div className="relative h-full" style={{ width: lay?.CW ?? 0 }}>
+            <svg className="pointer-events-none absolute left-0 top-0 h-full" style={{ width: lay?.CW ?? 0 }}>
+              <defs>
+                <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" markerUnits="userSpaceOnUse" orient="auto">
+                  <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.3" className={EDGE} />
+                </marker>
+                <marker id={arrowHi} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+                  <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.4" className={EDGE_HI} />
+                </marker>
+              </defs>
+              <g>
+                {lay?.edges.map((e) => {
+                  const key = `${e.a}>${e.b}`;
+                  const on = hover !== null && (e.a === hover || e.b === hover);
+                  return (
+                    <path
+                      key={key}
+                      data-from={e.a}
+                      data-to={e.b}
+                      ref={(el) => {
+                        if (el) paths.current.set(key, el);
+                        else paths.current.delete(key);
+                      }}
+                      fill="none"
+                      strokeDasharray={DASH[e.kind] || undefined}
+                      strokeLinecap={e.kind === 'calls' ? undefined : 'round'}
+                      markerEnd={`url(#${on ? arrowHi : arrow})`}
+                      style={{ strokeWidth: (1 + Math.min(1.2, Math.log10(e.w) * 0.6)).toFixed(2) }}
+                      className={`transition-[stroke] duration-150 ${on ? EDGE_HI : EDGE}`}
+                    />
+                  );
+                })}
+              </g>
+            </svg>
+            {lay?.hd.map((h) => (
+              <div
+                key={`${h.x}:${h.t}`}
+                className={`absolute top-3.5 text-center text-[11px] tracking-[.02em] ${FAINT}`}
+                style={{ left: h.x, width: h.w }}
+              >
+                {h.t}
+              </div>
             ))}
-            {[...shown].filter(([, v]) => v.item.kind !== 'cl').map(([ck, v]) => {
-              const dim = hover !== null && !hiKeys.has(v.base);
-              const hi = hover !== null && !dim && v.base !== hover;
-              return (
-                <GraphNode
-                  key={ck}
-                  m={m}
-                  item={v.item}
-                  dim={dim}
-                  hi={hi}
-                  bind={(el) => bindEl(els.current, ck, el)}
-                  onEnter={() => hoverNode(v.base, v.item, els.current.get(ck))}
-                  onLeave={clearHover}
-                  onFocusFile={refocus}
-                  onExpand={(k) => setExpanded((s) => new Set(s).add(k))}
-                />
-              );
-            })}
+            {nodes(0)}
+            {lane(-1, usedByLane, 'Used by')}
+            {lane(1, usesLane, 'Uses')}
+            {tip && tipNode && (
+              <div
+                role="tooltip"
+                className={`pointer-events-none absolute z-20 rounded-inner border px-2.5 py-2 text-xs shadow-(--shadow-floating-small) transition-opacity duration-100 ${BORDER2} ${POPOVER}`}
+                style={{ left: tip.x, top: tip.top, bottom: tip.bottom, maxWidth: TIP_W, opacity: tip.on ? 1 : 0 }}
+              >
+                <div className={`mb-1 break-all font-mono text-[11px] ${MUTED}`}>{tipNode.path}</div>
+                {tipNode.summary && <div className="mb-1.5">Area: {tipNode.summary}</div>}
+                <div className={MUTED}>Used by {dependents(m, tip.id)} · uses {uses(m, tip.id).length}</div>
+              </div>
+            )}
           </div>
-          {tip && tipNode && (
-            <div
-              className={`pointer-events-none absolute z-10 max-w-[320px] rounded-inner border px-2.5 py-2 text-xs shadow-(--shadow-floating-small) transition-opacity duration-100 ${BORDER2} ${SURFACE}`}
-              style={{ left: tip.x, top: tip.y, opacity: tip.on ? 1 : 0 }}
-            >
-              <div className={`mb-1 break-all font-mono text-[11px] ${MUTED}`}>{tipNode.path}</div>
-              {tipNode.summary && <div className="mb-1.5">Area: {tipNode.summary}</div>}
-              <div className={MUTED}>Used by {dependents(m, tip.id)} · uses {uses(m, tip.id).length}</div>
-            </div>
-          )}
         </div>
         <Panel
           m={m}
@@ -769,6 +866,7 @@ function GraphNode({
     return (
       <div
         ref={bind}
+        data-node={`m:${item.ck}`}
         title="Expand this folder"
         {...activate(() => onExpand(item.ck))}
         onMouseEnter={onEnter}
@@ -807,6 +905,7 @@ function GraphNode({
   return (
     <div
       ref={bind}
+      data-node={`n:${item.id}`}
       {...activate(() => onFocusFile(item.id))}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
@@ -848,11 +947,11 @@ function Panel({
       ))}
     </div>
   );
-  const list = (arr: Link[], k: 'in' | 'out') => {
-    if (arr.length === 0) return <div className={`px-1 py-1.5 text-xs ${FAINT}`}>None</div>;
+  const list = (arr: Link[], k: 'in' | 'out', label: string) => {
+    if (arr.length === 0) return <div className={`shrink-0 px-1 py-1.5 text-xs ${FAINT}`}>None</div>;
     const sorted = [...arr].sort((a, b) => (sort[k] === 'w' ? b.w - a.w : m.files[a.id]!.name.localeCompare(m.files[b.id]!.name)));
     return (
-      <ul className="m-0 list-none p-0">
+      <ul aria-label={label} data-list={k} className="m-0 min-h-0 flex-[0_1_auto] list-none overflow-y-auto overscroll-y-contain p-0">
         {sorted.map((e) => (
           <li key={e.id}>
             <button
@@ -874,11 +973,11 @@ function Panel({
     );
   };
   return (
-    <aside aria-live="polite" className={`min-w-0 border-t px-[18px] pb-[30px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} ${SURFACE}`}>
-      <h2 className="m-0 mb-0.5 break-all font-mono text-sm font-semibold">{n.name}</h2>
-      <div className={`break-all font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
-      {n.summary && <p className="mt-2.5">Area: {n.summary}</p>}
-      <div className="mb-[18px] mt-3.5 grid grid-cols-2 gap-2">
+    <aside aria-live="polite" className={`flex min-h-0 min-w-0 flex-col border-t px-[18px] pb-[18px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} ${SURFACE}`}>
+      <h2 className="m-0 mb-0.5 shrink-0 break-all font-mono text-sm font-semibold">{n.name}</h2>
+      <div className={`shrink-0 break-all font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
+      {n.summary && <p className="mt-2.5 line-clamp-3 shrink-0">Area: {n.summary}</p>}
+      <div className="mb-[18px] mt-3.5 grid shrink-0 grid-cols-2 gap-2">
         {[
           [ub.length, 'Direct dependents'],
           [us.length, 'Direct dependencies'],
@@ -889,16 +988,16 @@ function Panel({
           </div>
         ))}
       </div>
-      <div className="mb-1.5 mt-4 flex items-center justify-between">
+      <div className="mb-1.5 mt-4 flex shrink-0 items-center justify-between">
         <h3 className="m-0 text-xs font-semibold">Used by</h3>
         {seg('in')}
       </div>
-      {list(ub, 'in')}
-      <div className="mb-1.5 mt-4 flex items-center justify-between">
+      {list(ub, 'in', 'Used by')}
+      <div className="mb-1.5 mt-4 flex shrink-0 items-center justify-between">
         <h3 className="m-0 text-xs font-semibold">Uses</h3>
         {seg('out')}
       </div>
-      {list(us, 'out')}
+      {list(us, 'out', 'Uses')}
     </aside>
   );
 }
