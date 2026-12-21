@@ -514,7 +514,8 @@ class EventRules {
   private endStoppedRun(role: RoleName, run: Run): Decision {
     const { event } = this;
     const outcome = this.outcomeOf(run);
-    // A model the start did not name comes from the stop's transcript; one already set stays (trustmybot/tmb#411).
+    // The stop's transcript names the exact model, which replaces the start's alias; the start's stays in requested_model.
+    // With no transcript evidence the model stays as the start set it (trustmybot/tmb#411).
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
     this.store.endRun(this.actor, run.id, {
       outcome,

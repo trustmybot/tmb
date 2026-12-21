@@ -87,9 +87,9 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 41 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null })));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.
@@ -232,20 +232,20 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
       expect(() => s.appendRun(WORKER, { role: "worker", model: blank })).toThrow(ValueError);
       expect(() => s.endRun(WORKER, bare, { outcome: "stopped", model: blank })).toThrow(ValueError);
     }
-    // A model set already is not overwritten at the end; one never set is.
+    // The model a stop resolves replaces the one the start named, which stays as requested_model; a run that named none gets no requested_model.
     s.endRun(WORKER, id, { outcome: "finished", model: "claude-sonnet-5" });
     s.endRun(WORKER, bare, { outcome: "stopped", model: "claude-sonnet-5" });
-    expect(s.getRun(id)!.model).toBe("opus");
-    expect(s.getRun(bare)!.model).toBe("claude-sonnet-5");
+    expect(s.getRun(id)).toMatchObject({ model: "claude-sonnet-5", requestedModel: "opus" });
+    expect(s.getRun(bare)).toMatchObject({ model: "claude-sonnet-5", requestedModel: null });
     expectRebuildEqual(s);
   });
 
-  test("a worker's run records its runner from subagent_type and its model from the Agent call when it opens; its transcript does not overwrite it", () => {
+  test("a worker's run records its runner from subagent_type and its model from the Agent call when it opens; its transcript's exact model replaces it, the Agent call's kept as requested_model", () => {
     const taskId = openTask();
     expect(agentCall({ subagent_type: "worker", model: "sonnet", prompt: `task_id=${taskId}` })).toBe("");
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "sonnet", endedAt: null }));
     expect(agentStop("worker", transcript([["claude-opus-5-5", 50]]))).toBe("");
-    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "sonnet", outcome: "stopped", usageSource: "transcript" }));
+    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "claude-opus-5-5", requestedModel: "sonnet", outcome: "stopped", usageSource: "transcript" }));
   });
 
   test("a run whose Agent call names no model takes, at its stop, the transcript's model with the most output tokens", () => {
