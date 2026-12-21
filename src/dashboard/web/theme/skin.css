@@ -43,6 +43,9 @@
   --tmb-rail-gap: 0.25rem;
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
+  --tmb-table-head-text: 0.875rem;
+  --tmb-table-head-h: 2.625rem;
+  --tmb-table-sort-icon: 1.15em;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
   --tmb-green: light-dark(#1a7f37, #3fb950);
@@ -382,6 +385,26 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-color: rgb(from var(--tmb-teal) r g b / 65%);
   }
 
+  .tmb-table-more {
+    position: absolute;
+    inset-block: 1px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    width: 2.5rem;
+    padding-inline: 0.375rem;
+    color: var(--fgColor-default);
+    pointer-events: none;
+  }
+  .tmb-table-more[data-table-more="after"] {
+    border-radius: 0 var(--radius-card) var(--radius-card) 0;
+    background: linear-gradient(to right, transparent, color-mix(in srgb, var(--tmb-bg) 92%, transparent) 60%);
+  }
+  .tmb-table-more[data-table-more="before"] {
+    border-radius: var(--radius-card) 0 0 var(--radius-card);
+    background: linear-gradient(to left, transparent, color-mix(in srgb, var(--tmb-bg) 92%, transparent) 60%);
+  }
+
   .tmb-row-hover:hover,
   .group\/row:hover > .tmb-row-cell {
     background-color: rgb(from var(--tmb-teal) r g b / 7%);
@@ -424,7 +447,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-radius: var(--radius-control);
     color: var(--fgColor-muted);
     font-weight: 500;
-    transition: color 0.2s, background 0.2s, border-color 0.2s;
+  }
+  .tmb-dock-item:hover,
+  .tmb-dock-item:focus-visible {
+    transition: color 0.2s, background-color 0.2s, border-color 0.2s;
   }
   .tmb-dock-item:hover {
     color: var(--fgColor-default);

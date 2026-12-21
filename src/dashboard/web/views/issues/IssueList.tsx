@@ -26,9 +26,9 @@ const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 export const ISSUE_FILTERS: readonly FilterField[] = [
   { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] },
+  { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
-  { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No assignee' },
   { key: 'priority', label: 'Priority', icon: FlameIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority' },
 ];

@@ -49,8 +49,8 @@ const field = (key: string) => fields.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, fields, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers state, type, label, milestone, assignee and priority filters", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "type", "label", "milestone", "assignee", "priority"]);
+  test("the Issues page offers state, milestone, type, label, assignee and priority filters, milestone straight after state", () => {
+    expect(fields.map((f) => f.key)).toEqual(["state", "milestone", "type", "label", "assignee", "priority"]);
     expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee"]);
   });
 
@@ -146,7 +146,7 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["state", "type", "label", "milestone", "assignee", "priority"]);
+    expect(Object.keys(loaded.menus)).toEqual(["state", "milestone", "type", "label", "assignee", "priority"]);
     expect(loaded.headers.find((h) => h.text === "Opened")).toMatchObject({ ariaSort: "descending", button: true });
     expect(loaded.headers.every((h) => h.button)).toBe(true);
   });

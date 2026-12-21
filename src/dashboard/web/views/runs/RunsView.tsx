@@ -151,7 +151,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'model', header: 'Model', cell: (r) => (r['model'] ? <span className="block max-w-48 truncate text-fg-muted" title={String(runModelCell(r))}>{runModelCell(r)}</span> : muted(null)), hideBelow: 'xl' },
   { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' },
   { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: runTokensCell, hideBelow: 'xl' },
-  { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'md' },
+  { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
 ];
 
