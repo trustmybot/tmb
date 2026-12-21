@@ -50,8 +50,18 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test("every host adapter has a harness, so none skips the shared tests", () => {
-  expect(HARNESSES.map((harness) => harness.adapter.id).sort()).toEqual(HOST_ADAPTERS.map((adapter) => adapter.id).sort());
+/** Registered hosts whose hooks are not wired yet, so the shared tests, which run hooks, cannot run on them. None may be supported. */
+const AWAITING_HOOKS: readonly string[] = ["antigravity"];
+
+test("every host adapter but one awaiting its hooks has a harness, so none skips the shared tests", () => {
+  expect(HARNESSES.map((harness) => harness.adapter.id).sort()).toEqual(HOST_ADAPTERS.map((adapter) => adapter.id).filter((id) => !AWAITING_HOOKS.includes(id)).sort());
+});
+
+test("a host awaiting its hooks is registered and not supported", () => {
+  for (const id of AWAITING_HOOKS) {
+    expect(HOST_ADAPTERS.map((adapter) => adapter.id)).toContain(id);
+    expect(SUPPORTED_HOST_IDS).not.toContain(id);
+  }
 });
 
 /** Runs a step only the Human may take, on a terminal where the Human types yes; returns what the terminal showed. */
