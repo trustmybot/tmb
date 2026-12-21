@@ -63,11 +63,14 @@ export function pinsIn(store: Store, list: PinList, repo: string | null): Pin[] 
   return parsePins(list, store.newestSettingChange(pinKey(list), repo)?.newValue ?? null);
 }
 
-/** A list's pins in every repo that has any, each repo's newest first. */
+/** A list's pins in every repo that has any, the repo changed last first, each repo's newest first. */
 export function pinsByRepo(store: Store, list: PinList): RepoPins[] {
   const newest = new Map<string | null, string | null>();
-  for (const change of store.listSettingChanges(pinKey(list))) newest.set(change.repo, change.newValue);
-  return [...newest].map(([repo, value]) => ({ repo, pins: parsePins(list, value) })).filter((entry) => entry.pins.length > 0);
+  for (const change of store.listSettingChanges(pinKey(list))) {
+    newest.delete(change.repo);
+    newest.set(change.repo, change.newValue);
+  }
+  return [...newest].reverse().map(([repo, value]) => ({ repo, pins: parsePins(list, value) })).filter((entry) => entry.pins.length > 0);
 }
 
 const samePin = (a: { kind: string; id: string }, b: { kind: string; id: string }) => a.kind === b.kind && a.id === b.id;

@@ -61,7 +61,7 @@ describe("pins on a dashboard list", () => {
     pinRow(store, HUMAN, issue("x", "api"));
     pinRow(store, HUMAN, { list: "runs", kind: "check", id: "k", repo: "web" });
     expect(pinsIn(store, "issues", "api").map((pin) => pin.id)).toEqual(["x"]);
-    expect(pinsByRepo(store, "issues").map((entry) => [entry.repo, entry.pins.length])).toEqual([["web", 3], ["api", 1]]);
+    expect(pinsByRepo(store, "issues").map((entry) => [entry.repo, entry.pins.length])).toEqual([["api", 1], ["web", 3]]);
     expect(pinsIn(store, "runs", "web")).toMatchObject([{ kind: "check", id: "k" }]);
   });
 
