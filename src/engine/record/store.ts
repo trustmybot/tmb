@@ -142,7 +142,7 @@ export class Store {
 
   /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
-    this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId));
+    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId)));
   }
 
   /** Whether tmb wrote the project's config file once from this record. */
@@ -155,7 +155,7 @@ export class Store {
    * around it that rolls back forgets it with the file it put back.
    */
   markConfigFileWritten(): void {
-    this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CONFIG_FILE_WRITTEN_KEY, JSON.stringify(true));
+    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CONFIG_FILE_WRITTEN_KEY, JSON.stringify(true)));
   }
 
   /** The pull requests tasks and feature branches opened, by their URLs. */

@@ -2,8 +2,9 @@
 // the path; the store never works out where the file lives.
 import { Database, SQLiteError } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { runningProgram, upgradeAdvice } from "../platform/index.ts";
+import { runningProgram } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
+import { newerRecordMessage, readShapeWriter } from "./newer-record.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter, Store } from "./store.ts";
 
@@ -32,18 +33,6 @@ export type OpenResult = { ok: true; store: Store } | { ok: false; error: StoreO
 
 function failed(failure: StoreOpenFailure, message: string, writer: ShapeWriter | null = null): OpenResult {
   return { ok: false, error: new StoreOpenError(failure, message, writer) };
-}
-
-/** The tmb a newer database names as the writer of its shape; null when it names none. */
-function readShapeWriter(db: Database): ShapeWriter | null {
-  try {
-    const row = db.query("SELECT value FROM meta WHERE key = ?").get(SHAPE_WRITER_KEY) as { value: string } | null;
-    if (!row) return null;
-    const writer = JSON.parse(row.value) as Partial<ShapeWriter>;
-    return typeof writer.version === "string" && typeof writer.program === "string" ? { version: writer.version, program: writer.program } : null;
-  } catch {
-    return null;
-  }
 }
 
 function describe(error: unknown): string {
@@ -155,16 +144,7 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
     if (header.version > SCHEMA_VERSION) {
       const writer = readShapeWriter(db);
       db.close();
-      const by = writer === null ? "made by a newer tmb" : `made by a newer tmb (${writer.program} ${writer.version} wrote it)`;
-      // Names a command the person can run, never a version: the writer may be a build no channel offers.
-      const running = runningProgram(tmbVersion);
-      const upgrade = upgradeAdvice(running, tmbVersion);
-      const remedy = writer === null || writer.program === running.name ? `; ${upgrade}` : `; run ${writer.program} in this project, or ${upgrade}`;
-      return failed(
-        "newer",
-        `${dbPath} has schema version ${header.version}, ${by}; this tmb (${tmbVersion}) reads up to version ${SCHEMA_VERSION}${remedy}`,
-        writer,
-      );
+      return failed("newer", newerRecordMessage(dbPath, header.version, writer), writer);
     }
     if (header.version === 0 && header.tables > 0) {
       db.close();
