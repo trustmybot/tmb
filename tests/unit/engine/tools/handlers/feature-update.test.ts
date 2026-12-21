@@ -1,6 +1,6 @@
 // A feature branch starts from a fetched base, and takes the base in before its review
-// (trustmybot/tmb#169): feature_start cuts from origin's copy of the base branch unless the local
-// one is ahead, and feature_update merges the base into the branch, never rewriting it; a conflict
+// (trustmybot/tmb#169): feature_start cuts from origin's copy of the base branch and names local-only base
+// commits it leaves out, and feature_update merges the base into the branch, never rewriting it; a conflict
 // changes nothing and names the files. Runs against real git repositories in a temporary folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -123,9 +123,33 @@ describe("feature_start cuts from a fetched base", () => {
     expect(git(project, "rev-parse", "main")).toBe(local);
   });
 
-  test("cuts from the local base when it holds a commit origin lacks", () => {
+  test("cuts from origin's base when the local one is strictly ahead, and names the extra commits", () => {
+    const origin0 = git(project, "rev-parse", "main");
     const ahead = commitFile(project, "src/mine.ts");
-    expect(featureStart(store, PLANNER, { name: FEATURE }, context()).baseCommit).toBe(ahead);
+    const started = featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(started.baseCommit).toBe(origin0);
+    expect(tip()).toBe(origin0);
+    expect(started.warning).toContain("1 commit on the local main that origin/main lacks");
+    expect(started.warning).toContain(`${ahead.slice(0, 7)} write src/mine.ts`);
+    expect(started.warning).toContain("left out");
+    expect(started.warning).toContain("reviewed branch");
+  });
+
+  test("cuts from origin's base when the local one has diverged, and names the local-only commit", () => {
+    const local = commitFile(project, "src/mine.ts");
+    const landed = moveOriginMain("src/theirs.ts");
+    const started = featureStart(store, PLANNER, { name: FEATURE }, context());
+    expect(started.baseCommit).toBe(landed);
+    expect(tip()).toBe(landed);
+    expect(started.warning).toContain(`${local.slice(0, 7)} write src/mine.ts`);
+    expect(started.warning).not.toContain("write src/theirs.ts");
+    // The local base branch is left as it was.
+    expect(git(project, "rev-parse", "main")).toBe(local);
+  });
+
+  test("gives no warning when the local base holds nothing origin lacks", () => {
+    moveOriginMain("src/theirs.ts");
+    expect(featureStart(store, PLANNER, { name: FEATURE }, context()).warning ?? "").not.toContain("origin/main lacks");
   });
 
   test("with no origin, or origin out of reach, cuts from what git holds", () => {

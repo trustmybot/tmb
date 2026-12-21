@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host", "host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -118,7 +118,6 @@ export type LabelGroup = { at_most?: number; labels: Record<string, string> };
 export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
 
 export type SettingValues = {
-  host: string;
   host_roles: HostRoles;
   base_branch: string;
   branching_strategy: BranchingStrategy;

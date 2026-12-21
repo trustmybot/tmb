@@ -361,6 +361,8 @@ describe("feature_start reopens a squash-merged feature branch", () => {
     const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
 
     const { base } = squashedRound();
+    // feature_start cuts from origin's base, so the squash and the base commit reach origin first.
+    git(project, "push", "-q", "origin", "main");
     // Someone else's commit on origin's copy of the branch, after the merged head.
     const other = commitOn(FEATURE, "src/theirs.ts");
     git(project, "push", "-q", "origin", FEATURE);

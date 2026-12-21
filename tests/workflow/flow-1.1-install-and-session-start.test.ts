@@ -40,7 +40,7 @@ describe("flow 1.1: install and session start", () => {
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
       "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
-    expect(config(project)).toEqual({ host: "claude-code", host_roles: { "claude-code": "planner" }, ...EMPTY });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, ...EMPTY });
     for (const file of [".tmb/trajectory.db", ".mcp.json", ".claude/settings.local.json", ".claude/agents/worker.md", ".git/hooks/pre-push"]) {
       expect(existsSync(path.join(project, file))).toBe(true);
     }

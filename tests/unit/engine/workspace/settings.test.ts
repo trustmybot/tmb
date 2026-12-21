@@ -7,7 +7,7 @@ import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, Setti
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { configFilePath } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe("settings in the record", () => {
   test("start unset", () => {
-    expect(readSettings(store)).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
   });
 
   test("each set is one setting change by the actor, and the current value is the newest", () => {
@@ -39,7 +39,7 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "checks", ["bun run lint", "bun test"])).toBe(true);
     expect(writeSetting(store, HUMAN, "base_branch", "develop")).toBe(true);
 
-    expect(readSettings(store)).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: "develop", branching_strategy: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(readSettings(store)).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: "develop", branching_strategy: null, checks: ["bun run lint", "bun test"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     const audit = store.listSettingChanges();
     expect(audit).toHaveLength(3);
     expect(audit.every((entry) => entry.createdBy.kind === "human")).toBe(true);
@@ -47,10 +47,10 @@ describe("settings in the record", () => {
   });
 
   test("a value equal to the current one records nothing", () => {
-    writeSetting(store, HUMAN, "host", "host-a");
+    writeSetting(store, HUMAN, "host_roles", { ["host-a"]: "planner" });
     writeSetting(store, HUMAN, "checks", ["pytest"]);
-    expect(writeSetting(store, HUMAN, "host", "host-a")).toBe(false);
-    expect(writeSetting(store, HUMAN, "host", "  host-a  ")).toBe(false);
+    expect(writeSetting(store, HUMAN, "host_roles", { ["host-a"]: "planner" })).toBe(false);
+    expect(writeSetting(store, HUMAN, "host_roles", { ["  host-a  "]: "planner" })).toBe(false);
     expect(writeSetting(store, HUMAN, "checks", ["pytest"])).toBe(false);
     expect(store.listSettingChanges()).toHaveLength(2);
   });
@@ -92,15 +92,16 @@ describe("the config file and the record's setting rows", () => {
       };
       const before = readSettings(store);
       expect(before.checks).toBeNull();
-      writeSetting(store, HUMAN, "host", "claude-code");
+      writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" });
       expect(interleaved).toBe(true);
     } finally {
       other.close();
     }
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).toContain('checks = ["bun test"]');
-    expect(text).toContain('host = "claude-code"');
-    expect(readSettings(store)).toMatchObject({ base_branch: "main", checks: ["bun test"], host: "claude-code" });
+    expect(text).toContain('claude-code = "planner"');
+    expect(text).not.toContain('host = ');
+    expect(readSettings(store)).toMatchObject({ base_branch: "main", checks: ["bun test"], host_roles: { "claude-code": "planner" } });
   });
 
   test("once the file was written, deleting it makes every read return defaults and write no file", () => {
@@ -118,8 +119,8 @@ describe("the config file and the record's setting rows", () => {
     }
     expect(existsSync(configFilePath(dir))).toBe(false);
     // The next write starts from the defaults, not from the old rows.
-    writeSetting(store, HUMAN, "host", "claude-code");
-    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host: "claude-code" });
+    writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" });
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host_roles: { "claude-code": "planner" } });
   });
 
   test("a record that never had the file reads its rows and writes no file; its first write writes the rows' values plus the new one", () => {
@@ -127,11 +128,12 @@ describe("the config file and the record's setting rows", () => {
     store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: JSON.stringify(["bun test"]) });
     expect(readSettings(store)).toMatchObject({ base_branch: "develop", checks: ["bun test"] });
     expect(existsSync(configFilePath(dir))).toBe(false);
-    expect(writeSetting(store, HUMAN, "host", "claude-code")).toBe(true);
+    expect(writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" })).toBe(true);
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).toContain('base_branch = "develop"');
     expect(text).toContain('checks = ["bun test"]');
-    expect(text).toContain('host = "claude-code"');
+    expect(text).toContain('claude-code = "planner"');
+    expect(text).not.toContain('host = ');
   });
 
   test("a read that finds the file and no marker sets the marker and writes no file, so a file deleted later reads and writes as defaults", () => {
@@ -144,11 +146,11 @@ describe("the config file and the record's setting rows", () => {
     expect(store.configFileWritten()).toBe(true);
     expect(readFileSync(configFilePath(dir), "utf8")).toBe(text);
     rmSync(configFilePath(dir));
-    expect(writeSetting(store, HUMAN, "host", "claude-code")).toBe(true);
+    expect(writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" })).toBe(true);
     const written = readFileSync(configFilePath(dir), "utf8");
     expect(written).not.toContain("develop");
     expect(written).not.toContain("bun test");
-    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host: "claude-code" });
+    expect(readSettings(store)).toEqual({ ...NO_SETTINGS_FOR_SYNC, host_roles: { "claude-code": "planner" } });
   });
 
   test("a read whose marker write fails, as on a busy record, still returns the file's settings and leaves the marker for later", () => {
@@ -168,7 +170,7 @@ describe("the config file and the record's setting rows", () => {
     store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify("develop") });
     expect(() =>
       store.transaction(() => {
-        writeSetting(store, HUMAN, "host", "claude-code");
+        writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" });
         throw new Error("undo");
       }),
     ).toThrow("undo");
@@ -199,9 +201,8 @@ describe("validation", () => {
     expect(() => validateSetting("branching_strategy", "agile")).toThrow("review_mode is now branching_strategy, a preset's id: agile is feature-branch and truest is github-flow");
   });
 
-  test("refuses an empty base branch or host, and trims the text it keeps", () => {
+  test("refuses an empty base branch, and trims the text it keeps", () => {
     expect(() => validateSetting("base_branch", "  ")).toThrow(SettingError);
-    expect(() => validateSetting("host", "")).toThrow(SettingError);
     expect(() => validateSetting("base_branch", 3)).toThrow(SettingError);
     expect(validateSetting("base_branch", " main ")).toBe("main");
   });
@@ -255,6 +256,11 @@ describe("validation", () => {
     expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
   });
 
+  test("refuses host, retired as a setting, like any unknown setting", () => {
+    expect(() => validateSetting("host" as never, "claude-code")).toThrow(/unknown setting "host"; the settings are host_roles, /);
+    expect(SETTING_NAMES as readonly string[]).not.toContain("host");
+  });
+
   test("refuses an unknown setting", () => {
     expect(() => validateSetting("colour" as never, "red")).toThrow(/unknown setting "colour"/);
   });
@@ -262,9 +268,8 @@ describe("validation", () => {
 
 describe("settingLines", () => {
   test("shows one line per setting, quoting each check and naming what is unset", () => {
-    expect(settingLines({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: "host-a", host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
-      "host: host-a",
-      "host roles: host-a planner, host-b reviewer",
+    expect(settingLines({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: { "host-a": "planner", "host-b": "reviewer" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun run lint", "go test ./..."], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
+        "host roles: host-a planner, host-b reviewer",
       "base branch: main",
       "branching strategy: Feature branch (feature-branch)",
       'checks: "bun run lint", "go test ./..."',
@@ -278,11 +283,10 @@ describe("settingLines", () => {
       "pull request merger: human (not set)",
       "pull request tests: (not set; feature_pr runs no tests)",
     ]);
-    const none = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
+    const none = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
     expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-6)).toBe("role models: worker m:e, reviewer n");
     expect(settingLines({ ...none, role_models: {} }).at(-6)).toBe("role models: each role on its own default");
-    expect(settingLines({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
-      "host: (not set)",
+    expect(settingLines({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host roles: (not set)",
       "base branch: (not set)",
       "branching strategy: (not set)",
@@ -305,7 +309,7 @@ describe("pr_merger (trustmybot/tmb#570)", () => {
     expect(validateSetting("pr_merger", "human")).toBe("human");
     expect(validateSetting("pr_merger", "planner")).toBe("planner");
     expect(() => validateSetting("pr_merger", "reviewer")).toThrow('pr_merger must be human or planner, got "reviewer"');
-    const none = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
+    const none = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
     expect(settingLines(none)).toContain("pull request merger: human (not set)");
     expect(settingLines({ ...none, pr_merger: "planner" })).toContain("pull request merger: planner");
   });
@@ -427,7 +431,7 @@ describe("issue sync", () => {
   });
 });
 
-const NO_SETTINGS_FOR_SYNC = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
+const NO_SETTINGS_FOR_SYNC = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null } as const;
 
 describe("shared folders (trustmybot/tmb#286)", () => {
   test("are folders inside the repo, cleaned and named once", () => {
@@ -562,7 +566,7 @@ describe("the branching strategy under its old name", () => {
 });
 
 describe("the preset and the review unit a repo follows", () => {
-  const NONE: Settings = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
+  const NONE: Settings = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null };
 
   test("reviewModeOf is truest when one branch holds a task, agile when it holds an issue or a topic", () => {
     expect(reviewModeOf({ ...NONE, branching_strategy: "feature-branch" }, null)).toBe("agile");

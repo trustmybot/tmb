@@ -7,7 +7,7 @@
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
 import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
-import { installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
+import { hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
 
@@ -43,7 +43,7 @@ function planOf(options: RefreshOptions): Plan {
     const settings = readSettings(opened.store);
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
     if (opened.store.listTasks("in_progress").length > 0) return { kind: "wait", from };
-    const ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+    const ids = new Set(hostsSetUp(settings));
     // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
     const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));
     return { kind: "refresh", from, hosts };

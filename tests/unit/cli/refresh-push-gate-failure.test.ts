@@ -37,7 +37,6 @@ beforeEach(() => {
   installPushGates(workspace, REPOS, COMMAND);
   withStore((store) => {
     tieProgram(store, HUMAN, { program: "tmb", version: A, command: COMMAND });
-    writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
     writeSetting(store, HUMAN, "repos", REPOS);
   });

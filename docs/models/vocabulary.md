@@ -198,7 +198,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:code_graph.read | code graph read | graph.read |
 | term:permission_set | role_changes.permission |  |
 | term:role_changes.change | grant or a revoke, role grant, role revoke, tmb role grant, tmb role revoke |  |
-| setting:host |  |  |
 | setting:host_roles | host_roles |  |
 | setting:base_branch | base branch, base_branch |  |
 | setting:branching_strategy | branching strategy, branching strategies |  |

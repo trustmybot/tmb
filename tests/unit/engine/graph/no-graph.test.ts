@@ -24,7 +24,7 @@ describe("tmb without code-graph", () => {
     const result = processes.run(["init"], project);
     expect([result.status, result.stderr]).toEqual([0, expect.not.stringContaining(NOT_INSTALLED)]);
     expect(result.stdout).toContain(`The code graph is not built: ${NOT_INSTALLED}`);
-    expect(processes.config(project)).toHaveProperty("host");
+    expect(processes.config(project)).toHaveProperty("host_roles");
   });
 
   test("tmb init in a repo with no commit yet names the first commit", () => {

@@ -22,7 +22,7 @@ let project: string;
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-skills-")));
   withStore((store) => {
-    writeSetting(store, HUMAN, "host", "claude-code");
+    writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" });
     store.createRole(PLANNER, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
   }, true);
 });

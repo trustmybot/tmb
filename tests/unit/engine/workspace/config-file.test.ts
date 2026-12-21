@@ -109,8 +109,7 @@ describe("writes go through tmb", () => {
     writeSetting(store, HUMAN, "issue_sync", "all");
     writeSetting(store, HUMAN, "checks", ["bun test"]);
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
-    writeSetting(store, HUMAN, "host", "claude-code");
-    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nhost = "claude-code"\nhost_roles.claude-code = "planner"\nchecks = ["bun test"]\nissue_sync = "all"\n`);
+    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nhost_roles.claude-code = "planner"\nchecks = ["bun test"]\nissue_sync = "all"\n`);
     expect(CONFIG_FILE_HEADER).toMatch(/^# Only the Human edits this file, or an agent with the Human's approval/);
   });
 
@@ -213,6 +212,31 @@ describe("a hand edit a write would refuse", () => {
   };
   const file = (): string => configFilePath(tmbDir);
 
+  test("a retired host line still loads, and its host counts as set up in the planner role when host_roles lacks it", () => {
+    handEdit('base_branch = "main"', 'host = "claude-code"');
+    expect(readSettings(store).host_roles).toEqual({ "claude-code": "planner" });
+    expect(readProjectSettings(projectDir).host_roles).toEqual({ "claude-code": "planner" });
+  });
+
+  test("a retired host line beside host_roles keeps its role, lists the legacy host first and adds the others", () => {
+    handEdit('base_branch = "main"', 'host = "claude-code"\n[host_roles]\ncodex = "planner"\nclaude-code = "reviewer"');
+    expect(Object.entries(readSettings(store).host_roles!)).toEqual([["claude-code", "reviewer"], ["codex", "planner"]]);
+  });
+
+  test("a retired host line that is empty is refused, naming its line", () => {
+    handEdit('base_branch = "main"', 'host = ""');
+    expect(refusal().message).toContain(":3: host must be");
+  });
+
+  test("a write for another reason drops the retired host line once the host is in host_roles", () => {
+    handEdit('base_branch = "main"', 'host = "claude-code"');
+    expect(configText()).toContain('host = "claude-code"');
+    writeSetting(store, HUMAN, "checks", ["bun test"]);
+    expect(configText()).not.toContain('host = ');
+    expect(configText()).toContain('claude-code = "planner"');
+    expect(readSettings(store).host_roles).toEqual({ "claude-code": "planner" });
+  });
+
   test("an unknown key is refused, naming the file, its line and the known keys", () => {
     handEdit('base_branch = "main"', 'reveiw_mode = "agile"');
     expect(refusal().message).toBe(`${file()}:3: unknown setting "reveiw_mode"; the settings are ${SETTING_NAMES.join(", ")}`);
@@ -311,7 +335,6 @@ describe("TOML", () => {
 
   test("every shape tmb's settings take round-trips through the emitter and Bun's parser", () => {
     const settings: Settings = {
-      host: "claude-code",
       host_roles: { "claude-code": "planner", "other host": "reviewer" },
       base_branch: "release/1.0",
       branching_strategy: "github-flow",

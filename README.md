@@ -1,8 +1,8 @@
 # tmb
 
-**Coding agents you can trust with real work.** tmb sits beside Claude Code and makes its agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; a merge you make by hand is recorded as unreviewed.
+**Coding agents you can trust with real work.** tmb sits beside Claude Code or Codex and makes their agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; a merge you make by hand is recorded as unreviewed.
 
-Free. Runs on your Claude subscription, with no API key. Status: early, before v1.0.0.
+Free. Runs on your Claude Code or Codex subscription, with no API key. Status: early, before v1.0.0.
 
 ## The core design: three levels, kept connected
 
@@ -45,7 +45,7 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 
 ## Who is tmb for
 
-- **You use Claude Code every day** and want to hand it bigger tasks without checking every line.
+- **You use Claude Code or Codex every day** and want to hand it bigger tasks without checking every line.
 - **You lead a project** and need to know what the agents did, and why.
 - **You watch the bill** and want reviews and long sessions to cost less.
 
@@ -65,7 +65,7 @@ $env:TMB_CHANNEL = 'stable'; irm https://github.com/trustmybot/tmb-releases/rele
 
 No stable release is out yet. Until v1.0.0, install the dev channel from [tmb-releases](https://github.com/trustmybot/tmb-releases#channels).
 
-Then, inside a project: `tmb init`, under the name of the program you installed (`tmb-dev init` on the dev channel). The rc and dev channels are on [tmb-releases](https://github.com/trustmybot/tmb-releases#channels); updates, setup and removal are in [docs/reference](docs/reference/README.md).
+Then, inside a project: `tmb init`, under the name of the program you installed (`tmb-dev init` on the dev channel). It sets tmb up for every supported host installed, Claude Code and Codex, and run again later it adds only a host not yet set up, keeping your settings. Then start your host in the project and send `@bro`. Codex runs tmb's hooks only in a folder you trust, so accept its trust prompt the first time. The rc and dev channels are on [tmb-releases](https://github.com/trustmybot/tmb-releases#channels); updates, setup and removal are in [docs/reference](docs/reference/README.md).
 
 ## Docs
 

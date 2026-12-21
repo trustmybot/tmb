@@ -51,7 +51,7 @@ function wiredWith(command: string[] | null, recorded = "tmb"): void {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw new Error(opened.error.message);
   try {
-    writeSetting(opened.store, HUMAN, "host", "claude-code");
+    writeSetting(opened.store, HUMAN, "host_roles", { "claude-code": "planner" });
     tieProgram(opened.store, HUMAN, { program: recorded, version: "1.0.0", command: [`/opt/bin/${recorded}`] });
   } finally {
     opened.store.close();
@@ -129,10 +129,10 @@ describe("the program the wiring names", () => {
     const silent = { id: "silent", wiredCommand: () => null } as unknown as HostAdapter;
     const first = { id: "first", wiredCommand: () => ["/opt/bin/tmb-rc"] } as unknown as HostAdapter;
     const second = { id: "second", wiredCommand: () => [DEV] } as unknown as HostAdapter;
-    const none = { host: null, host_roles: null } as unknown as Settings;
+    const none = { host_roles: null } as unknown as Settings;
     expect(wiredProgram(project, [silent, first, second], none)).toEqual({ program: "tmb-rc", command: ["/opt/bin/tmb-rc"] });
     expect(wiredProgram(project, [silent], none)).toBeNull();
-    const named = { host: "second", host_roles: null } as unknown as Settings;
+    const named = { host_roles: { second: "planner" } } as unknown as Settings;
     expect(wiredProgram(project, [silent, first, second], named)).toEqual({ program: "tmb-dev", command: [DEV] });
   });
 

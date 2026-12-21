@@ -29,9 +29,9 @@ describe("tmb init with a file of tmb's the Human edited", () => {
     const outcome = await init({ adapters: [hostKeeping(() => [WORKER, GONE])] });
 
     expect(outcome.conflicts).toEqual([WORKER, GONE]);
-    // Everything else is still written: the host's wiring and the host setting.
+    // Everything else is still written: the host's wiring and its role.
     expect(setUpWith).toEqual(["a"]);
-    expect(settings().host).toBe("a");
+    expect(Object.keys(settings().host_roles ?? {})).toEqual(["a"]);
     const lines = readFileSync(LOG(), "utf8").trimEnd().split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toStartWith(".claude/agents/worker.md: this version still ships it; to settle it, delete the file and run tmb init --host <host> again");

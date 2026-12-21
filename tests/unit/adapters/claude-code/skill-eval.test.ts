@@ -278,7 +278,7 @@ describe("the case scaffold", () => {
     expect(config.base_branch).toBe("main");
     expect(config.branching_strategy).toBe("feature-branch");
     expect(config.checks).toEqual(["bun test", "bun run lint"]);
-    expect(config.host).toBe("claude-code");
+    expect(config.host_roles).toEqual({ "claude-code": "planner" });
     // The case's own scaffold runs without unattended mode.
     expect(readFileSync(path.join(dir, "placed-by-case"), "utf8")).toBe("unset\n");
   });
@@ -289,7 +289,7 @@ describe("the case scaffold", () => {
     const script = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "tmb-scaffold.sh"), "utf8");
     expect(script).not.toContain("onboard");
     expect(script).not.toContain("TMB_UNATTENDED");
-    expect(script).toContain(configFileContents({ host: "claude-code", host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test", "bun run lint"] }));
+    expect(script).toContain(configFileContents({ host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test", "bun run lint"] }));
   });
 
   describe("in a workspace", () => {
@@ -370,7 +370,7 @@ describe("the case scaffold", () => {
       const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
       expect(config.repos).toEqual(REPOS);
       expect(config.branching_strategy).toBe("feature-branch");
-      expect(config.host).toBe("claude-code");
+      expect(config.host_roles).toEqual({ "claude-code": "planner" });
       expect(config.base_branch).toBeUndefined();
     });
 

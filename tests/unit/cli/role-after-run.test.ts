@@ -20,7 +20,7 @@ beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-after-run-")));
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host", "fake-host");
+  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
   opened.store.close();
 });
 

@@ -34,7 +34,7 @@ beforeEach(() => {
   skillsDir = path.join(project, "host-skills");
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host", "fake-host");
+  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
   opened.store.createRole(HUMAN, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
   const gone = opened.store.createRole(HUMAN, { name: "gone", purpose: "Was here", prompt: "You were here." });
   opened.store.deleteRole(HUMAN, gone);

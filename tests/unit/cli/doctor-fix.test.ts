@@ -89,7 +89,6 @@ describe("a folder of repos the record does not name", () => {
     claudeCode.setup(folder, command);
     withStore(folder, (store) => {
       tieProgram(store, HUMAN, { program: "tmb", version: VERSION, command: [...command] });
-      writeSetting(store, HUMAN, "host", "claude-code");
       writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
       writeSetting(store, HUMAN, "base_branch", "dev");
       writeSetting(store, HUMAN, "branching_strategy", "feature-branch");

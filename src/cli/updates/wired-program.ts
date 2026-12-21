@@ -4,7 +4,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { PROJECT_DIR_NAME, programName, programOf, readProjectSettings, type Settings, version } from "../../engine/index.ts";
+import { hostsSetUp, PROJECT_DIR_NAME, programName, programOf, readProjectSettings, type Settings, version } from "../../engine/index.ts";
 
 /** The program the project's wiring calls, by name, and the command it runs it with. */
 export type WiredProgram = { program: string; command: string[] };
@@ -23,13 +23,13 @@ function programNameOf(command: readonly string[]): string {
 }
 
 /**
- * The program the project's wiring calls: from the first host the settings name, `host` then the
- * `host_roles` keys, whose adapter reads a wired command. When the settings name no host, as in a
+ * The program the project's wiring calls: from the first host the settings name, in `host_roles`
+ * order, whose adapter reads a wired command. When the settings name no host, as in a
  * project wired before its hosts were set or not yet moved to config.toml, every adapter is asked
  * in `adapters` order. Null when none reads a command.
  */
 export function wiredProgram(projectDir: string, adapters: readonly HostAdapter[], settings: Settings): WiredProgram | null {
-  const ids = [...new Set([...(settings.host === null ? [] : [settings.host]), ...Object.keys(settings.host_roles ?? {})])];
+  const ids = hostsSetUp(settings);
   const asked = ids.length === 0 ? adapters : ids.flatMap((id) => adapters.filter((adapter) => adapter.id === id));
   for (const adapter of asked) {
     const command = adapter.wiredCommand?.(projectDir) ?? null;

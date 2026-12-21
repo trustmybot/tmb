@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
-import { RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type RoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
@@ -13,7 +13,7 @@ import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
   const stored: Record<string, unknown> = {};
-  for (const name of [...SETTING_NAMES, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME]) {
+  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME]) {
     const change = store.newestSettingChange(name, null, true);
     if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }
@@ -153,4 +153,12 @@ export function issueSyncOn(settings: Settings): boolean {
 export function hostRole(store: Store, host: string): HostRole {
   const roles = readSettings(store).host_roles ?? {};
   return Object.hasOwn(roles, host) ? roles[host]! : DEFAULT_HOST_ROLE;
+}
+
+/**
+ * The ids of the hosts set up in the project: the keys of host_roles, which reads a retired `host`
+ * value in as a set-up host (see LEGACY_HOST_KEY), with that legacy host first. Empty while none is.
+ */
+export function hostsSetUp(settings: Settings): string[] {
+  return Object.keys(settings.host_roles ?? {});
 }

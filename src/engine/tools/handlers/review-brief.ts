@@ -92,8 +92,7 @@ export function mergeBaseOf(projectDir: string, feature: Feature, tip: string): 
 
 /**
  * Refuses when `tip` does not hold the tip of the feature's base branch: its fetched copy on origin,
- * or the local base branch when there is no origin copy or the local one is ahead, as the brief's
- * holdsBase reads it. `doing` names what was refused. A base branch git cannot read refuses with git's reason.
+ * or the local base branch when there is no origin copy, as the brief's holdsBase reads it. `doing` names what was refused. A base branch git cannot read refuses with git's reason.
  */
 export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, doing: string): void {
   const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);

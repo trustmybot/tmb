@@ -76,7 +76,6 @@ function wire(dir: string, version: string, program = "tmb"): void {
   installPushGate(dir, command);
   withStore(dir, (store) => {
     tieProgram(store, HUMAN, { program, version, command });
-    writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
   });
 }

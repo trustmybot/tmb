@@ -28,9 +28,10 @@ const ORIGIN = "origin";
 
 /**
  * The commit a feature branch is cut from and takes in: the base branch as origin holds it,
- * fetched first, unless the local base branch holds a commit origin lacks, which only the local
- * one would carry. The local base branch when there is no origin, or origin does not have it.
- * A fetch that fails, offline say, leaves origin's copy as it was.
+ * fetched first. The local base branch only when there is no origin, or origin does not have it:
+ * commits only the local one holds sit below the branch's baseCommit, so no review of the branch
+ * covers them, yet they would ride in its pull request. A fetch that fails, offline say, leaves
+ * origin's copy as it was.
  */
 export function fetchedBase(projectDir: string, baseBranch: string, cutting: string): string {
   if (!baseBranch.startsWith("-") && runGit(projectDir, ["remote", "get-url", ORIGIN]).ok) {
@@ -43,9 +44,25 @@ export function fetchedBase(projectDir: string, baseBranch: string, cutting: str
 export function knownBase(projectDir: string, baseBranch: string, cutting: string): string {
   if (baseBranch.startsWith("-")) return baseBranchTip(projectDir, baseBranch, cutting);
   const remote = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${ORIGIN}/${baseBranch}^{commit}`]);
-  if (!remote.ok) return baseBranchTip(projectDir, baseBranch, cutting);
-  const local = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${branchRef(baseBranch)}^{commit}`]);
-  return !local.ok || isAncestor(projectDir, local.stdout, remote.stdout) ? remote.stdout : local.stdout;
+  return remote.ok ? remote.stdout : baseBranchTip(projectDir, baseBranch, cutting);
+}
+
+const NAMED_LOCAL_ONLY = 3;
+
+/**
+ * A warning naming the commits the local base branch holds that origin's lacks, which a branch cut
+ * from origin's base leaves out; undefined when there are none, or no origin copy to compare with.
+ */
+export function localOnlyBaseWarning(projectDir: string, baseBranch: string): string | undefined {
+  if (baseBranch.startsWith("-")) return undefined;
+  const remoteRef = `refs/remotes/${ORIGIN}/${baseBranch}`;
+  if (!runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`]).ok) return undefined;
+  const listed = runGit(projectDir, ["log", "--format=%h %s", `${remoteRef}..${branchRef(baseBranch)}`]);
+  if (!listed.ok || listed.stdout === "") return undefined;
+  const lines = listed.stdout.split("\n");
+  const named = lines.slice(0, NAMED_LOCAL_ONLY).join("; ");
+  const more = lines.length > NAMED_LOCAL_ONLY ? `; and ${lines.length - NAMED_LOCAL_ONLY} more` : "";
+  return `${lines.length} commit${lines.length === 1 ? "" : "s"} on the local ${baseBranch} that ${ORIGIN}/${baseBranch} lacks (${named}${more}) were left out, because the branch is cut from ${ORIGIN}/${baseBranch}; if they are meant to land, the Human pushes them through a reviewed branch`;
 }
 
 /** The folder of the repo a feature branch was cut in. */

@@ -61,12 +61,13 @@ Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 | What is cut | Cut from |
 |---|---|
 | A feature branch | Origin's base branch, fetched first |
-| A feature branch, when the local base branch holds a commit origin lacks, or there is no origin | The local base branch |
+| A feature branch, when there is no origin, or origin lacks the base branch | The local base branch |
 | A feature branch, when the fetch fails | What git already holds of origin's |
 | A task on its own branch | Fetched the same way; origin's base branch, the local one only with no origin |
 | A feature-branch task | The feature branch's tip |
 
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
+- **Edge case 3.** The local base branch holds commits origin's lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
 
 **When the base branch moves later, an feature branch merges it in and a task on its own branch is rebased onto it.**
 

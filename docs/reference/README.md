@@ -99,7 +99,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 `tmb init` asks nothing and never waits for input, on a terminal or not.
 
 - **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
-- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and stores the host. It sets no other setting: a setting stored before is kept, and the rest stay empty.
+- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and records the host and its role in `host_roles`. It sets no other setting: a setting stored before is kept, and the rest stay empty.
 - **It takes three flags:**
 
   | Flag | Does |
@@ -349,7 +349,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb search <query>` | Search issues, notes and decisions |
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
-| `tmb config` | Show the project's settings: host, base branch, branching strategy, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
+| `tmb config` | Show the project's settings: host roles, base branch, branching strategy, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
 | `tmb feature list [--repo <name>]` | List the feature branches, or with `--repo` those cut in one repo, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. An `approved` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. Its line says how to end it when tmb cannot see its merge. |
 | `tmb task list [--state in_progress\|in_review\|approved\|failed\|done\|abandoned\|all] [--repo <name>]` | List the tasks in progress, or those in review, the approved ones (waiting for the Human's local merge in a repo with no remote), the failed ones, the done ones, each with the commit it closed at, the abandoned ones, or all; `--repo` keeps those cut in one repo |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |

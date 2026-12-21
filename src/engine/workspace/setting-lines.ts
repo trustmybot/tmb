@@ -4,7 +4,6 @@ import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type PrTests, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
-  host: "host",
   host_roles: "host roles",
   base_branch: "base branch",
   branching_strategy: "branching strategy",

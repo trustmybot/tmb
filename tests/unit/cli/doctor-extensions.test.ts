@@ -2,10 +2,12 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { missingSkillsLine } from "../../../src/cli/commands/hook.ts";
 import { extensionDrift, installProjectSkill, markMissingProjectSkills, type ProjectSkillHost, publishedSkillSource, shellWord, type TeamFilesHost } from "../../../src/engine/index.ts";
+import { writeSetting } from "../../../src/engine/index.ts";
 import { env, HUMAN, of, PLANNER, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -52,6 +54,19 @@ describe("tmb doctor's extensions check", () => {
     expect(details).toContain(path.join(".claude", "agents", "helper.md"));
     expect(details).toContain("team_role_create");
     expect(found!.details).toHaveLength(2);
+  });
+
+  test("checks each host set up, not only one: an untracked skill in Codex's folder is named beside Claude Code's", () => {
+    withStore(project, (store) => writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", codex: "planner" }));
+    writeSkill("tidy-css");
+    const codexFile = codex.projectSkills.skillFile(project, "tidy-js");
+    mkdirSync(path.dirname(codexFile), { recursive: true });
+    writeFileSync(codexFile, `---\nname: tidy-js\ndescription: "Tidies things."\n---\n\nTidy.\n`);
+    const [found] = extensions();
+    expect(found!.status).toBe("warn");
+    const details = found!.details!.join("\n");
+    expect(details).toContain(path.join(".claude", "skills", "tidy-css", "SKILL.md"));
+    expect(details).toContain(path.relative(project, codexFile));
   });
 
   test("leaves out an agent file a created role names, and a skill folder with tmb's mark", () => {
