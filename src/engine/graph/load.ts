@@ -22,6 +22,7 @@ import path from "node:path";
 import type * as CodeGraphMain from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { keepFromChildren, programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
+import { provideTypescriptScript, type TypescriptScriptOptions } from "./typescript-script.ts";
 
 /** The code-graph versions this tmb works with, checked against the copy's package.json with Bun.semver. */
 export const CODE_GRAPH_RANGE = ">=0.1.0-dev.20.gh64 <0.2.0";
@@ -112,14 +113,14 @@ function reasonOf(error: unknown, fix: string): CodeGraphLoad {
  * Loads code-graph from the copy codeGraphHome names. The copy wins when TMB_CODE_GRAPH_DIR is set or
  * the state folder holds one; else `fallback`, the code-graph tmb is built with, when given. A copy
  * outside CODE_GRAPH_RANGE is refused before its import. CODE_GRAPH_ADDON is set to the copy's addon
- * before the import, unless `env` sets it already: code-graph's MCP layer loads its addon when it is
+ * before the import, unless `env` sets it already (the built-in code-graph of a compiled tmb gets its TypeScript script too, see typescript-script.ts): code-graph's MCP layer loads its addon when it is
  * evaluated. The value set is kept from the programs tmb starts (keepFromChildren), so a close check,
  * a hook or a tmb a check runs loads its own copy. A failed import stays failed for the process, so a caller loads at most once.
  *
  * Bun.semver follows npm's ranges: a prerelease satisfies the range only when the range names one with
  * the same major, minor and patch (0.1.0-dev.18 does, 0.1.1-dev.1 does not).
  */
-export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback?: CodeGraphFallback | null; range?: string } = {}): Promise<CodeGraphLoad> {
+export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback?: CodeGraphFallback | null; range?: string; typescriptScript?: TypescriptScriptOptions } = {}): Promise<CodeGraphLoad> {
   const env = options.env ?? process.env;
   const range = options.range ?? CODE_GRAPH_RANGE;
   const fallback = options.fallback === undefined ? builtInCodeGraph : options.fallback;
@@ -131,6 +132,8 @@ export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback
   if (!existsSync(path.join(dir, "package.json"))) {
     if (!named && fallback !== null) {
       try {
+        // The built-in code-graph has no platform package folder to find the script in when compiled.
+        await provideTypescriptScript({ env, ...options.typescriptScript });
         return { ok: true, modules: { ...(await fallback()), from: null } };
       } catch (error) {
         return reasonOf(error, update);

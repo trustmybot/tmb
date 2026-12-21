@@ -87,6 +87,15 @@ export function graphCurrent(findings: Finding[], repo: string): boolean {
 }
 
 /**
+ * Whether doctor finds the code graph of `repo` current and has no code graph warning for it, as
+ * after init installed the repo's language tools and indexed type-based.
+ */
+export function graphTypeBased(findings: Finding[], repo: string): boolean {
+  const warned = findings.some((finding) => finding.check === "code graph" && finding.status !== "ok" && finding.summary.includes(` of ${repo}`));
+  return graphCurrent(findings, repo) && !warned;
+}
+
+/**
  * Whether doctor warns that the code graph of `repo` was built without its language tool: the warning
  * quotes the language tools' note, which names `tools install`, and its fix names the index command.
  */

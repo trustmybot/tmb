@@ -15,9 +15,10 @@ export const REPOS = ["api", "tools", "notes"] as const;
 export type RepoName = (typeof REPOS)[number];
 export const REMOTE_REPOS: readonly RepoName[] = ["api", "tools"];
 /**
- * The repos whose languages need a language tool a fresh install lacks: api's TypeScript needs the
- * TypeScript compiler and tools' Python needs pyright. notes holds only Markdown, which needs none.
- * The chain installs no language tool, so it runs without the network.
+ * The repos whose languages need a language tool: api's TypeScript needs the TypeScript compiler and
+ * tools' Python needs pyright. notes holds only Markdown, which needs none. `tmb init` installs the
+ * tools of the languages it detects, so the chain reaches the npm registry and GitHub, and the graphs
+ * of these repos are built type-based, with no language-tool note.
  */
 export const NEEDS_LANGUAGE_TOOL: readonly RepoName[] = ["api", "tools"];
 export const BASE = "main";

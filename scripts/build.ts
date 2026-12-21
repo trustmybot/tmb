@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
+import { typescriptScriptPlugin } from "./typescript-script-plugin.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
 /** Each release target's code-graph platform package suffix. */
@@ -67,7 +68,8 @@ async function compile(outfile: string, version: string | undefined, target?: st
       minify: true,
       define,
       ...(target ? { external: codeGraphExternals(target) } : {}),
-      plugins: [tailwind],
+      // The compiled tmb has no node_modules, so it carries the TypeScript compiler's process script itself.
+      plugins: [tailwind, typescriptScriptPlugin(target ? CODE_GRAPH_TARGET[target] : undefined)],
       throw: false,
     }),
   );
