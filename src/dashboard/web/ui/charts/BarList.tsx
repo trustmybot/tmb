@@ -2,13 +2,14 @@
 // each bar, such as a p50 inside a p95 bar.
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
-import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, useGrowOnce, useTip } from './parts.tsx';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { defaultFormat, type Series, seriesLook, svgId } from './series.ts';
 
 const ROW = 34;
 const BAR_TOP = 16;
 const BAR_HEIGHT = 12;
 const MARKER_OVERHANG = 3;
+const LABEL_GAP = 12;
 
 export interface BarListItem {
   key: string;
@@ -26,6 +27,10 @@ export interface BarListProps {
   /** The value's name in each row's text, such as "p95". */
   valueLabel?: string;
   format?: (value: number) => string;
+  /** The values in the tooltip and a bar's label, such as the exact count where `format` rounds; `format` when left out. */
+  tipFormat?: (value: number) => string;
+  /** Labels in the monospace font, as for commands. */
+  mono?: boolean;
 }
 
 const DEFAULT_SERIES: Series = { key: 'value', label: 'Value' };
@@ -33,7 +38,7 @@ const DEFAULT_SERIES: Series = { key: 'value', label: 'Value' };
 export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
   [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
 
-function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, width }: BarListProps & { width: number }) {
+function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, width }: BarListProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -49,10 +54,13 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
         {items.map((item, i) => {
           const top = i * ROW;
           const text = rowText(item, format, valueLabel);
+          const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}`;
+          const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
           return (
             <g key={item.key} data-item={item.key}>
-              <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)`}>
-                {item.label}
+              <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}`}>
+                {shown !== item.label && <title>{item.label}</title>}
+                {shown}
               </text>
               <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
                 {text}
@@ -68,8 +76,8 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                 grow={grow}
                 order={i}
                 style={barStyle(prefix, 0, look)}
-                label={`${item.label}: ${text}`}
-                tip={{ x: Math.max(x(item.value) / 2, 40), y: top + BAR_TOP, text: `${item.label}: ${text}` }}
+                label={tipText}
+                tip={{ x: Math.max(x(item.value) / 2, 40), y: top + BAR_TOP, text: tipText }}
                 onShow={show}
                 onHide={hide}
               />

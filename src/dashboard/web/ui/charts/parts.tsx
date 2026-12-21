@@ -197,5 +197,17 @@ export function ChartSvg({ label, width, height, children }: { label: string; wi
   );
 }
 
+const CHAR_WIDTH = 6.6;
+
 /** A rough text width, for laying out labels without measuring them. */
-export const textWidth = (text: string) => text.length * 6.6;
+export const textWidth = (text: string) => text.length * CHAR_WIDTH;
+
+/** Text cut in the middle to fit `width`, so both its start and its end stay readable. */
+export function fitText(text: string, width: number): string {
+  const max = Math.floor(width / CHAR_WIDTH);
+  if (text.length <= max) return text;
+  if (max <= 1) return max === 1 ? '…' : '';
+  const keep = max - 1;
+  const head = Math.ceil(keep / 2);
+  return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`;
+}

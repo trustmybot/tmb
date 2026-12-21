@@ -27,12 +27,14 @@ export interface ColumnChartProps {
   series: readonly Series[];
   categories: readonly ColumnCategory[];
   format?: (value: number) => string;
+  /** The values in the tooltip and a column's label, such as the exact count where `format` rounds; `format` when left out. */
+  tipFormat?: (value: number) => string;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
 export const labelStep = (count: number, innerWidth: number) => Math.max(1, Math.ceil(count / Math.max(1, Math.floor(innerWidth / MIN_TICK_SPACING))));
 
-function Plot({ label, series, categories, format = defaultFormat, width }: ColumnChartProps & { width: number }) {
+function Plot({ label, series, categories, format = defaultFormat, tipFormat = format, width }: ColumnChartProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -83,8 +85,8 @@ function Plot({ label, series, categories, format = defaultFormat, width }: Colu
                       grow={grow}
                       order={order++}
                       style={barStyle(prefix, si, looks[si]!)}
-                      label={`${name}: ${format(value)}`}
-                      tip={{ x: bx + x.bandwidth() / 2, y: base, text: `${name}: ${format(value)}` }}
+                      label={`${name}: ${tipFormat(value)}`}
+                      tip={{ x: bx + x.bandwidth() / 2, y: base, text: `${name}: ${tipFormat(value)}` }}
                       onShow={show}
                       onHide={hide}
                     />

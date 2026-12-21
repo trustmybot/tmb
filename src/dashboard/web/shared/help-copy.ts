@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'audit' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'insights' | 'audit' | 'code' | 'issue' | 'task';
 
 export interface HelpEntry {
   intro: string;
@@ -33,6 +33,10 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     intro: 'Each agent run, each check run, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
     uses: ['Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
   },
+  insights: {
+    intro: "Charts of the record over the last 7, 30 or 90 days: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero.",
+    uses: ['See where tokens and time go, by model and by role.', 'Check how often work passes its first review and its checks.', 'Find the slowest check commands and the tools agents call most.'],
+  },
   audit: {
     intro: 'A time-ordered log of what the engine recorded beyond the projections, newest first. Nothing here can be edited.',
     uses: ['Trace what happened, step by step.', 'Check what an agent did while you were away.'],
@@ -55,6 +59,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   issues: 'Issues',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
+  insights: 'Insights',
   audit: 'Audit',
   code: 'Code Graph',
   ...DETAIL_PAGE,

@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, type NavTab } from './ui/index.ts';
-import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
+import { AuditView, CodeView, InsightsView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
   ['issues', PAGE_NAME.issues, IssueOpenedIcon],
   ['tasks', PAGE_NAME.tasks, TasklistIcon],
   ['runs', PAGE_NAME.runs, PlayIcon],
+  ['insights', PAGE_NAME.insights, GraphIcon],
   ['audit', PAGE_NAME.audit, LogIcon],
   ['code', PAGE_NAME.code, CodeIcon],
 ];
@@ -74,6 +75,7 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'issues': return <IssuesView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
+    case 'insights': return <InsightsView />;
     case 'audit': return <AuditView />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;
