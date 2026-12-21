@@ -1,4 +1,4 @@
-// Forked from Motion Primitives Spotlight (github.com/ibelick/motion-primitives, MIT), adapted to one glow per card in a single tone, clipped to the row under the pointer, drawn only while a mouse is over its card and never under reduced motion.
+// Forked from Motion Primitives Spotlight (github.com/ibelick/motion-primitives, MIT), adapted to one glow per card in a single tone, seen through a grid of small squares, clipped to the row under the pointer, fading in and out while a mouse is over its card and never under reduced motion.
 import { motion, useReducedMotion, useSpring } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -30,7 +30,7 @@ export function spotTarget(host: Element, target: Element): SpotTarget | null {
   return { tone, row: inRow };
 }
 
-type Lit = { tone: string; frame: string; clip: string };
+type Lit = { tone: string; frame: string; clip: string; on: boolean };
 
 const px = (n: number) => `${Math.round(n)}px`;
 
@@ -47,7 +47,7 @@ export function Spotlight({ size = 360 }: { size?: number }) {
     let shown = false;
     const off = () => {
       shown = false;
-      setLit(null);
+      setLit((p) => (p && p.on ? { ...p, on: false } : p));
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return off();
@@ -58,7 +58,7 @@ export function Spotlight({ size = 360 }: { size?: number }) {
       const originY = box.top + host.clientTop;
       const w = host.clientWidth;
       const h = host.clientHeight;
-      let clip = 'none';
+      let clip = 'inset(0px 0px 0px 0px)';
       if (found.row) {
         const r = found.row.getBoundingClientRect();
         clip = `inset(${px(r.top - originY)} ${px(w - (r.right - originX))} ${px(h - (r.bottom - originY))} ${px(r.left - originX)})`;
@@ -74,7 +74,7 @@ export function Spotlight({ size = 360 }: { size?: number }) {
         y.jump(ny);
         shown = true;
       }
-      setLit((p) => (p && p.tone === found.tone && p.clip === clip && p.frame === frame ? p : { tone: found.tone, clip, frame }));
+      setLit((p) => (p && p.on && p.tone === found.tone && p.clip === clip && p.frame === frame ? p : { tone: found.tone, clip, frame, on: true }));
     };
     host.addEventListener('pointermove', move);
     host.addEventListener('pointerover', move);
@@ -88,7 +88,7 @@ export function Spotlight({ size = 360 }: { size?: number }) {
 
   const [left, top, width, height] = lit ? lit.frame.split(' ') : [];
   return (
-    <span ref={ref} aria-hidden="true" className="tmb-spot" hidden={!lit} style={lit ? { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` } : undefined}>
+    <span ref={ref} aria-hidden="true" className="tmb-spot" hidden={!lit} data-lit={lit?.on ? '' : undefined} style={lit ? { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` } : undefined}>
       {lit && (
         <span className={`tmb-spot-clip tmb-tone-${lit.tone}`} style={{ clipPath: lit.clip }}>
           <motion.span className="tmb-spot-glow" style={{ x, y, width: size, height: size }} />

@@ -659,21 +659,35 @@ html[data-tmb-reveal]::view-transition-new(root) {
     isolation: isolate;
   }
   .tmb-spot {
+    --tmb-spot-square: 6px;
+    --tmb-spot-gap: 2px;
+    --tmb-spot-fade: 0.3s;
     position: absolute;
     z-index: -1;
     overflow: hidden;
     border-radius: inherit;
     pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--tmb-spot-fade) ease-out;
+  }
+  .tmb-spot[data-lit] {
+    opacity: 1;
   }
   .tmb-spot[hidden] {
     display: none;
   }
   .tmb-spot-clip {
+    --tmb-spot-grid: conic-gradient(from 90deg at var(--tmb-spot-gap) var(--tmb-spot-gap), #000 90deg, transparent 0);
     position: absolute;
     inset: 0;
+    -webkit-mask-image: var(--tmb-spot-grid);
+    mask-image: var(--tmb-spot-grid);
+    -webkit-mask-size: calc(var(--tmb-spot-square) + var(--tmb-spot-gap)) calc(var(--tmb-spot-square) + var(--tmb-spot-gap));
+    mask-size: calc(var(--tmb-spot-square) + var(--tmb-spot-gap)) calc(var(--tmb-spot-square) + var(--tmb-spot-gap));
+    transition: clip-path var(--tmb-spot-fade) ease-out;
   }
   .tmb-spot-glow {
-    --tmb-spot-color: rgb(from var(--tone) r g b / 30%);
+    --tmb-spot-color: rgb(from var(--tone) r g b / 55%);
     position: absolute;
     top: 0;
     left: 0;
@@ -685,7 +699,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
       rgb(from var(--tmb-spot-color) r g b / calc(alpha * 0.18)) 70%,
       transparent 100%
     );
-    animation: tmb-spot-in 0.2s ease-out;
+    animation: tmb-spot-in var(--tmb-spot-fade) ease-out;
   }
 
   .tmb-shimmer {

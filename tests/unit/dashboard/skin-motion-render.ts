@@ -1,10 +1,11 @@
 // Drives the dashboard's expanding search box in a DOM of its own process, as theme-menu-render.ts
 // does, and prints what a user would see after each step as JSON.
 //
-// Usage: bun skin-motion-render.ts [calm | spotlight]
+// Usage: bun skin-motion-render.ts [calm | spotlight | lit]
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
 // badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and row the
-// spotlight takes for each point in a page of cards and rows.
+// spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state after a mouse
+// enters a card's row and after it leaves the card.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -19,6 +20,8 @@ export type SearchStep = {
 export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
 export type SpotReport = Record<string, { tone: string; row: string | null } | null>;
+export type LitStep = { hidden: boolean; lit: boolean; tone: string | null; clip: string | null };
+export type LitReport = { before: LitStep; over: LitStep; left: LitStep };
 
 type El = {
   tagName: string;
@@ -73,7 +76,7 @@ async function calm(): Promise<void> {
       createElement(
         "div",
         null,
-        createElement(AppHeader),
+        createElement(AppHeader, { home: "#/overview" }),
         createElement(Box, null, createElement("span", { "data-count": "" }, createElement(CountUp, { value: 448 }))),
         createElement(Badge, { value: "running" }),
         counted("turning", createElement("span", { "data-run-time": "" }, createElement(Elapsed, { since: new Date(Date.now() - 119_600).toISOString() }))),
@@ -130,8 +133,38 @@ async function spotlight(): Promise<void> {
   process.exit(0);
 }
 
+async function lit(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ Box, BoxRow }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "Box.tsx")), import("react-dom/client"), import("react")]);
+  const { act, createElement } = react;
+  type Spot = El & { hidden: boolean; hasAttribute(name: string): boolean; firstElementChild: (El & { className: string; style: { clipPath: string } }) | null };
+  const dom = globalThis as unknown as Dom & { IS_REACT_ACT_ENVIRONMENT: boolean; document: { querySelector(s: string): El | null } };
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  await act(async () => createRoot(root).render(createElement(Box, { tone: "run" }, createElement(BoxRow, null, createElement("span", { id: "cell" }, "cell")))));
+  const spot = () => dom.document.querySelector(".tmb-spot") as Spot;
+  const step = (): LitStep => {
+    const clip = spot().firstElementChild;
+    return { hidden: spot().hidden, lit: spot().hasAttribute("data-lit"), tone: clip?.className.match(/tmb-tone-(\w+)/)?.[1] ?? null, clip: clip?.style.clipPath ?? null };
+  };
+  const before = step();
+  await act(async () => {
+    dom.document.querySelector("#cell")!.dispatchEvent(new dom.PointerEvent("pointermove", { bubbles: true }));
+  });
+  const over = step();
+  await act(async () => {
+    dom.document.querySelector(".tmb-card")!.dispatchEvent(new dom.PointerEvent("pointerleave", { bubbles: false }));
+  });
+  const report: LitReport = { before, over, left: step() };
+  process.stdout.write(JSON.stringify(report));
+  process.exit(0);
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === "calm") return calm();
+  if (process.argv[2] === "lit") return lit();
   if (process.argv[2] === "spotlight") return spotlight();
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const { MotionGlobalConfig } = await import("motion/react");

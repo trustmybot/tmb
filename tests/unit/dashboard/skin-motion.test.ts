@@ -7,7 +7,7 @@ import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { escapeRegExp, textOf } from "./html-text.ts";
-import type { CalmReport, SkinMotionReport, SpotReport } from "./skin-motion-render.ts";
+import type { CalmReport, LitReport, SkinMotionReport, SpotReport } from "./skin-motion-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -105,6 +105,37 @@ describe("the spotlight", () => {
     expect(rule(".tmb-spot-glow")).toContain("rgb(from var(--tone) r g b");
     expect(rule(".tmb-spot-glow")).toMatch(/radial-gradient\(\s*circle closest-side,\s*var\(--tmb-spot-color\),[^]*transparent 100%/);
     expect(rule(".tmb-spot-glow")).not.toContain("color-mix");
+  });
+
+  test("is seen through a repeating grid of small squares of a named size, laid on the card rather than on the moving glow", () => {
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rule = (selector: string) => css.match(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".tmb-spot")).toMatch(/--tmb-spot-square:\s*\d+px/);
+    expect(rule(".tmb-spot")).toMatch(/--tmb-spot-gap:\s*\d+px/);
+    const clip = rule(".tmb-spot-clip");
+    expect(clip).toMatch(/--tmb-spot-grid:\s*conic-gradient\(from 90deg at var\(--tmb-spot-gap\) var\(--tmb-spot-gap\), #000 90deg, transparent 0\)/);
+    expect(clip).toMatch(/(^|[^-])mask-image:\s*var\(--tmb-spot-grid\)/);
+    expect(clip).toMatch(/(^|[^-])mask-size:\s*calc\(var\(--tmb-spot-square\) \+ var\(--tmb-spot-gap\)\) calc\(var\(--tmb-spot-square\) \+ var\(--tmb-spot-gap\)\)/);
+    expect(rule(".tmb-spot-glow")).not.toContain("mask");
+  });
+
+  test("fades in and out, and between a row and the whole card, over one named duration", () => {
+    const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rule = (selector: string) => css.match(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".tmb-spot")).toMatch(/--tmb-spot-fade:\s*[\d.]+m?s/);
+    expect(rule(".tmb-spot")).toContain("opacity: 0");
+    expect(rule(".tmb-spot")).toContain("transition: opacity var(--tmb-spot-fade)");
+    expect(rule(".tmb-spot[data-lit]")).toContain("opacity: 1");
+    expect(rule(".tmb-spot-clip")).toContain("transition: clip-path var(--tmb-spot-fade)");
+    expect(rule(".tmb-spot-glow")).toContain("animation: tmb-spot-in var(--tmb-spot-fade)");
+  });
+
+  test("lights in its card's status tone under a mouse, and stays drawn but unlit after the mouse leaves so it can fade", async () => {
+    const steps = JSON.parse(await render("lit")) as LitReport;
+    expect(steps.before).toMatchObject({ hidden: true, lit: false });
+    expect(steps.over).toMatchObject({ hidden: false, lit: true, tone: "run" });
+    expect(steps.over.clip).toMatch(/^inset\(/);
+    expect(steps.left).toMatchObject({ hidden: false, lit: false, tone: "run" });
   });
 });
 

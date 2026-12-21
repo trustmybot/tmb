@@ -52,7 +52,7 @@ export function App() {
     <>
       <Backdrop />
       <div className="tmb-column">
-        <AppHeader filter={<RepoFilter />} />
+        <AppHeader home={pageHref('overview')} filter={<RepoFilter />} />
         <main className="min-w-0 space-y-4">
           <PageHelp key={help} page={page} help={HELP[help]} />
           {tab === 'issues' && id ? (

@@ -119,13 +119,17 @@ export function DataTable({
                       scope="col"
                       aria-sort={dir ? ARIA_SORT[dir] : 'none'}
                       className={cx(
-                        'whitespace-nowrap border-b border-(--tmb-line) px-4 py-2 text-xs font-semibold text-fg-muted max-sm:px-2',
+                        'whitespace-nowrap border-b border-(--tmb-line) p-0 text-xs font-semibold text-fg-muted',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
                       <button
                         type="button"
-                        className={`group -mx-1 -my-0.5 inline-flex cursor-pointer items-center gap-1 rounded-chip px-1 py-0.5 font-semibold hover:text-fg ${FOCUS_RING}`}
+                        data-sort-target=""
+                        className={cx(
+                          `group flex w-full cursor-pointer items-center gap-1 px-4 py-2 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                          dir && 'text-fg',
+                        )}
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
