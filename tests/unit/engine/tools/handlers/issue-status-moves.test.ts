@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueCreate, issueGet, taskClose, taskDrop, taskPr, taskReview, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { FeatureReviewService, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskPr, taskReview, taskStart, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import * as fx from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -86,5 +87,76 @@ describe("the issue's status follows its tasks", () => {
     expect(started.id).toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(issueGet(store, HUMAN, { id: mirrored }).issue.status).toBe("todo");
+  });
+});
+
+test("a mirrored issue whose record status is ahead of the remote's is still offered to the remote writer with onlyFrom", async () => {
+  const mirrored = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "From the remote", state: "open", status: "in_review", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+  const edits: unknown[] = [];
+  const refusing: RemoteIssueWriter = async (_target, edit) => {
+    edits.push(edit);
+    return { ok: false, why: "the remote holds another status" };
+  };
+  taskStart(store, PLANNER, { ...spec(), issue_id: mirrored }, context(refusing));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(edits).toEqual([{ status: "in_progress", onlyFrom: [null, "draft", "backlog", "todo"] }]);
+});
+
+test("reopening a task moves its issue back to in_progress", async () => {
+  const started = taskStart(store, PLANNER, spec(), context());
+  store.updateTask(PLANNER, started.id, { state: "in_review", move: { cause: "checks_passed", causeRef: null } });
+  store.updateIssue(PLANNER, issueId, { status: "backlog" });
+  taskStart(store, PLANNER, { reopen: started.id, note: "the check failed" }, context());
+  expect(statusOfIssue()).toBe("in_progress");
+});
+
+describe("a feature branch moves its issue", () => {
+  fx.useFeatureProject();
+  const statusIn = () => issueGet(fx.store, HUMAN, { id: fx.issueId }).issue.status;
+
+  /** FEATURE with one task folded in and passed by the reviewer at the tip; the issue is in_progress. */
+  async function reviewedFeature(): Promise<string> {
+    const id = featureStart(fx.store, fx.PLANNER, { name: fx.FEATURE }, fx.context()).id;
+    const started = fx.startTask(["src/a.ts"], { feature: fx.FEATURE });
+    fx.commitFile(started.worktree, "src/a.ts");
+    await taskClose(fx.store, fx.WORKER, { id: started.id }, fx.context());
+    fx.store.appendReview(fx.PLANNER, { featureId: id, commitSha: fx.tip(), verdict: "pass" });
+    expect(statusIn()).toBe("in_progress");
+    return id;
+  }
+
+  test("feature_abandon moves the issue to backlog once every task on it is abandoned", async () => {
+    const id = featureStart(fx.store, fx.PLANNER, { name: fx.FEATURE }, fx.context()).id;
+    const started = fx.startTask(["src/a.ts"], { feature: fx.FEATURE });
+    fx.store.updateTask(fx.PLANNER, started.id, { state: "failed", move: { cause: "spec_contradictory", causeRef: null, note: "x" } });
+    expect(statusIn()).toBe("in_progress");
+    featureDrop(fx.store, fx.PLANNER, { feature: fx.FEATURE, reason: "no one will merge it" }, fx.context());
+    expect(fx.store.getFeature(id)!.state).toBe("abandoned");
+    expect(statusIn()).toBe("backlog");
+  });
+
+  test("feature_pr moves the issue to in_review when the pull request opens, and when it was open already", async () => {
+    const origin = path.join(fx.scratch, "origin.git");
+    git(fx.scratch, "init", "-q", "--bare", origin);
+    git(fx.project, "remote", "add", "origin", origin);
+    git(fx.project, "push", "-q", "origin", "main");
+    await reviewedFeature();
+    const pullRequests: PullRequests = { open: () => ({ ok: true, url: "https://github.com/o/r/pull/1" }), existing: () => null };
+    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), pullRequests);
+    await service.pr({ feature: fx.FEATURE, title: "The goal" });
+    expect(statusIn()).toBe("in_review");
+
+    fx.store.updateIssue(fx.PLANNER, fx.issueId, { status: "in_progress" });
+    await service.pr({ feature: fx.FEATURE, title: "The goal" });
+    expect(statusIn()).toBe("in_review");
+  });
+
+  test("feature_pr moves the issue to in_review for a local merge in a repository with no remote", async () => {
+    const id = await reviewedFeature();
+    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: false, why: "no remote" }), existing: () => null });
+    const answer = await service.pr({ feature: fx.FEATURE, title: "The goal" });
+    expect(answer.url).toBeNull();
+    expect(fx.store.getFeature(id)!.state).toBe("approved");
+    expect(statusIn()).toBe("in_review");
   });
 });

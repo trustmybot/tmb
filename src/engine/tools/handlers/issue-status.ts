@@ -44,13 +44,15 @@ export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<str
 function moveOne(store: Store, actor: TmbActor, issueId: string, to: IssueMove, remoteIssues: RemoteIssueWriter | undefined): Promise<void> | undefined {
   try {
     const issue = store.getIssue(issueId);
-    if (issue === null || issue.state !== "open" || !MOVES_FROM[to].includes(issue.status)) return undefined;
+    if (issue === null || issue.state !== "open") return undefined;
     if (to === "backlog") {
       const tasks = store.listTasks().filter((task) => task.issueId === issueId);
       if (tasks.length === 0 || tasks.some((task) => task.state !== ABANDONED)) return undefined;
     }
     const row = store.mirror.rowOf("issue", issueId);
     if (row === null || row.remote_id === null) {
+      // A local issue is judged on its record; a mirrored one on the remote's status, through onlyFrom.
+      if (!MOVES_FROM[to].includes(issue.status)) return undefined;
       store.updateIssue(actor, issueId, { status: to });
       return undefined;
     }
