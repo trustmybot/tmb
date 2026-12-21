@@ -2,11 +2,13 @@
 // connection. Each returns rows in the shape the web pages show, snake_case as stored, with
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
-import { type Actor, type ModelUsage, runCostOf } from "../../engine/index.ts";
+import { type Actor, type ExceptionCause, featureTipReader, memoisedTipOf, type ModelUsage, pendingExceptions, runCostOf, Store } from "../../engine/index.ts";
 
 export type Row = Record<string, unknown>;
 
 const RECENT_RUNS = 10;
+/** The most runs the Overview's Live activity card lists: the running ones first, then the newest ended. */
+export const LIVE_ACTIVITY_ROWS = 8;
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
@@ -167,9 +169,34 @@ function taskRow(r: Row): Row {
   return out;
 }
 
+/** What a Needs attention entry is about: the page that work has. */
+export type AttentionWorkKind = "task" | "feature" | "issue";
+
+/** One exception the engine's needs-attention derivation holds, as the Overview shows it. */
+export type AttentionEntry = {
+  work_id: string;
+  work_name: string;
+  work_kind: AttentionWorkKind;
+  cause: ExceptionCause;
+  revision: string;
+  resolved_by: string;
+  /** When its condition arose: the time of the event it rests on, else when its work last changed. */
+  at: string | null;
+};
+
+const WORK_TABLES: Record<AttentionWorkKind, string> = { task: "tasks", feature: "features", issue: "issues" };
+
+/** The work each cause is on, as the engine derives it: a failed task, a feature branch's review, an issue's outcomes. */
+const WORK_OF_CAUSE: Record<ExceptionCause, AttentionWorkKind> = { task_failed: "task", review_failed: "feature", review_stale: "feature", outcomes_unmet: "issue" };
+
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
-  constructor(private readonly db: Database) {}
+  /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
+  private readonly store: Store;
+
+  constructor(private readonly db: Database) {
+    this.store = new Store(db);
+  }
 
   private all(sql: string, ...params: (string | number)[]): Row[] {
     return this.db.query(sql).all(...params) as Row[];
@@ -299,6 +326,44 @@ export class RecordQueries {
       limit,
       // A setting's new value is JSON, which the page shows as fields; a value that is no JSON stays as text.
     ).map((r) => ({ ...shape(r), value: parseJson(r.value, r.value) }));
+  }
+
+  /**
+   * The exceptions the planner must see, exactly as the engine's needs-attention derivation returns
+   * them, in its order; each feature branch's tip read from git in the project at `projectDir`.
+   */
+  needsAttention(projectDir: string): AttentionEntry[] {
+    const tips = memoisedTipOf(this.store, featureTipReader(this.store, projectDir));
+    return pendingExceptions(this.store, tips).map((entry) => {
+      const work_kind = WORK_OF_CAUSE[entry.cause];
+      return {
+        work_id: entry.workId,
+        work_name: entry.workName,
+        work_kind,
+        cause: entry.cause,
+        revision: entry.revision,
+        resolved_by: entry.resolvedBy,
+        at: this.eventTime(entry.revision) ?? this.updatedAt(work_kind, entry.workId),
+      };
+    });
+  }
+
+  private eventTime(id: string): string | null {
+    return (this.db.query("SELECT at FROM events WHERE id = ?").get(id) as { at: string } | null)?.at ?? null;
+  }
+
+  private updatedAt(kind: AttentionWorkKind, id: string): string | null {
+    return (this.db.query(`SELECT updated_at FROM ${WORK_TABLES[kind]} WHERE id = ?`).get(id) as { updated_at: string | null } | null)?.updated_at ?? null;
+  }
+
+  /**
+   * The Overview's Live activity: every run still running (no end in the record), newest start first,
+   * then the runs that ended most recently, `limit` rows in all; each marked `running`.
+   */
+  liveActivity(limit: number = LIVE_ACTIVITY_ROWS): Row[] {
+    const running = this.all(`${RUN_SQL} WHERE r.ended_at IS NULL ORDER BY r.started_at DESC, r.id DESC LIMIT ?`, limit);
+    const ended = running.length < limit ? this.all(`${RUN_SQL} WHERE r.ended_at IS NOT NULL ORDER BY r.ended_at DESC, r.id DESC LIMIT ?`, limit - running.length) : [];
+    return [...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))];
   }
 
   summary(): Row {

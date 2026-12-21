@@ -231,6 +231,13 @@ describe("under reduced motion", () => {
     expect(calm.clock).toMatch(/^\d\d:\d\d:\d\d$/);
   });
 
+  test("a running time shows plain digits that still tick each second", () => {
+    expect(calm.slidingElapsed).toBe(false);
+    expect(calm.elapsed).toMatch(/^01:0[5-6]$/);
+    expect(calm.elapsedLater).toMatch(/^01:0[6-7]$/);
+    expect(calm.elapsedLater).not.toBe(calm.elapsed);
+  });
+
   test("a running badge is still and the spotlight never lights", () => {
     expect(calm.shimmer).toBe(false);
     expect(calm.badgeText).toBe("running");

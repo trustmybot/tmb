@@ -1,0 +1,57 @@
+import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
+import type { AttentionEntry } from '../../api/index.ts';
+import { Badge, hrefFor, Loading } from '../../shared/index.ts';
+import { Blankslate, Box, BoxHeader, BoxRow, CounterLabel, RelativeTime } from '../../ui/index.ts';
+
+export const NOTHING_NEEDS_ATTENTION = 'Nothing Needs Attention';
+
+const KIND_WORD = { task: 'Task', feature: 'Feature branch', issue: 'Issue' } as const;
+
+function AttentionRow({ entry }: { entry: AttentionEntry }) {
+  return (
+    <BoxRow data-attention={entry.cause} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <span className="mt-0.5">
+        <Badge value={entry.cause} />
+      </span>
+      <span className="min-w-0">
+        <a href={hrefFor(entry.work_kind, entry.work_id)} className="block break-words font-semibold text-fg hover:text-accent hover:underline">
+          {entry.work_name}
+        </a>
+        <span className="block text-xs text-fg-muted">
+          {KIND_WORD[entry.work_kind]} · resolve with {entry.resolved_by}
+        </span>
+      </span>
+      <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5">
+        <RelativeTime value={entry.at} />
+      </span>
+    </BoxRow>
+  );
+}
+
+/** The exceptions the planner must see, as the engine derives them; says so in words when there is none. */
+export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Error | null } }) {
+  return (
+    <Box className="min-w-0" role="region" aria-labelledby="needs-attention-heading">
+      <BoxHeader className="flex items-center gap-2">
+        <AlertIcon size={16} className="text-fg-muted" aria-hidden="true" />
+        <h2 id="needs-attention-heading" className="text-sm font-semibold text-fg">
+          Needs Attention
+        </h2>
+        {q.data && q.data.length > 0 && <CounterLabel>{q.data.length}</CounterLabel>}
+      </BoxHeader>
+      {q.error || q.data === undefined ? (
+        <div className="p-4">
+          <Loading q={q}>{() => null}</Loading>
+        </div>
+      ) : q.data.length === 0 ? (
+        <Blankslate icon={CheckCircleIcon} heading={NOTHING_NEEDS_ATTENTION} description="No failed task, failed or stale review, or unmet outcome in the record." />
+      ) : (
+        <div>
+          {q.data.map((entry) => (
+            <AttentionRow key={`${entry.work_id} ${entry.cause} ${entry.revision}`} entry={entry} />
+          ))}
+        </div>
+      )}
+    </Box>
+  );
+}

@@ -61,6 +61,8 @@ export class DashboardRoutes {
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read(() => refreshed(() => q.features())),
       "/api/runs": this.read((req) => q.runs(limit(req))),
+      "/api/needs-attention": this.read(() => q.needsAttention(this.context.projectDir)),
+      "/api/live-activity": this.read(() => q.liveActivity()),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req))),
       "/api/checks": this.read((req) => q.checkRuns(limit(req))),

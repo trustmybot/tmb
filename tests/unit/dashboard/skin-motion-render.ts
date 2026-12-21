@@ -15,7 +15,7 @@ export type SearchStep = {
   value: string | null;
   focus: string;
 };
-export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean };
+export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null };
 export type SkinMotionReport = { steps: SearchStep[] };
 
 type El = {
@@ -49,11 +49,12 @@ async function calm(): Promise<void> {
   };
   win.matchMedia = (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ CountUp }, { Badge }, { AppHeader }, { Box }, { createRoot }, react] = await Promise.all([
+  const [{ CountUp }, { Badge }, { AppHeader }, { Box }, { Elapsed }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "CountUp.tsx")),
     import(path.join(web, "shared", "Badge.tsx")),
     import(path.join(web, "ui", "AppHeader.tsx")),
     import(path.join(web, "ui", "Box.tsx")),
+    import(path.join(web, "ui", "Elapsed.tsx")),
     import("react-dom/client"),
     import("react"),
   ]);
@@ -71,12 +72,15 @@ async function calm(): Promise<void> {
         createElement(AppHeader),
         createElement(Box, null, createElement("span", { "data-count": "" }, createElement(CountUp, { value: 448 }))),
         createElement(Badge, { value: "running" }),
+        createElement("span", { "data-run-time": "" }, createElement(Elapsed, { since: new Date(Date.now() - 65_000).toISOString() })),
       ),
     ),
   );
   const count = () => document.querySelector("[data-count] [aria-hidden]")?.textContent ?? null;
   const first = count();
-  await settle(100);
+  const elapsed = () => document.querySelector("[data-run-time] [aria-hidden]")?.textContent ?? null;
+  const elapsedFirst = elapsed();
+  await act(async () => settle(1100));
   const card = document.querySelector(".tmb-card")!;
   await act(async () => {
     card.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
@@ -89,6 +93,9 @@ async function calm(): Promise<void> {
     slidingClock: document.querySelector("[data-clock]") !== null,
     clock: document.querySelector("time [aria-hidden]")?.textContent ?? null,
     spotLitAfterMove: document.querySelector(".tmb-spot")?.hidden === false,
+    slidingElapsed: document.querySelector("[data-run-time] [data-sliding]") !== null,
+    elapsed: elapsedFirst,
+    elapsedLater: elapsed(),
   };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);

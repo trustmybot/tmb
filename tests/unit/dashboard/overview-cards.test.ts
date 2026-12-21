@@ -1,0 +1,140 @@
+// The Overview's Needs attention and Live activity cards: each exception as a status badge linking to
+// its work, a blank state in words, running runs with a ticking elapsed time on sliding digits of one
+// width, and ended runs with their outcome; the two cards side by side until 860px.
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
+const DIGIT = /w-\[1ch\]/g;
+
+type Q<T> = { q: { data?: T; error: Error | null } };
+type Entry = { work_id: string; work_name: string; work_kind: string; cause: string; revision: string; resolved_by: string; at: string | null };
+type Run = Record<string, unknown> & { running: boolean };
+
+let NeedsAttention: ComponentType<Q<Entry[]>>;
+let LiveActivity: ComponentType<Q<Run[]>>;
+let Elapsed: ComponentType<{ since: unknown; now?: number }>;
+let elapsed: { elapsedText(s: number): string; elapsedSeconds(since: unknown, now: number): number };
+let status: { STATUS: Record<string, { tone: string; word: string }> };
+
+beforeAll(async () => {
+  ({ NeedsAttention } = await import(path.join(WEB, "views", "overview", "NeedsAttention.tsx")));
+  ({ LiveActivity } = await import(path.join(WEB, "views", "overview", "LiveActivity.tsx")));
+  ({ Elapsed } = await import(path.join(WEB, "ui", "Elapsed.tsx")));
+  elapsed = await import(path.join(WEB, "ui", "Elapsed.tsx"));
+  status = await import(path.join(WEB, "shared", "status.ts"));
+});
+
+const entry = (work_kind: string, cause: string, work_id: string): Entry => ({ work_id, work_name: `${work_kind} ${work_id}`, work_kind, cause, revision: "r1", resolved_by: "the tool", at: "2026-12-21T10:00:00.000Z" });
+
+describe("Needs attention", () => {
+  test("gives every cause the engine defines a status with its own word, in a tone that is not the running one", () => {
+    const causes = readFileSync(path.join(import.meta.dir, "..", "..", "..", "src", "engine", "session", "needs-attention.ts"), "utf8");
+    const defined = /EXCEPTION_CAUSES = \[([^\]]+)\]/.exec(causes)![1]!.match(/"([a-z_]+)"/g)!.map((c) => c.slice(1, -1));
+    expect(defined.length).toBeGreaterThan(0);
+    for (const cause of defined) {
+      expect(status.STATUS[cause]).toBeDefined();
+      expect(status.STATUS[cause]!.word).toBe(cause.replace(/_/g, " "));
+      expect(["bad", "warn"]).toContain(status.STATUS[cause]!.tone);
+    }
+  });
+
+  test("each row is a badge with its icon and word and a link to its task, feature branch or issue page", () => {
+    const html = renderToStaticMarkup(
+      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1")], error: null } }),
+    );
+    expect(html).toContain('href="#/tasks/T1"');
+    expect(html).toContain('href="#/tasks?feature=F1"');
+    expect(html).toContain('href="#/issues/I1"');
+    for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
+    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(3);
+    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(html).toContain("<time");
+  });
+
+  test("says in words that nothing needs attention, rather than disappearing", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [], error: null } }));
+    expect(textOf(html)).toContain("Needs Attention");
+    expect(textOf(html)).toContain("Nothing Needs Attention");
+  });
+});
+
+const NOW = Date.parse("2026-12-21T12:00:00.000Z");
+const run = (id: string, running: boolean, extra: Record<string, unknown> = {}): Run => ({
+  id,
+  running,
+  role: "worker",
+  task_id: `task-${id}`,
+  task_title: `Task ${id}`,
+  host: "claude-code",
+  model: "opus",
+  started_at: new Date(NOW - 125_000).toISOString(),
+  ended_at: running ? null : new Date(NOW - 60_000).toISOString(),
+  outcome: running ? null : "finished",
+  ...extra,
+});
+
+describe("Live activity", () => {
+  test("a running row has the running badge, its role, linked task, host and model, and an elapsed time", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("a", true), run("b", false)], error: null } }));
+    expect(html).toContain('href="#/tasks/task-a"');
+    expect(textOf(html)).toContain("claude-code · opus");
+    expect(html).toContain('data-status-tone="run"');
+    expect(html).toMatch(/class="sr-only">running for \d\d:\d\d</);
+    expect(textOf(html)).toContain("finished");
+    expect(textOf(html)).toContain("ended");
+  });
+
+  test("a run with no host or model shows neither, and a run on no task says so", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("c", false, { host: null, model: null, task_id: null, task_title: null })], error: null } }));
+    expect(textOf(html)).not.toContain(" · opus");
+    expect(textOf(html)).toContain("no task");
+  });
+
+  test("says in words when the record has no run", () => {
+    expect(textOf(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [], error: null } })))).toContain("No Agent Runs Yet");
+  });
+});
+
+describe("the elapsed time", () => {
+  test("is mm:ss under an hour and h:mm:ss from an hour on", () => {
+    expect(elapsed.elapsedText(0)).toBe("00:00");
+    expect(elapsed.elapsedText(59)).toBe("00:59");
+    expect(elapsed.elapsedText(3599)).toBe("59:59");
+    expect(elapsed.elapsedText(3600)).toBe("1:00:00");
+    expect(elapsed.elapsedText(36_000 + 62)).toBe("10:01:02");
+  });
+
+  test("counts whole seconds from the start in the browser's clock, never below zero", () => {
+    expect(elapsed.elapsedSeconds("2026-12-21T11:59:00.000Z", NOW)).toBe(60);
+    expect(elapsed.elapsedSeconds("2026-12-21T12:00:05.000Z", NOW)).toBe(0);
+    expect(elapsed.elapsedSeconds("not a time", NOW)).toBe(0);
+    expect(elapsed.elapsedSeconds(null, NOW)).toBe(0);
+  });
+
+  test("slides on digits one ch wide, the same count from 0 to 59:59", () => {
+    for (const seconds of [0, 7, 65, 3599]) {
+      const html = renderToStaticMarkup(createElement(Elapsed, { since: new Date(NOW - seconds * 1000).toISOString(), now: NOW }));
+      expect(html.match(DIGIT)?.length).toBe(4);
+      expect(html).toContain("tabular-nums");
+      expect(html).toContain(`running for ${elapsed.elapsedText(seconds)}`);
+    }
+  });
+});
+
+describe("the Overview's layout", () => {
+  test("puts the two cards side by side above 860px and stacks them at 860px and narrower", () => {
+    const source = readFileSync(path.join(WEB, "views", "overview", "Overview.tsx"), "utf8");
+    const grid = /<div data-overview-live="" className="([^"]+)">\s*<NeedsAttention[^>]*\/>\s*<LiveActivity/.exec(source);
+    expect(grid).not.toBeNull();
+    expect(grid![1]).toContain("min-[861px]:grid-cols-2");
+    expect(grid![1]).not.toMatch(/(^|\s)grid-cols-2/);
+  });
+});

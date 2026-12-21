@@ -7,6 +7,7 @@ export { Button, buttonClass } from './Button.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
+export { Elapsed, elapsedParts, elapsedSeconds, elapsedText } from './Elapsed.tsx';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';

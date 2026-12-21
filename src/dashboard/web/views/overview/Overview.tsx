@@ -1,13 +1,21 @@
-import type { Row, Summary } from '../../api/index.ts';
+import type { ActivityRun, AttentionEntry, Row, Summary } from '../../api/index.ts';
 import { DataTable, RUN_COLUMNS } from '../../shared/index.ts';
+import { LiveActivity } from './LiveActivity.tsx';
+import { NeedsAttention } from './NeedsAttention.tsx';
 import { OpenIssues } from './OpenIssues.tsx';
 import { StatRow } from './StatRow.tsx';
 import { TasksByStatus } from './TasksByStatus.tsx';
 
-export function Overview({ summary, issues }: { summary: Summary; issues: { data?: Row[]; error: Error | null } }) {
+type Read<T> = { data?: T; error: Error | null };
+
+export function Overview({ summary, issues, attention, activity }: { summary: Summary; issues: Read<Row[]>; attention: Read<AttentionEntry[]>; activity: Read<ActivityRun[]> }) {
   return (
     <div className="min-w-0 space-y-6">
       <StatRow summary={summary} />
+      <div data-overview-live="" className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
+        <NeedsAttention q={attention} />
+        <LiveActivity q={activity} />
+      </div>
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <OpenIssues q={issues} />
         <TasksByStatus rows={summary.tasks_by_state} />

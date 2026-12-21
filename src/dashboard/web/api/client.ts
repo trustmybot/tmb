@@ -14,6 +14,26 @@ export interface Summary {
   recent_runs: Row[];
 }
 
+/** The work a Needs attention entry is on, which names the page it links to. */
+export type AttentionWorkKind = 'task' | 'feature' | 'issue';
+
+/** GET /api/needs-attention: one exception the engine's needs-attention derivation holds, in its order. */
+export interface AttentionEntry {
+  work_id: string;
+  work_name: string;
+  work_kind: AttentionWorkKind;
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet';
+  /** The commit sha or event id the condition rests on. */
+  revision: string;
+  /** The tool that resolves it. */
+  resolved_by: string;
+  /** When the condition arose, or null when the record cannot say. */
+  at: string | null;
+}
+
+/** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
+export type ActivityRun = Row & { running: boolean };
+
 export interface IssueDetail {
   issue: Row;
   comments: Row[];
