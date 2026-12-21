@@ -107,7 +107,7 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, m.title AS milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
@@ -365,7 +365,7 @@ export class RecordQueries {
   }
 
   issues(repo?: string): Row[] {
-    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r));
+    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] }));
   }
 
   issueDetail(id: string): Row | null {

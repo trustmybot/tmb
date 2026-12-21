@@ -21,6 +21,11 @@ import type { Row } from '../api/index.ts';
 import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 
+export interface TableSort {
+  key: string;
+  desc: boolean;
+}
+
 export interface Column {
   key: string;
   header: string;
@@ -28,6 +33,9 @@ export interface Column {
   cell?: (row: Row) => ReactNode;
   truncate?: boolean | 'fill';
   hideBelow?: 'sm' | 'md';
+  /** What the column sorts by, when not the value it shows, such as a priority's rank. */
+  sortValue?: (row: Row) => unknown;
+  sortable?: boolean;
 }
 
 const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
@@ -61,14 +69,30 @@ export function DataTable({
   onRowClick,
   filter = true,
   divider,
+  sort,
+  onSort,
+  empty,
 }: {
   rows: Row[];
   columns: Column[];
   onRowClick?: (row: Row) => void;
   filter?: boolean;
   divider?: (row: Row) => boolean;
+  /** The sort the page keeps, such as in its address; the table keeps its own when left out. */
+  sort?: TableSort | null;
+  onSort?: (next: TableSort | null) => void;
+  /** Shown in place of the table's own empty state when no row shows. */
+  empty?: ReactNode;
 }) {
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [ownSorting, setOwnSorting] = useState<SortingState>([]);
+  const controlled = onSort !== undefined;
+  const sorting: SortingState = controlled ? (sort ? [{ id: sort.key, desc: sort.desc }] : []) : ownSorting;
+  const setSorting = (updater: SortingState | ((old: SortingState) => SortingState)) => {
+    const next = typeof updater === 'function' ? updater(sorting) : updater;
+    if (!controlled) return setOwnSorting(next);
+    const first = next[0];
+    onSort(first ? { key: first.id, desc: first.desc } : null);
+  };
   const repo = useChosenRepo();
   const [globalFilter, setGlobalFilter] = useState('');
   const defs = useMemo<ColumnDef<typeof features, Row>[]>(
@@ -78,10 +102,11 @@ export function DataTable({
         // An empty value stays undefined, not '': the 'auto' sort picks the text sort when it sees a
         // string, which would sort a number column's numbers as text. sortUndefined -1 puts empties
         // first ascending and last descending, where an empty value sorted before.
-        accessorFn: (r) => r[c.key] ?? undefined,
+        accessorFn: (r) => (c.sortValue ? c.sortValue(r) : r[c.key]) ?? undefined,
         sortUndefined: -1,
+        enableSorting: c.sortable !== false,
         header: c.header,
-        cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.getValue())),
+        cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.row.original[c.key])),
       })),
     [columns],
   );
@@ -92,6 +117,7 @@ export function DataTable({
     columns: defs,
     state: { sorting, globalFilter },
     onSortingChange: setSorting,
+    enableSortingRemoval: !controlled,
     onGlobalFilterChange: setGlobalFilter,
   });
   const visible = table.getRowModel().rows;
@@ -113,29 +139,36 @@ export function DataTable({
               <tr key={hg.id}>
                 {hg.headers.map((h) => {
                   const dir = h.column.getIsSorted();
+                  const canSort = h.column.getCanSort();
                   return (
                     <th
                       key={h.id}
                       scope="col"
-                      aria-sort={dir ? ARIA_SORT[dir] : 'none'}
+                      aria-sort={canSort ? (dir ? ARIA_SORT[dir] : 'none') : undefined}
                       className={cx(
                         'whitespace-nowrap p-0 text-xs font-semibold text-fg-muted',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
-                      <button
-                        type="button"
-                        data-sort-target=""
-                        className={cx(
-                          `group flex w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 py-2 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
-                          dir && 'text-fg',
-                        )}
-                        title={byKey.get(h.column.id)?.title}
-                        onClick={h.column.getToggleSortingHandler()}
-                      >
-                        {flexRender(h.column.columnDef.header, h.getContext())}
-                        <SortIcon dir={dir} />
-                      </button>
+                      {canSort ? (
+                        <button
+                          type="button"
+                          data-sort-target=""
+                          className={cx(
+                            `group flex w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 py-2 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                            dir && 'text-fg',
+                          )}
+                          title={byKey.get(h.column.id)?.title}
+                          onClick={h.column.getToggleSortingHandler()}
+                        >
+                          {flexRender(h.column.columnDef.header, h.getContext())}
+                          <SortIcon dir={dir} />
+                        </button>
+                      ) : (
+                        <span className="flex border-b border-(--tmb-line) px-4 py-2 max-sm:px-2" title={byKey.get(h.column.id)?.title}>
+                          {flexRender(h.column.columnDef.header, h.getContext())}
+                        </span>
+                      )}
                     </th>
                   );
                 })}
@@ -154,7 +187,7 @@ export function DataTable({
               >
                 {r.getVisibleCells().map((cell) => {
                   const col = byKey.get(cell.column.id);
-                  const value = cell.getValue();
+                  const value = col ? r.original[col.key] : cell.getValue();
                   return (
                     <td
                       key={cell.id}
@@ -175,11 +208,11 @@ export function DataTable({
             {visible.length === 0 && (
               <tr>
                 <td colSpan={columns.length}>
-                  <Blankslate
+                  {empty ?? <Blankslate
                     icon={TableIcon}
                     heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
                     description={rows.length === 0 ? undefined : 'Try a different filter.'}
-                  />
+                  />}
                 </td>
               </tr>
             )}

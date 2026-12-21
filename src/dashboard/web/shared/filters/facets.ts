@@ -1,0 +1,83 @@
+import type { Icon } from '@primer/octicons-react';
+import type { Row } from '../../api/index.ts';
+
+/** The value a filter takes for rows that hold none, such as an issue in no milestone. */
+export const NO_VALUE = '~none';
+
+/** Written in place of a field's default values when every value is wanted. */
+export const ANY_VALUE = '~any';
+
+/** One categorical field a list filters by, read from its rows and kept in the address under `key`. */
+export interface FilterField {
+  key: string;
+  label: string;
+  icon: Icon;
+  values: (row: Row) => string[];
+  /** A row holds several values, such as labels: the menu takes several, and a row must hold every one chosen. */
+  multi?: boolean;
+  name?: (value: string) => string;
+  /** Offers the rows that hold no value under this name, such as "No milestone". */
+  noneLabel?: string;
+  /** The order its values are listed in; most rows first when left out. */
+  order?: readonly string[];
+  /** Chosen while the address names none of this field's values. */
+  defaults?: readonly string[];
+}
+
+export type FilterChoice = Record<string, string[]>;
+
+export interface FacetOption {
+  value: string;
+  name: string;
+  count: number;
+}
+
+export const valueName = (field: FilterField, value: string) => (value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value));
+
+export function chosenValues(params: URLSearchParams, field: FilterField): string[] {
+  const named = params.getAll(field.key).filter((v) => v !== '');
+  if (named.includes(ANY_VALUE)) return [];
+  return named.length > 0 ? [...new Set(named)] : [...(field.defaults ?? [])];
+}
+
+export const readChoice = (params: URLSearchParams, fields: readonly FilterField[]): FilterChoice =>
+  Object.fromEntries(fields.map((f) => [f.key, chosenValues(params, f)]));
+
+/** What the address holds for `field` once `values` are chosen: nothing when they are its defaults. */
+export function paramValues(field: FilterField, values: readonly string[]): string[] {
+  const defaults = field.defaults ?? [];
+  const same = values.length === defaults.length && values.every((v) => defaults.includes(v));
+  if (same) return [];
+  return values.length === 0 ? [ANY_VALUE] : [...values];
+}
+
+function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean {
+  if (chosen.length === 0) return true;
+  const values = field.values(row);
+  const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
+  return field.multi ? chosen.every(has) : chosen.some(has);
+}
+
+/** The rows that hold what is chosen in every field, but `except`. */
+export const applyFilters = (rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, except?: string): Row[] =>
+  rows.filter((row) => fields.every((f) => f.key === except || holds(row, f, choice[f.key] ?? [])));
+
+/**
+ * The values `field` offers: each one any row holds, and any chosen, with how many rows hold it
+ * under the other fields' filters.
+ */
+export function facetOptions(rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, field: FilterField): FacetOption[] {
+  const scoped = applyFilters(rows, fields, choice, field.key);
+  const counts = new Map<string, number>();
+  const note = (row: Row, n: number) => {
+    const values = field.values(row);
+    for (const v of values.length === 0 && field.noneLabel ? [NO_VALUE] : new Set(values)) counts.set(v, (counts.get(v) ?? 0) + n);
+  };
+  for (const row of rows) note(row, 0);
+  for (const row of scoped) note(row, 1);
+  for (const v of choice[field.key] ?? []) if (!counts.has(v)) counts.set(v, 0);
+  const rank = (v: string) => (v === NO_VALUE ? Number.MAX_SAFE_INTEGER : field.order?.includes(v) ? field.order.indexOf(v) : (field.order?.length ?? 0));
+  return [...counts]
+    .map(([value, count]) => ({ value, name: valueName(field, value), count }))
+    .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : b.count - a.count) || a.name.localeCompare(b.name));
+}
