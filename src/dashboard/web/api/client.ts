@@ -95,9 +95,9 @@ export const graphRefreshes = (key: readonly unknown[]) => isGraphRead(key) && !
 
 /**
  * What GET /api/graph/status answers: the commit the graph is at, whether a read is rebuilding it, to
- * `target`, and whether the next read rebuilds it (`due`).
+ * `target`, since when (`since`, null when none runs), and whether the next read rebuilds it (`due`).
  */
-export type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null; due: boolean };
+export type GraphStatus = { commit: string | null; rebuilding: boolean; since: string | null; target: string | null; due: boolean };
 
 /**
  * Whether the graph moved between two status answers: it reached another commit, or the base

@@ -1,4 +1,4 @@
-import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, SyncIcon } from '@primer/octicons-react';
+import { DatabaseIcon, GitBranchIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { type GraphStatus, useApi, useGraphStatus } from '../../api/index.ts';
 import { Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
@@ -7,7 +7,9 @@ import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
 import { TOP } from './folders.ts';
 import { FunctionLevel } from './FunctionLevel.tsx';
-import { functionAddress, functionRead, graphQuery, plural, Search } from './navigation.tsx';
+import { functionAddress, functionRead, graphQuery, Search } from './navigation.tsx';
+import { RebuildBadge } from './RebuildBadge.tsx';
+import { RepoCards } from './RepoCards.tsx';
 import type { Base, FileData, FunctionData, TreeData } from './types.ts';
 
 /** The Code page's parts: the code graph, and the databases' diagrams under `#/code/databases`. */
@@ -23,10 +25,11 @@ export function CodeView({ part }: { part?: string }) {
     <div className="space-y-4">
       <Loading q={repos}>
         {({ repos: names }) =>
-          // A workspace of several repos opens on their list; the Human picks one, and the address
-          // carries it. A project of one repo, or a workspace with one, opens straight on its graph.
+          // A workspace of several repos opens on their cards; the Human picks one, and the address
+          // carries it, as the header's Repo filter does. A project of one repo, or a workspace with
+          // one, opens straight on its graph.
           repo === null && names.length > 1 ? (
-            <RepoList names={names} part={part} />
+            <RepoCards hrefOf={(name) => partHref(part === DATABASES ? `code/${DATABASES}` : 'code', name)} />
           ) : (
             part === DATABASES ? (
               <>
@@ -89,25 +92,6 @@ function PartNav({ databases, repo }: { databases: boolean; repo: string | null 
   );
 }
 
-function RepoList({ names, part }: { names: string[]; part: string | undefined }) {
-  return (
-    <section className="space-y-3">
-      <Subhead>Code Graph</Subhead>
-      <p className="text-sm text-fg-muted">This workspace has {plural(names.length, 'repo')}, each with a graph of its own. Pick one.</p>
-      <ul aria-label="Repos" className="divide-y divide-border-default rounded-md border border-border-default">
-        {names.map((name) => (
-          <li key={name}>
-            <a className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-(--bgColor-muted)" href={partHref(part === DATABASES ? `code/${DATABASES}` : 'code', name)}>
-              <FileDirectoryIcon size={16} className="text-fg-muted" aria-hidden="true" />
-              <span className="font-semibold text-fg-link">{name}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function Footer({ data }: { data: Base }) {
   return (
     <p className="text-xs text-fg-muted">
@@ -133,8 +117,8 @@ function GraphPart({ repo, children }: { repo: string | null; children: (rebuild
 
 function RebuildNotice({ status }: { status: GraphStatus }) {
   return (
-    <div role="status" aria-live="polite" data-rebuild className="flex items-center gap-2 rounded-md border border-(--borderColor-accent-muted) bg-(--bgColor-accent-muted) px-4 py-3 text-sm text-fg">
-      <SyncIcon size={16} className="shrink-0 animate-spin text-(--fgColor-accent) motion-reduce:animate-none" aria-hidden="true" />
+    <div role="status" aria-live="polite" data-rebuild className="tmb-card flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm text-fg">
+      <RebuildBadge since={status.since} />
       <span>
         Updating the code graph to {status.target === null ? 'the base branch' : <span className="font-mono">{status.target.slice(0, 7)}</span>}…
         <span className="text-fg-muted"> The page shows it once the rebuild is done; a large repo takes a few minutes.</span>

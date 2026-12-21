@@ -1,0 +1,153 @@
+// The Code Graph's first screen in a workspace of several repos: one card per working repo, read from
+// its graph as last indexed, each card one link into that repo's graph.
+import { ArrowRightIcon, GitCommitIcon } from '@primer/octicons-react';
+import { useId } from 'react';
+import { useApi, useGraphStatus } from '../../api/index.ts';
+import { Loading, Subhead } from '../../shared/index.ts';
+import { CountUp, RelativeTime, Spotlight } from '../../ui/index.ts';
+import { graphQuery, plural } from './navigation.tsx';
+import { RebuildBadge } from './RebuildBadge.tsx';
+import type { LanguageCount, RepoCard } from './types.ts';
+
+/** The most languages a card names; the rest share one "other" entry. */
+export const LEGEND_MAX = 5;
+
+export type LanguageShare = { name: string; files: number; percent: number };
+
+/** A graph's languages by share of its files, in the graph's order (most first), the tail beyond `max` together as "other". */
+export function languageShares(counts: readonly LanguageCount[], max: number = LEGEND_MAX): LanguageShare[] {
+  const total = counts.reduce((n, c) => n + c.files, 0);
+  if (total === 0) return [];
+  const named = counts.map((c) => ({ name: c.language ?? 'no language', files: c.files }));
+  const shown = named.length > max ? [...named.slice(0, max - 1), { name: 'other', files: named.slice(max - 1).reduce((n, c) => n + c.files, 0) }] : named;
+  return shown.map((s) => ({ ...s, percent: (s.files / total) * 100 }));
+}
+
+/** A share as a whole percentage; a share above none that rounds to 0 reads "<1%". */
+export const percentText = (percent: number) => (percent > 0 && percent < 0.5 ? '<1%' : `${Math.round(percent)}%`);
+
+/** The cards, each linking to `hrefOf` its repo, which carries the repo in the address as the header's Repo filter does. */
+export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
+  const cards = useApi<{ repos: RepoCard[] }>('graph/repo-cards');
+  return (
+    <section className="space-y-4">
+      <Subhead>Code Graph</Subhead>
+      <Loading q={cards}>
+        {({ repos }) => (
+          <>
+            <p className="text-sm text-fg-muted">This workspace has {plural(repos.length, 'repo')}, each with a graph of its own. Pick one.</p>
+            <ul aria-label="Repos" className="grid grid-cols-1 gap-4 md:grid-cols-2 min-[1800px]:grid-cols-3">
+              {repos.map((card) => (
+                <li key={card.repo} className="flex min-w-0">
+                  <RepoCardLink card={card} href={hrefOf(card.repo)} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Loading>
+    </section>
+  );
+}
+
+export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
+  const status = useGraphStatus(graphQuery({}, card.repo));
+  const running = status?.rebuilding === true;
+  const nameId = useId();
+  const detailId = useId();
+  return (
+    <a
+      href={href}
+      aria-labelledby={nameId}
+      aria-describedby={detailId}
+      data-repo-card={card.repo}
+      data-spot-host=""
+      data-spot-tone={running ? 'run' : undefined}
+      className="tmb-card group flex w-full min-w-0 flex-col gap-4 p-5 text-fg focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-offset-2 focus-visible:outline-(--focus-outline-color)"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span id={nameId} className="min-w-0 truncate text-lg font-semibold">
+          {card.repo}
+        </span>
+        <ArrowRightIcon size={16} aria-hidden="true" className="shrink-0 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
+      </div>
+      <div id={detailId} className="flex flex-1 flex-col gap-4">
+        {card.state === 'indexed' ? (
+          <>
+            <div className="flex gap-8">
+              <Count value={card.files} label="files" />
+              <Count value={card.symbols} label="symbols" />
+            </div>
+            <LanguageBar counts={card.languages} />
+          </>
+        ) : card.state === 'not_indexed' ? (
+          <span className="text-sm text-fg-muted">No graph yet: opening this repo builds it.</span>
+        ) : (
+          <span className="text-sm text-fg-muted" title={card.reason}>
+            Its graph cannot be read, so there are no numbers to show.
+          </span>
+        )}
+        <div className="mt-auto flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+          {running ? (
+            <>
+              <RebuildBadge since={status.since} />
+              {status.target !== null && (
+                <span>
+                  to <span className="font-mono">{status.target.slice(0, 7)}</span>
+                </span>
+              )}
+            </>
+          ) : (
+            card.state === 'indexed' && (
+              <>
+                <span className="inline-flex items-center gap-1">
+                  <GitCommitIcon size={14} aria-hidden="true" />
+                  <span className="font-mono">{card.commit.slice(0, 7)}</span>
+                </span>
+                <span>
+                  indexed <RelativeTime value={card.indexedAt} />
+                </span>
+              </>
+            )
+          )}
+        </div>
+      </div>
+      <Spotlight />
+    </a>
+  );
+}
+
+function Count({ value, label }: { value: number; label: string }) {
+  return (
+    <span className="flex flex-col">
+      <span className="text-2xl font-semibold leading-tight">
+        <CountUp value={value} />
+      </span>
+      <span className="text-xs text-fg-muted">{label}</span>
+    </span>
+  );
+}
+
+/** The languages by share of files: a bar whose segments follow the legend's order, and the legend naming each with its percentage. */
+export function LanguageBar({ counts }: { counts: readonly LanguageCount[] }) {
+  const shares = languageShares(counts);
+  if (shares.length === 0) return <span className="text-xs text-fg-muted">No files in the graph.</span>;
+  return (
+    <div className="flex flex-col gap-2">
+      <span aria-hidden="true" className="tmb-lang-bar">
+        {shares.map((s, i) => (
+          <span key={s.name} className={`tmb-lang-${i}`} style={{ flexGrow: s.files }} />
+        ))}
+      </span>
+      <ul aria-label="Languages by share of files" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+        {shares.map((s, i) => (
+          <li key={s.name} data-language={s.name} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className={`tmb-lang-swatch tmb-lang-${i}`} />
+            <span className="text-fg">{s.name}</span>
+            <span className="tabular-nums">{percentText(s.percent)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

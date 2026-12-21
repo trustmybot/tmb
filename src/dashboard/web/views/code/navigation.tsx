@@ -32,7 +32,7 @@ export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
       {repo !== null && (
         <span className="flex items-center gap-1">
           <a className={LINK} href={hrefWith({ repo: null, dir: null, file: null, fn: null }, 'code')}>
-            (repos)
+            All repos
           </a>
           <span className="text-fg-muted">/</span>
         </span>

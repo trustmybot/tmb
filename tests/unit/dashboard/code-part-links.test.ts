@@ -21,7 +21,7 @@ async function partLinks(hash: string, part?: string, repos: string[] = []): Pro
   const { CodeView } = await import(CODE_VIEW);
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
   client.setQueryData(["graph/repos"], { repos });
-  client.setQueryData(["graph/status?"], { commit: "a", rebuilding: false, target: "a", due: false });
+  client.setQueryData(["graph/status?"], { commit: "a", rebuilding: false, since: null, target: "a", due: false });
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CodeView, { part })));
   const nav = /<nav aria-label="Code page"[^]*?<\/nav>/.exec(html)?.[0] ?? html;
   return Array.from(nav.matchAll(/href="([^"]*)"/g), (m) => m[1]!.replace(/&amp;/g, "&"));
@@ -40,11 +40,12 @@ describe("the Code page's part links", () => {
     expect(await partLinks("#/code/databases?db=shop&nodb=1", "databases")).toEqual(["#/code", "#/code/databases"]);
   });
 
-  test("a workspace's repo list links each repo's part with only its name", async () => {
+  test("a workspace's repo cards link each repo's part with only its name", async () => {
     global.window = { location: { hash: "#/code?q=x&db=shop" }, addEventListener() {}, removeEventListener() {} };
     const { CodeView } = await import(CODE_VIEW);
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
     client.setQueryData(["graph/repos"], { repos: ["api", "web/app"] });
+    client.setQueryData(["graph/repo-cards"], { repos: [{ repo: "api", state: "not_indexed" }, { repo: "web/app", state: "not_indexed" }] });
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CodeView, { part: "databases" })));
     const hrefs = Array.from(html.matchAll(/href="([^"]*)"/g), (m) => m[1]!.replace(/&amp;/g, "&"));
     expect(hrefs).toContain("#/code/databases?repo=api");
