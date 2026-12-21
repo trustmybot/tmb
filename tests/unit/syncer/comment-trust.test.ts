@@ -95,3 +95,44 @@ describe("reading comments is read-only", () => {
     expect(after.events).toEqual([{ record_kind: "comment", type: "created" }]);
   });
 });
+
+describe("a comment read again keeps the role the remote last reported", () => {
+  /** The first fold's comment on the issue, read again as `role` (undefined: the remote names none) at `at`. */
+  function readAgain(first: string | undefined, role: string | undefined, at: string): void {
+    const start = changes();
+    start.comments[0] = { ...start.comments[0]!, authorAssociation: first };
+    withStore((store) => new Folder(store, ".").fold(start));
+    const again = changes();
+    again.comments[0] = { ...again.comments[0]!, authorAssociation: role, remoteUpdatedAt: at };
+    withStore((store) => new Folder(store, ".").fold(again));
+  }
+  const issueComment = <T>(read: (store: Parameters<Parameters<typeof withStore>[0]>[0], issueId: string) => T): T =>
+    withStore((store) => read(store, store.mirror.findMirrored("issue", "I1")!.id));
+
+  test("COLLABORATOR read again as NONE is stored as NONE, and a rebuild from the events gives the same row", () => {
+    readAgain("COLLABORATOR", "NONE", "2027-01-01T00:00:00Z");
+    expect(issueComment((store, id) => store.listComments(id).map((comment) => comment.authorAssociation))).toEqual(["NONE"]);
+    withStore((store) => store.rebuildProjections());
+    expect(issueComment((store, id) => store.listComments(id).map((comment) => comment.authorAssociation))).toEqual(["NONE"]);
+  });
+
+  test("a comment stored with no role gets one when read again", () => {
+    readAgain(undefined, "MEMBER", "2027-01-01T00:00:00Z");
+    expect(issueComment((store, id) => store.listComments(id).map((comment) => comment.authorAssociation))).toEqual(["MEMBER"]);
+  });
+
+  test("a read that names no role keeps the stored one", () => {
+    readAgain("OWNER", undefined, "2027-01-01T00:00:00Z");
+    expect(issueComment((store, id) => store.listComments(id).map((comment) => comment.authorAssociation))).toEqual(["OWNER"]);
+  });
+
+  test("a role-only change does not set the comment's updated_at", () => {
+    readAgain("COLLABORATOR", "NONE", "2027-01-01T00:00:00Z");
+    const db = new Database(projectDbPath(dir), { readonly: true });
+    try {
+      expect(db.query("SELECT updated_at FROM comments WHERE remote_id = 'C1'").get()).toEqual({ updated_at: null });
+    } finally {
+      db.close();
+    }
+  });
+});

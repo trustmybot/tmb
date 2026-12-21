@@ -119,7 +119,8 @@ function changeLine(store: Store, event: StoredEvent): string {
   let what: string;
   if (event.recordKind === "issue") what = event.type === "created" ? "recorded" : issueChange(store, data);
   else if (event.type === "created") what = `${String(data.kind ?? "note")} added: ${quoted(data.body)}`;
-  else what = comment?.kind === "comment" && "body" in data ? `comment edited: ${quoted(data.body)}` : "a note or decision changed";
+  else if (comment?.kind === "comment") what = "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
+  else what = "a note or decision changed";
   const title = store.getIssue(issueId)?.title;
   const writer = event.recordKind === "comment" ? commentWriter(store, event) : who(event.actor);
   return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}`;
