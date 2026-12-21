@@ -36,7 +36,8 @@ describe("container suite", () => {
     const args = suiteRunArgs({ engine: "docker", root: "/home/me/tmb", out: "/home/me/.cache/tmb-container/run-1", uid: 501, gid: 20 });
     expect(args.slice(0, 2)).toEqual(["run", "--rm"]);
     expect(args[args.indexOf("--user") + 1]).toBe("501:20");
-    expect(args[args.indexOf("--env") + 1]).toBe("HOME=/tmp");
+    const envs = args.flatMap((arg, i) => (args[i - 1] === "--env" ? [arg] : []));
+    expect(envs).toEqual(["HOME=/tmp", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=/work"]);
     const volumes = args.flatMap((arg, i) => (args[i - 1] === "--volume" ? [arg] : []));
     expect(volumes).toEqual(["/home/me/tmb:/src:ro", "/home/me/.cache/tmb-container/run-1:/out"]);
     expect(args).toContain(IMAGE);
@@ -55,6 +56,15 @@ describe("container suite", () => {
     expect(script).toContain("bun install --frozen-lockfile");
     expect(script).toContain("bun test --reporter=junit --reporter-outfile=/out/report.xml");
     expect(script.indexOf("bun install")).toBeLessThan(script.indexOf("bun test"));
+  });
+
+  test("an empty /src exits 2, not bun test's 1, and names the cause", () => {
+    const empty = mkdtempSync(path.join(tmpdir(), "empty-src-"));
+    const guard = containerScript().split("\n").find((line) => line.includes("/src/package.json"))!;
+    const run = spawnSync("sh", ["-c", guard.replaceAll("/src/package.json", `${empty}/package.json`)], { encoding: "utf8" });
+    rmSync(empty, { recursive: true, force: true });
+    expect(run.status).toBe(CANNOT_RUN);
+    expect(run.stderr).toContain("no package.json");
   });
 
   test("the report must sit inside the checkout", () => {

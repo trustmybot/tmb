@@ -86,6 +86,8 @@ export function reportRefusal(root: string, resolved: string): string | null {
 export function containerScript(): string {
   return [
     "set -e",
+    // A checkout outside the folders the engine's VM shares (Colima shares only the home folder) mounts empty.
+    `[ -f /src/package.json ] || { echo "/src has no package.json: the checkout is empty or not shared with the container (Colima and Podman machines share only the home folder); run from a checkout inside it" >&2; exit ${CANNOT_RUN}; }`,
     // The copy names the checkout's entries, not ".": /work belongs to root in the image, so its
     // own mode cannot be set.
     "cd /src && ls -A | tar --exclude=node_modules --exclude=.git --warning=no-file-changed -cf - -T - | tar -C /work -xf -",
@@ -108,6 +110,14 @@ export function suiteRunArgs(options: { engine: string; root: string; out: strin
     ...(options.engine.endsWith("podman") ? ["--userns=keep-id"] : []),
     "--env",
     "HOME=/tmp",
+    // /work belongs to root in the image and the suite runs as the caller's uid, so git calls it
+    // dubious; the setting rides in git's environment, so it holds whatever HOME a test sets.
+    "--env",
+    "GIT_CONFIG_COUNT=1",
+    "--env",
+    "GIT_CONFIG_KEY_0=safe.directory",
+    "--env",
+    "GIT_CONFIG_VALUE_0=/work",
     "--volume",
     `${options.root}:/src:ro`,
     "--volume",
