@@ -13,7 +13,7 @@ import { HandlerError } from "../errors.ts";
 import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
 import { validateInput } from "../input.ts";
 import { namedRepoOf } from "./operations.ts";
-import { featureDir, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
+import { featureDir, featureTip, fetchedBase, localOnlyBaseWarning, noBaseBranch } from "./feature-branches.ts";
 import { removeReviewWorktree } from "./review-brief.ts";
 import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
 
@@ -51,6 +51,12 @@ type BaseMerge = { to: string; how: FeatureUpdateResult["how"]; undo: () => void
 /** The summary with the warning, when there is one. */
 function withWarning(summary: FeatureSummary, warning: string | undefined): FeatureStartResult {
   return warning === undefined ? summary : { ...summary, warning };
+}
+
+/** The warnings that exist, joined; undefined when there are none. */
+function joinWarnings(...warnings: (string | undefined)[]): string | undefined {
+  const present = warnings.filter((warning): warning is string => warning !== undefined);
+  return present.length === 0 ? undefined : present.join("\n");
 }
 
 /** The states a feature_start on a recorded name reopens: its pull request merged, or closed without a merge. */
@@ -107,7 +113,7 @@ export class FeatureService {
       this.git.run(dir, ["update-ref", "-d", ref, baseCommit]);
       throw error;
     }
-    return withWarning(summaryOf(store, store.getFeature(id)!), area === null ? rule.warning : undefined);
+    return withWarning(summaryOf(store, store.getFeature(id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, baseBranch)));
   }
 
   /**
@@ -212,7 +218,7 @@ export class FeatureService {
       merge.undo();
       throw error;
     }
-    return withWarning(summaryOf(store, store.getFeature(feature.id)!), area === null ? rule.warning : undefined);
+    return withWarning(summaryOf(store, store.getFeature(feature.id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, feature.baseBranch)));
   }
 
   /** The head commit of the feature's linked pull request as the record holds it, or null when none is known. */
