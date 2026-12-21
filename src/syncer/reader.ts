@@ -24,6 +24,8 @@ export type ReadOptions = {
   pageLimit?: number;
   /** Imports only the issues open on the remote; a read after the import still sees their closes. */
   openIssuesOnly?: boolean;
+  /** The lists to read; every list unless a caller, such as the listener's tick, reads a subset. */
+  lists?: readonly ListName[];
 };
 
 /** The resume mark of an issues list whose import of the open issues alone is not finished. */
@@ -52,7 +54,7 @@ export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
   let requests = 0;
   let changed = false;
 
-  for (const list of LISTS) {
+  for (const list of options.lists ?? LISTS) {
     const before = kept.lists[list] ?? { tag: null, since: null };
     const read = await readList(repo, list, before, ask, now, pageLimit, options.openIssuesOnly === true);
     requests += read.requests;
