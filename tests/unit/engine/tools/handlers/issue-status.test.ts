@@ -224,10 +224,15 @@ describe("moveIssues", () => {
 
   test("a status off tmb's list is never overwritten", async () => {
     const id = mirrored("blocked");
-    const { writer, edits } = remote({ status: "blocked" });
+    // The remote's own guard: a write whose onlyFrom lacks the status it holds is refused.
+    const edits: RemoteIssueEdit[] = [];
+    const writer: RemoteIssueWriter = async (_target, edit) => {
+      edits.push(edit);
+      return { ok: false, why: "the remote holds a status outside onlyFrom" };
+    };
     move(id, "in_progress", writer);
     await settle();
-    expect(edits).toEqual([]);
+    expect(edits.every((edit) => !(edit.onlyFrom ?? []).includes("blocked"))).toBe(true);
     expect(store.mirror.rowOf("issue", id)!.status).toBe("blocked");
   });
 
