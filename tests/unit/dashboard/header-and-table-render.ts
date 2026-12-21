@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   const help = helpButton && {
     className: helpButton.className,
     label: helpButton.getAttribute("aria-label"),
-    panelInHeader: root.querySelector(`header #${CSS.escape(helpButton.getAttribute("aria-controls") ?? "")}`) !== null,
+    panelInHeader: root.querySelector(`header [id="${helpButton.getAttribute("aria-controls") ?? ""}"]`) !== null,
   };
   const link = root.querySelector("header a");
   link?.focus();

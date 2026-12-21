@@ -18,6 +18,7 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './Page
 export { ProgressBar } from './ProgressBar.tsx';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
+export { currentSection, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, useSectionAnchors } from './SectionRail.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
