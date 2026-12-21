@@ -1,10 +1,95 @@
-// The numbers the Insights page draws (dashboard-charts-design, "Server"): its ranges, its day
-// buckets, and every percentile and histogram, computed here and nowhere else.
+// The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
+// its day buckets, and every percentile and histogram, computed here and nowhere else.
 
-/** The ranges the Insights page offers, in days back from today, today included. */
+/** The presets the Insights page offers, in days back from today, today included. */
 export const INSIGHT_RANGES = [7, 30, 90] as const;
 export type InsightRange = (typeof INSIGHT_RANGES)[number];
 export const DEFAULT_INSIGHT_RANGE: InsightRange = 30;
+/** The `days` value for All Time: every day from the record's first through today. */
+export const ALL_TIME = "all";
+
+/**
+ * The days an Insights read is over, both inclusive, as YYYY-MM-DD in the browser's time zone;
+ * `from` is null for All Time, which starts on the record's first day.
+ */
+export type Period = { from: string | null; to: string };
+
+/** The period parameters a read takes: `days` (7, 30, 90 or all) or `from` and `to`, never both. */
+export type PeriodParams = { days: string | null; from: string | null; to: string | null };
+
+/** A period the parameters cannot name: the message says what was wrong. */
+export class PeriodError extends Error {}
+
+const DAY_MS = 86_400_000;
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether `text` is a real calendar day written YYYY-MM-DD. */
+export function isDay(text: string): boolean {
+  if (!DAY_PATTERN.test(text)) return false;
+  const ms = Date.parse(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
+/** `day` moved `by` calendar days. */
+export function addDays(day: string, by: number): string {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + by * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * The period the parameters name, `today` being today in the browser's time zone: the last 30
+ * days when they name none. Throws PeriodError for a period they cannot name: a `days` that is no
+ * preset, `days` with dates, one date without the other, an unparsable date, From after To, or a
+ * date after today.
+ */
+export function parsePeriod(params: PeriodParams, today: string): Period {
+  const days = params.days || null;
+  const from = params.from || null;
+  const to = params.to || null;
+  if (days !== null && (from !== null || to !== null)) throw new PeriodError("send either days or from and to, not both");
+  if (from === null && to === null) {
+    if (days === null) return { from: addDays(today, 1 - DEFAULT_INSIGHT_RANGE), to: today };
+    if (days === ALL_TIME) return { from: null, to: today };
+    const preset = INSIGHT_RANGES.find((n) => String(n) === days);
+    if (preset === undefined) throw new PeriodError(`days must be one of ${[...INSIGHT_RANGES, ALL_TIME].join(", ")}, got ${JSON.stringify(days)}`);
+    return { from: addDays(today, 1 - preset), to: today };
+  }
+  if (from === null || to === null) throw new PeriodError("send both from and to, as YYYY-MM-DD");
+  for (const [name, day] of [["from", from], ["to", to]] as const) {
+    if (!isDay(day)) throw new PeriodError(`${name} must be a calendar day as YYYY-MM-DD, got ${JSON.stringify(day)}`);
+    if (day > today) throw new PeriodError(`${name} ${day} is after today, ${today}`);
+  }
+  if (from > to) throw new PeriodError(`from ${from} is after to ${to}`);
+  return { from, to };
+}
+
+/** The dimensions an Insights read filters its runs by, each a column of the run. */
+export const INSIGHT_DIMENSIONS = ["role", "model", "effort"] as const;
+export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
+/** The filter value for runs that name no value in a dimension, such as a run with no effort. */
+export const FILTER_NONE = "~none";
+
+/** The values chosen per dimension, null for "names none"; an empty list keeps every run. */
+export type InsightFilters = Record<InsightDimension, Array<string | null>>;
+
+export const NO_FILTERS: InsightFilters = { role: [], model: [], effort: [] };
+
+/** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
+export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
+  const chosen = (name: InsightDimension) => [...new Set(valuesOf(name).filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
+  return { role: chosen("role"), model: chosen("model"), effort: chosen("effort") };
+}
+
+/** A run's values in the filters' dimensions. */
+export type DimensionValues = Record<InsightDimension, string | null>;
+
+/** Whether a run's values are among those chosen in every dimension but `except`. */
+export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+  return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
+}
+
+/** One Insights read: its period and filters, the browser's offset from UTC, and the repo it narrows to. */
+export type InsightScope = { period: Period; filters: InsightFilters; tzOffset: number; repo?: string };
+
 /** How many equal-width buckets a histogram has, from its smallest value to its largest. */
 export const HISTOGRAM_BUCKETS = 10;
 /** How many tools the tool-call list names before it sums the rest as one "other" row. */
@@ -14,8 +99,6 @@ export const TOP_TOOLS = 8;
  * below it, so a percentile is always a value that occurred.
  */
 export const PERCENTILE_METHOD = "nearest-rank";
-
-const DAY_MS = 86_400_000;
 
 /** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
 export type HistogramBucket = { from: number; to: number; count: number };
@@ -58,10 +141,11 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
   };
 }
 
-/** The `days` calendar days, as YYYY-MM-DD, that end on `today`, oldest first. */
-export function rangeDays(today: string, days: number): string[] {
-  const end = Date.parse(`${today}T00:00:00.000Z`);
-  return Array.from({ length: days }, (_, i) => new Date(end - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10));
+/** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */
+export function daysBetween(from: string, to: string): string[] {
+  const start = Date.parse(`${from}T00:00:00.000Z`);
+  const count = Math.round((Date.parse(`${to}T00:00:00.000Z`) - start) / DAY_MS) + 1;
+  return Array.from({ length: Math.max(count, 0) }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
 }
 
 /** The `top` entries with the most calls, most first then by name, and the rest summed as one "other" row. */

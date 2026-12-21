@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
-// histogram buckets, the range's days and the top tools, computed in one place on the server.
+// histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { HISTOGRAM_BUCKETS, histogram, percentile, rangeDays, spreadOf, topWithOther } from "../../../src/dashboard/record/insights.ts";
+import { daysBetween, FILTER_NONE, HISTOGRAM_BUCKETS, histogram, parseFilters, parsePeriod, passesFilters, PeriodError, percentile, spreadOf, topWithOther } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -67,11 +67,82 @@ describe("spreadOf", () => {
   });
 });
 
-describe("rangeDays", () => {
-  test("the days ending today, oldest first, across a month and a year", () => {
-    expect(rangeDays("2026-01-02", 7)).toEqual(["2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30", "2025-12-31", "2026-01-01", "2026-01-02"]);
-    expect(rangeDays("2026-03-15", 30)).toHaveLength(30);
-    expect(rangeDays("2026-03-15", 90).at(-1)).toBe("2026-03-15");
+describe("daysBetween", () => {
+  test("every day from the first through the last, oldest first, across a month and a year", () => {
+    expect(daysBetween("2025-12-27", "2026-01-02")).toEqual(["2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30", "2025-12-31", "2026-01-01", "2026-01-02"]);
+    expect(daysBetween("2026-03-15", "2026-03-15")).toEqual(["2026-03-15"]);
+    expect(daysBetween("2024-02-28", "2024-03-01")).toEqual(["2024-02-28", "2024-02-29", "2024-03-01"]);
+  });
+
+  test("none when the first day is after the last", () => {
+    expect(daysBetween("2026-03-16", "2026-03-15")).toEqual([]);
+  });
+});
+
+describe("parsePeriod", () => {
+  const TODAY = "2026-12-14";
+  const named = (days: string | null, from: string | null = null, to: string | null = null) => parsePeriod({ days, from, to }, TODAY);
+  const refusal = (days: string | null, from: string | null, to: string | null) => {
+    try {
+      named(days, from, to);
+    } catch (error) {
+      expect(error).toBeInstanceOf(PeriodError);
+      return (error as Error).message;
+    }
+    throw new Error("the period was not refused");
+  };
+
+  test("no parameters is the last 30 days, today included", () => {
+    expect(named(null)).toEqual({ from: "2026-11-15", to: TODAY });
+    expect(named("")).toEqual({ from: "2026-11-15", to: TODAY });
+  });
+
+  test("days=7, 30 and 90 keep their meaning: that many days ending today", () => {
+    expect(named("7")).toEqual({ from: "2026-12-08", to: TODAY });
+    expect(named("30")).toEqual({ from: "2026-11-15", to: TODAY });
+    expect(named("90")).toEqual({ from: "2026-09-16", to: TODAY });
+  });
+
+  test("days=all is open at the start and ends today", () => {
+    expect(named("all")).toEqual({ from: null, to: TODAY });
+  });
+
+  test("from and to name any period, both days inclusive, one day included", () => {
+    expect(named(null, "2026-12-01", "2026-12-14")).toEqual({ from: "2026-12-01", to: "2026-12-14" });
+    expect(named(null, "2025-02-03", "2025-02-03")).toEqual({ from: "2025-02-03", to: "2025-02-03" });
+  });
+
+  test("from after to is refused in words", () => {
+    expect(refusal(null, "2026-12-10", "2026-12-01")).toBe("from 2026-12-10 is after to 2026-12-01");
+  });
+
+  test("a date after today is refused, today itself is not", () => {
+    expect(refusal(null, "2026-12-01", "2026-12-15")).toContain("after today");
+    expect(named(null, "2026-12-14", "2026-12-14").to).toBe(TODAY);
+  });
+
+  test("an unparsable or impossible date, a lone date, a days that is no preset, and days with dates are refused", () => {
+    expect(refusal(null, "yesterday", "2026-12-01")).toContain("from must be a calendar day");
+    expect(refusal(null, "2026-02-30", "2026-03-01")).toContain("from must be a calendar day");
+    expect(refusal(null, "2026-12-01", null)).toContain("both from and to");
+    expect(refusal("14", null, null)).toContain("days must be one of 7, 30, 90, all");
+    expect(refusal("7", "2026-12-01", "2026-12-02")).toContain("not both");
+  });
+});
+
+describe("the filters", () => {
+  test("each dimension's values, repeated, deduplicated, ~none for runs that name none", () => {
+    const params = new URLSearchParams("role=worker&role=reviewer&role=worker&model=&effort=~none");
+    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], model: [], effort: [null] });
+    expect(FILTER_NONE).toBe("~none");
+  });
+
+  test("a run passes when its value is among those chosen in every dimension but the one left out", () => {
+    const filters = { role: ["worker"], model: [], effort: [null] };
+    expect(passesFilters({ role: "worker", model: "a", effort: null }, filters)).toBe(true);
+    expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters)).toBe(false);
+    expect(passesFilters({ role: "worker", model: "a", effort: "high" }, filters)).toBe(false);
+    expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters, "role")).toBe(true);
   });
 });
 
