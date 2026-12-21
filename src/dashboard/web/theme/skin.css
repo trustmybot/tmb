@@ -390,9 +390,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
     inset-block: 1px;
     z-index: 2;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     width: 2.5rem;
-    padding-inline: 0.375rem;
+    padding: calc((var(--tmb-table-head-h) - 1rem) / 2) 0.375rem 0;
     color: var(--fgColor-default);
     pointer-events: none;
   }
