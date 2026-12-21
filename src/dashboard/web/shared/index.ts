@@ -1,13 +1,16 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
 export { Avatar } from './Avatar.tsx';
-export { Badge, statusVariant } from './Badge.tsx';
+export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, hrefFor, modelTokensCell, RUN_COLUMNS, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { type Column, DataTable } from './DataTable.tsx';
-export { DETAIL_PAGE, HELP, helpKey, type HelpKey } from './help-copy.ts';
-export { HelpToggletip } from './HelpToggletip.tsx';
+export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
+export { HelpToggletip, PageHelp } from './HelpToggletip.tsx';
 export { EntityList, type ListChip, ListRow, type ListSort, type ListTab, useListParams } from './list/index.ts';
 export { Loading } from './Loading.tsx';
-export { hrefWith, useHashParam } from './route.ts';
+export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
+export { RepoFilter } from './RepoFilter.tsx';
+export { hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';
 export { Subhead } from './Subhead.tsx';
+export { isRunning, STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { statusText, taskState } from './taskState.ts';

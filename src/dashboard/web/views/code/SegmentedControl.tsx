@@ -1,5 +1,5 @@
 // The folder view's List / Treemap switch, ported from the TMB plugin's dashboard (plugin/dashboard/web/ui/SegmentedControl.tsx).
-// Forked from Primer React SegmentedControl (github.com/primer/react, MIT), rebuilt as a radiogroup on Primer tokens without @primer/react.
+// Forked from Primer React SegmentedControl (github.com/primer/react, MIT), rebuilt as a radiogroup on tmb's glass control without @primer/react.
 import { useRef, type KeyboardEvent } from 'react';
 
 export interface Segment<T extends string> {
@@ -36,7 +36,7 @@ export function SegmentedControl<T extends string>({
     onChange(segments[next]!.value);
   };
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-md border border-(--borderColor-default) bg-canvas-muted p-0.5">
+    <div role="radiogroup" aria-label={label} className="tmb-control inline-flex shrink-0 gap-0.5 p-0.5">
       {segments.map((segment, i) => {
         const checked = segment.value === value;
         return (
@@ -51,10 +51,10 @@ export function SegmentedControl<T extends string>({
             tabIndex={checked ? 0 : -1}
             onClick={() => onChange(segment.value)}
             onKeyDown={onKeyDown(i)}
-            className={`min-h-7 cursor-pointer rounded-md border px-3 text-sm focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2 ${
+            className={`min-h-7 cursor-pointer rounded-inner border px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) ${
               checked
-                ? 'border-(--borderColor-default) bg-canvas font-semibold text-fg shadow-(--shadow-resting-small)'
-                : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover) hover:text-fg'
+                ? 'tmb-selected font-semibold text-fg'
+                : 'border-transparent text-fg-muted hover:text-fg'
             }`}
           >
             {segment.label}

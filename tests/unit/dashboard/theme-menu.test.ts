@@ -1,0 +1,205 @@
+// The dashboard's Theme button and menu: a column of setting tiles of which at most one is widened
+// into its row of choices, the background and font choices kept in localStorage with a fallback for
+// an unknown value, index.html applying them before first paint, and the digital rain's even brightness.
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ThemeMenuReport } from "./theme-menu-render.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const RENDER = path.join(import.meta.dir, "theme-menu-render.ts");
+
+let report: ThemeMenuReport;
+
+beforeAll(async () => {
+  const proc = Bun.spawn(["bun", RENDER], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`theme-menu-render.ts exited ${code}: ${err}`);
+  report = JSON.parse(out) as ThemeMenuReport;
+});
+
+const step = (name: string) => {
+  const found = report.steps.find((s) => s.step === name);
+  if (!found) throw new Error(`no step "${name}"`);
+  return found;
+};
+
+describe("the Theme menu", () => {
+  test("never has more than one row expanded, whatever the pointer, keyboard or tap did", () => {
+    for (const s of report.steps) {
+      expect(s.expanded.length).toBeLessThanOrEqual(1);
+      expect(s.groups.length).toBe(s.expanded.length);
+    }
+  });
+
+  test("opens on the tiles alone, with focus moved into the menu", () => {
+    expect(step("closed")).toMatchObject({ open: "false", expanded: [] });
+    expect(step("open")).toMatchObject({ open: "true", expanded: [], groups: [], focus: "panel" });
+  });
+
+  test("pointing at a tile shows that setting's label and choices and no other's", () => {
+    expect(step("point at Font")).toMatchObject({ expanded: ["font"], groups: ["Font: JetBrains Mono, Geist, System*"] });
+    expect(step("point at Background").expanded).toEqual(["background"]);
+    expect(step("point at Background").groups[0]).toStartWith("Background: Static, Digital rain");
+    expect(step("pointer leaves the menu")).toMatchObject({ expanded: [], groups: [] });
+  });
+
+  test("focusing a tile by keyboard, or moving with the arrow keys, expands that tile's row only", () => {
+    expect(step("focus Day/Night")).toMatchObject({ expanded: ["colorMode"], focus: "tile:colorMode" });
+    expect(step("arrow up to Font")).toMatchObject({ expanded: ["font"], focus: "tile:font" });
+  });
+
+  test("Tab from a tile reaches its own choices before the next tile", () => {
+    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System"]);
+    expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
+  });
+
+  test("tapping a tile on touch expands it and collapses the row that was open", () => {
+    expect(step("tap Background").expanded).toEqual(["background"]);
+  });
+
+  test("marks the chosen option with aria-pressed, not colour alone", () => {
+    expect(step("pick Geist").groups).toEqual(["Font: JetBrains Mono, Geist*, System"]);
+  });
+
+  test("a Day/Night choice switches the colour mode, plainly where View Transitions are missing", () => {
+    expect(step("point at Day/Night").colorMode).toBeNull();
+    expect(step("pick Night")).toMatchObject({ colorMode: "dark", groups: ["Day/Night: Day, Night*, System"] });
+  });
+
+  test("Escape and an outside click close it and return focus to the button", () => {
+    expect(step("Escape")).toMatchObject({ open: "false", expanded: [], focus: "button" });
+    expect(step("open again").open).toBe("true");
+    expect(step("outside click")).toMatchObject({ open: "false", expanded: [], focus: "button" });
+  });
+
+  test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
+    const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
+    const html = renderToStaticMarkup(createElement(AppHeader));
+    const button = /<button[^>]*tmb-theme-button[^>]*>/.exec(html)?.[0] ?? "";
+    expect(button).toContain('aria-label="Theme settings"');
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).toMatch(/class="[^"]*tmb-control[^"]*tmb-glass/);
+    expect(html).not.toContain("Colour mode");
+  });
+});
+
+describe("the Theme menu's layer", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+
+  test("sits above every other layer of the page, from a portal on the body", () => {
+    const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-theme-layer"))?.[1]);
+    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
+    expect(others.length).toBeGreaterThan(0);
+    expect(layerZ).toBeGreaterThan(Math.max(...others));
+    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
+  });
+
+  test("draws its tiles and their rows of choices on an opaque surface, so nothing behind reads through", () => {
+    const popover = /--tmb-popover:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css);
+    expect(popover).not.toBeNull();
+    for (const selector of [".tmb-theme-tile", ".tmb-theme-face"]) {
+      expect(rule(selector)).toMatch(/background:\s*var\(--tmb-popover\);/);
+      expect(rule(selector)).not.toContain("backdrop-filter");
+    }
+  });
+});
+
+describe("the page's help under the open Theme menu", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const hidden = /\n\s*:root\[data-theme-menu-open\] \.tmb-page-help \{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+  test("is inert, so it takes no focus, from the moment the menu opens until it closes", () => {
+    expect(step("closed").pageHelp).toEqual({ inert: false, rootMarked: false, expanded: "false" });
+    for (const s of report.steps.filter((s) => s.open === "true")) expect(s.pageHelp).toMatchObject({ inert: true, rootMarked: true });
+    expect(step("focus the page help under the menu")).toMatchObject({ focus: "panel", pageHelp: { expanded: "false" } });
+  });
+
+  test("returns and works again once the menu closes by Escape or an outside click", () => {
+    for (const name of ["Escape", "outside click"]) expect(step(name).pageHelp).toMatchObject({ inert: false, rootMarked: false });
+    expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
+  });
+
+  test("is hidden and takes no pointer while the root carries the menu's open state", () => {
+    expect(hidden).toMatch(/visibility:\s*hidden;/);
+    expect(hidden).toMatch(/opacity:\s*0;/);
+    expect(hidden).toMatch(/pointer-events:\s*none;/);
+  });
+
+  test("follows the menu's open state alone, with no position shared between the two", () => {
+    expect(hidden).not.toMatch(/\d+(px|rem)|top|left|right|inset|transform/);
+    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
+  });
+});
+
+describe("the background and font settings", () => {
+  test("an unknown or missing stored background falls back to Static, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.background).toEqual({ unknown: "static", missing: "static", kept: "aurora", storedAfterSet: "rain", attributeAfterSet: "rain" });
+  });
+
+  test("an unknown or missing stored font falls back to JetBrains Mono, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.font).toEqual({ unknown: "jetbrains-mono", missing: "jetbrains-mono", kept: "geist", storedAfterSet: "system", attributeAfterSet: "system" });
+  });
+
+  test("the menu offers every setting's values, by name", async () => {
+    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
+    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
+    const values = (choices: { value: string }[]) => choices.map((c) => c.value).sort();
+    expect(values(BACKGROUND_CHOICES)).toEqual([...BACKGROUND.values].sort());
+    expect(values(FONT_CHOICES)).toEqual([...FONT.values].sort());
+    expect(values(COLOR_MODE_CHOICES)).toEqual([...COLOR_MODE.values].sort());
+    expect(BACKGROUND_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Static", "Digital rain", "Aurora", "Starry night"]);
+    expect(FONT_CHOICES.map((c: { label: string }) => c.label)).toEqual(["JetBrains Mono", "Geist", "System"]);
+  });
+});
+
+describe("index.html's first-paint script", () => {
+  const page = readFileSync(path.join(WEB, "index.html"), "utf8");
+  const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
+
+  function firstPaint(stored: Record<string, string>): Record<string, string> {
+    const attributes: Record<string, string> = {};
+    const localStorage = { getItem: (key: string) => stored[key] ?? null };
+    const document = { documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
+    new Function("localStorage", "document", script)(localStorage, document);
+    return attributes;
+  }
+
+  test("applies each stored choice before the app loads", () => {
+    expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist" })).toEqual({
+      "data-color-mode": "dark",
+      "data-background": "stars",
+      "data-font": "geist",
+    });
+  });
+
+  test("leaves an unknown stored value unapplied, so the stylesheet's default shows", () => {
+    expect(firstPaint({ "tmb-background": "lava-lamp", "tmb-font": "Comic Sans", "tmb-color-mode": "sepia" })).toEqual({});
+  });
+
+  test("accepts exactly the values the settings accept", async () => {
+    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
+    for (const setting of [BACKGROUND, FONT, COLOR_MODE]) {
+      for (const value of setting.values) {
+        expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${setting.key.replace(/^tmb-/, "")}`]: value });
+      }
+    }
+  });
+});
+
+describe("the digital rain", () => {
+  test("every glyph's brightness depends on its age alone: full at the head, falling, never above it", async () => {
+    const { trailAlpha } = await import(path.join(WEB, "ui", "DigitalRain.tsx"));
+    expect(trailAlpha(0)).toBe(1);
+    for (let age = 1; age < 26; age++) {
+      expect(trailAlpha(age)).toBeLessThan(trailAlpha(age - 1));
+      expect(trailAlpha(age)).toBeGreaterThanOrEqual(0);
+    }
+  });
+});

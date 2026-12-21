@@ -7,7 +7,7 @@ import { Muted, Section } from './Section.tsx';
 const OUTPUT_LINES = 20;
 
 const InlineCode = ({ children }: { children: ReactNode }) => (
-  <code className="rounded-md bg-(--bgColor-muted) px-[.4em] py-[.2em] font-mono text-xs break-all">{children}</code>
+  <code className="rounded-chip bg-(--tmb-field) px-[.4em] py-[.2em] font-mono text-xs break-all">{children}</code>
 );
 
 const Meta = ({ children }: { children: ReactNode }) => <span className="text-xs text-fg-muted">{children}</span>;

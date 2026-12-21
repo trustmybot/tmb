@@ -14,7 +14,7 @@ setDefaultTimeout(30_000);
 const CODE_VIEW = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "CodeView.tsx");
 
 /** The Code page's top folder, with the graph's status as `status` and the folder not read yet. */
-async function codePage(status: { commit: string | null; rebuilding: boolean; target: string | null }): Promise<string> {
+async function codePage(status: { commit: string | null; rebuilding: boolean; since: string | null; target: string | null }): Promise<string> {
   const { CodeView } = await import(CODE_VIEW);
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
   client.setQueryData(["graph/repos"], { repos: [] });
@@ -24,16 +24,22 @@ async function codePage(status: { commit: string | null; rebuilding: boolean; ta
 
 describe("the Code page while the graph rebuilds", () => {
   test("says which commit the graph is being updated to, and no bare Loading…", async () => {
-    const html = await codePage({ commit: "1111111aaaa", rebuilding: true, target: "2222222bbbbcccc" });
+    const html = await codePage({ commit: "1111111aaaa", rebuilding: true, since: new Date(Date.now() - 75_000).toISOString(), target: "2222222bbbbcccc" });
     expect(html).toContain("Updating the code graph to");
+    // The running badge, its word and the time since the rebuild began, in sliding digits.
+    expect(html).toContain('data-rebuild-badge=""');
+    expect(html).toContain('data-status-tone="run"');
+    expect(html).toContain("running");
+    expect(Number(/data-elapsed="(\d+)"/.exec(html)?.[1])).toBeGreaterThanOrEqual(75);
     expect(html).toContain("2222222");
     expect(html).not.toContain("2222222b");
     expect(html).not.toContain("Loading…");
   });
 
   test("with no rebuild running, the page waits for its read as before", async () => {
-    const html = await codePage({ commit: "1111111aaaa", rebuilding: false, target: "1111111aaaa" });
+    const html = await codePage({ commit: "1111111aaaa", rebuilding: false, since: null, target: "1111111aaaa" });
     expect(html).not.toContain("Updating the code graph");
+    expect(html).not.toContain("data-rebuild-badge");
     expect(html).toContain("Loading…");
   });
 });

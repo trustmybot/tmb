@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, SearchIcon, TableIcon } from '@primer/octicons-react';
+import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,8 +18,8 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { FIELD } from './classes.ts';
-import { Blankslate, Box } from '../ui/index.ts';
+import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
+import { inRepo, useChosenRepo } from './repo.ts';
 
 export interface Column {
   key: string;
@@ -31,7 +31,7 @@ export interface Column {
 }
 
 const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
-const FOCUS_RING = 'focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
+const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
@@ -69,6 +69,7 @@ export function DataTable({
   divider?: (row: Row) => boolean;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const repo = useChosenRepo();
   const [globalFilter, setGlobalFilter] = useState('');
   const defs = useMemo<ColumnDef<typeof features, Row>[]>(
     () =>
@@ -103,17 +104,7 @@ export function DataTable({
   return (
     <div className="space-y-3">
       {filter && (
-        <div className="relative max-w-sm">
-          <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fg-muted" />
-          <input
-            type="search"
-            aria-label="Filter rows"
-            className={`${FIELD} pl-8`}
-            placeholder="Filter…"
-            value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
-          />
-        </div>
+        <ExpandingSearch label="Filter rows" placeholder="Filter…" value={globalFilter} onValueChange={setGlobalFilter} />
       )}
       <Box className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-left text-sm">
@@ -128,13 +119,13 @@ export function DataTable({
                       scope="col"
                       aria-sort={dir ? ARIA_SORT[dir] : 'none'}
                       className={cx(
-                        'whitespace-nowrap border-b border-(--borderColor-default) bg-canvas-muted px-4 py-2 text-xs font-semibold text-fg-muted first:rounded-tl-md last:rounded-tr-md max-sm:px-2',
+                        'whitespace-nowrap border-b border-(--tmb-line) px-4 py-2 text-xs font-semibold text-fg-muted max-sm:px-2',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
                       <button
                         type="button"
-                        className={`group -mx-1 inline-flex items-center gap-1 rounded-md px-1 font-semibold hover:text-fg ${FOCUS_RING}`}
+                        className={`group -mx-1 -my-0.5 inline-flex cursor-pointer items-center gap-1 rounded-chip px-1 py-0.5 font-semibold hover:text-fg ${FOCUS_RING}`}
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
@@ -151,6 +142,7 @@ export function DataTable({
             {visible.map((r) => (
               <tr
                 key={r.id}
+                data-spot-row=""
                 className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
                 tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(r.original) : undefined}
@@ -163,10 +155,10 @@ export function DataTable({
                     <td
                       key={cell.id}
                       className={cx(
-                        'whitespace-nowrap border-t border-(--borderColor-muted) px-4 py-2 align-top group-first/row:border-t-0 group-hover/row:bg-canvas-muted max-sm:px-2',
+                        'tmb-row-cell whitespace-nowrap border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
                         col?.truncate === 'fill' ? 'w-full min-w-32 max-w-0 truncate' : col?.truncate && 'max-w-[32rem] truncate',
                         hideClass(col),
-                        divider?.(r.original) && 'border-t-(--borderColor-default)',
+                        divider?.(r.original) && 'border-t-(--tmb-line-strong)',
                       )}
                       title={col?.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
                     >
@@ -181,7 +173,7 @@ export function DataTable({
                 <td colSpan={columns.length}>
                   <Blankslate
                     icon={TableIcon}
-                    heading={rows.length === 0 ? 'No Rows Yet' : 'No Matching Rows'}
+                    heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
                     description={rows.length === 0 ? undefined : 'Try a different filter.'}
                   />
                 </td>

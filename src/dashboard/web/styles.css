@@ -1,9 +1,10 @@
 @import "tailwindcss";
 @import "./theme/theme.css";
+@import "./theme/skin.css";
 @source "./";
 
 @layer base {
   body {
-    @apply bg-canvas text-fg font-sans;
+    @apply text-fg font-sans;
   }
 }

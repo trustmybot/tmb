@@ -1,5 +1,5 @@
-import { useApi, type Row } from '../../api/index.ts';
-import { DataTable, type Column, authorCell, badge, durationText, endedBadge, modelTokensCell, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead } from '../../shared/index.ts';
+import type { Row } from '../../api/index.ts';
+import { DataTable, type Column, authorCell, badge, durationText, endedBadge, modelTokensCell, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead, useRepoRead } from '../../shared/index.ts';
 
 export const CHECK_RUN_COLUMNS: Column[] = [
   TASK_TITLE_COLUMN,
@@ -45,12 +45,12 @@ export const DAY_MEASURE_COLUMNS: Column[] = [
 ];
 
 export function RunsView() {
-  const runs = useApi<Row[]>('runs?limit=300');
-  const sessions = useApi<Row[]>('run-measures/sessions?limit=300');
+  const runs = useRepoRead<Row[]>('runs?limit=300');
+  const sessions = useRepoRead<Row[]>('run-measures/sessions?limit=300');
   // The day each run falls on in the browser's time zone, as minutes east of UTC.
-  const days = useApi<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
-  const checks = useApi<Row[]>('checks?limit=300');
-  const guards = useApi<Row[]>('gate-decisions?limit=300');
+  const days = useRepoRead<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
+  const checks = useRepoRead<Row[]>('checks?limit=300');
+  const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
   return (
     <div className="space-y-8">
       <section>

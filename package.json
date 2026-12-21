@@ -38,6 +38,8 @@
     "typescript5": "npm:typescript@5.9.3"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@modelcontextprotocol/server": "^2.6.0",
     "@primer/octicons-react": "19.44.0",
@@ -53,6 +55,7 @@
     "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.24.gh75.tgz",
     "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.24.gh75.tgz",
     "bun-plugin-tailwind": "0.1.2",
+    "motion": "15.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",

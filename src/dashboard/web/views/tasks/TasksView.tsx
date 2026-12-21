@@ -1,6 +1,6 @@
 import { CheckIcon, GitBranchIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
-import { useApi, type Row } from '../../api/index.ts';
-import { Badge, FIELD, ENTITY_LINK, hrefFor, EntityList, type ListChip, type ListSort, type ListTab, ListRow, useListParams, Loading, hrefWith, statusText, taskState } from '../../shared/index.ts';
+import type { Row } from '../../api/index.ts';
+import { Badge, FIELD, ENTITY_LINK, hrefFor, EntityList, type ListChip, type ListSort, type ListTab, ListRow, useListParams, Loading, hrefWith, statusText, taskState, useRepoRead } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 
 const SORTS: Record<string, ListSort> = {
@@ -23,12 +23,13 @@ const matches = (task: Row, needle: string) =>
 const Sep = () => <span aria-hidden="true">·</span>;
 
 export function TaskRow({ task }: { task: Row }) {
-  const { icon: StateIcon, className } = taskState(task['state']);
+  const { icon: StateIcon, className, tone } = taskState(task['state']);
   const id = String(task['id']);
   const branch = task['branch'] ? String(task['branch']) : '';
   return (
     <ListRow
       icon={<StateIcon size={16} className={className} aria-hidden="true" />}
+      tone={tone}
       href={hrefFor('task', id)}
       title={String(task['title'] || `Task ${id}`)}
       meta={
@@ -127,7 +128,7 @@ export function TaskList({ rows, params }: { rows: Row[]; params: URLSearchParam
 }
 
 export function TasksView() {
-  const q = useApi<Row[]>('tasks');
+  const q = useRepoRead<Row[]>('tasks');
   const params = useListParams();
   return <Loading q={q}>{(rows) => <TaskList rows={rows} params={params} />}</Loading>;
 }

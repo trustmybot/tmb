@@ -1,5 +1,5 @@
 // The folder tree's items, ported from the TMB plugin's dashboard (plugin/dashboard/web/ui/TreeView.tsx).
-// Forked from Primer React TreeView (github.com/primer/react, MIT), rebuilt on Primer --control-* and border tokens without @primer/react.
+// Forked from Primer React TreeView (github.com/primer/react, MIT), rebuilt on Primer control sizes and tmb's surfaces without @primer/react.
 import { ChevronDownIcon, ChevronRightIcon } from '@primer/octicons-react';
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
 
@@ -73,18 +73,18 @@ export function TreeViewItem({ level, label, current = false, tabStop = false, e
       aria-current={current || undefined}
       tabIndex={current || tabStop ? 0 : -1}
       onKeyDown={onKeyDown}
-      className="outline-none [&:focus-visible>div]:outline-(length:--focus-outline-width) [&:focus-visible>div]:outline-(--focus-outline-color) [&:focus-visible>div]:-outline-offset-2"
+      className="outline-none [&:focus-visible>div]:outline-2 [&:focus-visible>div]:-outline-offset-2 [&:focus-visible>div]:outline-(--tmb-teal)"
     >
       <div
         onClick={onSelect}
-        className={`relative flex min-h-(--control-medium-size) cursor-pointer items-stretch rounded-md text-fg hover:bg-(--control-transparent-bgColor-hover) ${
+        className={`relative flex min-h-(--control-medium-size) cursor-pointer items-stretch rounded-inner border text-fg transition-colors ${
           current
-            ? "bg-(--control-transparent-bgColor-selected) after:absolute after:top-1/2 after:-left-2 after:h-6 after:w-1 after:-translate-y-1/2 after:rounded-md after:bg-(--borderColor-accent-emphasis) after:content-['']"
-            : ''
+            ? "tmb-selected after:absolute after:top-1/2 after:-left-2 after:h-6 after:w-1 after:-translate-y-1/2 after:rounded-chip after:bg-(--tmb-teal) after:content-['']"
+            : 'border-transparent hover:bg-(--tmb-surface-hover)'
         }`}
       >
         {Array.from({ length: level - 1 }, (_, i) => (
-          <span key={i} aria-hidden="true" className="w-4 shrink-0 border-r border-(--borderColor-muted)" />
+          <span key={i} aria-hidden="true" className="w-4 shrink-0 border-r border-(--tmb-line)" />
         ))}
         <span className="flex min-w-0 flex-1 items-center gap-1 px-1">
           {expanded === undefined ? (

@@ -6,7 +6,7 @@ import { MirroredFrom } from './remote.tsx';
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border-b border-(--borderColor-muted) py-4 text-xs first:pt-0 last:border-b-0">
+    <section className="border-b border-(--tmb-line) py-4 text-xs first:pt-0 last:border-b-0">
       <h3 className="mb-2 flex justify-between font-semibold text-fg-muted">
         {title}
         {aside}
@@ -48,9 +48,9 @@ export function Sidebar({ issue, tasks }: { issue: Row; tasks: Row[] }) {
           aria-valuemin={0}
           aria-valuemax={tasks.length}
           aria-valuenow={done}
-          className="flex h-2 overflow-hidden rounded-md bg-(--bgColor-neutral-muted)"
+          className="flex h-2 overflow-hidden rounded-chip border border-(--tmb-line) bg-(--tmb-field)"
         >
-          <span className="bg-(--bgColor-success-emphasis)" style={{ width: `${pct}%` }} />
+          <span className="tmb-tone-ok bg-(--tone)" style={{ width: `${pct}%` }} />
         </div>
         {tasks.length > 0 && (
           <ul className="mt-2 space-y-1.5">

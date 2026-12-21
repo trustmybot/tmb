@@ -3,7 +3,7 @@
 // with its details in a side panel. The card sits level with the first groups, not centred on the
 // tallest column, so it stays in the first screen however many callers there are. Clicking a caller or a callee opens its page.
 import { useMemo } from 'react';
-import { BORDER, BORDER2, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
+import { BORDER, BORDER2, CPAD, GRAPH_CARD, GRAPH_HEADER, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { Breadcrumb, callsText, hasCalls, LINK, lines, placeHref, plural, refPlace, type Place } from './navigation.tsx';
 import type { FunctionData, NodeRef } from './types.ts';
 
@@ -32,8 +32,8 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
   return (
     <>
       <Breadcrumb path={s.path} last={data.name} />
-      <section aria-label={`Callers and callees of ${data.name}`} className={`min-w-0 overflow-hidden rounded-md border ${BORDER2} text-[13px] leading-[1.45]`}>
-        <header className={`flex flex-wrap items-center gap-x-5 gap-y-1 border-b bg-canvas-muted px-4 py-3 sm:px-6 ${BORDER2}`}>
+      <section aria-label={`Callers and callees of ${data.name}`} className={GRAPH_CARD}>
+        <header className={`flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
           <h2 className="m-0 text-[15px] font-semibold">Callers and calls</h2>
           <span className={`text-xs ${MUTED}`}>Callers on the left, what it calls on the right, each proven and grouped by file. Click one to open it.</span>
         </header>
@@ -52,8 +52,8 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
               <ColumnView label="Calls" x={RIGHT_X} column={callees} side="callee" />
               <div data-focus className={FOCUS_CARD} style={{ left: MID_X, width: MID_W, top: FOCUS_TOP }}>
                 <div className="flex items-center gap-1.5">
-                  <span className={`rounded-[3px] px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
-                  <span className={`flex-1 truncate font-mono text-[13px] font-semibold text-(--fgColor-accent) ${data.unnamed ? 'italic' : ''}`} title={s.qualifiedName}>
+                  <span className={`rounded-chip px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
+                  <span className={`flex-1 truncate font-mono text-[13px] font-semibold text-fg ${data.unnamed ? 'italic' : ''}`} title={s.qualifiedName}>
                     {data.name}
                   </span>
                 </div>
@@ -103,7 +103,7 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
                 </div>
               ))}
             </div>
-            {s.signature && <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-canvas-muted p-2 font-mono text-xs">{s.signature}</pre>}
+            {s.signature && <pre className="overflow-x-auto whitespace-pre-wrap rounded-inner bg-(--tmb-field) p-2 font-mono text-xs">{s.signature}</pre>}
             {s.doc && <p className="mt-2.5 whitespace-pre-wrap text-xs">{s.doc}</p>}
             {hasCalls(data.card.calls) && (
               <p className={`mt-2.5 text-xs ${MUTED}`} data-calls>
@@ -155,7 +155,7 @@ function ColumnView({ label, x, column, side }: { label: string; x: number; colu
         </div>
       ))}
       {column.more !== null && (
-        <div className={`absolute flex items-center rounded-md border border-dashed px-2 text-xs ${BORDER} ${MUTED}`} style={{ left: x + CPAD, top: column.more.y, width: COL_W - 2 * CPAD, height: NH }}>
+        <div className={`absolute flex items-center rounded-inner border border-dashed px-2 text-xs ${BORDER} ${MUTED}`} style={{ left: x + CPAD, top: column.more.y, width: COL_W - 2 * CPAD, height: NH }}>
           +{column.more.count} more
         </div>
       )}

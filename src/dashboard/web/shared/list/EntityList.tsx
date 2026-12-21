@@ -1,9 +1,10 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { SearchIcon, XIcon, type Icon } from '@primer/octicons-react';
+import { XIcon, type Icon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { Blankslate, Box, BoxHeader } from '../../ui/index.ts';
+import { Blankslate, Box, BoxHeader, ExpandingSearch } from '../../ui/index.ts';
 import { FIELD } from '../classes.ts';
 import { ENTITY_LINK } from '../columns.tsx';
+import { inRepo, useChosenRepo } from '../repo.ts';
 import { hrefWith } from '../route.ts';
 import { StateTabs } from './StateTabs.tsx';
 import { useListParams } from './useListParams.ts';
@@ -53,6 +54,7 @@ export const syncSearch = (state: SearchState, hashQ: string): SearchState => (h
 
 export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], tab, path, noun, emptyIcon, searchPlaceholder, controls }: EntityListProps) {
   const params = useListParams();
+  const repo = useChosenRepo();
   const hashQ = params.get('q') ?? '';
   const [searchState, setSearchState] = useState<SearchState>(() => ({ text: hashQ, synced: hashQ }));
   const synced = syncSearch(searchState, hashQ);
@@ -73,12 +75,8 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <label className="relative min-w-0 flex-1 basis-full sm:basis-60">
-          <span className="sr-only">Search {noun[1]}</span>
-          <SearchIcon size={16} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-          <input type="search" className={`${FIELD} py-1.5 pl-8`} placeholder={searchPlaceholder} value={search} onChange={(e) => onSearch(e.target.value)} />
-        </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <ExpandingSearch label={`Search ${noun[1]}`} placeholder={searchPlaceholder} value={search} onValueChange={onSearch} openWidth="24rem" className="min-w-0" />
         {controls}
         <label className="flex shrink-0 items-center gap-2 text-sm text-fg-muted">
           Sort
@@ -107,7 +105,7 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
           {chips.length > 0 && (
             <ul role="list" aria-label="Filters" className="flex flex-wrap items-center gap-2">
               {chips.map((c) => (
-                <li key={c.key} className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--borderColor-default) bg-canvas px-2 py-0.5 text-xs text-fg">
+                <li key={c.key} className="inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) px-2 py-0.5 text-xs text-fg">
                   <span className="min-w-0 truncate">{c.label}</span>
                   <a href={hrefWith({ [c.key]: null }, path)} aria-label={c.clearLabel} className={`${ENTITY_LINK} inline-flex shrink-0`}>
                     <XIcon size={12} aria-hidden="true" />
@@ -120,7 +118,7 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
         {shown.length === 0 ? (
           <Blankslate
             icon={emptyIcon}
-            heading={needle ? 'No Results Matched Your Search' : `No ${current.label} ${noun[2]}`}
+            heading={needle ? 'No Results Matched Your Search' : inRepo(`No ${current.label} ${noun[2]}`, repo)}
             description={needle ? 'Try a different search.' : undefined}
           />
         ) : (

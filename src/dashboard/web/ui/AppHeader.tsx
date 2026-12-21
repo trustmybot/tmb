@@ -1,39 +1,57 @@
-// Forked from Primer CSS Header (github.com/primer/css, MIT), rebuilt on Primer --header-* tokens without Primer CSS.
-import { DeviceDesktopIcon, MoonIcon, PulseIcon, SunIcon } from '@primer/octicons-react';
-import { nextColorMode, useColorMode, type ColorMode } from '../theme/index.ts';
+// The dashboard's header: a slim glass bar on the content column's edges, scrolling with the page.
+import { PulseIcon } from '@primer/octicons-react';
+import { useReducedMotion } from 'motion/react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { markDay, markNight } from '../assets/index.ts';
+import { SlidingNumber } from './SlidingNumber.tsx';
+import { ThemeMenu } from './ThemeMenu.tsx';
 
-const MODE_ICON = { auto: DeviceDesktopIcon, light: SunIcon, dark: MoonIcon } as const;
-const MODE_LABEL: Record<ColorMode, string> = { auto: 'auto (system)', light: 'light', dark: 'dark' };
+const TICK_MS = 1000;
 
-function ColorModeToggle() {
-  const [mode, setMode] = useColorMode();
-  const ModeIcon = MODE_ICON[mode];
-  const label = `Colour mode: ${MODE_LABEL[mode]}. Switch to ${MODE_LABEL[nextColorMode(mode)]}`;
+const CONTROL = 'tmb-control flex h-(--tmb-ctl-h) items-center text-[0.8125rem]';
+
+const two = (n: number) => String(n).padStart(2, '0');
+export const clockText = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+  const calm = useReducedMotion();
+  const text = clockText(now);
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => setMode(nextColorMode(mode))}
-      className="flex size-8 items-center justify-center rounded-md border border-(--header-borderColor-divider) text-(--header-fgColor-default) hover:text-(--header-fgColor-logo) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color)"
-    >
-      <ModeIcon size={16} aria-hidden="true" />
-    </button>
+    <time dateTime={now.toISOString()} className="inline-flex items-center border-l border-(--tmb-line) pl-2.5 text-fg tabular-nums">
+      <span className="sr-only">Local time {text}</span>
+      {calm ? (
+        <span aria-hidden="true">{text}</span>
+      ) : (
+        <span aria-hidden="true" className="inline-flex items-center" data-clock="">
+          <SlidingNumber value={now.getHours()} digits={2} />:<SlidingNumber value={now.getMinutes()} digits={2} />:<SlidingNumber value={now.getSeconds()} digits={2} />
+        </span>
+      )}
+    </time>
   );
 }
 
-export function AppHeader() {
+/** The header; `filter`, when given, stands beside the Theme button. */
+export function AppHeader({ filter }: { filter?: ReactNode }) {
   return (
-    <header className="bg-(--header-bgColor) text-(--header-fgColor-default)">
-      <div className="mx-auto flex w-full max-w-[120rem] items-center gap-3 px-4 py-3 sm:px-6 2xl:px-10">
-        <PulseIcon size={24} className="text-(--header-fgColor-logo)" aria-hidden="true" />
-        <h1 className="text-base font-semibold text-(--header-fgColor-logo)">TMB Dashboard</h1>
-        <span className="ml-auto" />
-        <span className="flex items-center gap-1.5 text-xs">
-          <span aria-hidden="true" className="size-2 rounded-full bg-(--bgColor-success-emphasis)" />
+    <header className="tmb-glass-bar relative z-[5] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card px-3.5 py-2">
+      <div className="flex items-center gap-2.5 text-[0.95rem] font-semibold whitespace-nowrap text-fg">
+        <img src={markDay} alt="" width={26} height={26} className="size-[26px] rounded-chip dark:hidden" />
+        <img src={markNight} alt="" width={26} height={26} className="hidden size-[26px] rounded-chip dark:block" />
+        <h1>TMB Dashboard</h1>
+      </div>
+      <div className="ml-auto flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <span className={`${CONTROL} gap-2 px-3 whitespace-nowrap text-fg-muted`}>
+          <PulseIcon size={14} aria-hidden="true" className="tmb-live-pulse" />
           Live
+          <Clock />
         </span>
-        <ColorModeToggle />
+        {filter}
+        <ThemeMenu />
       </div>
     </header>
   );

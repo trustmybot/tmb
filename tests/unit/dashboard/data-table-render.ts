@@ -14,6 +14,7 @@ type El = {
   dispatchEvent(event: unknown): boolean;
   getAttribute(name: string): string | null;
   querySelectorAll(selector: string): ArrayLike<El>;
+  querySelector(selector: string): El | null;
   click(): void;
 };
 type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El } };
@@ -39,6 +40,8 @@ async function main(): Promise<void> {
   });
   await settle();
   if (filter !== undefined) {
+    root.querySelector("button[aria-expanded]")?.click();
+    await settle();
     const input = root.querySelectorAll("input")[0];
     if (!input) throw new Error("no filter input");
     // React tracks the value it last set, so the native setter makes the change visible to onChange.

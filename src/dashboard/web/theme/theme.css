@@ -24,7 +24,7 @@
   --color-attention: var(--fgColor-attention);
   --color-border: var(--borderColor-default);
   --color-border-muted: var(--borderColor-muted);
-  --font-sans: var(--fontStack-sansSerif);
+  --font-sans: var(--tmb-font);
   --font-mono: var(--fontStack-monospace);
 }
 

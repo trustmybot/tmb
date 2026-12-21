@@ -15,8 +15,8 @@ function ComposerTab({ tab, current, onSelect }: { tab: Tab; current: Tab; onSel
       role="tab"
       aria-selected={selected}
       onClick={() => onSelect(tab)}
-      className={`-mb-px rounded-t-md border border-b-0 px-3 py-1.5 text-sm focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
-        selected ? 'border-(--borderColor-default) bg-canvas text-fg' : 'border-transparent text-fg-muted hover:text-fg'
+      className={`rounded-inner border px-3 py-1 text-sm focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
+        selected ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:text-fg'
       }`}
     >
       {tab === 'write' ? 'Write' : 'Preview'}
@@ -33,13 +33,13 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
   const reopen = useIssueWrite(id, 'reopen');
   return (
     <form
-      className="rounded-md border border-(--borderColor-default) bg-canvas sm:ml-14"
+      className="tmb-card overflow-hidden sm:ml-14"
       onSubmit={(e) => {
         e.preventDefault();
         if (text.trim()) comment.mutate({ body: text, kind }, { onSuccess: () => (setText(''), setTab('write'), setKind('note')) });
       }}
     >
-      <div role="tablist" aria-label="Comment" className="flex gap-1 rounded-t-md border-b border-(--borderColor-default) bg-canvas-muted px-2 pt-2">
+      <div role="tablist" aria-label="Comment" className="flex gap-1 border-b border-(--tmb-line) p-2">
         <ComposerTab tab="write" current={tab} onSelect={setTab} />
         <ComposerTab tab="preview" current={tab} onSelect={setTab} />
       </div>
@@ -47,13 +47,13 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
         {tab === 'write' ? (
           <textarea
             aria-label="Comment body"
-            className={`${FIELD} min-h-24 resize-y bg-canvas-muted py-2`}
+            className={`${FIELD} min-h-24 resize-y py-2`}
             placeholder="Add a note or a decision as the Human; the planner reads it on its next look at this issue"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
         ) : (
-          <div className="min-h-24 border-b border-(--borderColor-muted) px-2 py-2">
+          <div className="min-h-24 border-b border-(--tmb-line) px-2 py-2">
             {text.trim() ? <Markdown>{text}</Markdown> : <p className="text-sm text-fg-muted">Nothing to preview</p>}
           </div>
         )}
