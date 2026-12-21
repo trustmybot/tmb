@@ -4,9 +4,10 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors }: the page goes to `hash`, waits until it shows every text,
-// and reports its text, every aria-label it holds, the API paths it has read so far and, for each
-// selector, the text of each element it matches. An optional third argument, a JSON list of path
+// A step is { hash, texts, selectors }: the page goes to `hash`, waits until it shows every text and
+// every read it started has answered and been drawn, and reports its text, every aria-label it
+// holds, the API paths it has read so far and, for each selector, the text of each element it
+// matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
@@ -25,12 +26,16 @@ async function main(): Promise<void> {
   const failing = failJson === undefined ? [] : (JSON.parse(failJson) as string[]);
   GlobalRegistrator.register({ url: base });
   const reads: string[] = [];
+  let readsPending = 0;
   const pageFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     reads.push(url);
     if (failing.some((fragment) => url.includes(fragment))) return Promise.resolve(new Response("{}", { status: 500 }));
-    return pageFetch(input, init);
+    readsPending += 1;
+    return pageFetch(input, init).finally(() => {
+      readsPending -= 1;
+    });
   }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
@@ -44,10 +49,17 @@ async function main(): Promise<void> {
   for (const step of steps) {
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + 10_000;
-    while (!step.texts.every((t) => (root.textContent ?? "").includes(t))) {
+    let drawn: string | undefined;
+    for (;;) {
+      const text = root.textContent ?? "";
+      const showsTexts = step.texts.every((t) => text.includes(t));
+      const settled = showsTexts && readsPending === 0 && client.isFetching() === 0;
+      if (settled && drawn === text) break;
+      drawn = settled ? text : undefined;
       if (Date.now() > deadline) {
-        const missing = step.texts.filter((t) => !(root.textContent ?? "").includes(t));
-        throw new Error(`${step.hash} never showed ${JSON.stringify(missing)}; it shows: ${(root.textContent ?? "").slice(0, 1500)}`);
+        const missing = step.texts.filter((t) => !text.includes(t));
+        const why = missing.length > 0 ? `never showed ${JSON.stringify(missing)}` : `never settled its reads (${readsPending} pending, ${client.isFetching()} fetching)`;
+        throw new Error(`${step.hash} ${why}; it shows: ${text.slice(0, 1500)}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }

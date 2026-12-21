@@ -192,4 +192,31 @@ describe("the Overview", () => {
     expect(shown).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
     for (const name of ["tokens", "throughput"]) expect(insightReads(overview!, name).every((url) => url.includes("days=30&"))).toBe(true);
   });
+
+  test("keeps each chart's link to its Insights section when its read fails", () => {
+    const [overview] = render([{ hash: "#/overview", texts: ["Tokens per day", "Closed tasks per day", "Retry"], selectors: ["[data-insights-link]", '[data-card-state="error"]'] }], ["/api/insights/throughput?"]);
+    expect(overview!.found['[data-card-state="error"]']).toHaveLength(1);
+    expect(overview!.found['[data-card-state="error"]']![0]).toContain("Open Throughput in Insights");
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Throughput in Insights"]);
+  });
+
+  test("a chart card shows its section link while loading, when empty and on error", async () => {
+    // Non-literal paths keep the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+    const insights = path.join(REPO_ROOT, "src", "dashboard", "web", "views", "insights");
+    const [{ InsightCard }, { renderToStaticMarkup }, react] = await Promise.all([import(path.join(insights, "InsightCard.tsx")), import("react-dom/server"), import("react")]);
+    const link = react.createElement("a", { "data-insights-link": "throughput" }, "Open Throughput in Insights");
+    const emptyModel = { label: "Closed tasks", table: { columns: [], rows: [] }, empty: true };
+    const queries = {
+      loading: { data: undefined, error: null, refetch: () => undefined },
+      empty: { data: {}, error: null, refetch: () => undefined },
+      error: { data: undefined, error: new Error("HTTP 500"), refetch: () => undefined },
+    };
+    for (const [state, q] of Object.entries(queries)) {
+      const html = renderToStaticMarkup(
+        react.createElement(InsightCard, { title: "Closed tasks per day", subtitle: "", q, range: 30, model: () => emptyModel, action: link, children: () => null }),
+      );
+      expect(html).toContain(`data-card-state="${state}"`);
+      expect(html).toContain("Open Throughput in Insights");
+    }
+  });
 });

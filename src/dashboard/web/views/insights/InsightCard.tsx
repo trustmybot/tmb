@@ -13,14 +13,17 @@ export interface InsightQuery<T> {
   refetch: () => unknown;
 }
 
-function StateCard({ title, subtitle, state, children }: { title: string; subtitle: string; state: string; children: ReactNode }) {
+function StateCard({ title, subtitle, state, action, children }: { title: string; subtitle: string; state: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Box className="min-w-0" data-chart-card="" data-card-state={state}>
       <BoxHeader>
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
         <p className="truncate text-xs text-fg-muted">{subtitle}</p>
       </BoxHeader>
-      <div className="space-y-3 px-4 py-3">{children}</div>
+      <div className="space-y-3 px-4 py-3">
+        {children}
+        {action && <p className="text-xs text-fg-muted">{action}</p>}
+      </div>
     </Box>
   );
 }
@@ -53,7 +56,7 @@ export function InsightCard<T, M extends CardModel>({
 }) {
   if (q.error) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="error">
+      <StateCard title={title} subtitle={subtitle} state="error" action={action}>
         <Flash variant="danger">{q.error.message}</Flash>
         <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
           Retry
@@ -63,7 +66,7 @@ export function InsightCard<T, M extends CardModel>({
   }
   if (q.data === undefined) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="loading">
+      <StateCard title={title} subtitle={subtitle} state="loading" action={action}>
         <p className="text-fg-muted">Loading…</p>
       </StateCard>
     );
@@ -72,9 +75,8 @@ export function InsightCard<T, M extends CardModel>({
   const note = <Note note={m.note} action={action} />;
   if (m.empty) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="empty">
+      <StateCard title={title} subtitle={subtitle} state="empty" action={action}>
         <Blankslate icon={GraphIcon} heading={noDataText(range)} description={m.note} />
-        {action && <p className="text-xs text-fg-muted">{action}</p>}
       </StateCard>
     );
   }
