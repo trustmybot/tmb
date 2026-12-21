@@ -85,6 +85,11 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> =
   "run-commands": ["run_command", "manage_task"],
 };
 
+/** Appended to the prompt of a role with `run-commands`: agy's sandbox refuses `git add`, `git commit` and programs such as `bun`, and agy's own guidance is to bypass it only for a command it refused. */
+export const SANDBOX_NOTE = `## On agy
+
+agy's terminal sandbox refuses writes under \`.git\` (so \`git add\` and \`git commit\`) and programs outside the system's own folders (such as \`bun\`). When run_command fails with "operation not permitted" or a refused \`index.lock\`, run the same command again with \`BypassSandbox: true\`. Bypass only a command the sandbox refused, never by default.`;
+
 /** The tools of a role none of whose capabilities maps to a tool. */
 export const FALLBACK_TOOLS: readonly string[] = CAPABILITY_TOOLS["read-files"];
 

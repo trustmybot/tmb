@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type HostAgentFile, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, INHERIT_MODEL, MARKERS } from "./host.ts";
+import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, INHERIT_MODEL, MARKERS, SANDBOX_NOTE } from "./host.ts";
 
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -26,7 +26,7 @@ export function agentTools(role: SubagentRole): string[] {
 // JSON's double-quoted strings are YAML double-quoted strings.
 const yamlString = (text: string): string => JSON.stringify(text);
 
-/** The role as an agy agent file: the marker and the checksum, then `name`, `description`, `model`, `subagent`, `mainAgent` and `tools`, then the role's prompt as the body. */
+/** The role as an agy agent file: the marker and the checksum, then `name`, `description`, `model`, `subagent`, `mainAgent` and `tools`, then the role's prompt as the body, followed by the agy sandbox note when the role runs commands. */
 export function agentFileText(role: SubagentRole): string {
   const lines = [
     ...AGENT_FILE_MARK.head,
@@ -38,6 +38,7 @@ export function agentFileText(role: SubagentRole): string {
     `${AGENT_KEYS.tools}: [${agentTools(role).join(", ")}]`,
     "---",
     role.prompt.trimEnd(),
+    ...(role.capabilities.includes("run-commands") ? ["", SANDBOX_NOTE] : []),
     "",
   ];
   return AGENT_FILE_MARK.withChecksum(lines.join("\n"));

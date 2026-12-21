@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, AntigravityAdapter } from "../../../../src/adapters/antigravity/index.ts";
+import { SANDBOX_NOTE } from "../../../../src/adapters/antigravity/host.ts";
 import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
 import { withChecksum } from "../../../../src/adapters/common/index.ts";
 import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
@@ -198,9 +199,23 @@ describe("role files", () => {
       expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
       const { frontmatter, body } = agentParts(text);
       expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
-      expect(body).toBe(`${shipped.prompt.trimEnd()}\n`);
+      const note = shipped.capabilities.includes("run-commands") ? `\n${SANDBOX_NOTE}` : "";
+      expect(body).toBe(`${shipped.prompt.trimEnd()}\n${note}${note ? "\n" : ""}`);
     }
     expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
+  });
+
+  test("a role with run-commands ends with the agy sandbox note naming BypassSandbox, .git and bun; one without gets none", () => {
+    expect(SANDBOX_NOTE).toMatch(/BypassSandbox: true/);
+    expect(SANDBOX_NOTE).toMatch(/\.git/);
+    expect(SANDBOX_NOTE).toMatch(/bun/);
+    for (const name of ["worker", "reviewer"]) {
+      const shipped = SUBAGENT_ROLES.find((candidate) => candidate.name === name)!;
+      expect(shipped.capabilities).toContain("run-commands");
+      expect(agentFileText(shipped).endsWith(`${SANDBOX_NOTE}\n`)).toBe(true);
+    }
+    expect(agentParts(agentFileText(role({ capabilities: ["read-files", "edit-files"] }))).body).toBe("Help.\n");
+    expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
   });
 
   test("model is the role's when flash or pro, else inherit", () => {
