@@ -68,10 +68,52 @@
   --tone-neutral-text: var(--fgColor-muted);
   --tone-accent: var(--tmb-teal);
   --tone-accent-text: var(--fgColor-default);
+
+  --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
+  --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
+  --tmb-rain-opacity: 0.2;
+  --tmb-aurora-opacity: 0.85;
+  --tmb-stars-opacity: 0.8;
+}
+
+:root[data-font="geist"] {
+  --tmb-font: "Geist Variable", var(--fontStack-sansSerif);
+}
+:root[data-font="system"] {
+  --tmb-font: var(--fontStack-sansSerif);
 }
 
 [data-color-mode="auto"] {
   color-scheme: light dark;
+}
+
+/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
+[data-color-mode="dark"] {
+  --tmb-rain-opacity: 0.3;
+  --tmb-aurora-opacity: 0.55;
+  --tmb-stars-opacity: 0.9;
+}
+[data-color-mode="dark"]:is([data-background="aurora"], [data-background="stars"]) {
+  --tmb-backdrop-fill: var(--tmb-bg);
+}
+@media (prefers-color-scheme: dark) {
+  [data-color-mode="auto"] {
+    --tmb-rain-opacity: 0.3;
+    --tmb-aurora-opacity: 0.55;
+    --tmb-stars-opacity: 0.9;
+  }
+  [data-color-mode="auto"]:is([data-background="aurora"], [data-background="stars"]) {
+    --tmb-backdrop-fill: var(--tmb-bg);
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-tmb-reveal]::view-transition-new(root) {
+  clip-path: var(--tmb-reveal-from);
 }
 
 .tmb-tone-ok {
@@ -105,7 +147,8 @@
     scrollbar-width: thin;
   }
   body {
-    background: var(--tmb-bg);
+    background: var(--tmb-backdrop-fill);
+    background-attachment: fixed;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -132,8 +175,29 @@
     position: fixed;
     inset: 0;
     z-index: 0;
+    overflow: hidden;
     pointer-events: none;
+    background: var(--tmb-backdrop-fill);
+  }
+  .tmb-backdrop[data-bg="static"] {
     background: var(--tmb-wash), var(--tmb-bg);
+  }
+  .tmb-rain,
+  .tmb-sky,
+  .tmb-sky canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .tmb-rain {
+    opacity: var(--tmb-rain-opacity);
+  }
+  .tmb-sky[data-scene="aurora"] {
+    opacity: var(--tmb-aurora-opacity);
+  }
+  .tmb-sky[data-scene="stars"] {
+    opacity: var(--tmb-stars-opacity);
   }
 
   .tmb-column {
@@ -291,6 +355,155 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .tmb-glass {
+    background: var(--tmb-chrome);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+  }
+
+  .tmb-theme-button,
+  .tmb-theme-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--tmb-ctl-h);
+    height: var(--tmb-ctl-h);
+    flex: none;
+    padding: 0;
+    color: var(--fgColor-muted);
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .tmb-theme-button:hover,
+  .tmb-theme-button[aria-expanded="true"],
+  .tmb-theme-tile:hover,
+  .tmb-theme-tile[aria-expanded="true"] {
+    color: var(--fgColor-default);
+    border-color: var(--tmb-line-strong);
+  }
+  .tmb-theme-button > span {
+    grid-area: 1 / 1;
+    display: grid;
+  }
+  .tmb-theme-button:focus-visible,
+  .tmb-theme-panel :focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 2px;
+  }
+
+  .tmb-theme-layer {
+    position: absolute;
+    z-index: 45;
+    pointer-events: none;
+  }
+  .tmb-theme-panel {
+    position: absolute;
+    inset: 0;
+    outline: none;
+  }
+  .tmb-theme-panel:not([inert]) .tmb-theme-row {
+    pointer-events: auto;
+  }
+  .tmb-theme-row {
+    position: absolute;
+    left: 0;
+    width: var(--tmb-ctl-h);
+    height: var(--tmb-ctl-h);
+  }
+  .tmb-theme-tile {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+  }
+  .tmb-theme-face {
+    position: absolute;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    width: max-content;
+    min-height: var(--tmb-ctl-h);
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--tmb-chrome);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    backdrop-filter: blur(26px) saturate(180%);
+    box-shadow: var(--tmb-bar-shadow);
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+  }
+  .tmb-theme-face[data-side="left"] {
+    right: 0;
+    padding-right: calc(var(--tmb-ctl-h) + 0.6rem);
+  }
+  .tmb-theme-face[data-side="right"] {
+    left: 0;
+    padding-left: calc(var(--tmb-ctl-h) + 0.6rem);
+  }
+  .tmb-theme-label {
+    display: flex;
+    flex-direction: column;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .tmb-theme-label small {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--fgColor-muted);
+  }
+  .tmb-theme-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .tmb-theme-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: calc(var(--tmb-ctl-h) - 0.5rem);
+    padding: 0 0.6rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-muted);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s, border-color 0.2s;
+  }
+  .tmb-theme-choice:hover {
+    color: var(--fgColor-default);
+    background-color: rgb(from var(--fgColor-default) r g b / 7%);
+  }
+  .tmb-theme-choice[aria-pressed="true"] {
+    color: var(--fgColor-default);
+    font-weight: 600;
+    border-color: rgb(from var(--fgColor-default) r g b / 45%);
+    background-color: rgb(from var(--fgColor-default) r g b / 8%);
+  }
+  @media (max-width: 560px) {
+    .tmb-theme-choice-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  .tmb-goo {
+    position: absolute;
+    pointer-events: none;
+  }
+  .tmb-goo i {
+    position: absolute;
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
   }
 
   .tmb-live-pulse {

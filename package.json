@@ -38,6 +38,8 @@
     "typescript5": "npm:typescript@5.9.3"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@modelcontextprotocol/server": "^2.6.0",
     "@primer/octicons-react": "19.44.0",

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, HelpToggletip, PAGE_NAME } from './shared/index.ts';
-import { AppHeader, PageNav, type NavTab } from './ui/index.ts';
+import { AppHeader, Backdrop, PageNav, type NavTab } from './ui/index.ts';
 import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
@@ -48,7 +48,7 @@ export function App() {
   }, [page]);
   return (
     <>
-      <div aria-hidden="true" className="tmb-backdrop" />
+      <Backdrop />
       <div className="tmb-column">
         <AppHeader />
         <main className="min-w-0 space-y-4">

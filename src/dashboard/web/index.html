@@ -6,10 +6,19 @@
     <meta name="color-scheme" content="light dark" />
     <title>TMB Dashboard</title>
     <script>
-      try {
-        var mode = localStorage.getItem('tmb-color-mode');
-        if (mode === 'auto' || mode === 'light' || mode === 'dark') document.documentElement.setAttribute('data-color-mode', mode);
-      } catch (e) {}
+      (function () {
+        var settings = [
+          ['tmb-color-mode', 'data-color-mode', ['auto', 'light', 'dark']],
+          ['tmb-background', 'data-background', ['static', 'rain', 'aurora', 'stars']],
+          ['tmb-font', 'data-font', ['jetbrains-mono', 'geist', 'system']],
+        ];
+        for (var i = 0; i < settings.length; i++) {
+          try {
+            var value = localStorage.getItem(settings[i][0]);
+            if (settings[i][2].indexOf(value) !== -1) document.documentElement.setAttribute(settings[i][1], value);
+          } catch (e) {}
+        }
+      })();
     </script>
     <link rel="stylesheet" href="./styles.css" />
   </head>

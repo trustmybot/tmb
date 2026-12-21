@@ -1,31 +1,12 @@
 // The dashboard's header: a slim glass bar on the content column's edges, scrolling with the page.
-import { DeviceDesktopIcon, MoonIcon, PulseIcon, SunIcon } from '@primer/octicons-react';
+import { PulseIcon } from '@primer/octicons-react';
 import { useEffect, useState } from 'react';
 import { markDay, markNight } from '../assets/index.ts';
-import { nextColorMode, useColorMode, type ColorMode } from '../theme/index.ts';
+import { ThemeMenu } from './ThemeMenu.tsx';
 
-const MODE_ICON = { auto: DeviceDesktopIcon, light: SunIcon, dark: MoonIcon } as const;
-const MODE_LABEL: Record<ColorMode, string> = { auto: 'auto (system)', light: 'light', dark: 'dark' };
 const TICK_MS = 1000;
 
 const CONTROL = 'tmb-control flex h-(--tmb-ctl-h) items-center text-[0.8125rem]';
-
-function ColorModeToggle() {
-  const [mode, setMode] = useColorMode();
-  const ModeIcon = MODE_ICON[mode];
-  const label = `Colour mode: ${MODE_LABEL[mode]}. Switch to ${MODE_LABEL[nextColorMode(mode)]}`;
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => setMode(nextColorMode(mode))}
-      className={`${CONTROL} w-(--tmb-ctl-h) cursor-pointer justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)`}
-    >
-      <ModeIcon size={16} aria-hidden="true" />
-    </button>
-  );
-}
 
 const two = (n: number) => String(n).padStart(2, '0');
 export const clockText = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
@@ -57,7 +38,7 @@ export function AppHeader() {
           Live
           <Clock />
         </span>
-        <ColorModeToggle />
+        <ThemeMenu />
       </div>
     </header>
   );

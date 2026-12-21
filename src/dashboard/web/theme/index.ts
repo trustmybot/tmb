@@ -1,2 +1,4 @@
-// The entry point to the page's colour mode. Other web folders import this folder only through this file.
-export { applyColorMode, type ColorMode, nextColorMode, storedColorMode, useColorMode } from './colorMode.ts';
+// The entry point to the page's theme: the colour mode, the background and the font. Other web folders import this folder only through this file.
+export { COLOR_MODE, type ColorMode, isNight, subscribeNight, useColorMode, useNight } from './colorMode.ts';
+export { BACKGROUND, type Background, createSetting, FONT, type Font, type Setting } from './settings.ts';
+export { revealColorMode, REVEAL_MS } from './reveal.ts';

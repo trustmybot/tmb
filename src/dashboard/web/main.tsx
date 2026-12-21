@@ -1,10 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import '@fontsource-variable/jetbrains-mono/wght.css';
+import '@fontsource-variable/geist/wght.css';
 import { App } from './App.tsx';
-import { applyColorMode, storedColorMode } from './theme/index.ts';
+import { BACKGROUND, COLOR_MODE, FONT } from './theme/index.ts';
 
-applyColorMode(storedColorMode());
+for (const setting of [COLOR_MODE, BACKGROUND, FONT]) setting.restore();
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false } },
