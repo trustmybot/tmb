@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, SearchIcon, TableIcon } from '@primer/octicons-react';
+import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,8 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { FIELD } from './classes.ts';
-import { Blankslate, Box } from '../ui/index.ts';
+import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
 
 export interface Column {
   key: string;
@@ -103,17 +102,7 @@ export function DataTable({
   return (
     <div className="space-y-3">
       {filter && (
-        <div className="relative max-w-sm">
-          <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fg-muted" />
-          <input
-            type="search"
-            aria-label="Filter rows"
-            className={`${FIELD} pl-8`}
-            placeholder="Filter…"
-            value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
-          />
-        </div>
+        <ExpandingSearch label="Filter rows" placeholder="Filter…" value={globalFilter} onValueChange={setGlobalFilter} />
       )}
       <Box className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-left text-sm">
@@ -151,6 +140,7 @@ export function DataTable({
             {visible.map((r) => (
               <tr
                 key={r.id}
+                data-spot-row=""
                 className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
                 tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(r.original) : undefined}

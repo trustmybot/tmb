@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { IssueDetail } from '../../api/index.ts';
-import { Button, Label, RelativeTime, StateLabel } from '../../ui/index.ts';
+import { Badge } from '../../shared/index.ts';
+import { Button, Label, RelativeTime } from '../../ui/index.ts';
 import { Composer } from './Composer.tsx';
 import { IssueEditor } from './IssueEditor.tsx';
 import { MirroredFrom, openedAt } from './remote.tsx';
@@ -20,7 +21,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
         <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
           <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{String(issue['title'])}</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-            <StateLabel status={open ? 'open' : 'closed'} />
+            <Badge value={open ? 'open' : 'closed'} size="medium">{open ? 'Open' : 'Closed'}</Badge>
             <span>
               opened <RelativeTime value={openedAt(issue)} /> by {String(issue['author'] ?? '—')} · {count} {count === 1 ? 'entry' : 'entries'}
             </span>

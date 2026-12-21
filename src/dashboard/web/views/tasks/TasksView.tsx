@@ -23,12 +23,13 @@ const matches = (task: Row, needle: string) =>
 const Sep = () => <span aria-hidden="true">·</span>;
 
 export function TaskRow({ task }: { task: Row }) {
-  const { icon: StateIcon, className } = taskState(task['state']);
+  const { icon: StateIcon, className, tone } = taskState(task['state']);
   const id = String(task['id']);
   const branch = task['branch'] ? String(task['branch']) : '';
   return (
     <ListRow
       icon={<StateIcon size={16} className={className} aria-hidden="true" />}
+      tone={tone}
       href={hrefFor('task', id)}
       title={String(task['title'] || `Task ${id}`)}
       meta={

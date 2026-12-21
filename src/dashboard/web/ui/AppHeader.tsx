@@ -1,7 +1,9 @@
 // The dashboard's header: a slim glass bar on the content column's edges, scrolling with the page.
 import { PulseIcon } from '@primer/octicons-react';
+import { useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { markDay, markNight } from '../assets/index.ts';
+import { SlidingNumber } from './SlidingNumber.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 
 const TICK_MS = 1000;
@@ -17,9 +19,18 @@ function Clock() {
     const t = setInterval(() => setNow(new Date()), TICK_MS);
     return () => clearInterval(t);
   }, []);
+  const calm = useReducedMotion();
+  const text = clockText(now);
   return (
-    <time dateTime={now.toISOString()} aria-label="Local time" className="border-l border-(--tmb-line) pl-2.5 text-fg tabular-nums">
-      {clockText(now)}
+    <time dateTime={now.toISOString()} className="inline-flex items-center border-l border-(--tmb-line) pl-2.5 text-fg tabular-nums">
+      <span className="sr-only">Local time {text}</span>
+      {calm ? (
+        <span aria-hidden="true">{text}</span>
+      ) : (
+        <span aria-hidden="true" className="inline-flex items-center" data-clock="">
+          <SlidingNumber value={now.getHours()} digits={2} />:<SlidingNumber value={now.getMinutes()} digits={2} />:<SlidingNumber value={now.getSeconds()} digits={2} />
+        </span>
+      )}
     </time>
   );
 }

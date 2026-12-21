@@ -38,7 +38,7 @@ describe("DataTable", () => {
     expect(html.indexOf("beta")).toBeLessThan(html.indexOf("alpha"));
     expect(html.indexOf("alpha")).toBeLessThan(html.indexOf("gamma"));
     expect(html.match(/aria-sort="none"/g)?.length).toBe(2);
-    expect(html).toContain('aria-label="Filter rows"');
+    expect(html).toContain('aria-label="Search: Filter rows"');
   });
 
   test("DataTable with no rows shows its empty state", async () => {

@@ -1,6 +1,6 @@
 import { IssueOpenedIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { Loading } from '../../shared/index.ts';
+import { Loading, statusLook, toneClass } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, RelativeTime } from '../../ui/index.ts';
 
 const LIMIT = 5;
@@ -11,6 +11,8 @@ export const recentOpen = (issues: Row[]) =>
     .sort((a, b) => String(b['updated_at'] ?? '').localeCompare(String(a['updated_at'] ?? '')))
     .slice(0, LIMIT);
 
+const OPEN = statusLook('open');
+
 function IssueRows({ issues }: { issues: Row[] }) {
   const rows = recentOpen(issues);
   if (rows.length === 0) return <Blankslate icon={IssueOpenedIcon} heading="No Open Issues" description="Every issue is closed." />;
@@ -18,7 +20,7 @@ function IssueRows({ issues }: { issues: Row[] }) {
     <div>
       {rows.map((i) => (
         <BoxRow key={String(i['id'])} data-issue={String(i['id'])} className="flex gap-2 hover:bg-canvas-muted">
-          <IssueOpenedIcon size={16} className="mt-0.5 shrink-0 text-(--fgColor-open)" aria-hidden="true" />
+          <OPEN.icon size={16} className={`mt-0.5 shrink-0 ${toneClass(OPEN.tone)} text-(--tone-text)`} aria-label="Open issue" />
           <span className="min-w-0">
             <a href={`#/issues/${i['id']}`} className="block break-words font-semibold text-fg hover:text-accent hover:underline">
               {String(i['title'] ?? '')}

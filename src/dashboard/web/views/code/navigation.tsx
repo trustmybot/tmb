@@ -1,8 +1,8 @@
 // The Code page's shared text helpers and navigation: links to a place, the breadcrumb and the search box.
 import { useState, type ReactNode } from 'react';
-import { SearchIcon } from '@primer/octicons-react';
 import { useApi } from '../../api/index.ts';
-import { FIELD, hrefWith, useHashParam } from '../../shared/index.ts';
+import { hrefWith, useHashParam } from '../../shared/index.ts';
+import { ExpandingSearch } from '../../ui/index.ts';
 import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
 import { rootName } from './folders.ts';
 import type { CallCounts, Hit } from './types.ts';
@@ -64,11 +64,7 @@ export function Search({ repo }: { repo: string | null }) {
   const [text, setText] = useState('');
   const hits = useApi<{ hits: Hit[] }>(`graph/search?${graphQuery({ q: text }, repo)}`, { enabled: text.trim().length > 1, keepPrevious: true });
   return (
-    <div className="relative w-full max-w-md">
-      <label className="flex items-center gap-2">
-        <SearchIcon size={16} className="text-fg-muted" aria-hidden="true" />
-        <input className={FIELD} type="search" placeholder="Find a function by name" aria-label="Find a function by name" value={text} onChange={(e) => setText(e.target.value)} />
-      </label>
+    <ExpandingSearch label="Find a function by name" placeholder="Find a function by name" value={text} onValueChange={setText} openWidth="28rem" className="relative">
       {text.trim().length > 1 && hits.data && (
         <ul aria-label="Functions found" className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-md border border-border-default bg-canvas text-sm shadow-lg">
           {hits.data.hits.length === 0 && <li className="px-3 py-2 text-fg-muted">No function by that name.</li>}
@@ -85,6 +81,6 @@ export function Search({ repo }: { repo: string | null }) {
           ))}
         </ul>
       )}
-    </div>
+    </ExpandingSearch>
   );
 }

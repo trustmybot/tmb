@@ -3,9 +3,9 @@
 // repo's file graph is one read and is laid out here. Clicking a file moves the address to its
 // page, so the browser's back button returns to the file focused before.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { SearchIcon } from '@primer/octicons-react';
 import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
+import { ExpandingSearch } from '../../ui/index.ts';
 import { graphQuery, open } from './navigation.tsx';
 import type { FileEdgeKind, FileGraph } from './types.ts';
 const NH = 28;
@@ -533,15 +533,16 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
     <section className={`min-w-0 overflow-hidden rounded-md border ${BORDER2} text-[13px] leading-[1.45]`}>
       <header className={`flex flex-wrap items-center gap-x-5 gap-y-3 border-b bg-canvas-muted px-4 py-3 sm:px-6 ${BORDER2}`}>
         <h2 className="m-0 text-[15px] font-semibold">Dependency graph</h2>
-        <div className="relative">
-          <SearchIcon size={14} aria-hidden="true" className="pointer-events-none absolute left-[9px] top-[9px] text-fg-muted" />
-          <input
-            list={`${uid}-paths`}
-            placeholder={`Focus a file: ${node.name}`}
-            autoComplete="off"
-            aria-label="Focus a file"
-            value={term}
-            onChange={(e) => {
+        <ExpandingSearch
+          label="Focus a file"
+          placeholder={`Focus a file: ${node.name}`}
+          value={term}
+          onValueChange={setTerm}
+          openWidth="20rem"
+          inputProps={{
+            list: `${uid}-paths`,
+            autoComplete: 'off',
+            onChange: (e) => {
               setTerm(e.target.value);
               if ((e.nativeEvent as InputEvent).inputType === undefined || (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') {
                 const v = e.target.value.trim().toLowerCase();
@@ -552,19 +553,19 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
                   e.target.blur();
                 }
               }
-            }}
-            onKeyDown={(e) => {
+            },
+            onKeyDown: (e) => {
               if (e.key === 'Enter') {
                 pick();
                 e.currentTarget.blur();
               }
-            }}
-            className="h-8 w-80 max-w-[60vw] rounded-md border border-(--control-borderColor-rest) bg-(--control-bgColor-rest) pl-[30px] pr-2.5 text-(--control-fgColor-rest) placeholder:text-(--control-fgColor-placeholder) focus-visible:border-(--borderColor-accent-emphasis) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-1"
-          />
+            },
+          }}
+        >
           <datalist id={`${uid}-paths`}>
             {m.files.map((f) => <option key={f.path} value={f.path} />)}
           </datalist>
-        </div>
+        </ExpandingSearch>
         <span className={`text-xs ${MUTED}`}>Depth</span>
         <div className={SEG}>
           {[1, 2].map((d) => (

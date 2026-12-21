@@ -1,5 +1,6 @@
 import { GitBranchIcon, IssueOpenedIcon, PlayIcon, TasklistIcon, type Icon } from '@primer/octicons-react';
 import type { Summary } from '../../api/index.ts';
+import { CountUp } from '../../ui/index.ts';
 
 type Stat = { label: string; value: number; href: string; icon: Icon; iconClass: string };
 
@@ -23,7 +24,7 @@ export function StatRow({ summary }: { summary: Summary }) {
         >
           <StatIcon size={24} className={`shrink-0 ${iconClass}`} aria-hidden="true" />
           <span className="min-w-0">
-            <span className="block text-2xl font-semibold leading-tight text-fg">{value}</span>
+            <span className="block text-2xl font-semibold leading-tight text-fg"><CountUp value={value} /></span>
             <span className="block truncate text-sm text-fg-muted group-hover:text-accent">{label}</span>
           </span>
         </a>

@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { SearchIcon, XIcon, type Icon } from '@primer/octicons-react';
+import { XIcon, type Icon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { Blankslate, Box, BoxHeader } from '../../ui/index.ts';
+import { Blankslate, Box, BoxHeader, ExpandingSearch } from '../../ui/index.ts';
 import { FIELD } from '../classes.ts';
 import { ENTITY_LINK } from '../columns.tsx';
 import { hrefWith } from '../route.ts';
@@ -73,12 +73,8 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <label className="relative min-w-0 flex-1 basis-full sm:basis-60">
-          <span className="sr-only">Search {noun[1]}</span>
-          <SearchIcon size={16} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
-          <input type="search" className={`${FIELD} py-1.5 pl-8`} placeholder={searchPlaceholder} value={search} onChange={(e) => onSearch(e.target.value)} />
-        </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <ExpandingSearch label={`Search ${noun[1]}`} placeholder={searchPlaceholder} value={search} onValueChange={onSearch} openWidth="24rem" className="min-w-0" />
         {controls}
         <label className="flex shrink-0 items-center gap-2 text-sm text-fg-muted">
           Sort
