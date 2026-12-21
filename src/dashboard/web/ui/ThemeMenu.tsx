@@ -72,6 +72,9 @@ const EDGE = 8;
 const FADE = { duration: 0.15 };
 const SWAP = { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const };
 const FOCUSABLE = 'button:not([disabled])';
+const CLOSE_S = 0.6;
+/** How long the menu stays in its closing state at most, should its close animation never report its end. */
+export const CLOSE_DEADLINE_MS = CLOSE_S * 1000 * 2;
 
 type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number };
 
@@ -176,7 +179,7 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
       style={{ left: -GOO_PAD, top: -GOO_PAD, width: size + GOO_PAD * 2, height: rowTop(count - 1) + size + GOO_PAD * 2, filter: `url(#${filterId})` }}
       initial={{ opacity: GOO_OPACITY }}
       animate={{ opacity: [GOO_OPACITY, GOO_OPACITY, 0] }}
-      transition={{ duration: open ? 0.75 : 0.6, times: [0, 0.8, 1] }}
+      transition={{ duration: open ? 0.75 : CLOSE_S, times: [0, 0.8, 1] }}
       onAnimationComplete={open ? undefined : onClosed}
     >
       <svg width="0" height="0">
@@ -257,6 +260,10 @@ export function ThemeMenu() {
       style.setProperty('--tmb-scrim-hole-x', `${box.left + box.width / 2}px`);
       style.setProperty('--tmb-scrim-hole-y', `${box.top + box.height / 2}px`);
       style.setProperty('--tmb-scrim-hole-r', `${Math.hypot(box.width, box.height) / 2}px`);
+      style.setProperty('--tmb-scrim-hole-left', `${box.left}px`);
+      style.setProperty('--tmb-scrim-hole-top', `${box.top}px`);
+      style.setProperty('--tmb-scrim-hole-right', `${box.right}px`);
+      style.setProperty('--tmb-scrim-hole-bottom', `${box.bottom}px`);
     };
     placeHole();
     window.addEventListener('scroll', placeHole, { capture: true, passive: true });
@@ -277,6 +284,17 @@ export function ThemeMenu() {
     [still],
   );
   const closed = useCallback(() => setClosing(false), []);
+  const gooShown = !still && played;
+
+  useEffect(() => {
+    if (!closing) return;
+    if (!gooShown) {
+      closed();
+      return;
+    }
+    const deadline = setTimeout(closed, CLOSE_DEADLINE_MS);
+    return () => clearTimeout(deadline);
+  }, [closing, gooShown, closed]);
 
   useEffect(() => {
     if (!open) return;
@@ -407,7 +425,7 @@ export function ThemeMenu() {
                 transition={FADE}
               />
             )}
-            {!still && played && <Goo key={String(open)} open={open} geometry={geometry} count={rows.length} onClosed={closed} />}
+            {gooShown && <Goo key={String(open)} open={open} geometry={geometry} count={rows.length} onClosed={closed} />}
             <motion.div
               ref={panel}
               id={panelId}

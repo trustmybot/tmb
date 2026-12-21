@@ -515,6 +515,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
     );
     -webkit-mask-image: var(--tmb-scrim-hole);
     mask-image: var(--tmb-scrim-hole);
+    clip-path: polygon(
+      evenodd,
+      0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px),
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-bottom, -1px),
+      var(--tmb-scrim-hole-right, -1px) var(--tmb-scrim-hole-bottom, -1px),
+      var(--tmb-scrim-hole-right, -1px) var(--tmb-scrim-hole-top, -1px),
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px)
+    );
   }
   .tmb-theme-scrim[data-open] {
     pointer-events: auto;
