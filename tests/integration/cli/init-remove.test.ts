@@ -122,7 +122,8 @@ describe("tmb init on a fresh project", () => {
     expect(readdirSync(path.join(project, ".claude", "agents")).sort()).toEqual(["reviewer.md", "worker.md"]);
     for (const role of SUBAGENT_ROLES) expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toContain(role.prompt.trim());
 
-    const again = tmb(["init"], project);
+    const again = tmb(["init", "--host", "claude-code"], project);
+    expect(tmb(["init"], project)).toContain("already set up here; nothing to add");
     for (const name of ROLE_NAMES) expect(again).toContain(`${path.relative(project, roleFiles.filePath(project, name))} already holds the ${name} role; nothing to change.`);
 
     expect(projectDbPath(project)).toBe(path.join(project, ".tmb", "trajectory.db"));

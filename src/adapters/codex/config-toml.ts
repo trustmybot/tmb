@@ -205,7 +205,7 @@ export class CodexConfigFile {
       const lines = text.split("\n");
       const region = tmbRegion(lines);
       if (region === null && current !== undefined) {
-        throw new Error(`${file} sets ${SERVERS_TABLE}.${SERVER_KEY} without a [${SERVERS_TABLE}.${SERVER_KEY}] header, as dotted keys or an inline table, which tmb does not edit; delete it, then run tmb init again`);
+        throw new Error(`${file} sets ${SERVERS_TABLE}.${SERVER_KEY} without a [${SERVERS_TABLE}.${SERVER_KEY}] header, as dotted keys or an inline table, which tmb does not edit; delete it, then run tmb init --host codex again`);
       }
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, withTable(text, region, entry));

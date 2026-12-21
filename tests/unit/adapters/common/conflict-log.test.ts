@@ -39,7 +39,7 @@ describe("the conflict log", () => {
     expect(lines[0]).toStartWith(".claude/agents/worker.md: this version still ships it; ");
     expect(lines[1]).toStartWith(".claude/skills/old-skill/SKILL.md: this version no longer ships it; ");
     for (const line of lines) {
-      expect(line).toContain("delete the file and run tmb init again to take tmb's version back");
+      expect(line).toContain("delete the file and run tmb init --host <host> again to take tmb's version back");
       expect(line).toContain("delete tmb's marker line");
       expect(line).toContain("keep it as yours, and tmb never touches it again");
     }
