@@ -21,4 +21,4 @@ export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
-export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
+export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting, useThemeMenuOpen } from './ThemeMenu.tsx';

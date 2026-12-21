@@ -16,12 +16,34 @@ import {
   XIcon,
 } from '@primer/octicons-react';
 import { motion } from 'motion/react';
-import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { BACKGROUND, type Background, type ColorMode, FONT, type Font, revealColorMode, useColorMode, useNight } from '../theme/index.ts';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 
 export type ThemeSetting = 'background' | 'font' | 'colorMode';
+
+/** Set on the document root while the Theme menu is open, so that what sits under the menu can step aside. */
+export const THEME_MENU_OPEN_ATTRIBUTE = 'data-theme-menu-open';
+
+const menuOpenListeners = new Set<() => void>();
+let menuOpen = false;
+
+function publishMenuOpen(open: boolean) {
+  if (open === menuOpen) return;
+  menuOpen = open;
+  document.documentElement.toggleAttribute(THEME_MENU_OPEN_ATTRIBUTE, open);
+  for (const listener of menuOpenListeners) listener();
+}
+
+function subscribeMenuOpen(listener: () => void) {
+  menuOpenListeners.add(listener);
+  return () => menuOpenListeners.delete(listener);
+}
+
+export function useThemeMenuOpen(): boolean {
+  return useSyncExternalStore(subscribeMenuOpen, () => menuOpen, () => false);
+}
 
 type Choice<T extends string> = { value: T; label: string; icon?: Icon; fontFamily?: string };
 
@@ -215,6 +237,11 @@ export function ThemeMenu() {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [measure, open]);
+
+  useLayoutEffect(() => {
+    publishMenuOpen(open);
+    return () => publishMenuOpen(false);
+  }, [open]);
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false);

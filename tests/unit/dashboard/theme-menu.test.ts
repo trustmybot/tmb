@@ -111,6 +111,33 @@ describe("the Theme menu's layer", () => {
   });
 });
 
+describe("the page's help under the open Theme menu", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const hidden = /\n\s*:root\[data-theme-menu-open\] \.tmb-page-help \{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+  test("is inert, so it takes no focus, from the moment the menu opens until it closes", () => {
+    expect(step("closed").pageHelp).toEqual({ inert: false, rootMarked: false, expanded: "false" });
+    for (const s of report.steps.filter((s) => s.open === "true")) expect(s.pageHelp).toMatchObject({ inert: true, rootMarked: true });
+    expect(step("focus the page help under the menu")).toMatchObject({ focus: "panel", pageHelp: { expanded: "false" } });
+  });
+
+  test("returns and works again once the menu closes by Escape or an outside click", () => {
+    for (const name of ["Escape", "outside click"]) expect(step(name).pageHelp).toMatchObject({ inert: false, rootMarked: false });
+    expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
+  });
+
+  test("is hidden and takes no pointer while the root carries the menu's open state", () => {
+    expect(hidden).toMatch(/visibility:\s*hidden;/);
+    expect(hidden).toMatch(/opacity:\s*0;/);
+    expect(hidden).toMatch(/pointer-events:\s*none;/);
+  });
+
+  test("follows the menu's open state alone, with no position shared between the two", () => {
+    expect(hidden).not.toMatch(/\d+(px|rem)|top|left|right|inset|transform/);
+    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
+  });
+});
+
 describe("the background and font settings", () => {
   test("an unknown or missing stored background falls back to Static, a known one is kept, a choice is stored and applied", () => {
     expect(report.settings.background).toEqual({ unknown: "static", missing: "static", kept: "aurora", storedAfterSet: "rain", attributeAfterSet: "rain" });

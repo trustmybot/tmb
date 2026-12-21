@@ -1,6 +1,7 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useThemeMenuOpen } from '../ui/index.ts';
 import { HELP_USES_HEADING, type HelpEntry } from './help-copy.ts';
 
 export const HOVER_OPEN_MS = 150;
@@ -160,6 +161,16 @@ export function HelpToggletip({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The page's help, which steps aside while the Theme menu, dropping over it, is open. */
+export function PageHelp({ page, help }: { page: string; help: HelpEntry }) {
+  const themeMenuOpen = useThemeMenuOpen();
+  return (
+    <div className="tmb-page-help flex justify-end" inert={themeMenuOpen}>
+      <HelpToggletip page={page} help={help} />
     </div>
   );
 }

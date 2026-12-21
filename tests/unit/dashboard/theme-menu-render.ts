@@ -5,7 +5,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type MenuStep = { step: string; open: string | null; expanded: string[]; groups: string[]; focus: string; colorMode: string | null; tabOrder: string[] };
+export type PageHelpState = { inert: boolean; rootMarked: boolean; expanded: string | null };
+export type MenuStep = { step: string; open: string | null; expanded: string[]; groups: string[]; focus: string; colorMode: string | null; tabOrder: string[]; pageHelp: PageHelpState };
 export type SettingsReport = {
   background: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
   font: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
@@ -17,6 +18,7 @@ type El = {
   textContent: string | null;
   dataset: Record<string, string | undefined>;
   getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   dispatchEvent(event: unknown): boolean;
@@ -43,9 +45,10 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ BACKGROUND, FONT }, { ThemeMenu }, { createRoot }, react] = await Promise.all([
+  const [{ BACKGROUND, FONT }, { ThemeMenu, THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "theme", "index.ts")),
     import(path.join(web, "ui", "ThemeMenu.tsx")),
+    import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),
   ]);
@@ -77,16 +80,23 @@ async function main(): Promise<void> {
 
   const root = document.createElement("div");
   document.body.appendChild(root);
-  await act(async () => createRoot(root).render(react.createElement(ThemeMenu)));
+  const helpRoot = document.createElement("div");
+  document.body.appendChild(helpRoot);
+  await act(async () => {
+    createRoot(root).render(react.createElement(ThemeMenu));
+    createRoot(helpRoot).render(react.createElement(PageHelp, { page: "Overview", help: HELP.overview }));
+  });
   await act(() => settle());
 
   const button = () => document.querySelector(".tmb-theme-button")!;
+  const helpTrigger = () => document.querySelector(".tmb-page-help button")!;
   const row = (key: string) => document.querySelector(`.tmb-theme-row[data-setting="${key}"]`)!;
   const tile = (key: string) => row(key).querySelector(".tmb-theme-tile")!;
   const describe = (el: El | null) => {
     if (!el || el === document.body) return "body";
     if (el.classList.contains("tmb-theme-button")) return "button";
     if (el.classList.contains("tmb-theme-panel")) return "panel";
+    if (el.closest(".tmb-page-help")) return "page help";
     if (el.classList.contains("tmb-theme-tile")) return `tile:${el.closest(".tmb-theme-row")?.dataset["setting"]}`;
     return el.tagName.toLowerCase();
   };
@@ -103,6 +113,11 @@ async function main(): Promise<void> {
       focus: describe(document.activeElement),
       colorMode: html.getAttribute("data-color-mode"),
       tabOrder: Array.from(document.querySelectorAll(".tmb-theme-panel button"), (b) => b.getAttribute("aria-label") ?? b.textContent ?? ""),
+      pageHelp: {
+        inert: document.querySelector(".tmb-page-help")!.hasAttribute("inert"),
+         rootMarked: html.hasAttribute(THEME_MENU_OPEN_ATTRIBUTE),
+        expanded: helpTrigger().getAttribute("aria-expanded"),
+      },
     });
   const run = async (step: string, action: () => void) => {
     await act(async () => {
@@ -140,7 +155,10 @@ async function main(): Promise<void> {
   await run("pick Night", () => row("colorMode").querySelectorAll('[role="group"] button')[1]!.click());
   await run("Escape", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await run("open again", () => button().click());
+  await run("focus the page help under the menu", () => helpTrigger().focus());
   await run("outside click", () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+  await run("focus the page help", () => helpTrigger().focus());
+  await run("click the page help", () => helpTrigger().click());
 
   const report: ThemeMenuReport = { settings, steps };
   process.stdout.write(JSON.stringify(report));

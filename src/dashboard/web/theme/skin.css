@@ -500,6 +500,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
     inset: 0;
     outline: none;
   }
+
+  .tmb-page-help {
+    transition: opacity 0.2s, visibility 0.2s;
+  }
+  :root[data-theme-menu-open] .tmb-page-help {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
   .tmb-theme-panel:not([inert]) .tmb-theme-row {
     pointer-events: auto;
   }

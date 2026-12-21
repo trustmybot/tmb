@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { HELP, helpKey, HelpToggletip, PAGE_NAME, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, type NavTab } from './ui/index.ts';
 import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
@@ -54,9 +54,7 @@ export function App() {
       <div className="tmb-column">
         <AppHeader filter={<RepoFilter />} />
         <main className="min-w-0 space-y-4">
-          <div className="flex justify-end">
-            <HelpToggletip key={help} page={page} help={HELP[help]} />
-          </div>
+          <PageHelp key={help} page={page} help={HELP[help]} />
           {tab === 'issues' && id ? (
             <IssueView id={id} />
           ) : tab === 'tasks' && id ? (
