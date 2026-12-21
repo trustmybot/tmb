@@ -37,18 +37,23 @@ Wait for: the intent, the files, the success criteria and the kind (`code` or `d
 ### Phase 2: Find what the change reaches
 
 #### Step 4: Find the callers and tests
-Run these two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
+Run the first two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
 
-For each changed or removed function, type, file or table:
-Call MCP tool: `code_graph_symbol`
-Parameters: name (the symbol or file), feature (the branch's name) or task_id (for one task), so the graph reads the code under review; with neither it reads the base branch
-Wait for: what calls, imports, reads and tests it, and the references it could not resolve
-Read those places. Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
+Call MCP tool: `code_graph_diff`
+Parameters: feature (the branch's name) or task_id (for one task); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.
+Wait for: the symbols the change added, removed and changed, with the callers and tests of each removed or changed one and the calls it gained or lost. The first call on a commit can take minutes. When the answer has `answer_cut`, call it again with paths, a few of the range's files at a time, until you have read every changed symbol.
+Read each caller it names. A symbol listed as removed and as added in another file has moved: check that its old callers now reach the new one.
 
 Then, for the changed symbols together:
 Call MCP tool: `code_graph_tests_for`
-Parameters: names (the changed symbols), feature or task_id as above
+Parameters: names (the changed symbols), feature or task_id
 Wait for: the tests that reach them, nearest first; a symbol with no test is a finding to weigh
+
+The diff leaves out references it could not resolve, without saying so, so a caller list can be short. For each symbol whose signature or behaviour changed or that was removed, and for who imports a changed file or reads a changed table:
+Call MCP tool: `code_graph_symbol`
+Parameters: name (the symbol, file or table), feature or task_id, so the graph reads the code under review; with neither it reads the base branch
+Wait for: what calls, imports, reads and tests it, and the references it could not resolve
+Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
 
 Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:
 
@@ -125,7 +130,7 @@ Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
 1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
-2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
+2. `code_graph_diff` lists `formatRow` as changed and shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
 4. `feature_review` with `fail` and that finding, then the report, ending with its Code graph section.
 Result: a recorded fail the planner turns into one fix task.
