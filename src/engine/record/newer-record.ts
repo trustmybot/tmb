@@ -3,7 +3,12 @@
 import type { Database } from "bun:sqlite";
 import { runningProgram, upgradeAdvice, version as tmbVersion } from "../platform/index.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
-import { SHAPE_WRITER_KEY, type ShapeWriter } from "./store.ts";
+
+/** The key under which the record names the tmb that wrote its shape. */
+export const SHAPE_WRITER_KEY = "shape_writer";
+
+/** A tmb as it signs a shape it wrote: its version and the program it ran as. */
+export type ShapeWriter = { version: string; program: string };
 
 /** The tmb a newer database names as the writer of its shape; null when it names none. */
 export function readShapeWriter(db: Database): ShapeWriter | null {

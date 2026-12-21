@@ -398,7 +398,6 @@ describe("runListener", () => {
   });
 
   test("a listener of an older build whose record a newer build upgraded exits at its next check; the next renew starts one", async () => {
-    // A pinned session's listener keeps its kept build after the pin ends (trustmybot/tmb#159).
     withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
     holdRow();
     const listener = listen();

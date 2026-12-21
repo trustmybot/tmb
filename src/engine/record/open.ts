@@ -4,9 +4,9 @@ import { Database, SQLiteError } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { runningProgram } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
-import { newerRecordMessage, readShapeWriter } from "./newer-record.ts";
+import { newerRecordMessage, readShapeWriter, SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
-import { SHAPE_WRITER_KEY, type ShapeWriter, Store } from "./store.ts";
+import { Store } from "./store.ts";
 
 const BUSY_TIMEOUT_MS = 5000;
 

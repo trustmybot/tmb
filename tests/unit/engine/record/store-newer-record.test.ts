@@ -30,11 +30,12 @@ describe("a store open while a newer build reshapes the record", () => {
   test("writes nothing and refuses, naming the newer record and asking to call again", () => {
     store = openTestStore();
     store.createIssue(HUMAN, { title: "before", body: "" });
+    const eventsBefore = events();
     reshape();
     const refusal = (): unknown => store!.createIssue(HUMAN, { title: "after", body: "" });
     expect(refusal).toThrow(new RegExp(`schema version ${SCHEMA_VERSION + 1}.*newer tmb.*reads up to version ${SCHEMA_VERSION}.*call the tool again`, "is"));
     expect(issues()).toBe(1);
-    expect(events()).toBe(1);
+    expect(events()).toBe(eventsBefore);
   });
 
   test("an explicit transaction refuses before its work runs", () => {
