@@ -67,19 +67,23 @@ describe("Needs attention", () => {
 });
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
-const run = (id: string, running: boolean, extra: Record<string, unknown> = {}): Run => ({
-  id,
-  running,
-  role: "worker",
-  task_id: `task-${id}`,
-  task_title: `Task ${id}`,
-  host: "claude-code",
-  model: "opus",
-  started_at: new Date(NOW - 125_000).toISOString(),
-  ended_at: running ? null : new Date(NOW - 60_000).toISOString(),
-  outcome: running ? null : "finished",
-  ...extra,
-});
+// Live activity's clock is the wall clock, so its runs are timed from the wall clock too.
+const run = (id: string, running: boolean, extra: Record<string, unknown> = {}): Run => {
+  const now = Date.now();
+  return {
+    id,
+    running,
+    role: "worker",
+    task_id: `task-${id}`,
+    task_title: `Task ${id}`,
+    host: "claude-code",
+    model: "opus",
+    started_at: new Date(now - 125_000).toISOString(),
+    ended_at: running ? null : new Date(now - 60_000).toISOString(),
+    outcome: running ? null : "finished",
+    ...extra,
+  };
+};
 
 describe("Live activity", () => {
   test("a running row has the running badge, its role, linked task, host and model, and an elapsed time", () => {
@@ -87,7 +91,7 @@ describe("Live activity", () => {
     expect(html).toContain('href="#/tasks/task-a"');
     expect(textOf(html)).toContain("claude-code · opus");
     expect(html).toContain('data-status-tone="run"');
-    expect(html).toMatch(/class="sr-only">running for \d\d:\d\d</);
+    expect(html).toMatch(/class="sr-only">running for 02:0[5-9]</);
     expect(textOf(html)).toContain("finished");
     expect(textOf(html)).toContain("ended");
   });
