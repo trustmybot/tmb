@@ -11,13 +11,11 @@ export const TASK_STATE_ICON: Record<TaskState, Icon> = {
   done: CheckCircleFillIcon,
 };
 
-const textClass = (classes: string) => classes.split(' ').find((c) => c.startsWith('text-')) ?? 'text-fg';
-
 export function taskState(state: unknown): { icon: Icon; className: string } {
   const s = String(state ?? '');
   return {
     icon: TASK_STATE_ICON[s as TaskState] ?? CircleIcon,
-    className: textClass(LABEL_COLORS[statusVariant(s)]),
+    className: `${LABEL_COLORS[statusVariant(s)]} text-(--tone-text)`,
   };
 }
 

@@ -107,7 +107,7 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
           {chips.length > 0 && (
             <ul role="list" aria-label="Filters" className="flex flex-wrap items-center gap-2">
               {chips.map((c) => (
-                <li key={c.key} className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--borderColor-default) bg-canvas px-2 py-0.5 text-xs text-fg">
+                <li key={c.key} className="inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) px-2 py-0.5 text-xs text-fg">
                   <span className="min-w-0 truncate">{c.label}</span>
                   <a href={hrefWith({ [c.key]: null }, path)} aria-label={c.clearLabel} className={`${ENTITY_LINK} inline-flex shrink-0`}>
                     <XIcon size={12} aria-hidden="true" />

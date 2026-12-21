@@ -783,7 +783,7 @@ function GraphNode({
   }
   const n = m.files[item.id]!;
   const lang = (
-    <span className={`inline-flex items-center gap-1 rounded-[3px] px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>
+    <span className={`inline-flex items-center gap-1 rounded-chip px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>
       <span aria-hidden="true" className="size-2 rounded-full" style={{ background: `var(${m.hue.get(n.lang)})` }} />
       {n.lang}
     </span>

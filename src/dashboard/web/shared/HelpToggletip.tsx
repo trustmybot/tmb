@@ -1,4 +1,4 @@
-// Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on Primer overlay tokens without Primer CSS.
+// Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { HELP_USES_HEADING, type HelpEntry } from './help-copy.ts';
@@ -49,10 +49,10 @@ export function helpTransition(state: HelpState, event: HelpEvent): HelpState {
 }
 
 const TRIGGER =
-  'flex size-8 cursor-pointer items-center justify-center rounded-md text-fg-muted hover:bg-(--button-invisible-bgColor-hover) active:bg-(--button-invisible-bgColor-active) aria-expanded:bg-(--button-invisible-bgColor-active) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
+  'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 const PANEL =
-  'z-20 space-y-2 rounded-xl border border-(--borderColor-default) bg-(--overlay-bgColor) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:right-0 sm:mt-1 sm:w-max sm:max-w-[22rem]';
+  'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:right-0 sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
 const now = () => performance.now();
 

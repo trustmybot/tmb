@@ -31,7 +31,7 @@ export interface Column {
 }
 
 const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
-const FOCUS_RING = 'focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
+const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
@@ -128,13 +128,13 @@ export function DataTable({
                       scope="col"
                       aria-sort={dir ? ARIA_SORT[dir] : 'none'}
                       className={cx(
-                        'whitespace-nowrap border-b border-(--borderColor-default) bg-canvas-muted px-4 py-2 text-xs font-semibold text-fg-muted first:rounded-tl-md last:rounded-tr-md max-sm:px-2',
+                        'whitespace-nowrap border-b border-(--tmb-line) px-4 py-2 text-xs font-semibold text-fg-muted max-sm:px-2',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
                       <button
                         type="button"
-                        className={`group -mx-1 inline-flex items-center gap-1 rounded-md px-1 font-semibold hover:text-fg ${FOCUS_RING}`}
+                        className={`group -mx-1 inline-flex cursor-pointer items-center gap-1 rounded-inner px-1 font-semibold hover:text-fg ${FOCUS_RING}`}
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
@@ -163,10 +163,10 @@ export function DataTable({
                     <td
                       key={cell.id}
                       className={cx(
-                        'whitespace-nowrap border-t border-(--borderColor-muted) px-4 py-2 align-top group-first/row:border-t-0 group-hover/row:bg-canvas-muted max-sm:px-2',
+                        'tmb-row-cell whitespace-nowrap border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
                         col?.truncate === 'fill' ? 'w-full min-w-32 max-w-0 truncate' : col?.truncate && 'max-w-[32rem] truncate',
                         hideClass(col),
-                        divider?.(r.original) && 'border-t-(--borderColor-default)',
+                        divider?.(r.original) && 'border-t-(--tmb-line-strong)',
                       )}
                       title={col?.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
                     >

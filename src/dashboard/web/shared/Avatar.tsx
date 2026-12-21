@@ -19,13 +19,13 @@ const authorBg = (author: string) => {
   return FALLBACK_BG[hash % FALLBACK_BG.length]!;
 };
 
-const SIZE = { small: 'size-5 text-[9px]', medium: 'size-10 text-[13px]' } as const;
+const SIZE = { small: 'size-5 rounded-chip text-[9px]', medium: 'size-10 rounded-control text-[13px]' } as const;
 
 export function Avatar({ author, size = 'medium', className = '' }: { author: string; size?: keyof typeof SIZE; className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-(--fgColor-onEmphasis) ${SIZE[size]} ${authorBg(author)} ${className}`}
+      className={`inline-grid shrink-0 place-items-center font-semibold text-(--fgColor-onEmphasis) ${SIZE[size]} ${authorBg(author)} ${className}`}
     >
       {(author || '?').slice(0, 2).toUpperCase()}
     </span>

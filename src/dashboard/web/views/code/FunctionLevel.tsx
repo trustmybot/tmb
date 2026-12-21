@@ -52,7 +52,7 @@ export function FunctionLevel({ data }: { data: FunctionData }) {
               <ColumnView label="Calls" x={RIGHT_X} column={callees} side="callee" />
               <div data-focus className={FOCUS_CARD} style={{ left: MID_X, width: MID_W, top: FOCUS_TOP }}>
                 <div className="flex items-center gap-1.5">
-                  <span className={`rounded-[3px] px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
+                  <span className={`rounded-chip px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>{s.kind}</span>
                   <span className={`flex-1 truncate font-mono text-[13px] font-semibold text-(--fgColor-accent) ${data.unnamed ? 'italic' : ''}`} title={s.qualifiedName}>
                     {data.name}
                   </span>

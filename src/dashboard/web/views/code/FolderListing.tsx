@@ -71,7 +71,7 @@ function ChildRow({ child: c, purposes }: { child: TreeChild; purposes: Map<stri
             {c.name}
           </a>
           {notParsed !== null && (
-            <span data-not-parsed className="shrink-0 rounded-full border border-(--borderColor-danger-muted) px-1.5 text-xs text-fg-danger" title={notParsed}>
+            <span data-not-parsed className="shrink-0 rounded-chip border border-(--borderColor-danger-muted) px-1.5 text-xs text-fg-danger" title={notParsed}>
               not parsed
             </span>
           )}

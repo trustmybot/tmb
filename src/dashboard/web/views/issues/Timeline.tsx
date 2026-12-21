@@ -40,7 +40,7 @@ export function CommentCard({ author, verb, at, badge, body }: { author: string;
 function TimelineEvent({ c }: { c: Row }) {
   return (
     <div className="relative flex items-center gap-3 pb-4 text-sm text-fg-muted sm:pl-14">
-      <span className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-(--bgColor-default) bg-canvas-muted">
+      <span className="grid size-8 shrink-0 place-items-center rounded-inner border-2 border-(--tmb-bg) bg-canvas-muted">
         <CommentIcon size={16} aria-hidden="true" />
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">
