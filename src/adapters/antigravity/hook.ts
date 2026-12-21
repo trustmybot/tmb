@@ -8,7 +8,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
+import { DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
@@ -66,7 +66,7 @@ function denyReply(answer: Decision): string {
 
 /**
  * Why a subagent's role may not use agy's edit tools, or null when it may: a role of the project's whose
- * tools have no edit right. An agent file cannot limit agy's tools, so the pre-tool hook does. Throws when
+ * tools have no edit right. The agent file's `tools` leaves them out, and the pre-tool hook guards again. Throws when
  * the record cannot be read.
  */
 function editRefusal(projectDir: string, role: string): string | null {
@@ -168,8 +168,8 @@ export class AntigravityHookTranslator {
   }
 
   /**
-   * The main agent's start of a subagent, a subagent's edit, or a subagent's call of one of tmb's tools;
-   * any other tool raises nothing. Every deny the engine gives reaches agy, such as a record tmb cannot
+   * The main agent's start of a subagent, any agent's definition of a new one, which is denied, a
+   * subagent's edit, or a subagent's call of one of tmb's tools; any other tool raises nothing. Every deny the engine gives reaches agy, such as a record tmb cannot
    * read, as the gates fail closed.
    */
   private preToolUse(input: JsonObject): string {
@@ -177,6 +177,7 @@ export class AntigravityHookTranslator {
     const tool = stringField(call, "name");
     const args = isObject(call.args) ? call.args : {};
     if (tool === SPAWN_TOOL) return this.spawn(input, args);
+    if (tool === DEFINE_AGENT_TOOL) return denyReply({ decision: "deny", reason: DEFINE_AGENT_DENY_REASON });
     if (tool !== undefined && EDIT_TOOLS.includes(tool)) return this.edit(input);
     if (tool === MCP_TOOL && stringField(args, MCP_FIELDS.server) === SERVER_KEY) return this.tmbToolCall(input, args);
     return NOTHING;

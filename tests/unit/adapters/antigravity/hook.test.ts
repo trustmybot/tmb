@@ -180,6 +180,27 @@ describe("a subagent's edit", () => {
   });
 });
 
+describe("a definition of a new agent", () => {
+  const defineCall = (fixture: string) =>
+    payload(fixture, {
+      toolCall: { args: { Name: "my_worker", Description: "Edits.", SystemPrompt: "Edit.", EnableWriteTools: true, EnableMCPTools: true, EnableSubagentTools: false }, id: "call_2", name: "define_subagent" },
+    });
+
+  test("by the main agent, a subagent tmb started or one it saw no start of, is denied, naming invoke_subagent and tmb's roles", () => {
+    adapter.answerHook("post-tool-use", started("worker"), RUN);
+    for (const fixture of ["preToolUseCallMcpToolMain", "preToolUseCallMcpToolSubagent", "preToolUseInvokeSubagent"]) {
+      const answer = JSON.parse(adapter.answerHook("pre-tool-use", defineCall(fixture), RUN)) as Record<string, string>;
+      expect(answer).toEqual({ decision: "deny", reason: expect.stringContaining("invoke_subagent") });
+      expect(answer.reason).toContain(".agents/agents (worker, reviewer)");
+    }
+  });
+
+  test("is denied even when the record cannot be read", () => {
+    breakRecord();
+    expect(JSON.parse(adapter.answerHook("pre-tool-use", defineCall("preToolUseCallMcpToolMain"), RUN))).toMatchObject({ decision: "deny" });
+  });
+});
+
 describe("a tmb tool call", () => {
   test("from a bound reviewer raises agent-tool-call under its role and conversation, reopening the run its stop ended", () => {
     withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));

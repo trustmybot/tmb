@@ -1,13 +1,13 @@
 // agy reads subagent definitions from the project's .agents/agents/<name>.md: YAML frontmatter with
 // `name`, `description` and `model`, then the prompt as the body. tmb writes one file per subagent role,
 // named and keyed by the role's name, marks it as its own with a YAML comment, and never touches an agent
-// file it did not write, nor one of its own the Human edited since. No `tools` list is written: a role
-// with no edit right is held to it by the pre-tool hook, which denies agy's edit tools.
+// file it did not write, nor one of its own the Human edited since. Its `tools` list holds agy's built-in
+// tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type { HostAgentFile, SubagentRole } from "../../engine/index.ts";
+import { CAPABILITIES, type HostAgentFile, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { AGENT_KEYS, ANTIGRAVITY_MODELS, CHECKSUM_LINE_PREFIX, FILES, INHERIT_MODEL, MARKERS } from "./host.ts";
+import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, INHERIT_MODEL, MARKERS } from "./host.ts";
 
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -17,16 +17,25 @@ export function agentModel(role: SubagentRole): string {
   return role.model !== undefined && ANTIGRAVITY_MODELS.includes(role.model) ? role.model : INHERIT_MODEL;
 }
 
+/** agy's built-in tools for the role's capabilities, in CAPABILITY_TOOLS's order; FALLBACK_TOOLS when none maps. */
+export function agentTools(role: SubagentRole): string[] {
+  const tools = [...new Set(CAPABILITIES.filter((capability) => role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]))];
+  return tools.length > 0 ? tools : [...FALLBACK_TOOLS];
+}
+
 // JSON's double-quoted strings are YAML double-quoted strings.
 const yamlString = (text: string): string => JSON.stringify(text);
 
-/** The role as an agy agent file: the marker and the checksum, then `name`, `description` and `model`, then the role's prompt as the body. */
+/** The role as an agy agent file: the marker and the checksum, then `name`, `description`, `model`, `subagent`, `mainAgent` and `tools`, then the role's prompt as the body. */
 export function agentFileText(role: SubagentRole): string {
   const lines = [
     ...AGENT_FILE_MARK.head,
     `${AGENT_KEYS.name}: ${yamlString(role.name)}`,
     `${AGENT_KEYS.description}: ${yamlString(role.description)}`,
     `${AGENT_KEYS.model}: ${agentModel(role)}`,
+    `${AGENT_KEYS.subagent}: true`,
+    `${AGENT_KEYS.mainAgent}: false`,
+    `${AGENT_KEYS.tools}: [${agentTools(role).join(", ")}]`,
     "---",
     role.prompt.trimEnd(),
     "",

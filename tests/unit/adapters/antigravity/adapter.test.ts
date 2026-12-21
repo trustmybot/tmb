@@ -7,7 +7,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, AntigravityAdapter } from "../../../../src/adapters/antigravity/index.ts";
-import { agentFileText, agentModel } from "../../../../src/adapters/antigravity/role-files.ts";
+import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
+import { withChecksum } from "../../../../src/adapters/common/index.ts";
 import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
 import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
 
@@ -37,7 +38,7 @@ const HUMAN_HOOKS = { mine: { SessionStart: [{ type: "command", command: "echo m
 const hookLine = (name: string) => `"${COMMAND[0]}" hook --host antigravity ${name}`;
 const TMB_HOOKS = {
   SessionStart: [{ type: "command", command: hookLine("session-start") }],
-  PreToolUse: [{ matcher: "invoke_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
+  PreToolUse: [{ matcher: "invoke_subagent|define_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
   PostToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: hookLine("post-tool-use") }] }],
   Stop: [{ type: "command", command: hookLine("stop") }],
 };
@@ -189,25 +190,69 @@ describe("the hooks", () => {
 });
 
 describe("role files", () => {
-  test("setup writes .agents/agents/worker.md and reviewer.md with name, description, model and the prompt body", () => {
+  test("setup writes .agents/agents/worker.md and reviewer.md with name, description, model, subagent, mainAgent, tools and the prompt body", () => {
     const lines = adapter.setup(dir, COMMAND);
     for (const shipped of SUBAGENT_ROLES) {
       expect(lines).toContain(`Wrote the ${shipped.name} role to .agents/agents/${shipped.name}.md.`);
       const text = readFileSync(agentFile(shipped.name), "utf8");
       expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
       const { frontmatter, body } = agentParts(text);
-      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped) });
+      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
       expect(body).toBe(`${shipped.prompt.trimEnd()}\n`);
     }
     expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
   });
 
-  test("model is the role's when flash or pro, else inherit; no tools line is written", () => {
+  test("model is the role's when flash or pro, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     for (const model of [SESSION_MODEL, "opus", "gemini-3-pro", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
-    const text = agentFileText(role({ model: "pro", capabilities: ["read-files", "edit-files"] }));
-    expect(text).not.toMatch(/^tools:/m);
-    expect(agentParts(text).frontmatter).toEqual({ name: "helper", description: 'Helps: with "quotes".', model: "pro" });
+  });
+
+  test("setup gives the worker agy's edit and command tools and the reviewer none to edit with, as a flow list after model", () => {
+    adapter.setup(dir, COMMAND);
+    const worker = readFileSync(agentFile("worker"), "utf8");
+    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: false\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
+    const reviewer = agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter;
+    expect(reviewer).toMatchObject({ subagent: true, mainAgent: false });
+    expect(reviewer.tools).toEqual(expect.arrayContaining(["read_file"]));
+    expect(reviewer.tools).not.toContain("edit_file");
+    expect(reviewer.tools).not.toContain("write_file");
+  });
+
+  test("tools follow the capability table's order with no duplicates, and a role with no capability gets read_file", () => {
+    expect(agentTools(role({ capabilities: ["run-commands", "edit-files", "read-files", "run-commands"] }))).toEqual(["read_file", "edit_file", "write_file", "run_command", "manage_task"]);
+    expect(agentTools(role({ capabilities: ["run-commands"] }))).toEqual(["run_command", "manage_task"]);
+    expect(agentTools(role({ capabilities: [] }))).toEqual(["read_file"]);
+    expect(agentParts(agentFileText(role({ model: "pro", capabilities: ["read-files", "edit-files"] }))).frontmatter).toEqual({
+      name: "helper",
+      description: 'Helps: with "quotes".',
+      model: "pro",
+      subagent: true,
+      mainAgent: false,
+      tools: ["read_file", "edit_file", "write_file"],
+    });
+  });
+
+  test("a role file the previous tmb wrote, with no tools line and tmb's checksum, is rewritten by setup; one the Human edited is kept", () => {
+    const previousText = (shipped: SubagentRole) =>
+      withChecksum(
+        ["---", MARKER, `name: ${JSON.stringify(shipped.name)}`, `description: ${JSON.stringify(shipped.description)}`, `model: ${agentModel(shipped)}`, "---", shipped.prompt.trimEnd(), ""].join("\n"),
+        "# checksum: ",
+        2,
+      );
+    const [worker, reviewer] = ["worker", "reviewer"].map((name) => SUBAGENT_ROLES.find((shipped) => shipped.name === name)!);
+    mkdirSync(path.dirname(agentFile("worker")), { recursive: true });
+    writeFileSync(agentFile("worker"), previousText(worker!));
+    const edited = `${previousText(reviewer!)}mine\n`;
+    writeFileSync(agentFile("reviewer"), edited);
+
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain("Wrote the worker role to .agents/agents/worker.md.");
+    expect(readFileSync(agentFile("worker"), "utf8")).toBe(agentFileText(worker!));
+    expect(lines).toContain(
+      ".agents/agents/reviewer.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's reviewer role back.",
+    );
+    expect(readFileSync(agentFile("reviewer"), "utf8")).toBe(edited);
   });
 
   test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {

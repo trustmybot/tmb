@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { type Capability, PROJECT_DIR_NAME } from "../../engine/index.ts";
 
 export const HOST_ID = "antigravity";
 export const HOST_NAME = "Antigravity";
@@ -68,11 +68,33 @@ export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
 export const INHERIT_MODEL = "inherit";
 
-/** An agent file's frontmatter keys. No `tools` key: agy may hang on an unknown tool name, and a role with a list loses agy's defaults. */
-export const AGENT_KEYS = { name: "name", description: "description", model: "model" } as const;
+/**
+ * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
+ * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
+ */
+export const AGENT_KEYS = { name: "name", description: "description", model: "model", subagent: "subagent", mainAgent: "mainAgent", tools: "tools" } as const;
+
+/**
+ * agy's built-in tools for each capability, the only names an agent file's `tools` holds: agy may hang a
+ * subagent on an unknown name. tmb's own tools need no entry, as agy keeps send_message and call_mcp_tool
+ * beside any list.
+ */
+export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> = {
+  "read-files": ["read_file"],
+  "edit-files": ["edit_file", "write_file"],
+  "run-commands": ["run_command", "manage_task"],
+};
+
+/** The tools of a role none of whose capabilities maps to a tool. */
+export const FALLBACK_TOOLS: readonly string[] = CAPABILITY_TOOLS["read-files"];
 
 /** agy's built-in tools that edit or write a file, which a role with no edit right is denied. */
-export const EDIT_TOOLS: readonly string[] = ["edit_file", "write_file"];
+export const EDIT_TOOLS: readonly string[] = CAPABILITY_TOOLS["edit-files"];
+
+/** agy's tool that defines a new agent at run time, which tmb's gate denies: tmb's subagents are the project's roles. */
+export const DEFINE_AGENT_TOOL = "define_subagent";
+export const DEFINE_AGENT_DENY_REASON =
+  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
 
 /** tmb's key among the named hook sets of .agents/hooks.json. */
 export const HOOK_SET_KEY = "tmb";
@@ -89,7 +111,7 @@ export const MCP_TOOL = "call_mcp_tool";
 export const MCP_FIELDS = { server: "ServerName", tool: "ToolName", args: "Arguments" } as const;
 
 /** The tools tmb's PreToolUse hook judges; agy runs it for no other. */
-export const PRE_TOOL_MATCHER = [SPAWN_TOOL, ...EDIT_TOOLS, MCP_TOOL].join("|");
+export const PRE_TOOL_MATCHER = [SPAWN_TOOL, DEFINE_AGENT_TOOL, ...EDIT_TOOLS, MCP_TOOL].join("|");
 
 /** The key of a tool call's `_meta` that names the main agent's conversation, the same id hooks give as rootConversationId. */
 export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_id";
