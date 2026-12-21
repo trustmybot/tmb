@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { escapeRegExp, inlineScript } from "./html-text.ts";
 import type { ThemeMenuReport } from "./theme-menu-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -91,7 +92,7 @@ describe("the Theme menu", () => {
 
 describe("the Theme menu's layer", () => {
   const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
 
   test("sits above every other layer of the page, from a portal on the body", () => {
     const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-theme-layer"))?.[1]);
@@ -161,7 +162,7 @@ describe("the background and font settings", () => {
 
 describe("index.html's first-paint script", () => {
   const page = readFileSync(path.join(WEB, "index.html"), "utf8");
-  const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
+  const script = inlineScript(page);
 
   function firstPaint(stored: Record<string, string>): Record<string, string> {
     const attributes: Record<string, string> = {};

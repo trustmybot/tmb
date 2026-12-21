@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { escapeRegExp, textOf } from "./html-text.ts";
 import type { CalmReport, SkinMotionReport, SpotReport } from "./skin-motion-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -41,7 +42,6 @@ beforeAll(async () => {
   report = JSON.parse(steps) as SkinMotionReport;
   calm = JSON.parse(still) as CalmReport;
 });
-const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("the status map", () => {
   test("gives every status a known tone, an icon and a word", () => {
@@ -98,7 +98,7 @@ describe("the spotlight", () => {
 
   test("is one round glow in one relative colour, drawn under the content and never catching the pointer", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    const rule = (selector: string) => css.match(new RegExp(`\\n\\s*${selector.replace(".", "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+    const rule = (selector: string) => css.match(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`))?.[1] ?? "";
     expect(rule(".tmb-spot")).toContain("pointer-events: none");
     expect(rule(".tmb-spot")).toContain("z-index: -1");
     expect(rule(".tmb-spot-glow")).toContain("border-radius: 50%");
