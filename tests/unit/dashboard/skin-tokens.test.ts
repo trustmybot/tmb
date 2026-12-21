@@ -271,3 +271,61 @@ describe("the skin's reported defects stay fixed", () => {
     expect(swatch).toMatch(/border-radius: [^;]*var\(--radius-chip\)/);
   });
 });
+
+/** The narrowest a glass bar's drop shadow may draw inside its box, so it reads to the bar's full width. */
+const BAR_SHADOW_MIN_SPREAD_PX = -4;
+/** The faintest a glass bar's border may be, so its edge reads as clearly as the selected tab's below it. */
+const BAR_LINE_MIN_ALPHA = { day: 0.4, night: 0.3 };
+
+/** A box-shadow value's layers, split at the commas outside any brackets. */
+function shadowLayers(value: string): string[] {
+  const layers: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "(") depth++;
+    else if (value[i] === ")") depth--;
+    else if (value[i] === "," && depth === 0) {
+      layers.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  return [...layers, value.slice(start).trim()];
+}
+
+const alphaOf = (colour: string) => Number(/\/\s*([\d.]+)\s*\)$/.exec(colour)?.[1] ?? 1);
+
+describe("a glass bar's visible edge is its box, in day and night mode", () => {
+  const glassBar = /\.tmb-glass-bar \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+  const barShadow = /--tmb-bar-shadow:([^;]+);/.exec(SKIN)?.[1] ?? "";
+
+  test("the glass bar draws its border and shadow from the bar tokens", () => {
+    expect(glassBar).toMatch(/border: 1px solid var\(--tmb-bar-line\);/);
+    expect(glassBar).toMatch(/box-shadow: var\(--tmb-bar-shadow\);/);
+  });
+
+  test("the bar's border is at or above the minimum alpha by day and by night", () => {
+    const line = tokens().get("--tmb-bar-line");
+    expect(line).toBeDefined();
+    expect(alphaOf(line!.day)).toBeGreaterThanOrEqual(BAR_LINE_MIN_ALPHA.day);
+    expect(alphaOf(line!.night)).toBeGreaterThanOrEqual(BAR_LINE_MIN_ALPHA.night);
+  });
+
+  test("no drop shadow draws narrower than the bar past the limit, and one sits tight at its edge", () => {
+    const drops = shadowLayers(barShadow).filter((layer) => !/\binset\b/.test(layer));
+    expect(drops.length).toBeGreaterThan(0);
+    const spreads = drops.map((layer) => {
+      const lengths = [...layer.replace(/light-dark\([^]*\)$/, "").matchAll(/(-?[\d.]+)(?:px)?(?=\s|$)/g)].map((m) => Number(m[1]));
+      return lengths[3] ?? 0;
+    });
+    for (const spread of spreads) expect(spread).toBeGreaterThanOrEqual(BAR_SHADOW_MIN_SPREAD_PX);
+    expect(spreads.some((spread) => spread >= 0)).toBe(true);
+  });
+
+  test("the shadow layer reader splits only at top-level commas and reads a negative spread", () => {
+    const layers = shadowLayers("inset 0 1px 0 rgb(1 2 3 / 0.5), 0 18px 44px -19px light-dark(rgb(1 2 3 / 0.4), rgb(0 0 0 / 0.5))");
+    expect(layers).toHaveLength(2);
+    expect(layers[1]).toStartWith("0 18px 44px -19px");
+    expect(alphaOf("rgb(12 60 54 / 0.46)")).toBe(0.46);
+  });
+});
