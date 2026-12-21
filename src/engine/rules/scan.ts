@@ -3,6 +3,7 @@
 // time. Same input, same output: every list is sorted and nothing carries the time of the run.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import pkg from "../../../package.json" with { type: "json" };
 import { HandlerError } from "../platform/index.ts";
 import { ignoredPaths, readCommitTree, readFilesAt } from "./git-tree.ts";
 import { classifyPage, type Kind, KINDS, type LineFacts, type LineRow, orderTerms } from "./lines.ts";
@@ -173,25 +174,34 @@ export const OPERATION_TABLE = "src/engine/tools/handlers/operation-table.ts";
 const OPERATIONS_BLOCK = /^(?:export )?const (?:DEFINITIONS|OPERATIONS) = \{\n([\s\S]*?)^\}/m;
 const OPERATION_KEY = /^ {2}([a-z][a-z0-9_]*): \{/gm;
 
+const CODE_GRAPH_PACKAGE = "@trustmybot/code-graph";
+const CODE_GRAPH_TOOL_PREFIX = "code_graph_";
+
 /**
  * `tools` with the operations the commit defines added, when the commit is tmb's own source: its
  * package.json names `tmb` and it holds OPERATION_TABLE. A branch that adds a tool then names it
- * before the running build knows it. Elsewhere, or when no operation parses, `tools` alone.
+ * before the running build knows it. When that package.json pins another @trustmybot/code-graph
+ * than the running build, every `code_graph_*` name is accepted too: the package serves those
+ * tools, and the repo's own prompt lint checks their exact names against the installed package.
+ * Elsewhere, or when nothing applies, `tools` alone.
  */
 function toolsAtCommit(dir: string, commit: string, files: readonly string[], tools: ToolCatalog): ToolCatalog {
   if (!files.includes(OPERATION_TABLE) || !files.includes("package.json")) return tools;
   const texts = readFilesAt(dir, commit, ["package.json", OPERATION_TABLE]);
-  let name: unknown;
+  let manifest: { name?: unknown; dependencies?: Record<string, unknown> };
   try {
-    name = (JSON.parse(texts.get("package.json") ?? "") as { name?: unknown }).name;
+    manifest = JSON.parse(texts.get("package.json") ?? "") as typeof manifest;
   } catch {
     return tools;
   }
-  if (name !== "tmb") return tools;
+  if (manifest.name !== "tmb") return tools;
   const block = OPERATIONS_BLOCK.exec(texts.get(OPERATION_TABLE) ?? "")?.[1] ?? "";
   const defined = new Set([...block.matchAll(OPERATION_KEY)].map((key) => key[1]!));
-  if (defined.size === 0) return tools;
-  return { ...tools, isToolName: (tool) => defined.has(tool) || tools.isToolName(tool) };
+  const committedPin = manifest.dependencies?.[CODE_GRAPH_PACKAGE];
+  const runningPin = (pkg.dependencies as Record<string, string>)[CODE_GRAPH_PACKAGE];
+  const pinMoved = typeof committedPin === "string" && committedPin !== runningPin;
+  if (defined.size === 0 && !pinMoved) return tools;
+  return { ...tools, isToolName: (tool) => defined.has(tool) || (pinMoved && tool.startsWith(CODE_GRAPH_TOOL_PREFIX)) || tools.isToolName(tool) };
 }
 
 /** Reads and classifies the pages at the commit; writes nothing. */
