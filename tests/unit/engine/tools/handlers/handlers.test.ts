@@ -240,7 +240,7 @@ describe("issue_update", () => {
 
   test("needs a change, and an issue that exists", async () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
-    expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id }))).message).toContain("at least one of state, title, body, milestone");
+    expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id }))).message).toContain("at least one of state, status, title, body, milestone");
     expect((await refusedAsync(issueUpdate(store, HUMAN, { id: "01KA0000000000000000000000", state: "closed" }))).code).toBe("not_found");
     expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id, title: "" }))).code).toBe("invalid_input");
   });
