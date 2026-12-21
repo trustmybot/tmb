@@ -15,7 +15,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   issues: {
     intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
-    uses: ['Filter issues by state, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.'],
+    uses: ['Filter issues by state, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.', 'Pin up to three issues per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   issue: {
     intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
@@ -23,7 +23,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
-    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.'],
+    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.', 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   task: {
     intro: "One task's spec, its check runs with each command's output, and the agent runs that worked on it.",
@@ -31,7 +31,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   runs: {
     intro: 'Each agent run and check run in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
-    uses: ['Filter runs by kind (agent run or check), role, outcome, model or host, and sort by any column header.', 'Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
+    uses: ['Filter runs by kind (agent run or check), role, outcome, model or host, and sort by any column header.', 'Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.', 'Pin up to three runs or checks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   insights: {
     intro: "Charts of the record over a period you pick, the last 7, 30 or 90 days, all time or your own From and To dates, filtered by role, model and effort: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero. A chart whose rows name no agent run, such as closed tasks and check runs, says so under it when a filter is in force. Compare Periods puts two periods side by side under the same filters: Period 1 is the baseline and Period 2 the period you compare with it. For each measure, such as tokens, runs, run time and review and check pass rates, it shows both values and the change from Period 1, with an arrow, a signed number and a word. A count, tokens or a time changes in percent of Period 1; a rate changes in percentage points. A change is better or worse only past a threshold, named under the table, else about the same; a measure that is neither better higher nor lower says only up or down. With nothing to measure in Period 1 there is no baseline, and the row says so.",
@@ -39,7 +39,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   audit: {
     intro: 'A time-ordered log of what the engine recorded beyond the projections, newest first. Nothing here can be edited.',
-    uses: ['Filter entries by kind, actor or host, and sort by any column header.', 'Trace what happened, step by step.', 'Check what an agent did while you were away.'],
+    uses: ['Filter entries by kind, actor or host, and sort by any column header.', 'Trace what happened, step by step.', 'Check what an agent did while you were away.', 'Pin up to three entries per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   code: {
     intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
