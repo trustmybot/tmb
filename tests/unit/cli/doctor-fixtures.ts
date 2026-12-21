@@ -48,7 +48,6 @@ export async function healthyProject(dir: string): Promise<void> {
   installPushGate(dir, command);
   withStore(dir, (store) => {
     tieProgram(store, HUMAN, { program: "tmb", version: VERSION, command: [...command] });
-    writeSetting(store, HUMAN, "host", "claude-code");
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
     writeSetting(store, HUMAN, "base_branch", "main");
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");

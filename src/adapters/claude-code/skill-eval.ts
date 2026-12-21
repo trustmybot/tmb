@@ -160,7 +160,6 @@ function mcpJsonWithoutSecrets(projectDir: string): string | null {
 function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string[], settings: WorkspaceScaffoldSettings, ownScript: string | null): string {
   const tmb = tmbCommand.map(shellQuote).join(" ");
   const config = configFileContents({
-    host: HOST_ID,
     host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
     branching_strategy: settings.branchingStrategy,
     ...(settings.checks !== null && settings.checks.length > 0 ? { checks: [...settings.checks] } : {}),
@@ -210,7 +209,6 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
   // The copy's whole config file, written by the engine's own writer: the host and its role as init
   // records them, and the project's base branch, branching strategy and checks.
   const config = configFileContents({
-    host: HOST_ID,
     host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
     base_branch: settings.baseBranch,
     branching_strategy: settings.branchingStrategy,

@@ -5,9 +5,9 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
-import { RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
-import { SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
-import { SettingError, validateSetting } from "./setting-validation.ts";
+import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, type HostRoles, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { SettingError, validateLegacyHost, validateSetting } from "./setting-validation.ts";
 import { emitToml, type TomlTable, tomlKeyLines } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -28,6 +28,11 @@ export function normalisedSettings(stored: Record<string, unknown>): Settings {
   for (const name of SETTING_NAMES) settings[name] = stored[name] ?? null;
   if (settings.graph_resolution === null) settings.graph_resolution = stored[RESOLUTION_KEY_BEFORE_RENAME] ?? null;
   if (settings.branching_strategy === null) settings.branching_strategy = strategyRenamed(stored[STRATEGY_KEY_BEFORE_RENAME] ?? null);
+  if (typeof stored[LEGACY_HOST_KEY] === "string" && stored[LEGACY_HOST_KEY].trim() !== "") {
+    const host = stored[LEGACY_HOST_KEY].trim();
+    const roles = (settings.host_roles ?? {}) as HostRoles;
+    settings.host_roles = { [host]: roles[host] ?? DEFAULT_HOST_ROLE, ...roles };
+  }
   if (settings.issue_sync === "on") settings.issue_sync = "all";
   settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
   if (settings.repos !== null) {
@@ -83,6 +88,16 @@ function checkStoredSettings(file: string, text: string, stored: Record<string, 
     // An old key is read only when the new one is not set; then its value is the new one's.
     const renamedTo = Object.keys(KEYS_BEFORE_RENAME).find((now) => KEYS_BEFORE_RENAME[now] === key);
     const name = renamedTo !== undefined && !Object.hasOwn(stored, renamedTo) ? renamedTo : key;
+    if (name === LEGACY_HOST_KEY) {
+      try {
+        validateLegacyHost(stored[key]);
+      } catch (error) {
+        if (!(error instanceof SettingError)) throw error;
+        const line = (lineOf ??= tomlKeyLines(text))([key]);
+        throw new SettingError(line === null ? `${file}: ${key}: ${error.message}` : `${file}:${line}: ${error.message}`, [key]);
+      }
+      continue;
+    }
     if (name === RESOLUTION_KEY_BEFORE_RENAME || name === STRATEGY_KEY_BEFORE_RENAME || name === "labels") continue;
     try {
       validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);

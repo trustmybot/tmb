@@ -13,6 +13,13 @@ const RESOLUTION_VALUES_BEFORE_RENAME: Readonly<Record<string, ResolutionStrateg
 export const resolutionRenamed = (value: unknown): unknown => (typeof value === "string" ? (RESOLUTION_VALUES_BEFORE_RENAME[value] ?? value) : value);
 
 /**
+ * The retired `host` setting, the first host set up when a project had one host. A config file or
+ * record that still holds it reads its value as a set-up host, in the planner's role when host_roles
+ * lacks it; tmb never rewrites the file just to drop it, and the next write for another reason does.
+ */
+export const LEGACY_HOST_KEY = "host";
+
+/**
  * The name the branching strategy was stored under while it held a review mode (3_WORKFLOW.md,
  * "Branching strategies"): a config file or record written then reads as branching_strategy, agile
  * as the Feature branch preset and truest as GitHub Flow. A write under the old name is refused.

@@ -42,7 +42,7 @@ describe("writeSettings", () => {
     expect(settings.issue_sync).toBe("off");
     expect(settings.repos).toEqual({ app: { base_branch: "trunk", checks: ["make"], branching_strategy: "feature-branch" }, docs: { exempt: true } });
     expect(settings.role_models).toEqual({ worker: { model: "sonnet", effort: "high" } });
-    expect(settings.host).toBeNull();
+    expect(settings.host_roles).toBeNull();
   });
 
   test("creates the record folder and starts the file with tmb's header line", () => {
@@ -52,10 +52,9 @@ describe("writeSettings", () => {
   });
 
   test("keeps the settings already in the file, changes the given ones and takes out one given as null", () => {
-    writeSettings(projectDir, { host: "claude-code", host_roles: { "claude-code": "planner" }, base_branch: "main", checks: ["true"] });
+    writeSettings(projectDir, { host_roles: { "claude-code": "planner" }, base_branch: "main", checks: ["true"] });
     writeSettings(projectDir, { base_branch: "release", checks: null });
     const settings = readConfigFile(tmbDir);
-    expect(settings.host).toBe("claude-code");
     expect(settings.host_roles).toEqual({ "claude-code": "planner" });
     expect(settings.base_branch).toBe("release");
     expect(settings.checks).toBeNull();

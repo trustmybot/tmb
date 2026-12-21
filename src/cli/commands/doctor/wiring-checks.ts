@@ -2,7 +2,7 @@
 // is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import path from "node:path";
 import { sessionEntries, wiredProgram } from "../../updates/index.ts";
-import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
+import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -25,7 +25,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
   const { settings } = state;
   const command = wiredCommand(env, projectDir, settings);
   const init = `${env.program.name} init`;
-  const ids = [...new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])])];
+  const ids = hostsSetUp(settings);
   const findings: Finding[] = [];
   if (ids.length === 0) findings.push(finding("host files", { status: "warn", summary: "no host is set up in this project", fix: { say: `\`${init}\`` } }));
   for (const id of ids) {

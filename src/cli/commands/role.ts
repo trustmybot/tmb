@@ -1,6 +1,6 @@
 // `tmb role`: list each role's permissions in this project, and grant or revoke one.
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { readSettings, type RoleChangeResult, type RoleView, runningName, type Store, type SubagentRole, subagentRolesOf } from "../../engine/index.ts";
+import { hostsSetUp, readSettings, type RoleChangeResult, type RoleView, runningName, type Store, type SubagentRole, subagentRolesOf } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
 
@@ -71,7 +71,7 @@ ${JSON_NOTE}`;
     let roles: SubagentRole[];
     try {
       const settings = readSettings(store);
-      ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+      ids = new Set(hostsSetUp(settings));
       roles = subagentRolesOf(store);
     } catch (error) {
       // The change is recorded and printed already, so a failed read must not fail the command.

@@ -46,7 +46,7 @@ test("a wired project whose settings name no host is refreshed for the host its 
   try {
     tieProgram(opened.store, HUMAN, { program: "tmb", version: "1.0.0", command: COMMAND });
     const settings = readSettings(opened.store);
-    expect([settings.host, settings.host_roles]).toEqual([null, null]);
+    expect(settings.host_roles).toBeNull();
   } finally {
     opened.store.close();
   }

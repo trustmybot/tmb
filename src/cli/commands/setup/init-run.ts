@@ -22,6 +22,7 @@ import {
   inGitWorkTree,
   installPushGates,
   installsOff,
+  hostsSetUp,
   machinePlaces,
   missingTools,
   openProjectStore,
@@ -108,7 +109,7 @@ export class InitRun extends SetupRun {
     const answered = validatedFlags({ role: this.flags.role });
     const stored = this.storedSettings() ?? NO_SETTINGS;
 
-    const adapters = this.chooseHosts(stored.host, stored.host_roles);
+    const adapters = this.chooseHosts(stored.host_roles);
     const supported = options.supportedHostIds ?? SUPPORTED_HOST_IDS;
     // Only a host --host names can be unsupported: without it, init skips every host that is not.
     const unsupported = adapters.find((adapter) => !supported.includes(adapter.id));
@@ -148,11 +149,11 @@ export class InitRun extends SetupRun {
     // The role is the host's main agent's: kept from an earlier init of this host unless --role names another.
     const hosts = adapters.map((adapter) => ({ adapter, role: answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
     const hostRoles = { ...(stored.host_roles ?? {}), ...Object.fromEntries(hosts.map(({ adapter, role }) => [adapter.id, role])) };
-    // Only --host, or a record with no host yet, sets the stored `host`: appending leaves it and every stored role as they are.
+    // Only --host, or a record with no host yet, makes the first host wired the main one: appending leaves the earlier main host and every stored role as they are.
     const first = adapters[0];
-    const setsHost = first !== undefined && (this.flags.host !== undefined || stored.host === null);
-    const recorded = this.storeAnswers(setsHost ? { host: first.id, host_roles: hostRoles } : { host_roles: hostRoles }, "init");
-    const mainHost = setsHost ? first.id : stored.host;
+    const setsHost = first !== undefined && (this.flags.host !== undefined || hostsSetUp(stored).length === 0);
+    const recorded = this.storeAnswers({ host_roles: hostRoles }, "init");
+    const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
     if (repos !== null) {
@@ -173,12 +174,12 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * The hosts init wires: the one --host names, else every supported host installed, the stored one
-   * first and the rest in adapter order. On a project whose host_roles is set, without --host, only the
+   * The hosts init wires: the one --host names, else every supported host installed, the first one
+   * in host_roles first and the rest in adapter order. On a project whose host_roles is set, without --host, only the
    * installed supported hosts not yet in host_roles: init appends and never wires a host again. A host
    * that is installed but not supported is skipped, unnamed. Never asks.
    */
-  private chooseHosts(storedHost: string | null, storedRoles: Readonly<Record<string, HostRole>> | null): readonly HostAdapter[] {
+  private chooseHosts(storedRoles: Readonly<Record<string, HostRole>> | null): readonly HostAdapter[] {
     const { out, flags } = this;
     const { adapters } = this.options;
     const supportedAdapters = adapters.filter((adapter) => (this.options.supportedHostIds ?? SUPPORTED_HOST_IDS).includes(adapter.id));
@@ -209,6 +210,7 @@ export class InitRun extends SetupRun {
       out(`Found ${installed[0]!.name}, the one supported host installed; setting tmb up for it.`);
       return installed;
     }
+    const storedHost = storedRoles === null ? undefined : Object.keys(storedRoles)[0];
     const ordered = [...installed.filter((adapter) => adapter.id === storedHost), ...installed.filter((adapter) => adapter.id !== storedHost)];
     out(`Several hosts are installed (${listed(ordered.map((adapter) => adapter.name))}); setting tmb up for each. Pass --host to set up one.`);
     return ordered;

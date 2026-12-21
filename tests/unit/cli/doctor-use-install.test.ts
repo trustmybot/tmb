@@ -109,7 +109,6 @@ describe("worktrees with none of tmb's wiring", () => {
     repo(project);
     claudeCode.setup(project, COMMAND);
     withStore(project, (store) => {
-      writeSetting(store, HUMAN, "host", "claude-code");
       writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
     });
     const check = () => withStore(project, (store) => unwiredWorktreesCheck(env(project), project, store, readSettings(store), COMMAND));
@@ -131,7 +130,7 @@ describe("worktrees with none of tmb's wiring", () => {
     const project = path.join(root, "app");
     repo(project);
     claudeCode.setup(project, COMMAND);
-    withStore(project, (store) => writeSetting(store, HUMAN, "host", "claude-code"));
+    withStore(project, (store) => writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" }));
     for (let i = 0; i < 8; i++) git(project, ["worktree", "add", "-q", "-b", `lane-${i}`, path.join(root, `lane-${i}`)]);
     const finding = withStore(project, (store) => unwiredWorktreesCheck(env(project), project, store, readSettings(store), COMMAND));
     expect(finding.summary).toStartWith("8 worktrees");

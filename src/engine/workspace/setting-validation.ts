@@ -302,11 +302,14 @@ function prTests(value: unknown, at: readonly string[] = ["pr_tests"]): PrTests 
   return { command, report };
 }
 
+/** Checks the value of a retired `host` key an old config file still holds: a host's id. Throws SettingError. */
+export function validateLegacyHost(value: unknown): string {
+  return nonEmptyText("host", value);
+}
+
 /** Checks a value for a setting and returns it as it is stored: text trimmed. Throws SettingError. */
 export function validateSetting<N extends SettingName>(name: N, value: unknown): SettingValues[N] {
   switch (name) {
-    case "host":
-      return nonEmptyText("host", value) as SettingValues[N];
     case "host_roles":
       return hostRoles(value) as SettingValues[N];
     case "base_branch":

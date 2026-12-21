@@ -7,6 +7,7 @@ import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import {
   installProjectSkill,
   installPublishedSkill,
+  hostsSetUp,
   listProjectSkills,
   openProjectStore,
   type ProjectSkill,
@@ -195,7 +196,7 @@ ${JSON_NOTE}`;
     let ids: Set<string>;
     try {
       const settings = readSettings(store);
-      ids = new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])]);
+      ids = new Set(hostsSetUp(settings));
       roles = subagentRolesOf(store);
     } catch (error) {
       output.err(`tmb skill: the skill is recorded, but the agent files were not rewritten: ${error instanceof Error ? error.message : String(error)}. ${retry}`);
@@ -211,12 +212,14 @@ ${JSON_NOTE}`;
     }
   }
 
-  /** The project's host's project skill folders; refused when the project names no host or its host reads none. */
+  /** The project skill folders of the first host set up that reads any; refused when the project names no host or none reads any. */
   private projectSkillHost(store: Store): ProjectSkillHost {
-    const id = readSettings(store).host;
-    if (id === null) throw new ValueError(`the project names no host, so tmb does not know where its skills are; run \`${runningName()} init\` first`);
-    const adapter = this.adapters.find((candidate) => candidate.id === id);
-    if (adapter?.projectSkills === undefined) throw new ValueError(`the project's host ${id} reads no project skills tmb knows of`);
-    return adapter.projectSkills;
+    const ids = hostsSetUp(readSettings(store));
+    if (ids.length === 0) throw new ValueError(`the project names no host, so tmb does not know where its skills are; run \`${runningName()} init\` first`);
+    for (const id of ids) {
+      const projectSkills = this.adapters.find((candidate) => candidate.id === id)?.projectSkills;
+      if (projectSkills !== undefined) return projectSkills;
+    }
+    throw new ValueError(`the project's ${ids.length === 1 ? "host" : "hosts"} ${ids.join(", ")} read${ids.length === 1 ? "s" : ""} no project skills tmb knows of`);
   }
 }

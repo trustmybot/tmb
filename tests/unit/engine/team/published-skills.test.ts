@@ -85,7 +85,7 @@ beforeEach(() => {
   git(project, "init", "-q");
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host", "fake-host");
+  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
   opened.store.createRole(HUMAN, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
   opened.store.close();
 });

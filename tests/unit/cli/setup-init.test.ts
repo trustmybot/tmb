@@ -31,13 +31,16 @@ describe("choosing the host", () => {
     await init({ adapters: [MISSING, A] });
     expect(setUpWith).toEqual(["a"]);
     expect(output[0]).toBe("Found Host A, the one supported host installed; setting tmb up for it.");
-    expect(settings().host).toBe("a");
+    expect(Object.keys(settings().host_roles ?? {})[0]).toBe("a");
+    // init writes host_roles only: no `host` line.
+    expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toMatch(/^host = /m);
+    expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).toContain('a = "planner"');
   });
 
   test("with several installed, never asks: sets up each, the stored host first, and names --host", async () => {
     await init({ adapters: [A, B] });
     expect(output[0]).toBe("Several hosts are installed (Host A and Host B); setting tmb up for each. Pass --host to set up one.");
-    expect(settings().host).toBe("a");
+    expect(Object.keys(settings().host_roles ?? {})[0]).toBe("a");
     expect(settings().host_roles).toEqual({ a: "planner", b: "planner" });
     expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual(["tmb is set up for Host A. Next:", "tmb is set up for Host B. Next:"]);
   });
@@ -72,7 +75,7 @@ describe("choosing the host", () => {
     setUpWith.length = 0;
     await init({ adapters: [A, B], flags: { host: "b" } });
     expect(setUpWith).toEqual(["b"]);
-    expect(settings().host).toBe("b");
+    expect(settings().host_roles).toEqual({ a: "planner", b: "planner" });
   });
 
   test("with several installed, the --role names the role of each, and the workspace steps run once", async () => {
@@ -137,7 +140,7 @@ describe("this release's supported hosts", () => {
     await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
     expect(output.join("\n")).not.toContain("Warning:");
     expect(setUpWith).toEqual(["codex"]);
-    expect(settings().host).toBe("codex");
+    expect(Object.keys(settings().host_roles ?? {})[0]).toBe("codex");
   });
 
   test("with only Claude Code installed, init finds and sets up Claude Code alone, as when it was the one supported host", async () => {
@@ -146,7 +149,7 @@ describe("this release's supported hosts", () => {
     expect(now[0]).toBe("Found Host CLAUDE-CODE, the one supported host installed; setting tmb up for it.");
     expect(now.join("\n")).not.toContain("Warning:");
     expect(setUpWith).toEqual(["claude-code"]);
-    expect(settings().host).toBe("claude-code");
+    expect(Object.keys(settings().host_roles ?? {})[0]).toBe("claude-code");
     // The same project initialised again under the old list prints the same lines.
     output.length = 0;
     await init({ adapters: [CLAUDE_CODE, CODEX_MISSING], supportedHostIds: ["claude-code"] });
@@ -171,7 +174,7 @@ describe("this release's supported hosts", () => {
     await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
     expect(setUpWith).toEqual(["codex"]);
     expect(output[0]).toBe("Host CLAUDE-CODE is already set up here; adding Host CODEX.");
-    expect(settings().host).toBe("claude-code");
+    expect(Object.keys(settings().host_roles ?? {})[0]).toBe("claude-code");
     expect(settings().host_roles).toEqual({ "claude-code": "reviewer", codex: "planner" });
   });
 
@@ -187,7 +190,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: "a", host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -221,7 +224,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");

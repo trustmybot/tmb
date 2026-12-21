@@ -2,7 +2,7 @@
 // and is a warning at most.
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { repoDirOf, reviewWorktreePath, runGit, type Settings, type Store } from "../../../engine/index.ts";
+import { hostsSetUp, repoDirOf, reviewWorktreePath, runGit, type Settings, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural, reposOf } from "./use.ts";
 
@@ -40,7 +40,7 @@ const LISTED_WORKTREES = 5;
  * tasks' worktrees and its feature branches' review worktrees are left out.
  */
 export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings, command: readonly string[]): Finding {
-  const ids = [...new Set([...Object.keys(settings.host_roles ?? {}), ...(settings.host === null ? [] : [settings.host])])];
+  const ids = hostsSetUp(settings);
   const adapters = env.adapters.filter((adapter) => ids.includes(adapter.id) && adapter.wiringGaps !== undefined);
   if (adapters.length === 0) return finding("unwired sessions", { status: "ok", summary: "no host here whose files this tmb can check" });
   // A task's worktree and a feature branch's review worktree are tmb's own: tmb made them for its agents.
