@@ -1,6 +1,6 @@
 // The Overview's Needs attention and Live activity cards: each exception as a status badge linking to
-// its work, a blank state in words, running runs with a ticking elapsed time on sliding digits of one
-// width, and ended runs with their outcome; the two cards side by side until 860px.
+// its work, a blank state in words, running runs with an elapsed time in hours and minutes on sliding
+// digits of one width, and ended runs with their outcome; the two cards side by side until 860px.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -21,7 +21,7 @@ type Run = Record<string, unknown> & { running: boolean };
 let NeedsAttention: ComponentType<Q<Entry[]>>;
 let LiveActivity: ComponentType<Q<Run[]>>;
 let Elapsed: ComponentType<{ since: unknown; now?: number }>;
-let elapsed: { elapsedText(s: number): string; elapsedSeconds(since: unknown, now: number): number };
+let elapsed: { elapsedText(s: number): string; elapsedWords(s: number): string; elapsedSeconds(since: unknown, now: number): number };
 let status: { STATUS: Record<string, { tone: string; word: string }> };
 
 beforeAll(async () => {
@@ -91,7 +91,7 @@ describe("Live activity", () => {
     expect(html).toContain('href="#/tasks/task-a"');
     expect(textOf(html)).toContain("claude-code · opus");
     expect(html).toContain('data-status-tone="run"');
-    expect(html).toMatch(/class="sr-only">running for 02:0[5-9]</);
+    expect(html).toContain('class="sr-only">running for 2 minutes<');
     expect(textOf(html)).toContain("finished");
     expect(textOf(html)).toContain("ended");
   });
@@ -108,12 +108,22 @@ describe("Live activity", () => {
 });
 
 describe("the elapsed time", () => {
-  test("is mm:ss under an hour and h:mm:ss from an hour on", () => {
+  test("is HH:MM with no seconds, hours padded to two digits and growing past 99", () => {
     expect(elapsed.elapsedText(0)).toBe("00:00");
-    expect(elapsed.elapsedText(59)).toBe("00:59");
-    expect(elapsed.elapsedText(3599)).toBe("59:59");
-    expect(elapsed.elapsedText(3600)).toBe("1:00:00");
-    expect(elapsed.elapsedText(36_000 + 62)).toBe("10:01:02");
+    expect(elapsed.elapsedText(59)).toBe("00:00");
+    expect(elapsed.elapsedText(125)).toBe("00:02");
+    expect(elapsed.elapsedText(3599)).toBe("00:59");
+    expect(elapsed.elapsedText(3600)).toBe("01:00");
+    expect(elapsed.elapsedText(4020)).toBe("01:07");
+    expect(elapsed.elapsedText(360_000)).toBe("100:00");
+  });
+
+  test("says the same hours and minutes in words for assistive technology", () => {
+    expect(elapsed.elapsedWords(30)).toBe("0 minutes");
+    expect(elapsed.elapsedWords(65)).toBe("1 minute");
+    expect(elapsed.elapsedWords(125)).toBe("2 minutes");
+    expect(elapsed.elapsedWords(4020)).toBe("1 hour 7 minutes");
+    expect(elapsed.elapsedWords(360_000)).toBe("100 hours 0 minutes");
   });
 
   test("counts whole seconds from the start in the browser's clock, never below zero", () => {
@@ -123,12 +133,20 @@ describe("the elapsed time", () => {
     expect(elapsed.elapsedSeconds(null, NOW)).toBe(0);
   });
 
-  test("slides on digits one ch wide, the same count from 0 to 59:59", () => {
-    for (const seconds of [0, 7, 65, 3599]) {
-      const html = renderToStaticMarkup(createElement(Elapsed, { since: new Date(NOW - seconds * 1000).toISOString(), now: NOW }));
-      expect(html.match(DIGIT)?.length).toBe(4);
+  test("slides on digits one ch wide, hours and minutes only, in Live activity's rows", () => {
+    for (const [seconds, text, words] of [
+      [125, "00:02", "2 minutes"],
+      [4020, "01:07", "1 hour 7 minutes"],
+      [360_000, "100:00", "100 hours 0 minutes"],
+    ] as const) {
+      const started = new Date(NOW - seconds * 1000).toISOString();
+      const html = renderToStaticMarkup(createElement(Elapsed, { since: started, now: NOW }));
+      expect(html.match(DIGIT)?.length).toBe(text.length - 1);
       expect(html).toContain("tabular-nums");
-      expect(html).toContain(`running for ${elapsed.elapsedText(seconds)}`);
+      expect(html).toContain(`running for ${words}`);
+      expect(elapsed.elapsedText(seconds)).toBe(text);
+      const row = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [{ ...run("t", true), started_at: new Date(Date.now() - seconds * 1000).toISOString() }], error: null } }));
+      expect(row).toContain(`running for ${words}<`);
     }
   });
 });

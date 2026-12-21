@@ -1,4 +1,4 @@
-// A rebuild of a repo's graph under way: the running badge, and the time since it began ticking each second.
+// A rebuild of a repo's graph under way: the running badge, and the hours and minutes since it began.
 import { Badge } from '../../shared/index.ts';
 import { Elapsed } from '../../ui/index.ts';
 

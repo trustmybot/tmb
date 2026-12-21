@@ -210,11 +210,15 @@ describe("under reduced motion", () => {
     expect(calm.clock).toMatch(/^\d\d:\d\d:\d\d$/);
   });
 
-  test("a running time shows plain digits that still tick each second", () => {
+  test("a running time shows plain hours and minutes that turn over when its minute does", () => {
     expect(calm.slidingElapsed).toBe(false);
-    expect(calm.elapsed).toMatch(/^01:0[5-6]$/);
-    expect(calm.elapsedLater).toMatch(/^01:0[6-7]$/);
-    expect(calm.elapsedLater).not.toBe(calm.elapsed);
+    expect(calm.elapsed).toBe("00:01");
+    expect(calm.elapsedLater).toBe("00:02");
+    expect(calm.steadyElapsed).toBe("00:01");
+  });
+
+  test("a running time renders again only when its minute changes, not each second", () => {
+    expect(calm.renders).toEqual({ turning: 2, steady: 1 });
   });
 
   test("a running badge is still and the spotlight never lights", () => {
