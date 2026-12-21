@@ -1,5 +1,5 @@
 // A compiled tmb extracts the TypeScript compiler's process script and points CODE_GRAPH_TYPESCRIPT_SCRIPT
-// at it before code-graph is imported; an already-set value wins; a source run does nothing. No download:
+// at it at a build; an already-set value wins; a source run does nothing. No download:
 // the "embedded" files are scratch files and "compiled" is a seam.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -84,26 +84,11 @@ describe("provideTypescriptScript", () => {
 });
 
 describe("loadCodeGraph with the built-in code-graph", () => {
-  const fallback = async () => ({}) as never;
-
-  test("compiled, it provides the script before the fallback is imported", async () => {
+  test("loading without a build extracts nothing and sets no variable", async () => {
     const env: NodeJS.ProcessEnv = { TMB_STATE_DIR: path.join(scratch, "state") };
-    let seen: string | undefined;
-    const loaded = await loadCodeGraph({
-      env,
-      typescriptScript: { compiled: true, embedded: async () => embedded, dir: path.join(scratch, "out") },
-      fallback: async () => {
-        seen = env[CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV];
-        return fallback();
-      },
-    });
+    const loaded = await loadCodeGraph({ env, fallback: async () => ({}) as never });
     expect(loaded.ok).toBe(true);
-    expect(seen).toBe(path.join(scratch, "out", "typescript-process.js"));
-  });
-
-  test("an already-set value wins over the extracted script", async () => {
-    const env: NodeJS.ProcessEnv = { TMB_STATE_DIR: path.join(scratch, "state"), [CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]: "/mine.js" };
-    await loadCodeGraph({ env, fallback, typescriptScript: { compiled: true, embedded: async () => embedded, dir: path.join(scratch, "out") } });
-    expect(env[CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]).toBe("/mine.js");
+    expect(env[CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]).toBeUndefined();
+    expect(existsSync(path.join(scratch, "state"))).toBe(false);
   });
 });
