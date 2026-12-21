@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, TableIcon } from '@primer/octicons-react';
+import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,7 +18,8 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
+import { Blankslate, Box, ExpandingSearch, Flash } from '../ui/index.ts';
+import type { TablePins } from './pins.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import type { Tone } from './status.ts';
 
@@ -110,6 +111,28 @@ function useOverflow(ref: RefObject<HTMLElement | null>): Overflow {
   return overflow;
 }
 
+function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
+  const Icon = pinned ? PinFillIcon : PinIcon;
+  return (
+    <button
+      type="button"
+      data-pin={pinned ? 'pinned' : 'unpinned'}
+      aria-label={`${pinned ? 'Unpin' : 'Pin'} ${pins.nameOf(row)}`}
+      aria-pressed={pinned}
+      title={pinned ? 'Unpin' : 'Pin'}
+      disabled={pins.busy}
+      className={cx('tmb-pin-button', pinned && 'tmb-pin-button-on', FOCUS_RING)}
+      onClick={(e) => {
+        e.stopPropagation();
+        pins.toggle(row, pinned);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <Icon size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
 function MoreCue({ side }: { side: 'before' | 'after' }) {
   const Icon = side === 'before' ? ChevronLeftIcon : ChevronRightIcon;
   return (
@@ -129,6 +152,7 @@ export function DataTable({
   onSort,
   empty,
   rowTone,
+  pins,
 }: {
   rows: Row[];
   columns: Column[];
@@ -142,6 +166,8 @@ export function DataTable({
   empty?: ReactNode;
   /** A row's own tone for its spotlight, which wins over the tones of the status badges in it. */
   rowTone?: (row: Row) => Tone | undefined;
+  /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
+  pins?: TablePins;
 }) {
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
   const controlled = onSort !== undefined;
@@ -169,9 +195,11 @@ export function DataTable({
     [columns],
   );
   const byKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns]);
+  const pinnedKeys = useMemo(() => new Set(pins ? pins.rows.map(pins.keyOf) : []), [pins]);
+  const listed = useMemo(() => (pins ? rows.filter((r) => !pinnedKeys.has(pins.keyOf(r))) : rows), [rows, pins, pinnedKeys]);
   const table = useTable({
     features,
-    data: rows,
+    data: listed,
     columns: defs,
     state: { sorting, globalFilter },
     onSortingChange: setSorting,
@@ -187,8 +215,49 @@ export function DataTable({
     onRowClick?.(row);
   };
 
+  // The first row under the pinned rows keeps its top border, drawn strong, to part the list from them.
+  const rowBorder = (row: Row, afterPins: boolean) =>
+    cx('border-t border-(--tmb-line)', !afterPins && 'group-first/row:border-t-0', (afterPins || divider?.(row)) && 'border-t-(--tmb-line-strong)');
+  const renderRow = (row: Row, key: string, pinned: boolean, afterPins: boolean) => (
+    <tr
+      key={key}
+      data-spot-row=""
+      data-pinned-row={pinned ? '' : undefined}
+      data-spot-tone={rowTone?.(row)}
+      className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
+      tabIndex={onRowClick ? 0 : undefined}
+      onClick={onRowClick ? () => onRowClick(row) : undefined}
+      onKeyDown={onRowClick ? activate(row) : undefined}
+    >
+      {pins && (
+        <td className={cx('tmb-row-cell tmb-pin-cell align-top transition-colors', rowBorder(row, afterPins))}>
+          <PinButton row={row} pinned={pinned} pins={pins} />
+          {pinned && <span className="sr-only">Pinned</span>}
+        </td>
+      )}
+      {columns.map((col) => {
+        const value = row[col.key];
+        return (
+          <td
+            key={col.key}
+            className={cx(
+              'tmb-row-cell px-4 py-2 align-top transition-colors max-sm:px-2',
+              rowBorder(row, afterPins),
+              cellWidth(col),
+              hideClass(col),
+            )}
+            title={col.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
+          >
+            {col.cell ? col.cell(row) : formatCell(value)}
+          </td>
+        );
+      })}
+    </tr>
+  );
+
   return (
     <div className="space-y-3">
+      {pins?.error && <Flash variant="danger">{pins.error}</Flash>}
       {filter && (
         <ExpandingSearch label="Filter rows" placeholder="Filter…" value={globalFilter} onValueChange={setGlobalFilter} />
       )}
@@ -198,6 +267,13 @@ export function DataTable({
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
+                {pins && (
+                  <th scope="col" className="w-px p-0">
+                    <span className="tmb-pin-head">
+                      <span className="sr-only">Pin</span>
+                    </span>
+                  </th>
+                )}
                 {hg.headers.map((h) => {
                   const dir = h.column.getIsSorted();
                   return (
@@ -229,40 +305,24 @@ export function DataTable({
               </tr>
             ))}
           </thead>
-          <tbody>
-            {visible.map((r) => (
-              <tr
-                key={r.id}
-                data-spot-row=""
-                data-spot-tone={rowTone?.(r.original)}
-                className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
-                tabIndex={onRowClick ? 0 : undefined}
-                onClick={onRowClick ? () => onRowClick(r.original) : undefined}
-                onKeyDown={onRowClick ? activate(r.original) : undefined}
-              >
-                {r.getVisibleCells().map((cell) => {
-                  const col = byKey.get(cell.column.id);
-                  const value = col ? r.original[col.key] : cell.getValue();
-                  return (
-                    <td
-                      key={cell.id}
-                      className={cx(
-                        'tmb-row-cell border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
-                        cellWidth(col),
-                        hideClass(col),
-                        divider?.(r.original) && 'border-t-(--tmb-line-strong)',
-                      )}
-                      title={col?.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  );
-                })}
+          {pins && pins.rows.length > 0 && (
+            <tbody data-pinned-rows="">
+              <tr>
+                <td colSpan={columns.length + 1} className="tmb-pinned-label">
+                  <span className="inline-flex items-center gap-1.5">
+                    <PinFillIcon size={12} aria-hidden="true" />
+                    Pinned
+                  </span>
+                </td>
               </tr>
-            ))}
+              {pins.rows.map((row) => renderRow(row, `pinned:${pins.keyOf(row)}`, true, false))}
+            </tbody>
+          )}
+          <tbody>
+            {visible.map((r, at) => renderRow(r.original, r.id, false, at === 0 && pins !== undefined && pins.rows.length > 0))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={columns.length}>
+                <td colSpan={columns.length + (pins ? 1 : 0)}>
                   {empty ?? (
                     <Blankslate
                       icon={TableIcon}

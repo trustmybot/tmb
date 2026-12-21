@@ -25,6 +25,10 @@ import {
   time,
   Loading,
   Subhead,
+  unpinned,
+  useListPins,
+  type PinShape,
+  type TablePins,
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
@@ -158,18 +162,26 @@ export const RUN_LIST_COLUMNS: Column[] = [
 const matches = (r: Row, needle: string) =>
   matchesSearch(needle, [r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha']]);
 
-export function RunList({ runs, checks }: { runs: Row[]; checks: Row[] }) {
+/** A listed run's id is its kind and its record id, `run:<id>` or `check:<id>`, as runsAndChecks gives it. */
+const RUN_PINS: PinShape = {
+  refOf: (r) => ({ kind: String(r['kind']), id: String(r['id']).slice(String(r['kind']).length + 1) }),
+  rowOf: (pin) => runsAndChecks(pin.kind === 'run' ? [pin.row] : [], pin.kind === 'check' ? [pin.row] : [])[0]!,
+  nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
+};
+
+export function RunList({ runs, checks, pins }: { runs: Row[]; checks: Row[]; pins?: TablePins }) {
   const rows = useMemo(() => runsAndChecks(runs, checks), [runs, checks]);
   const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, RUN_FILTERS, query.choice);
+  const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
       <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, model, role or host" />
       <p className="sr-only" aria-live="polite">
-        {shown.length} {shown.length === 1 ? 'run' : 'runs'}
+        {counted} {counted === 1 ? 'run' : 'runs'}
       </p>
-      <DataTable rows={shown} columns={RUN_LIST_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} empty={<FilteredEmpty list={query} noun="runs" />} />
+      <DataTable rows={shown} columns={RUN_LIST_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
     </div>
   );
 }
@@ -181,11 +193,12 @@ export function RunsView() {
   const days = useRepoRead<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
   const checks = useRepoRead<Row[]>('checks?limit=300');
   const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
+  const pins = useListPins('runs', RUN_PINS);
   return (
     <div className="space-y-8">
       <section>
         <Subhead>Agent Runs and Check Runs</Subhead>
-        <Loading q={runs}>{(runRows) => <Loading q={checks}>{(checkRows) => <RunList runs={runRows} checks={checkRows} />}</Loading>}</Loading>
+        <Loading q={runs}>{(runRows) => <Loading q={checks}>{(checkRows) => <RunList runs={runRows} checks={checkRows} pins={pins} />}</Loading>}</Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>

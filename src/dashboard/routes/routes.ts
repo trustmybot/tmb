@@ -2,7 +2,7 @@
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { PIN_LISTS, type PinList, pinListRow, unpinListRow } from "../../engine/index.ts";
+import { type PinKind, PIN_LISTS, type PinList, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
@@ -52,7 +52,7 @@ export class DashboardRoutes {
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
     const update = (id: string, input: Record<string, unknown>) => OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context);
-    const pinRepo = q.pinRepo.bind(q);
+    const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
       "/api/token": this.read(() => ({ token: this.guard.token }), "none"),

@@ -14,6 +14,10 @@ import {
   time,
   Loading,
   Subhead,
+  unpinned,
+  useListPins,
+  type PinShape,
+  type TablePins,
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
@@ -84,27 +88,34 @@ export const AUDIT_COLUMNS: Column[] = [
 
 const matches = (r: Row, needle: string) => matchesSearch(needle, [r['what'], r['detail'], r['author'], actorText(r['created_by']), detailText(r)]);
 
-export function AuditList({ rows }: { rows: Row[] }) {
+const AUDIT_PINS: PinShape = {
+  refOf: (r) => ({ kind: 'audit', id: String(r['id']) }),
+  nameOf: (r) => `${String(r['what'] ?? 'entry')} at ${String(r['created_at'] ?? 'no time')}`,
+};
+
+export function AuditList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const query = useListQuery(AUDIT_FILTERS, AUDIT_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, AUDIT_FILTERS, query.choice);
+  const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
       <FilterBar list={query} rows={searched} searchLabel="Search the audit feed" searchPlaceholder="Search by what, detail or who" />
       <p className="sr-only" aria-live="polite">
-        {shown.length} {shown.length === 1 ? 'entry' : 'entries'}
+        {counted} {counted === 1 ? 'entry' : 'entries'}
       </p>
-      <DataTable rows={shown} columns={AUDIT_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} empty={<FilteredEmpty list={query} noun="entries" />} />
+      <DataTable rows={shown} columns={AUDIT_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="entries" />} />
     </div>
   );
 }
 
 export function AuditView() {
   const q = useRepoRead<Row[]>('audit?limit=300');
+  const pins = useListPins('audit', AUDIT_PINS);
   return (
     <section>
       <Subhead>Audit Feed</Subhead>
-      <Loading q={q}>{(rows) => <AuditList rows={rows} />}</Loading>
+      <Loading q={q}>{(rows) => <AuditList rows={rows} pins={pins} />}</Loading>
     </section>
   );
 }

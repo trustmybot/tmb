@@ -19,6 +19,10 @@ import {
   taskState,
   textValues,
   time,
+  unpinned,
+  useListPins,
+  type PinShape,
+  type TablePins,
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
@@ -119,16 +123,19 @@ export const TASK_COLUMNS: Column[] = [
 const matches = (task: Row, needle: string) =>
   matchesSearch(needle, [task['id'], task['title'], task['branch'], task['feature_name'], task['issue_title']]);
 
-export function TaskList({ rows }: { rows: Row[] }) {
+const TASK_PINS: PinShape = { refOf: (r) => ({ kind: 'task', id: String(r['id']) }), nameOf: (r) => String(r['title'] || `Task ${String(r['id'])}`) };
+
+export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const fields = useMemo(() => taskFilters(rows), [rows]);
   const query = useListQuery(fields, TASK_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, fields, query.choice);
+  const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
       <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
       <p className="sr-only" aria-live="polite">
-        {shown.length} {shown.length === 1 ? 'task' : 'tasks'}
+        {counted} {counted === 1 ? 'task' : 'tasks'}
       </p>
       <DataTable
         rows={shown}
@@ -136,6 +143,7 @@ export function TaskList({ rows }: { rows: Row[] }) {
         filter={false}
         sort={query.sort}
         onSort={query.setSort}
+        pins={pins}
         rowTone={(r) => statusLook(r['state']).tone}
         onRowClick={(r) => (window.location.hash = hrefFor('task', r['id']))}
         empty={<FilteredEmpty list={query} noun="tasks" />}
@@ -146,5 +154,6 @@ export function TaskList({ rows }: { rows: Row[] }) {
 
 export function TasksView() {
   const q = useRepoRead<Row[]>('tasks');
-  return <Loading q={q}>{(rows) => <TaskList rows={rows} />}</Loading>;
+  const pins = useListPins('tasks', TASK_PINS);
+  return <Loading q={q}>{(rows) => <TaskList rows={rows} pins={pins} />}</Loading>;
 }

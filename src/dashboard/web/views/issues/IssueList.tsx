@@ -16,6 +16,9 @@ import {
   textValues,
   time,
   toneClass,
+  unpinned,
+  type PinShape,
+  type TablePins,
   useListQuery,
 } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
@@ -104,15 +107,18 @@ const COLUMNS: Column[] = [
 const matches = (issue: Row, needle: string) =>
   matchesSearch(needle, [issue['id'], issue['title'], issue['milestone'], issue['type'], ...listValues('labels')(issue), ...listValues('assignees')(issue)]);
 
-export function IssueList({ rows }: { rows: Row[] }) {
+export const ISSUE_PINS: PinShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }), nameOf: (r) => String(r['title'] || r['id']) };
+
+export function IssueList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const query = useListQuery(ISSUE_FILTERS, ISSUE_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, ISSUE_FILTERS, query.choice);
+  const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
       <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
       <p className="sr-only" aria-live="polite">
-        {shown.length} {shown.length === 1 ? 'issue' : 'issues'}
+        {counted} {counted === 1 ? 'issue' : 'issues'}
       </p>
       <DataTable
         rows={shown}
@@ -120,6 +126,7 @@ export function IssueList({ rows }: { rows: Row[] }) {
         filter={false}
         sort={query.sort}
         onSort={query.setSort}
+        pins={pins}
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
         empty={<FilteredEmpty list={query} noun="issues" />}
       />
