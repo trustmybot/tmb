@@ -54,8 +54,6 @@
     "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.24.gh75.tgz",
     "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.24.gh75.tgz",
     "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.24.gh75.tgz",
-    "@visx/axis": "4.0.0",
-    "@visx/grid": "4.0.0",
     "@visx/group": "4.0.0",
     "@visx/responsive": "4.0.0",
     "@visx/scale": "4.0.0",
