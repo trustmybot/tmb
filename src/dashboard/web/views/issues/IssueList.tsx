@@ -68,6 +68,7 @@ function StateCell({ issue }: { issue: Row }) {
 }
 
 const COLUMNS: Column[] = [
+  { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
   { key: 'state', header: 'State', cell: (r) => <StateCell issue={r} /> },
   {
     key: 'title',
@@ -80,13 +81,10 @@ const COLUMNS: Column[] = [
       </a>
     ),
   },
-  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
-  { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
-  { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
+  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
+  { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
   { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'lg' },
-  { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
-  { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '2xl' },
   {
     key: 'task_count',
     header: 'Tasks',
@@ -99,6 +97,8 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
+  { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
+  { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '2xl' },
 ];
 
 const matches = (issue: Row, needle: string) =>

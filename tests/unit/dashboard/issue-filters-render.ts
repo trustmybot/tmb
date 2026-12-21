@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   const view = (step: string): IssueListView => ({
     step,
     hash: dom.location.hash,
-    titles: all(root, "tbody tr").map((tr) => all(tr, "td")[1]?.textContent ?? "").filter((t) => t !== ""),
+    titles: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Title")]?.textContent ?? "").filter((t) => t !== ""),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,

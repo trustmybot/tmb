@@ -141,6 +141,10 @@ describe("the Issues page in a browser", () => {
     steps = await run("#/issues?repo=shop");
   });
 
+  test("the table's columns read Priority, State, Title, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
+    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  });
+
   test("open issues show newest first, with no sort control among the filters", () => {
     const loaded = step("loaded");
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
