@@ -23,6 +23,8 @@ Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
 Parameters: title (in the Human's words); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
+To create it on GitHub instead, give it its type: `gh api repos/<owner>/<repo>/issues -f title=<title> -F body=@<file> -f type=<type>`; `gh api orgs/<owner>/issue-types --jq '.[].name'` lists the types.
+An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself with `issue_update` only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up.
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)

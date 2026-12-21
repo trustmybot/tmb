@@ -4,13 +4,14 @@ How a project's issue board stays searchable when agents file most of its issues
 
 **An issue's type and priority are the remote's own fields. Labels say only what no field says, and the project's list of labels is a setting.**
 
-An issue in tmb's record is a goal with a title, a body, a state of open or closed, one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
+An issue in tmb's record is a goal with a title, a body, a state of open or closed, a [status](#an-issues-status), one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
 **Built** (trustmybot/tmb#417): the label list as a setting, tmb's default list, the check of an issue's labels against it, the triage mark, area labels from the code graph, and an area inferred from the paths an issue names. **Built** (trustmybot/tmb#402): type, priority, labels, assignees and links on an issue, set through issue_create and issue_update, with the label check on both ([how fields and labels are applied](#how-fields-and-labels-are-applied)), and the syncer mirrors the type, labels and assignees, and an issue's parent and blocked_by links (trustmybot/tmb#70). **Deferred:** the syncer reading the priority (trustmybot/tmb#402). GitHub has no built-in issue priority, only a Projects field, which tmb leaves out, so where the priority comes from is the Human's call. The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 
 ```mermaid
 flowchart LR
     I[Issue] --> T["Title, body, open or closed"]
+    I --> S["Status, in GitHub's words"]
     I --> M["One milestone, optional"]
     I --> N["Notes and decisions"]
     I --> F["Type and priority: fields (built)"]
@@ -19,6 +20,39 @@ flowchart LR
     F --> H["The remote's own fields"]
     L --> H2["The remote's labels"]
 ```
+
+## An issue's status
+
+**An issue's status says where the work stands, in the words of [GitHub's issue statuses](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses).** It is the issue's, not a task's: a task has its own states ([3_TASKS.md](../flows/3_TASKS.md)), and `in_progress` and `in_review` are words of both.
+
+| Status | The issue is | Who moves it there |
+|---|---|---|
+| `draft` | open | The Human or the planner, by hand |
+| `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
+| `todo` | open | The Human or the planner, by hand |
+| `in_progress` | open | tmb, when a task starts on the issue |
+| `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge; GitHub, when a pull request is linked to it |
+| `done` | closed | The close, as completed |
+| `not_planned` | closed | The Human or the planner, by hand |
+| `duplicate` | closed | The Human or the planner, by hand, naming the issue it duplicates |
+
+```mermaid
+flowchart LR
+    D[draft] --> B[backlog] --> T[todo] --> P["in_progress: a task starts"] --> R["in_review: the pull request opens"] --> C["done: the issue closes"]
+    P -->|"every task abandoned"| B
+    R -->|"every task abandoned"| B
+```
+
+- **Status and state agree.** A closed status closes the issue and an open one reopens it; a close with no status given is `done`.
+- **GitHub holds the truth for a published issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
+- **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a published issue's status on GitHub right before it writes, so one set by hand stays.
+- **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
+- **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one.
+- **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The pull request opens and it reads In review; the merge closes it as Done.
+- **Edge case 1.** The network is down, or the account may not change the issue. The task starts or the pull request opens all the same, and the status stays as it was.
+- **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A published issue then has none, and its state says what there is.
+- **Edge case 3.** A pull request closes without a merge. GitHub moves a linked issue back to In progress; a local issue stays in `in_review` until its work ends or is abandoned.
+- **Edge case 4.** `duplicate` on a published issue is set on GitHub, which needs the other issue there. On a local issue it needs a duplicate_of link.
 
 ## Closing an issue
 
@@ -69,11 +103,11 @@ A search is only as good as the labels, so the list is small and closed, with on
 | Group | Answers | Per issue | Who sets it |
 |---|---|---|---|
 | Area | Which part of the project? | One or more | Whoever files it, or inferred from the paths the issue names |
-| Status | Is it ready to be worked on? | At most one | tmb, when something required is missing |
+| Status | Is something required missing, so the issue needs triage? | At most one | tmb, when something required is missing |
 | Decision | Did the planner decide something here for the Human? | At most one | the planner |
 | Theme | Which kind of problem is it, whatever the area? | Any number | Whoever files it |
 
-**A type, a priority and an area are required.** An issue without all three is not triaged, and its status says so until it has them.
+**A type, a priority and an area are required.** An issue without all three is not triaged, and the triage label says so until it has them. No [status](#an-issues-status) says that, so it stays a label.
 
 **Area says where, theme says what kind.**
 
@@ -94,7 +128,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 | Group | Shipped default |
 |---|---|
-| Status, decision | The triage status and the two decision values |
+| Status, decision | The triage label `status/triage` and the two decision values |
 | Theme | Four problems common to software projects: a design gap, docs that have drifted from the code, a regression, and technical debt |
 | Area | None listed: the code graph's areas are the area labels ([below](#the-list-is-a-setting)) |
 
