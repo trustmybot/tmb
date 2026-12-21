@@ -408,9 +408,10 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * The tools the repo's languages miss (CODE_GRAPH.md, "Where a language's tool comes from"): one line
-   * per language, saying what falls back and the one action that fixes it. It asks nothing and
-   * downloads nothing (2_ONBOARD.md). A language's own command is never offered: it is named, as tmb
+   * The tools the repo's languages still miss after the build, which installs the ones it can
+   * (CODE_GRAPH.md, "Where a language's tool comes from"): one line per language, saying what falls back
+   * and the one action that fixes it. A tool the build installed is not missing, so it gets no line; a
+   * failed install or installs turned off still does. It asks nothing and downloads nothing itself (2_ONBOARD.md). A language's own command is never offered: it is named, as tmb
    * installs no language.
    */
   private nameMissingTools(): void {
