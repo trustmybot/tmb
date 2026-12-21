@@ -541,7 +541,8 @@ export class IssueService {
       current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [
-      ...FIELDS.filter((field) => changes[field] !== undefined),
+      // A status that only follows a state change (the record's rule) is not listed: the caller named the state.
+      ...FIELDS.filter((field) => changes[field] !== undefined && (field !== "status" || request.status !== undefined)),
       ...(linksChanged ? (["links"] as const) : []),
     ];
     if (changed.length === 0) return { issue: current, changed };
