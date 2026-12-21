@@ -25,7 +25,7 @@ Read the repo's lint config too. Where its linter lacks rules for magic numbers 
 Skip this step when a branching strategy is already set: a change is the Human's to ask for.
 Call MCP tool: `branching_strategy_scan`
 Parameters: repo (each repo's name, in a workspace; none in a project of one repo)
-Wait for: the facts the scan read, the sources it could not read, and the preset they point to, with the built preset it is stored as.
+Wait for: reviewProtection and the facts the scan read, the sources it could not read, and the preset they point to, with the built preset it is stored as.
 
 Weigh the facts against what you know of the project: its CI, its release notes, what the Human said of how they work. Keep the scan's preset when nothing you know contradicts it; when something does, pick the preset that fits and note why. A preset not built yet is stored as its nearest built one: say both, and the axis that differs.
 
@@ -44,6 +44,8 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 | Unattended | Ask nothing and store no answer. Say in your answer that issue sync and the models read as their defaults until the Human answers. |
 
 ### Step 6: Report
+For each repo scanned in Step 3, include one notice in this report when `reviewProtection.status` is `not required` or `unknown`. For `not required`, say the base does not require `tmb/review`, so unreviewed work could still merge on GitHub. For `unknown`, include `reviewProtection.reason` and say enforcement of tmb's review on GitHub could not be verified. Say the Human can require `tmb/review` in GitHub's branch protection or rulesets; tmb never changes those settings. Give this notice once per repo in this onboarding pass, not again in each step. A required result needs no warning.
+
 Tell the Human what you applied: the base branch, the checks, the shared folders, and the branching strategy, naming the preset, the scan's facts that point to it, and the built preset it is stored as. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
 
 ## Examples
