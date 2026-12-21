@@ -53,6 +53,7 @@
     "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.20.gh64.tgz",
     "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.20.gh64.tgz",
     "bun-plugin-tailwind": "0.1.2",
+    "motion": "15.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
