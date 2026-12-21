@@ -7,7 +7,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { escapeRegExp, inlineScript } from "./html-text.ts";
-import type { ThemeMenuReport } from "./theme-menu-render.ts";
+import type { ClosingReport, ThemeMenuReport } from "./theme-menu-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,12 +16,21 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const RENDER = path.join(import.meta.dir, "theme-menu-render.ts");
 
 let report: ThemeMenuReport;
+let closing: ClosingReport;
+let closingCalm: ClosingReport;
+
+async function render(mode?: string): Promise<string> {
+  const proc = Bun.spawn(["bun", RENDER, ...(mode ? [mode] : [])], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`theme-menu-render.ts ${mode ?? ""} exited ${code}: ${err}`);
+  return out;
+}
 
 beforeAll(async () => {
-  const proc = Bun.spawn(["bun", RENDER], { stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (code !== 0) throw new Error(`theme-menu-render.ts exited ${code}: ${err}`);
-  report = JSON.parse(out) as ThemeMenuReport;
+  const [steps, animated, calm] = await Promise.all([render(), render("closing"), render("closing-calm")]);
+  report = JSON.parse(steps) as ThemeMenuReport;
+  closing = JSON.parse(animated) as ClosingReport;
+  closingCalm = JSON.parse(calm) as ClosingReport;
 });
 
 const step = (name: string) => {
@@ -127,6 +136,21 @@ describe("the page's help under the open Theme menu", () => {
     expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
   });
 
+  test("stays aside while the menu's close animation runs, and returns once its tiles are gone", () => {
+    expect(closing.opened).toMatchObject({ open: "true", rootMarked: true, helpInert: true });
+    expect(closing.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
+    expect(Number(closing.closing.gooOpacity)).toBeGreaterThan(0);
+    expect(closing.closing.tileOpacities.some((o) => Number(o) > 0)).toBe(true);
+    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0"] });
+    expect(closing.releasedAfterMs).toBeGreaterThan(0);
+  });
+
+  test("returns at once when the menu closes under reduced motion", () => {
+    expect(closingCalm.opened).toMatchObject({ open: "true", rootMarked: true, helpInert: true });
+    expect(closingCalm.closing).toMatchObject({ open: "false", rootMarked: false, helpInert: false });
+    expect(closingCalm.releasedAfterMs).toBe(0);
+  });
+
   test("is hidden and takes no pointer while the root carries the menu's open state", () => {
     expect(hidden).toMatch(/visibility:\s*hidden;/);
     expect(hidden).toMatch(/opacity:\s*0;/);
@@ -136,6 +160,39 @@ describe("the page's help under the open Theme menu", () => {
   test("follows the menu's open state alone, with no position shared between the two", () => {
     expect(hidden).not.toMatch(/\d+(px|rem)|top|left|right|inset|transform/);
     expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
+  });
+});
+
+describe("the scrim under the open Theme menu", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const block = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+
+  test("covers the page in the menu's layer, under its tiles, and takes the pointer only while the menu is open", () => {
+    for (const s of report.steps) {
+      expect(s.scrim.present).toBe(s.open === "true");
+      expect(s.scrim.takesPointer).toBe(s.open === "true");
+      if (s.open === "true") expect(s.scrim.underPanel).toBe(true);
+    }
+    expect(block(".tmb-theme-scrim")).toMatch(/position:\s*fixed;/);
+    expect(block(".tmb-theme-scrim")).toMatch(/inset:\s*0;/);
+    expect(block(".tmb-theme-scrim")).not.toContain("z-index");
+    expect(block(".tmb-theme-scrim[data-open]")).toMatch(/pointer-events:\s*auto;/);
+  });
+
+  test("a click on the scrim closes the menu and returns focus to the button, as an outside click does", () => {
+    expect(step("open for the scrim")).toMatchObject({ open: "true", scrim: { present: true, takesPointer: true } });
+    expect(step("click the scrim")).toMatchObject({ open: "false", expanded: [], focus: "button" });
+  });
+
+  test("takes its colour and blur from the skin's tokens, the colour from the page's own background", () => {
+    expect(block(".tmb-theme-scrim")).toMatch(/background:\s*var\(--tmb-scrim\);/);
+    expect(block(".tmb-theme-scrim")).toMatch(/(?<!-webkit-)backdrop-filter:\s*blur\(var\(--tmb-scrim-blur\)\);/);
+    expect(css).toMatch(/--tmb-scrim:\s*rgb\(from var\(--tmb-bg\) r g b \/ \d+%\);/);
+    expect(css).toMatch(/--tmb-scrim-blur:\s*\d+px;/);
+  });
+
+  test("is not the only sign the menu is open: the button still says so in aria-expanded and its icon", () => {
+    for (const s of report.steps.filter((s) => s.scrim.present)) expect(s.open).toBe("true");
   });
 });
 

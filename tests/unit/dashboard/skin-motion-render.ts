@@ -62,7 +62,7 @@ async function calm(): Promise<void> {
   ]);
   const { act, createElement, Profiler } = react;
   const renders = { turning: 0, steady: 0 };
-  const counted = (id: keyof typeof renders, child: unknown) => createElement(Profiler, { id, onRender: () => renders[id]++ }, child);
+  const counted = (id: keyof typeof renders, child: import("react").ReactNode) => createElement(Profiler, { id, onRender: () => renders[id]++ }, child);
   const dom = globalThis as unknown as Dom & { document: { querySelector(s: string): (El & { textContent: string | null; hidden?: boolean }) | null } };
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   const { document, PointerEvent } = dom;
