@@ -23,8 +23,12 @@ export function languageShares(counts: readonly LanguageCount[], max: number = L
   return shown.map((s) => ({ ...s, percent: (s.files / total) * 100 }));
 }
 
-/** A share as a whole percentage; a share above none that rounds to 0 reads "<1%". */
-export const percentText = (percent: number) => (percent > 0 && percent < 0.5 ? '<1%' : `${Math.round(percent)}%`);
+/** A share as a whole percentage; a share that rounds to 0 or to 100 but is neither reads "<1%" or ">99%". */
+export function percentText(percent: number): string {
+  if (percent > 0 && percent < 0.5) return '<1%';
+  if (percent < 100 && percent >= 99.5) return '>99%';
+  return `${Math.round(percent)}%`;
+}
 
 /** The cards, each linking to `hrefOf` its repo, which carries the repo in the address as the header's Repo filter does. */
 export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
@@ -36,7 +40,7 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
         {({ repos }) => (
           <>
             <p className="text-sm text-fg-muted">This workspace has {plural(repos.length, 'repo')}, each with a graph of its own. Pick one.</p>
-            <ul aria-label="Repos" className="grid grid-cols-1 gap-4 md:grid-cols-2 min-[1800px]:grid-cols-3">
+            <ul aria-label="Repos" className="grid grid-cols-1 gap-4 min-[768px]:grid-cols-2 min-[1800px]:grid-cols-3">
               {repos.map((card) => (
                 <li key={card.repo} className="flex min-w-0">
                   <RepoCardLink card={card} href={hrefOf(card.repo)} />

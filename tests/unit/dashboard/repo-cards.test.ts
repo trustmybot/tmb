@@ -73,6 +73,11 @@ describe("the language bar's shares", () => {
     expect(shares.at(-1)).toMatchObject({ name: "other", files: 6 + 5 + 4 });
   });
 
+  test("a share that rounds to 0 or 100 but is neither says so", async () => {
+    const { percentText } = await import(REPO_CARDS);
+    expect([percentText(0), percentText(0.4), percentText(0.5), percentText(99.4), percentText(99.93), percentText(100)]).toEqual(["0%", "<1%", "1%", "99%", ">99%", "100%"]);
+  });
+
   test("no files gives no bar", async () => {
     const { languageShares } = await import(REPO_CARDS);
     expect(languageShares([])).toEqual([]);
