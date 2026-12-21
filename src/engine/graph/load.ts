@@ -24,7 +24,7 @@ import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { keepFromChildren, programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
 
 /** The code-graph versions this tmb works with, checked against the copy's package.json with Bun.semver. */
-export const CODE_GRAPH_RANGE = ">=0.1.0-dev.17.gh50 <0.2.0";
+export const CODE_GRAPH_RANGE = ">=0.1.0-dev.20.gh64 <0.2.0";
 
 /** Names a code-graph copy to load in place of the one in tmb's state folder. */
 export const CODE_GRAPH_DIR_ENV = "TMB_CODE_GRAPH_DIR";

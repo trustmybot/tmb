@@ -2,7 +2,7 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, settingsSetPermissions, toolsOutOfReach } from "../../../../src/engine/tools/handlers/index.ts";
+import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, settingsSetPermissions, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -87,7 +87,8 @@ describe("tools/list annotations", () => {
     expect(own.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort()).toEqual([...READ_ONLY].sort());
     const served = tools.filter((tool) => !isOperationName(tool.name));
     expect(served.map((tool) => tool.name)).toContain("code_graph_symbol");
-    expect(served.filter((tool) => tool.annotations?.readOnlyHint !== true)).toEqual([]);
+    // code-graph's tools that write only its graph database are served by name, each with why (code-graph-passthrough.ts).
+    expect(served.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name).sort()).toEqual(Object.keys(WRITING_CODE_GRAPH_TOOLS).sort());
   });
 
   test("openWorldHint is true on exactly the tools that may reach the remote", () => {

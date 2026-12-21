@@ -13,7 +13,7 @@ import { version as tmbVersion } from "../../../../src/engine/platform/index.ts"
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const IN_RANGE = "0.1.0-dev.17.gh50";
+const IN_RANGE = "0.1.0-dev.20.gh64";
 const ADDON_FILE = codeGraphAddonFile();
 const ENV_KEYS = ["TMB_CODE_GRAPH_DIR", "TMB_STATE_DIR", "CODE_GRAPH_ADDON"] as const;
 
@@ -189,7 +189,7 @@ describe("the version range", () => {
   test("a newer major is refused, and the range's lowest version and a later prerelease load", async () => {
     process.env.TMB_CODE_GRAPH_DIR = fakeCopy(path.join(scratch, "next"), { version: "0.2.0", mainThrows: true });
     expect(await loadCodeGraph()).toMatchObject({ ok: false, code: "CODE_GRAPH_OUT_OF_RANGE" });
-    process.env.TMB_CODE_GRAPH_DIR = fakeCopy(path.join(scratch, "later"), { version: "0.1.0-dev.18.gh51" });
+    process.env.TMB_CODE_GRAPH_DIR = fakeCopy(path.join(scratch, "later"), { version: "0.1.0-dev.21.gh65" });
     expect(await loadCodeGraph()).toMatchObject({ ok: true });
   });
 
