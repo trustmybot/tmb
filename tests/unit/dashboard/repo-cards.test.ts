@@ -5,6 +5,7 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { RepoAddressReport } from "./repo-cards-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -14,7 +15,6 @@ setDefaultTimeout(30_000);
 const CODE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
 const CODE_VIEW = path.join(CODE, "CodeView.tsx");
 const REPO_CARDS = path.join(CODE, "RepoCards.tsx");
-const NAVIGATION = path.join(CODE, "navigation.tsx");
 
 const global = globalThis as { window?: unknown };
 
@@ -160,34 +160,13 @@ describe("the Code Graph's repo cards", () => {
   });
 
   test("a repo named in the address opens its graph, and the breadcrumb back to the cards clears the Repo filter", async () => {
-    const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
-    const registered = !GlobalRegistrator.isRegistered;
-    if (registered) GlobalRegistrator.register({ url: "http://127.0.0.1/#/code?repo=shop&dir=src" });
-    try {
-      const dom = globalThis as unknown as { document: { createElement(tag: string): { innerHTML: string; querySelector(s: string): { getAttribute(n: string): string | null; textContent: string } | null } }; IS_REACT_ACT_ENVIRONMENT?: boolean };
-      dom.IS_REACT_ACT_ENVIRONMENT = true;
-      const fetched = globalThis.fetch;
-      // The graph's own reads never answer here: this test is about where the page opens, not what it reads.
-      globalThis.fetch = (() => new Promise(() => {})) as unknown as typeof fetch;
-      const { act } = await import("react");
-      const { createRoot } = await import("react-dom/client");
-      const { CodeView } = await import(CODE_VIEW);
-      const { Breadcrumb } = await import(NAVIGATION);
-      const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
-      client.setQueryData(["graph/repos"], { repos: ["broken", "docs", "shop"] });
-      client.setQueryData(["graph/status?repo=shop"], IDLE);
-      const page = dom.document.createElement("div");
-      const root = createRoot(page as never);
-      await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(CodeView, {}), createElement(Breadcrumb, { path: "src" }))));
-      expect(page.querySelector("[data-repo-card]")).toBeNull();
-      const back = page.querySelector('nav[aria-label="Path"] a');
-      expect(back?.textContent).toBe("All repos");
-      expect(back?.getAttribute("href")).toBe("#/code");
-      await act(async () => root.unmount());
-      globalThis.fetch = fetched;
-    } finally {
-      if (registered) await GlobalRegistrator.unregister();
-    }
+    const proc = Bun.spawn(["bun", path.join(import.meta.dir, "repo-cards-render.ts")], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(`repo-cards-render.ts exited ${code}: ${err}`);
+    const report = JSON.parse(out) as RepoAddressReport;
+    expect(report.cardCount).toBe(0);
+    expect(report.backText).toBe("All repos");
+    expect(report.backHref).toBe("#/code");
   });
 
   test("a project of one repo has no cards and opens on its graph", async () => {

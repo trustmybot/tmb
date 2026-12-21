@@ -1,9 +1,10 @@
 // Drives the dashboard's expanding search box in a DOM of its own process, as theme-menu-render.ts
 // does, and prints what a user would see after each step as JSON.
 //
-// Usage: bun skin-motion-render.ts [calm]
+// Usage: bun skin-motion-render.ts [calm | spotlight]
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
-// badge, the clock and the spotlight show then.
+// badge, the clock and the spotlight show then. With spotlight, it prints the tone and row the
+// spotlight takes for each point in a page of cards and rows.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -17,6 +18,7 @@ export type SearchStep = {
 };
 export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null };
 export type SkinMotionReport = { steps: SearchStep[] };
+export type SpotReport = Record<string, { tone: string; row: string | null } | null>;
 
 type El = {
   tagName: string;
@@ -101,8 +103,31 @@ async function calm(): Promise<void> {
   process.exit(0);
 }
 
+async function spotlight(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  type Node = { id: string };
+  const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
+  const { spotTarget } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "Spotlight.tsx"));
+  document.body.innerHTML = `
+  <div id="card" data-spot-host>
+    <div id="plain" data-spot-row><span id="a">a</span></div>
+    <div id="running" data-spot-row><span data-status-tone="run">running</span><span id="b">b</span></div>
+    <div id="failed" data-spot-row data-spot-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
+    <div id="inner" data-spot-host><span id="d">d</span></div>
+  </div>
+  <div id="toned" data-spot-host data-spot-tone="warn"><span id="e">e</span></div>`;
+  const at = (host: string, target: string) => {
+    const found = spotTarget(document.getElementById(host)!, document.getElementById(target)!) as { tone: string; row: Node | null } | null;
+    return found && { tone: found.tone, row: found.row?.id ?? null };
+  };
+  const report: SpotReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
+  process.stdout.write(JSON.stringify(report));
+  process.exit(0);
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === "calm") return calm();
+  if (process.argv[2] === "spotlight") return spotlight();
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;

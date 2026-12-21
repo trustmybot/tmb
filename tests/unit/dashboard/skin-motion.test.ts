@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CalmReport, SkinMotionReport } from "./skin-motion-render.ts";
+import type { CalmReport, SkinMotionReport, SpotReport } from "./skin-motion-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -88,33 +88,12 @@ describe("the status map", () => {
 
 describe("the spotlight", () => {
   test("takes a row's own tone, else its status badge's, else its card's, else green", async () => {
-    const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
-    const registered = !GlobalRegistrator.isRegistered;
-    if (registered) GlobalRegistrator.register();
-    try {
-      type Node = { getAttribute(name: string): string | null };
-      const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
-      const { spotTarget } = await import(path.join(WEB, "ui", "Spotlight.tsx"));
-      document.body.innerHTML = `
-      <div id="card" data-spot-host>
-        <div id="plain" data-spot-row><span id="a">a</span></div>
-        <div id="running" data-spot-row><span data-status-tone="run">running</span><span id="b">b</span></div>
-        <div id="failed" data-spot-row data-spot-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
-        <div id="inner" data-spot-host><span id="d">d</span></div>
-      </div>
-      <div id="toned" data-spot-host data-spot-tone="warn"><span id="e">e</span></div>`;
-      const at = (host: string, target: string) => spotTarget(document.getElementById(host)!, document.getElementById(target)!);
-      expect(at("card", "a")).toMatchObject({
-        tone: "ok",
-        row: document.getElementById("plain"),
-      });
-      expect(at("card", "b").tone).toBe("run");
-      expect(at("card", "c").tone).toBe("bad");
-      expect(at("card", "d")).toBeNull();
-      expect(at("toned", "e")).toMatchObject({ tone: "warn", row: null });
-    } finally {
-      if (registered) await GlobalRegistrator.unregister();
-    }
+    const at = JSON.parse(await render("spotlight")) as SpotReport;
+    expect(at["card a"]).toEqual({ tone: "ok", row: "plain" });
+    expect(at["card b"]?.tone).toBe("run");
+    expect(at["card c"]?.tone).toBe("bad");
+    expect(at["card d"]).toBeNull();
+    expect(at["toned e"]).toEqual({ tone: "warn", row: null });
   });
 
   test("is one round glow in one relative colour, drawn under the content and never catching the pointer", () => {
