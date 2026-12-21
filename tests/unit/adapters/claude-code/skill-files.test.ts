@@ -307,10 +307,10 @@ describe("skill files", () => {
     expect(readFileSync(path.join(dir, "table.md"), "utf8")).toBe("| a |\n");
     expect(readFileSync(path.join(dir, "old.md"), "utf8")).toBe("Old.\n");
     expect(skillFiles.setUp(project, [newer])).toEqual([
-      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's tmb-fixture skill back.`,
+      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's tmb-fixture skill back.`,
     ]);
     expect(skillFiles.gaps(project, [newer])).toEqual([
-      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`,
+      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back`,
     ]);
 
     // No longer shipped, it is still kept; tmb remove takes it with the reference files it names.
