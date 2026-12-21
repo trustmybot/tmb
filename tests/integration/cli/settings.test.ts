@@ -100,7 +100,7 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     mkdirSync(emptyPath, { recursive: true });
     const result = run(["init"], project, { PATH: emptyPath });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("no supported host is installed; tmb supports Claude Code (claude-code) and Codex (codex).");
+    expect(result.stderr).toContain("no supported host is installed; tmb supports Claude Code (claude-code), Codex (codex) and Antigravity (antigravity). Install one, then run tmb init again.");
     expect(readdirSync(project).sort()).toEqual([".git", "bun.lock", "package.json"]);
   });
 });
