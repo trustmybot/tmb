@@ -113,7 +113,7 @@ describe("writes go through tmb", () => {
       [
         CONFIG_FILE_HEADER,
         '# For what a setting does and which value to pick, ask your planner: "explain my config.toml"',
-        "# Every key: docs/architecture/CONFIG.md",
+        "# Every key: CONFIG.md, in tmb's repository",
         "",
         "# Workflow",
         'checks = ["bun test"]',

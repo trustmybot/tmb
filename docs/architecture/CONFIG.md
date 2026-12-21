@@ -52,44 +52,108 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one: the comment line, then each set key in `SETTING_NAMES` order, an unset key left out. A nested value is written as dotted keys, one line each, such as `repos."apps/web".checks = ["bun test"]`.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Labels, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. Then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
+
+```toml
+# Only the Human edits this file, or an agent with the Human's approval.
+# For what a setting does and which value to pick, ask your planner: "explain my config.toml"
+# Every key: CONFIG.md, in tmb's repository
+
+# Workflow
+# human | planner
+pr_merger = "human"
+base_branch = "main"
+
+# Issues
+# open | all | off
+issue_sync = "open"
+
+# Repo defaults: what a repo follows when it sets none
+[repo_defaults]
+# feature-branch | github-flow | trunk-based
+branching_strategy = "feature-branch"
+
+# Repos
+[repos.tmb]
+base_branch = "main"
+```
 
 ## Keys
 
-**This table lists every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks it against the code.
+**Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-| Key | Type | Default | Set by | Effect |
-|---|---|---|---|---|
-| `host_roles` | object: `{"<host id>": "planner" \| "reviewer"}` | unset: a host not in it is the `planner` | `tmb init`, which keeps a host's stored role unless `--role` names another | Every host set up in the project, each with the role its main agent takes, by host id. A config file that still holds the retired `host` setting, `host = "claude-code"`, still loads: its value is read as a set-up host, in the `planner` role when `host_roles` lacks it. tmb does not rewrite the file to drop that line; a write it makes for another reason does, once the host is in `host_roles`. |
-| `base_branch` | string | unset. Onboarding offers the branch origin names as its default, else the current branch, else `main` | the planner via `settings_set` | The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`. |
-| `branching_strategy` | string: a built preset, `feature-branch` \| `github-flow` \| `trunk-based` | unset, with no default | the planner, once, to the [preset it recommends](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy); after that the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md)) | The preset whose axes the engine follows ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#branching-strategies)). No task starts while it is unset. An older config file or record that names `review_mode` reads as the branching strategy: `agile` as `feature-branch`, `truest` as `github-flow`. |
-| `checks` | string[]: shell commands | unset. Onboarding offers the commands it finds in the project | the planner via `settings_set` | The commands that must pass before a task closes. The list given replaces the old one; `[]` means none. Each command gets 10 minutes. Not used in a multi-repo workspace. |
-| `shared_folders` | string[]: folders inside the repo | unset, read as none. tmb detects none | the planner via `settings_set`, named from the repo's toolchain | The folders every task worktree links from the main folder ([Shared folders are linked](#shared-folders-are-linked-not-installed)). The list given replaces the old one. Not used in a multi-repo workspace. |
-| `graph_resolution` | string: `name-based` \| `type-based` | `type-based` | the planner via `settings_set` | Which resolution makes the code graph's edges ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#name-based-and-type-based-resolution)). A language with no type-based tool uses `name-based`, and the answer says so. A settings record from before the rename is read under the new names. |
-| `issue_sync` | string: `open` \| `all` \| `off` | unset, read as `open`. A record that says `on` reads as `all` | the Human, by the planner's card; the planner via `settings_set` on the Human's word | How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and a change to a mirrored issue is still written to the remote first. |
-| `role_models` | object: `{"<role>": {"model": string, "effort"?: string}}` | unset: each role runs on its header's default pair. Onboarding offers the pair the host's adapter recommends | the Human, by the planner's card; the planner via `settings_set` on the Human's word | The model and effort each role's subagents run on ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). The names are the host's and are stored as given. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header. |
-| `labels` | object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}` | unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list)) | the Human; the planner via `settings_set` on the Human's word | The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it. |
-| `account` | string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$` | unset: every issue is the user's | the planner via `settings_set` on the Human's word | The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. |
-| `issue_remote` | string: a git remote's name, such as `upstream`, or an `owner/name` | unset: issues come from origin | the planner via `settings_set` on the Human's word | Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, `feature_pr` and `task_pr` open the pull request on it, with the head on origin. |
-| `pr_merger` | string: `human` \| `planner` | unset, read as `human` | the planner via `settings_set` on the Human's word | Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it with `feature_merge`, which squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean. |
-| `pr_tests` | object: `{"command": string, "report": string}` | unset: `feature_pr` runs no tests | the planner via `settings_set` on the Human's word | The project's full test suite, which `feature_pr` runs on the feature tip and on the base commit the tip holds before it pushes ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pull request. A test that fails on the tip and passed on the base, or is new, refuses the pull request; one failing on both does not. The base's outcomes are kept under `.tmb/pr-tests/` per base commit and command. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one. |
-| `repos` | object: `{"<repo path>": policy}` | unset in a single-repo project. In a multi-repo workspace `tmb init` fills it with the repos it finds | `tmb init`; the planner via `settings_set` | One policy per folder of a workspace, by its path from the workspace folder. |
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Labels](#labels), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
-### The `repos` policy
+## Workflow
 
-A repo is named by its path inside the workspace, relative and with forward slashes, such as `tmb` or `apps/web`. Any field not in this table is refused.
+### `pr_merger`
 
-| Field | Type | Effect |
-|---|---|---|
-| `base_branch` | string | The branch the repo's pull requests merge into. Required unless the repo is exempt. |
-| `checks` | string[] | The checks the repo's tasks run. |
-| `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
-| `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
-| `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
-| `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
-| `pr_tests` | `{"command": string, "report": string}` | The full test suite `feature_pr` runs for the repo's feature branches, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
-| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
-| `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
+- **Type:** string: `human` | `planner`
+- **Default:** unset, read as `human`
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it with `feature_merge`, which squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
+
+### `base_branch`
+
+- **Type:** string
+- **Default:** unset. Onboarding offers the branch origin names as its default, else the current branch, else `main`
+- **Set by:** the planner via `settings_set`
+- **Effect:** The branch pull requests merge into. Not used in a multi-repo workspace, where each repo has its own in `repos`.
+
+### `checks`
+
+- **Type:** string[]: shell commands
+- **Default:** unset. Onboarding offers the commands it finds in the project
+- **Set by:** the planner via `settings_set`
+- **Effect:** The commands that must pass before a task closes. The list given replaces the old one; `[]` means none. Each command gets 10 minutes. Not used in a multi-repo workspace.
+
+### `shared_folders`
+
+- **Type:** string[]: folders inside the repo
+- **Default:** unset, read as none. tmb detects none
+- **Set by:** the planner via `settings_set`, named from the repo's toolchain
+- **Effect:** The folders every task worktree links from the main folder ([Shared folders are linked](#shared-folders-are-linked-not-installed)). The list given replaces the old one. Not used in a multi-repo workspace.
+
+## Issues
+
+### `issue_sync`
+
+- **Type:** string: `open` | `all` | `off`
+- **Default:** unset, read as `open`. A record that says `on` reads as `all`
+- **Set by:** the Human, by the planner's card; the planner via `settings_set` on the Human's word
+- **Effect:** How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and a change to a mirrored issue is still written to the remote first.
+
+### `account`
+
+- **Type:** string: a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`
+- **Default:** unset: every issue is the user's
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden.
+
+## Hosts
+
+### `host_roles`
+
+- **Type:** object: `{"<host id>": "planner" | "reviewer"}`
+- **Default:** unset: a host not in it is the `planner`
+- **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
+- **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
+
+### `role_models`
+
+- **Type:** object: `{"<role>": {"model": string, "effort"?: string}}`
+- **Default:** unset: each role runs on its header's default pair. Onboarding offers the pair the host's adapter recommends
+- **Set by:** the Human, by the planner's card; the planner via `settings_set` on the Human's word
+- **Effect:** The model and effort each role's subagents run on ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). The names are the host's and are stored as given. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header.
+
+## Labels
+
+### `labels`
+
+- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}`
+- **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
+- **Set by:** the Human; the planner via `settings_set` on the Human's word
+- **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list
 
@@ -107,6 +171,70 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line.
 - **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
+
+## Repo defaults
+
+**These four keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before the table, with the four at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these four is refused.
+
+### `branching_strategy`
+
+- **Type:** string: a built preset, `feature-branch` | `github-flow` | `trunk-based`
+- **Default:** unset, with no default
+- **Set by:** the planner, once, to the [preset it recommends](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy); after that the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md))
+- **Effect:** The preset whose axes the engine follows ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#branching-strategies)). No task starts while it is unset. An older config file or record that names `review_mode` reads as the branching strategy: `agile` as `feature-branch`, `truest` as `github-flow`.
+
+### `graph_resolution`
+
+- **Type:** string: `name-based` | `type-based`
+- **Default:** `type-based`
+- **Set by:** the planner via `settings_set`
+- **Effect:** Which resolution makes the code graph's edges ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#name-based-and-type-based-resolution)). A language with no type-based tool uses `name-based`, and the answer says so. A settings record from before the rename is read under the new names.
+
+### `issue_remote`
+
+- **Type:** string: a git remote's name, such as `upstream`, or an `owner/name`
+- **Default:** unset: issues come from origin
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, `feature_pr` and `task_pr` open the pull request on it, with the head on origin.
+
+### `pr_tests`
+
+- **Type:** object: `{"command": string, "report": string}`
+- **Default:** unset: `feature_pr` runs no tests
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** The project's full test suite, which `feature_pr` runs on the feature tip and on the base commit the tip holds before it pushes ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pull request. A test that fails on the tip and passed on the base, or is new, refuses the pull request; one failing on both does not. The base's outcomes are kept under `.tmb/pr-tests/` per base commit and command. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
+
+## Repos
+
+### `repos`
+
+- **Type:** object: `{"<repo path>": policy}`
+- **Default:** unset in a single-repo project. In a multi-repo workspace `tmb init` fills it with the repos it finds
+- **Set by:** `tmb init`; the planner via `settings_set`
+- **Effect:** One policy per folder of a workspace, by its path from the workspace folder.
+### The `repos` policy
+
+A repo is named by its path inside the workspace, relative and with forward slashes, such as `tmb` or `apps/web`. Any field not in this table is refused.
+
+| Field | Type | Effect |
+|---|---|---|
+| `base_branch` | string | The branch the repo's pull requests merge into. Required unless the repo is exempt. |
+| `checks` | string[] | The checks the repo's tasks run. |
+| `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
+| `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
+| `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
+| `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
+| `pr_tests` | `{"command": string, "report": string}` | The full test suite `feature_pr` runs for the repo's feature branches, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
+| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
+| `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
+
+## Retired keys
+
+**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes it after the Human's yes, keeping every other line and comment, after folding its value into the replacement when it has one. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
+
+| Key | Replaced by | Why |
+|---|---|---|
+| `host` | `host_roles` | `host_roles` names every host set up, where `host` named one. A file that still holds `host = "claude-code"` reads it as a set-up host in the `planner` role when `host_roles` lacks it. |
 
 ## Unset means not set
 

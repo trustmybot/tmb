@@ -42,7 +42,7 @@ export function retiredKeysCheck(projectDir: string): Finding[] {
   }
   const unknown = keys.filter((key) => !isKnownKey(key));
   if (unknown.length > 0) {
-    findings.push(finding(CHECK, { status: "warn", summary: `${file} sets ${unknown.length === 1 ? "a key" : "keys"} tmb does not know: ${unknown.join(", ")}`, fix: { say: "check the spelling against docs/architecture/CONFIG.md, or delete the line by hand: tmb never removes a key it does not know" } }));
+    findings.push(finding(CHECK, { status: "warn", summary: `${file} sets ${unknown.length === 1 ? "a key" : "keys"} tmb does not know: ${unknown.join(", ")}`, fix: { say: "check the spelling against the keys the config file writes, or delete the line by hand: tmb never removes a key it does not know" } }));
   }
   if (findings.length === 0) findings.push(finding(CHECK, { status: "ok", summary: "the config file holds no retired or unknown key" }));
   return findings;

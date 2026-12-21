@@ -11,7 +11,7 @@ export const CONFIG_FILE_HEADER = "# Only the Human edits this file, or an agent
 /** The lines after the first: where to ask, and where every key is explained. */
 const CONFIG_FILE_POINTERS = [
   '# For what a setting does and which value to pick, ask your planner: "explain my config.toml"',
-  "# Every key: docs/architecture/CONFIG.md",
+  "# Every key: CONFIG.md, in tmb's repository",
 ];
 
 /** The values a setting may take, for the settings that take one of a fixed set; the lists are the code's own. */
@@ -72,3 +72,6 @@ export function configFileContents(settings: Partial<Settings>): string {
   }
   return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
 }
+
+/** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), ...REPO_DEFAULT_NAMES, "repos"];
