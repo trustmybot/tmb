@@ -54,6 +54,11 @@ describe("the Theme menu", () => {
     expect(step("arrow up to Font")).toMatchObject({ expanded: ["font"], focus: "tile:font" });
   });
 
+  test("Tab from a tile reaches its own choices before the next tile", () => {
+    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System"]);
+    expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
+  });
+
   test("tapping a tile on touch expands it and collapses the row that was open", () => {
     expect(step("tap Background").expanded).toEqual(["background"]);
   });

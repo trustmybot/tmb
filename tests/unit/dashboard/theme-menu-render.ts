@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type MenuStep = { step: string; open: string | null; expanded: string[]; groups: string[]; focus: string; colorMode: string | null };
+export type MenuStep = { step: string; open: string | null; expanded: string[]; groups: string[]; focus: string; colorMode: string | null; tabOrder: string[] };
 export type SettingsReport = {
   background: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
   font: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
@@ -22,6 +22,17 @@ type El = {
   dispatchEvent(event: unknown): boolean;
   focus(): void;
   click(): void;
+  tagName: string;
+  classList: { contains(name: string): boolean };
+  closest(selector: string): El | null;
+};
+type EventInit = { bubbles: boolean; key?: string; pointerType?: string };
+type Dom = {
+  document: El & { body: El & { appendChild(child: El): void }; documentElement: El; activeElement: El | null; createElement(tag: string): El };
+  localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
+  PointerEvent: new (type: string, init: EventInit) => unknown;
+  KeyboardEvent: new (type: string, init: EventInit) => unknown;
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
 };
 
 const settle = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,7 +50,8 @@ async function main(): Promise<void> {
     import("react"),
   ]);
   const { act } = react;
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const { document, localStorage, PointerEvent, KeyboardEvent } = globalThis as unknown as Dom;
+  (globalThis as unknown as Dom).IS_REACT_ACT_ENVIRONMENT = true;
   const html = document.documentElement;
 
   const probe = (setting: typeof BACKGROUND, unknown: string, kept: string, next: string) => {
@@ -63,19 +75,19 @@ async function main(): Promise<void> {
     font: probe(FONT, "Comic Sans", "geist", "system"),
   };
 
-  const root = document.createElement("div") as unknown as El;
-  document.body.appendChild(root as unknown as Node);
+  const root = document.createElement("div");
+  document.body.appendChild(root);
   await act(async () => createRoot(root).render(react.createElement(ThemeMenu)));
   await act(() => settle());
 
-  const button = () => document.querySelector(".tmb-theme-button") as unknown as El;
-  const row = (key: string) => document.querySelector(`.tmb-theme-row[data-setting="${key}"]`) as unknown as El;
+  const button = () => document.querySelector(".tmb-theme-button")!;
+  const row = (key: string) => document.querySelector(`.tmb-theme-row[data-setting="${key}"]`)!;
   const tile = (key: string) => row(key).querySelector(".tmb-theme-tile")!;
-  const describe = (el: Element | null) => {
+  const describe = (el: El | null) => {
     if (!el || el === document.body) return "body";
     if (el.classList.contains("tmb-theme-button")) return "button";
     if (el.classList.contains("tmb-theme-panel")) return "panel";
-    if (el.classList.contains("tmb-theme-tile")) return `tile:${(el.closest(".tmb-theme-row") as HTMLElement | null)?.dataset["setting"]}`;
+    if (el.classList.contains("tmb-theme-tile")) return `tile:${el.closest(".tmb-theme-row")?.dataset["setting"]}`;
     return el.tagName.toLowerCase();
   };
   const steps: MenuStep[] = [];
@@ -83,13 +95,14 @@ async function main(): Promise<void> {
     steps.push({
       step,
       open: button().getAttribute("aria-expanded"),
-      expanded: Array.from(document.querySelectorAll(".tmb-theme-row[data-expanded]"), (r) => (r as HTMLElement).dataset["setting"] ?? ""),
+      expanded: Array.from(document.querySelectorAll(".tmb-theme-row[data-expanded]"), (r) => r.dataset["setting"] ?? ""),
       groups: Array.from(document.querySelectorAll('.tmb-theme-face [role="group"]'), (g) => {
         const choices = Array.from(g.querySelectorAll("button"), (b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
         return `${g.getAttribute("aria-label")}: ${choices.join(", ")}`;
       }),
       focus: describe(document.activeElement),
       colorMode: html.getAttribute("data-color-mode"),
+      tabOrder: Array.from(document.querySelectorAll(".tmb-theme-panel button"), (b) => b.getAttribute("aria-label") ?? b.textContent ?? ""),
     });
   const run = async (step: string, action: () => void) => {
     await act(async () => {
@@ -113,7 +126,7 @@ async function main(): Promise<void> {
   });
   await run("pointer leaves the menu", () => {
     pointer("pointerout", tile("background"));
-    pointer("pointerleave", document.querySelector(".tmb-theme-panel") as unknown as El);
+    pointer("pointerleave", document.querySelector(".tmb-theme-panel")!);
   });
   await run("focus Day/Night", () => tile("colorMode").focus());
   await run("arrow up to Font", () => tile("colorMode").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })));
@@ -122,9 +135,9 @@ async function main(): Promise<void> {
     tile("background").click();
   });
   await run("point at Font again", () => pointer("pointerover", tile("font")));
-  await run("pick Geist", () => (row("font").querySelectorAll('[role="group"] button')[1] as El).click());
+  await run("pick Geist", () => row("font").querySelectorAll('[role="group"] button')[1]!.click());
   await run("point at Day/Night", () => pointer("pointerover", tile("colorMode")));
-  await run("pick Night", () => (row("colorMode").querySelectorAll('[role="group"] button')[1] as El).click());
+  await run("pick Night", () => row("colorMode").querySelectorAll('[role="group"] button')[1]!.click());
   await run("Escape", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await run("open again", () => button().click());
   await run("outside click", () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));

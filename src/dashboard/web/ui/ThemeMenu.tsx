@@ -106,6 +106,20 @@ function SettingRow({
       onPointerEnter={() => onExpand(row.key)}
       onFocus={() => onExpand(row.key)}
     >
+      <motion.button
+        type="button"
+        className="tmb-theme-tile tmb-control tmb-glass"
+        aria-label={`${row.label}: ${row.current}`}
+        aria-expanded={expanded}
+        aria-controls={expanded ? faceId : undefined}
+        data-side={expandLeft ? 'left' : 'right'}
+        initial={false}
+        animate={still ? { opacity: open ? 1 : 0, scale: 1 } : open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.86 }}
+        transition={still ? FADE : open ? { delay: index * STAGGER_S + 0.24, duration: 0.14 } : { delay: back * 0.04, duration: 0.08 }}
+        onClick={() => onExpand(row.key)}
+      >
+        <RowIcon size={16} aria-hidden="true" />
+      </motion.button>
       {expanded && (
         <motion.div
           id={faceId}
@@ -123,20 +137,6 @@ function SettingRow({
           {row.choices}
         </motion.div>
       )}
-      <motion.button
-        type="button"
-        className="tmb-theme-tile tmb-control tmb-glass"
-        aria-label={`${row.label}: ${row.current}`}
-        aria-expanded={expanded}
-        aria-controls={expanded ? faceId : undefined}
-        data-side={expandLeft ? 'left' : 'right'}
-        initial={false}
-        animate={still ? { opacity: open ? 1 : 0, scale: 1 } : open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.86 }}
-        transition={still ? FADE : open ? { delay: index * STAGGER_S + 0.24, duration: 0.14 } : { delay: back * 0.04, duration: 0.08 }}
-        onClick={() => onExpand(row.key)}
-      >
-        <RowIcon size={16} aria-hidden="true" />
-      </motion.button>
     </div>
   );
 }
@@ -228,7 +228,11 @@ export function ThemeMenu() {
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
       if (panel.current?.contains(target) || button.current?.contains(target)) return;
-      close(true);
+      close(false);
+      setTimeout(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || panel.current?.contains(active)) button.current?.focus({ preventScroll: true });
+      });
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
