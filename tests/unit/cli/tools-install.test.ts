@@ -55,6 +55,9 @@ describe("tmb tools install", () => {
   // rust-analyzer, clangd and the TypeScript compiler are tools tmb installs: the command takes each
   // to code-graph's installer. With installs turned off on the machine, the installer downloads nothing
   // and says so; code-graph checks a download's checksum itself, so no test here feeds it bytes.
+  // clangd has no release for linux-arm64 (LLVM ships its Linux build for x64 alone), so there code-graph
+  // answers that it has none, before it looks at the installs setting; nothing is installed either way.
+  const clangdHasNoRelease = (language: string) => (language === "c" || language === "cpp") && process.platform === "linux" && process.arch === "arm64";
   for (const language of ["rust", "c", "cpp", "typescript"]) {
     test(`${language}: the tool is accepted; with installs off, the note says so and nothing is installed`, async () => {
       setEnv("CARGO_HOME", path.join(scratch, "cargo"));
@@ -63,7 +66,7 @@ describe("tmb tools install", () => {
       expect(await runToolsCommand(["install", language], scratch, sink, options())).toBe(1);
       const said = [...lines.out, ...lines.err].join("\n");
       expect(said).not.toContain("never a language");
-      expect(said).toContain("installs are off");
+      expect(said).toContain(clangdHasNoRelease(language) ? "has no release of" : "installs are off");
       expect(toolsHeld()).toEqual([]);
     });
   }

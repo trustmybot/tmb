@@ -3,11 +3,11 @@
 // sits at the layer's root: the runner is a test tool, of no component (tests/README.md).
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { REPO_ROOT } from "../lib/paths.ts";
-import { CANNOT_RUN, containerScript, engineProblem, IMAGE, reportPath, suiteRunArgs } from "../container/suite.ts";
+import { CANNOT_RUN, containerScript, engineProblem, IMAGE, reportPath, reportRefusal, suiteRunArgs } from "../container/suite.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,11 +20,14 @@ function runWithPath(name: string, fakeEngine: string | null, report: string) {
   const bin = path.join(scratch, name);
   mkdirSync(bin);
   symlinkSync(process.execPath, path.join(bin, "bun"));
+  const git = Bun.which("git");
+  if (git !== null) symlinkSync(git, path.join(bin, "git"));
   if (fakeEngine !== null) {
     writeFileSync(path.join(bin, "docker"), fakeEngine);
     chmodSync(path.join(bin, "docker"), 0o755);
   }
-  const env: Record<string, string | undefined> = { ...process.env, PATH: bin, TMB_CONTAINER_ENGINE: undefined };
+  // HOME is the scratch folder, where the runner keeps its image context.
+  const env: Record<string, string | undefined> = { ...process.env, PATH: bin, HOME: scratch, TMB_CONTAINER_ENGINE: undefined };
   return spawnSync(process.execPath, [path.join(REPO_ROOT, "tests/container/suite.ts"), "--report", report], { cwd: REPO_ROOT, env, encoding: "utf8" });
 }
 
@@ -85,6 +88,62 @@ describe("container suite", () => {
     const result = runWithPath("none", null, report);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("neither is on the PATH");
+    expect(existsSync(path.join(REPO_ROOT, report))).toBe(false);
+  });
+
+  test("a report that git tracks is refused, naming it, and the file is left as it was", () => {
+    const before = readFileSync(path.join(REPO_ROOT, "package.json"), "utf8");
+    const result = runWithPath("tracked", "#!/bin/sh\nexit 0\n", "package.json");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("package.json is tracked by git");
+    expect(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")).toBe(before);
+  });
+
+  test("a report that a link takes outside the checkout is refused", () => {
+    const link = `.tmb-container-suite-test-${process.pid}-link`;
+    const outside = path.join(scratch, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, path.join(REPO_ROOT, link));
+    try {
+      expect(reportRefusal(REPO_ROOT, path.join(REPO_ROOT, link, "r.xml"))).toContain("outside the checkout");
+      const result = runWithPath("linked", "#!/bin/sh\nexit 0\n", `${link}/r.xml`);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("outside the checkout");
+      expect(existsSync(path.join(outside, "r.xml"))).toBe(false);
+    } finally {
+      rmSync(path.join(REPO_ROOT, link), { force: true });
+    }
+  });
+
+  test("an untracked report inside the checkout, new or not, is allowed", () => {
+    expect(reportRefusal(REPO_ROOT, path.join(REPO_ROOT, ".tmb-pr-tests.xml"))).toBeNull();
+    expect(reportRefusal(REPO_ROOT, path.join(REPO_ROOT, "not", "yet", "there.xml"))).toBeNull();
+    expect(reportRefusal(REPO_ROOT, path.join(REPO_ROOT, "package.json"))).toContain("tracked by git");
+  });
+
+  test("outside a git checkout, whether a report is tracked is unknown, so it is refused", () => {
+    expect(reportRefusal(scratch, path.join(scratch, "r.xml"))).toContain("cannot tell whether git tracks it");
+  });
+
+  test("an old report is removed before the run, so a run that writes none leaves none", () => {
+    const report = `.tmb-container-suite-test-${process.pid}-c.xml`;
+    writeFileSync(path.join(REPO_ROOT, report), "<testsuites/>");
+    try {
+      const result = runWithPath("stale", "#!/bin/sh\nexit 1\n", report);
+      expect(result.status).toBe(2);
+      expect(existsSync(path.join(REPO_ROOT, report))).toBe(false);
+    } finally {
+      rmSync(path.join(REPO_ROOT, report), { force: true });
+    }
+  });
+
+  test("a failed image build exits 2, not the build's own code, and starts no container", () => {
+    const report = `.tmb-container-suite-test-${process.pid}-d.xml`;
+    const engine = '#!/bin/sh\ncase "$1" in\n  info) exit 0 ;;\n  build) exit 7 ;;\n  *) echo "ran $1"; exit 0 ;;\nesac\n';
+    const result = runWithPath("build-fails", engine, report);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("image build failed");
+    expect(result.stdout).not.toContain("ran run");
     expect(existsSync(path.join(REPO_ROOT, report))).toBe(false);
   });
 });
