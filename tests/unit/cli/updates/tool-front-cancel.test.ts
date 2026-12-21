@@ -1,12 +1,11 @@
 // A tool call the host cancels no longer holds the session on its build, and a session that stays
-// records why (docs/flows/1_INSTALL.md, "A running session keeps its build"). The engines are a
+// records why (docs/flows/1_INSTALL.md, "Hot update"). The engines are a
 // stand-in that never answers a call to `stall`, as tmb's engine never answers a cancelled call.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { SCHEMA_VERSION } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,10 +17,10 @@ const INSTALLED = "2.0.0";
 type Answer = { id?: unknown; method?: string; result?: { content?: { text: string }[] }; error?: unknown };
 
 /**
- * A front on build OWN; `install()` puts INSTALLED in place of OWN. `moveWait` answers the move
- * rule, and every reason the front records lands in `waits`.
+ * A front on build OWN; `install()` puts INSTALLED in place of OWN. Every reason the front records
+ * for waiting lands in `waits`.
  */
-function session(moveWait: () => string | null = () => null) {
+function session() {
   const input = new PassThrough();
   const output = new PassThrough();
   const answers = new Map<unknown, (answer: Answer) => void>();
@@ -35,9 +34,6 @@ function session(moveWait: () => string | null = () => null) {
     ownEngine: [process.execPath, ENGINE, OWN],
     installedEngine: [process.execPath, ENGINE, INSTALLED],
     installedVersion: () => installed,
-    moveWait,
-    ownSchema: SCHEMA_VERSION,
-    installedSchema: () => SCHEMA_VERSION,
     env: { ...process.env },
     onVersion: () => {},
     onWait: (reason) => waits.push(reason),
@@ -101,20 +97,17 @@ describe("a cancelled tool call", () => {
 });
 
 describe("why a session waits", () => {
-  test("the move rule's reason is recorded once while it holds, and cleared when the session moves", async () => {
-    let reason: string | null = "one of its own tasks has a live run";
-    const host = session(() => reason);
+  test("a call of its own still running is recorded once while it holds, and cleared when the session moves", async () => {
+    const host = session();
     await host.open();
+    await host.stall(2);
     host.install();
-    expect(texts(await host.call(2, "echo"))).toEqual([OWN]);
     expect(texts(await host.call(3, "echo"))).toEqual([OWN]);
-    expect(host.waits).toEqual(["one of its own tasks has a live run"]);
-    reason = "the record cannot be read";
     expect(texts(await host.call(4, "echo"))).toEqual([OWN]);
-    expect(host.waits).toEqual(["one of its own tasks has a live run", "the record cannot be read"]);
-    reason = null;
+    expect(host.waits).toEqual(["a call of its own is still running"]);
+    host.send({ method: "notifications/cancelled", params: { requestId: 2 } });
     expect(texts(await host.call(5, "echo"))[0]).toBe(INSTALLED);
-    expect(host.waits).toEqual(["one of its own tasks has a live run", "the record cannot be read", null]);
+    expect(host.waits).toEqual(["a call of its own is still running", null]);
     await host.close();
   });
 });

@@ -7,7 +7,7 @@ import { HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, moveWait, projectTasks, runFront, type Updater } from "../updates/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -35,7 +35,7 @@ export function applyAtSessionEnd(updater: Updater, err: (line: string) => void)
   else if (applied.outcome === "failed") err(`tmb: the update to ${applied.version} failed: ${applied.reason}`);
 }
 
-/** The hidden probe (SCHEMA_PROBE in updater-options.ts): print this build's record schema version, open nothing. */
+/** The hidden probe `--schema-version`: print this build's record schema version, open nothing. Fronts of earlier builds ask it of the installed build before they move. */
 type SchemaProbe = { readonly schemaVersion: true };
 
 export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
@@ -50,14 +50,6 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
   usage(): string {
     return `  tmb mcp --host <id> [--project <dir>]
                             Serve the record's tools over stdio (the host runs this)`;
-  }
-
-  /** The project the call names with `--project`; null when it names none. */
-  projectOf(args: readonly string[]): string | null {
-    const flag = args.findIndex((arg) => arg === PROJECT_FLAG || arg.startsWith(`${PROJECT_FLAG}=`));
-    if (flag < 0) return null;
-    const value = args[flag]!.includes("=") ? args[flag]!.slice(`${PROJECT_FLAG}=`.length) : args[flag + 1];
-    return value ? path.resolve(value) : null;
   }
 
   protected parse(args: readonly string[]): McpOptions | SchemaProbe {
@@ -124,10 +116,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const pid = runtime.ports.pid;
     if (updater.active) updater.tidy();
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
-    // The engine acts in the session the host names (serve above), so its tasks are this session's.
-    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
-    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
-    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), hostSession });
+    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
     const abort = new AbortController();
     const checking = checkAtSessionStart(updater, abort.signal);
     let ended = false;
@@ -149,9 +138,6 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        moveWait: (runningSchema) => moveWait(projectTasks(projectDir, hostSession, runningSchema, updater.liveHostSessions(), updater.unknownSessionIn(projectDir)), () => installedSchemaOf(installed), runningSchema),
-        ownSchema: SCHEMA_VERSION,
-        installedSchema: () => installedSchemaOf(installed),
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),

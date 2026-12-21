@@ -163,7 +163,6 @@ export class UninstallCommand extends ParsedCommand<void> {
   readonly summary = "Remove this tmb program from the machine";
   readonly listing = listed("Program");
   /** It removes the installed program itself, never a kept build. */
-  override readonly handsOver = false;
 
   constructor(
     private readonly runtime: Runtime,

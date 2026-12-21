@@ -99,8 +99,7 @@ function wiredFiles(dir: string): Record<string, string> {
   return files;
 }
 
-const refresh = (dir: string, version = B, program = "tmb", liveSessions: { host: string; hostSessionId: string }[] = []) =>
-  refreshProject({ projectDir: dir, program: { name: program, version }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS, liveSessions });
+const refresh = (dir: string, version = B, program = "tmb") => refreshProject({ projectDir: dir, program: { name: program, version }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
 /** The refreshes the record holds: each a change of the program tie whose event names the refresh. */
 const refreshes = (dir: string) =>
   withStore(dir, (store) => store.listSettingChanges("program").flatMap((change) => (store.history(change.id)[0]!.data.refresh ? [store.history(change.id)[0]!.data.refresh as Record<string, any>] : [])));
@@ -208,53 +207,18 @@ describe("refreshing a project's host files after an update", () => {
     expect(JSON.parse(readFileSync(path.join(dir, ".mcp.json"), "utf8")).mcpServers.mine).toEqual({ command: "my-server" });
   });
 
-  test("with a live run open nothing is refreshed; after its task closes, the next session start refreshes", () => {
-    const dir = newProject("p");
-    wire(dir, A);
-    ageFiles(dir);
-    const taskId = withStore(dir, (store) => {
-      const issueId = store.createIssue(HUMAN, { title: "work" });
-      const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
-      const session = store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
-      store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
-      return taskId;
-    });
-    const before = wiredFiles(dir);
-    const live = [{ host: "claude-code", hostSessionId: "busy" }];
-
-    expect(refresh(dir, B, "tmb", live)).toContain("at the first session start with no live run in the project");
-    expect(wiredFiles(dir)).toEqual(before);
-    expect(refreshes(dir)).toHaveLength(0);
-
-    withStore(dir, (store) => store.updateTask(PLANNER, taskId, { state: "done", move: { cause: "folded", causeRef: null } }));
-    expect(refresh(dir, B, "tmb", live)).toContain("tmb refreshed");
-    expect(refreshes(dir)).toHaveLength(1);
-  });
-
-  test("an unreadable lease list holds the refresh back, as an unreadable record does", () => {
-    const dir = newProject("p");
-    wire(dir, A);
-    ageFiles(dir);
-    const before = wiredFiles(dir);
-    const line = refreshProject({ projectDir: dir, program: { name: "tmb", version: B }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS, leasesUnreadable: true });
-    expect(line).toContain("at the first session start with no live run in the project");
-    expect(wiredFiles(dir)).toEqual(before);
-    expect(refreshes(dir)).toHaveLength(0);
-  });
-
-  test("a live session with no host session id holds the refresh back for a run matching no live session", () => {
+  test("a task in progress with a live run does not hold the refresh back: the next session start refreshes", () => {
     const dir = newProject("p");
     wire(dir, A);
     ageFiles(dir);
     withStore(dir, (store) => {
       const issueId = store.createIssue(HUMAN, { title: "work" });
       const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
-      const session = store.openSession({ host: "codex", hostSessionId: "unmatched", role: "worker" });
-      store.appendRun({ kind: "agent", role: "worker", host: "codex", session }, { role: "worker", taskId });
+      const session = store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+      store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
     });
-    const options = { projectDir: dir, program: { name: "tmb", version: B }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS };
-    expect(refreshProject({ ...options, unknownSessionLive: true })).toContain("at the first session start with no live run in the project");
-    expect(refreshProject(options)).toContain("tmb refreshed");
+    expect(refresh(dir, B)).toContain("tmb refreshed");
+    expect(refreshes(dir)).toHaveLength(1);
   });
 
   test("a task in progress whose run's session is gone does not hold the refresh back", () => {

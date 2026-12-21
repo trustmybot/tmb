@@ -200,7 +200,6 @@ export class FeedbackCommand implements Command {
   readonly name = "feedback";
   readonly summary = "Report a bug in tmb itself";
   readonly listing = listed("Program");
-  readonly handsOver = true;
 
   constructor(private readonly runtime: Runtime) {}
 

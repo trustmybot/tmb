@@ -29,10 +29,6 @@ export interface Command {
   readonly listing: Listing;
   /** The actions it takes, in the order its help lists them; a typo of one is told the closest. */
   readonly actions?: readonly string[];
-  /** False when a call always runs in this build, never in the build a running session pinned the project to. */
-  readonly handsOver: boolean;
-  /** The project a call names itself, such as the tool server's `--project`; null or absent when it works in the one holding its folder. */
-  projectOf?(args: readonly string[]): string | null;
   /** Its detail, as `tmb help <command>` shows it; each entry's head is written `tmb <command>`. */
   usage(): string;
   /** Whether `args` ask for its detail rather than a run. */
@@ -47,7 +43,6 @@ export abstract class ParsedCommand<Options> implements Command {
   abstract readonly summary: string;
   abstract readonly listing: Listing;
   readonly actions?: readonly string[];
-  readonly handsOver: boolean = true;
 
   abstract usage(): string;
 

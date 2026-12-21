@@ -2,14 +2,13 @@
 // project's wiring names its program, and the record keeps the version that last wired it; when a
 // session starts under the wired program at another version, newer or older, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
-// the Human's own entries alone; it asks nothing and changes no setting. It waits while a task has a
-// live run, leaves a project tied to another program to the Human's `tmb init`, and never fails the
+// the Human's own entries alone; it asks nothing and changes no setting. It never waits for a task or
+// a run, leaves a project tied to another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
 import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
 import { hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
-import { type HostSession, liveTasksOf } from "./move-rule.ts";
 import { wiredProgram } from "./wired-program.ts";
 
 /** The refresh is tmb's own step, on the Human's behalf: the update was theirs, as is the tie init records. */
@@ -23,12 +22,6 @@ export type RefreshOptions = {
   tmbCommand: readonly string[];
   /** The hosts tmb knows; the project's own come from its settings. */
   adapters: readonly HostAdapter[];
-  /** The host sessions whose process runs, which tell a task's live run from a dead one (move-rule.ts); none when omitted. */
-  liveSessions?: readonly HostSession[];
-  /** A live session of the project has no host session id (move-rule.ts): runs matching no live session count. */
-  unknownSessionLive?: boolean;
-  /** The leases cannot be read: the refresh waits, as it does for a record that cannot say. */
-  leasesUnreadable?: boolean;
 };
 
 /** A wiring line that says nothing changed. The adapters and the push gate end those this way. */
@@ -37,7 +30,7 @@ const UNCHANGED = /(?:nothing to (?:add|change|remove)\.|already holds the recor
 const KEPT_AS_YOURS = /, so it was kept as yours; /;
 
 /** What a refresh found to do, read from the record before anything is written. */
-type Plan = { kind: "none" } | { kind: "wait"; from: ProgramTie } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
+type Plan = { kind: "none" } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
 
 function planOf(options: RefreshOptions): Plan {
   const opened = openProjectStore(options.projectDir, { create: false });
@@ -49,8 +42,6 @@ function planOf(options: RefreshOptions): Plan {
     if (from === null || from.version === options.program.version) return { kind: "none" };
     const settings = readSettings(opened.store);
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
-    // Only a live run holds the refresh back, as it holds a session on its build (move-rule.ts); a record that cannot say waits.
-    if (options.leasesUnreadable || (liveTasksOf(options.projectDir, options.liveSessions ?? [], options.unknownSessionLive)?.length ?? 1) > 0) return { kind: "wait", from };
     const ids = new Set(hostsSetUp(settings));
     // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
     const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));
@@ -84,9 +75,6 @@ export function refreshProject(options: RefreshOptions): string | null {
   if (plan.kind === "none") return null;
   const { from } = plan;
   const span = `from ${program.name} ${from.version} to ${program.version}`;
-  if (plan.kind === "wait") {
-    return `This project's host files are still ${program.name} ${from.version}'s, and ${program.version} runs now: tmb refreshes them at the first session start with no live run in the project.`;
-  }
   try {
     const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
     writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
