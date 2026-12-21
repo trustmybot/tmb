@@ -207,16 +207,26 @@ export const query = (params: Record<string, string>) => new URLSearchParams(par
 
 const POLL_MS = 2000;
 
+/** A failed read keeps the server's answer: its `error` code and its message in words, as a change's failure does. */
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`/api/${path}`);
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as Row;
+    throw new ApiError(res.status, typeof body['message'] === 'string' ? body : { ...body, message: `${path}: HTTP ${res.status}` });
+  }
   return (await res.json()) as T;
 }
+
+/** How many times a read that failed is tried again; a refusal (4xx) is the server's answer, never tried again. */
+const READ_RETRIES = 3;
+
+export const retryRead = (failures: number, error: Error) => !(error instanceof ApiError && error.status < 500) && failures < READ_RETRIES;
 
 export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [path],
     queryFn: () => getJson<T>(path),
+    retry: retryRead,
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
@@ -287,6 +297,47 @@ export function useGraphStatus(query: string): GraphStatus | undefined {
     seen.current = data;
   }, [data, client]);
   return data;
+}
+
+/** What GET /api/graph/builds answers for one repo: the build the Human started here, `idle` when none; `repo` null in a project of one repo. */
+export type GraphBuild =
+  | { repo: string | null; state: 'idle' }
+  | { repo: string | null; state: 'queued' | 'running'; since: string; rebuild: boolean }
+  | { repo: string | null; state: 'succeeded'; endedAt: string }
+  | { repo: string | null; state: 'failed'; endedAt: string; reason: string };
+
+const GRAPH_BUILDS = 'graph/builds';
+
+/** Whether a build is under way: queued behind another, or running. */
+export const buildActive = (build: GraphBuild | undefined) => build?.state === 'queued' || build?.state === 'running';
+
+/** The repos whose build was under way in `seen` and has ended in `now`. */
+export const endedBuilds = (seen: readonly GraphBuild[] | null, now: readonly GraphBuild[]) =>
+  seen === null ? [] : now.filter((b) => !buildActive(b) && buildActive(seen.find((s) => s.repo === b.repo))).map((b) => b.repo);
+
+/**
+ * Polls the builds the Human started here and refetches the graph reads, the cards among them, when
+ * one ends, so the page shows the graph or the failure without a reload; each repo's build by name.
+ */
+export function useGraphBuilds(): GraphBuild[] | undefined {
+  const client = useQueryClient();
+  const seen = useRef<GraphBuild[] | null>(null);
+  const { data } = useQuery({ queryKey: [GRAPH_BUILDS], queryFn: () => getJson<{ builds: GraphBuild[] }>(GRAPH_BUILDS), refetchInterval: POLL_MS });
+  useEffect(() => {
+    if (!data) return;
+    if (endedBuilds(seen.current, data.builds).length > 0) void client.invalidateQueries({ predicate: (q) => isGraphRead(q.queryKey) });
+    seen.current = data.builds;
+  }, [data, client]);
+  return data?.builds;
+}
+
+/** Starts a code graph build: of one repo, none named in a project of one repo, or of every repo; `rebuild` reparses every file. */
+export function useGraphBuild() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { repo?: string; all?: boolean; rebuild?: boolean }) => postJson('graph/build', body),
+    onSettled: () => client.invalidateQueries({ predicate: (q) => isGraphRead(q.queryKey) }),
+  });
 }
 
 export class ApiError extends Error {

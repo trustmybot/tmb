@@ -22,9 +22,9 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
- * the list in its path, not an issue.
+ * the list in its path, not an issue; a code graph build names its repo in the body.
  */
-type WriteOptions = { readonly fresh: boolean } | { readonly pin: true };
+type WriteOptions = { readonly fresh: boolean } | { readonly pin: true } | { readonly build: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -96,6 +96,9 @@ export class DashboardRoutes {
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
       // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
       "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
+      // Each repo's build the Human started here: queued, running since when, or how it ended.
+      "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
+      "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
@@ -199,8 +202,8 @@ export class DashboardRoutes {
   }
 
   /**
-   * A change to an issue or a pin, run through the engine's operation; a change to an issue is
-   * refused when the issue moved on since the page read it.
+   * A change to an issue or a pin, run through the engine's operation, or a code graph build; a
+   * change to an issue is refused when the issue moved on since the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
@@ -209,6 +212,7 @@ export class DashboardRoutes {
         this.guard.checkToken(req);
         const body = await readJson(req);
         if ("pin" in options) return json(await change(req.params.list!, body));
+        if ("build" in options) return json(await change("", body));
         const id = req.params.id!;
         const issue = this.store.getIssue(id);
         if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);

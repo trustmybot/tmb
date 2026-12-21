@@ -2,9 +2,10 @@
 // its graph as last indexed, each card one link into that repo's graph, its whole face the link's target.
 import { ArrowRightIcon, GitCommitIcon } from '@primer/octicons-react';
 import { useId, type ReactNode } from 'react';
-import { useApi, useGraphStatus } from '../../api/index.ts';
+import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
 import { CountUp, RelativeTime, Spotlight } from '../../ui/index.ts';
+import { BUILD_ALL_LABEL, BUILD_LABEL, buildOf, BuildState, REBUILD_LABEL, RETRY_LABEL, BuildButton } from './GraphBuild.tsx';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import type { LanguageCount, RepoCard } from './types.ts';
@@ -30,20 +31,27 @@ export function percentText(percent: number): string {
   return `${Math.round(percent)}%`;
 }
 
-/** The cards, each linking to `hrefOf` its repo, which carries the repo in the address as the header's Repo filter does. */
+/**
+ * The cards, each linking to `hrefOf` its repo, which carries the repo in the address as the header's
+ * Repo filter does, under a button that builds every repo's graph in one run.
+ */
 export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
   const cards = useApi<{ repos: RepoCard[] }>('graph/repo-cards');
+  const builds = useGraphBuilds();
   return (
     <section className="space-y-4">
       <Subhead>Code Graph</Subhead>
       <Loading q={cards}>
         {({ repos }) => (
           <>
-            <p className="text-sm text-fg-muted">This workspace has {plural(repos.length, 'repo')}, each with a graph of its own. Pick one.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-fg-muted">This workspace has {plural(repos.length, 'repo')}, each with a graph of its own. Pick one.</p>
+              <BuildButton repo={null} all label={BUILD_ALL_LABEL} busy={builds?.some(buildActive) === true} size="medium" />
+            </div>
             <ul aria-label="Repos" className="grid grid-cols-1 gap-4 min-[768px]:grid-cols-2 min-[1800px]:grid-cols-3">
               {repos.map((card) => (
                 <li key={card.repo} className="flex min-w-0">
-                  <RepoCardLink card={card} href={hrefOf(card.repo)} />
+                  <RepoCardLink card={card} href={hrefOf(card.repo)} build={buildOf(builds, card.repo)} />
                 </li>
               ))}
             </ul>
@@ -54,10 +62,19 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
   );
 }
 
+/** A card's build button: Rebuild for a graph that is there, Build for one that is not or cannot be read, Retry after a failure; none with no commit. */
+function CardBuildButton({ card, build }: { card: RepoCard; build: GraphBuild | undefined }) {
+  if (card.state === 'no_commit') return null;
+  const busy = buildActive(build);
+  if (build?.state === 'failed') return <BuildButton repo={card.repo} rebuild={card.state === 'indexed'} label={RETRY_LABEL} busy={busy} />;
+  if (card.state === 'indexed') return <BuildButton repo={card.repo} rebuild label={REBUILD_LABEL} busy={busy} />;
+  return <BuildButton repo={card.repo} label={BUILD_LABEL} busy={busy} />;
+}
+
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
 export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.", uses: [] };
 
-export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
+export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
   const running = status?.rebuilding === true;
   const nameId = useId();
@@ -91,14 +108,23 @@ export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
             <LanguageBar counts={card.languages} />
           </>
         ) : card.state === 'not_indexed' ? (
-          <span className="text-sm text-fg-muted">No graph yet: opening this repo builds it.</span>
+          <span className="text-sm text-fg-muted">No graph yet: build it here, or open this repo to build it.</span>
+        ) : card.state === 'no_commit' ? (
+          <span className="text-sm text-fg-muted">No commit on its base branch yet, so there is no code to build a graph from.</span>
         ) : (
           <span className="text-sm text-fg-muted" title={card.reason}>
             Its graph cannot be read, so there are no numbers to show.
           </span>
         )}
+        {build?.state === 'failed' && (
+          <p data-build-reason="" className="line-clamp-3 font-mono text-xs whitespace-pre-wrap text-fg-muted" title={build.reason}>
+            {build.reason}
+          </p>
+        )}
         <div className="mt-auto flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-          {running ? (
+          {build?.state === 'queued' || build?.state === 'failed' || build?.state === 'succeeded' ? (
+            <BuildState build={build} />
+          ) : running ? (
             <>
               <RebuildBadge since={status.since} />
               {status.target !== null && (
@@ -120,6 +146,9 @@ export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
               </>
             )
           )}
+          <span className="ml-auto">
+            <CardBuildButton card={card} build={build} />
+          </span>
         </div>
       </div>
       <Spotlight />
