@@ -389,7 +389,7 @@ describe("role files", () => {
     expect(headerOnly).toContain(`model: ${JSON.stringify(worker!.model)}`);
     expect(headerOnly).toContain(`effort: ${JSON.stringify(worker!.effort)}`);
     expect(headerOnly).toMatch(new RegExp(`^maxTurns: ${worker!.maxTurns}$`, "m"));
-    const [, overridden] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "sonnet", effort: "high" } });
+    const [, overridden] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { reviewer: { model: "sonnet", effort: "high" } } }, "claude-code");
     const text = roleFileText(overridden!);
     expect(text).toContain('model: "sonnet"');
     expect(text).toContain('effort: "high"');
@@ -397,18 +397,18 @@ describe("role files", () => {
   });
 
   test("a role on the session's pair gets inherit and no effort; a model with no effort gets no effort; a role with nothing stored keeps its header's", () => {
-    const [worker, reviewer] = withRoleModels(SUBAGENT_ROLES, { worker: { model: "session" }, reviewer: { model: "sonnet" } });
+    const [worker, reviewer] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { worker: { model: "session" }, reviewer: { model: "sonnet" } } }, "claude-code");
     const onSession = roleFileText(worker!).split(/^---$/m)[1]!;
     expect(onSession).toMatch(/^model: "inherit"$/m);
     expect(onSession).not.toMatch(/^effort:/m);
     const modelOnly = roleFileText(reviewer!).split(/^---$/m)[1]!;
     expect(modelOnly).toMatch(/^model: "sonnet"$/m);
     expect(modelOnly).not.toMatch(/^effort:/m);
-    const [unset] = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } });
+    const [unset] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { reviewer: { model: "session" } } }, "claude-code");
     const header = SUBAGENT_ROLES[0]!;
     expect(unset).toMatchObject({ model: header.model, effort: header.effort });
     // A role the project created has no header: with nothing stored it names no model, so it runs on the session's.
-    const [created, createdOnSession] = withRoleModels([PLAIN, { ...PLAIN, name: "other" }], { other: { model: "session" } });
+    const [created, createdOnSession] = withRoleModels([PLAIN, { ...PLAIN, name: "other" }], { "claude-code": { other: { model: "session" } } }, "claude-code");
     expect(roleFileText(created!)).not.toMatch(/^(model|effort):/m);
     expect(roleFileText(createdOnSession!)).toMatch(/^model: "inherit"$/m);
   });

@@ -18,7 +18,7 @@ import {
   sessionQuestions,
 } from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
-import { readSettings, type RoleModels, SettingError, type Settings, writeSetting } from "../../workspace/index.ts";
+import { type HostRoleModels, readSettings, SettingError, type Settings, writeSetting } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -43,7 +43,7 @@ export type OnboardQuestionsResult = {
 
 /** The Human's questions as `settings` holds them, with the host's advice on models. */
 function wholeQuestionnaire(settings: Settings, context: OperationContext): Questionnaire {
-  return onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice });
+  return onboardQuestionnaire(context.projectDir, settings, { models: context.modelAdvice, host: context.host });
 }
 
 /** What the planner does with the empty settings no question covers: apply its own values, the workflow among them. */
@@ -155,14 +155,16 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   const unchanged: string[] = [];
   try {
     store.transaction(() => {
-      // The roles' models are one setting: each answered role's pair changes, and the others stay.
-      const before: RoleModels | null = readSettings(store).role_models;
+      // The roles' models are one setting: each answered role's pair changes in the map of the host that offered it, and the others stay.
+      const before: HostRoleModels | null = readSettings(store).role_models;
       const roles = Object.keys(answers.role_models);
-      if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, answers.role_models));
+      if (roles.length > 0 && context.host === undefined) throw new HandlerError("invalid_input", "a model is recorded under the host that offered it, and this call names no host. Nothing was stored.");
+      const host = context.host ?? "";
+      if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
       const after = readSettings(store).role_models;
       const roleChanged = (role: string) => {
-        const was = before?.[role];
-        const now = after?.[role];
+        const was = before?.[host]?.[role];
+        const now = after?.[host]?.[role];
         return before === null || (was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now));
       };
       for (const id of Object.keys(checked)) {

@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
@@ -15,6 +15,9 @@ import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
 import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
+
+// A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
+registerHostModels(HOST_ID, { readsOldRoleModels: true });
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type ClaudeCodeParts = {
@@ -127,7 +130,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     const { toolServer, settings, roleFiles, skillFiles } = this.parts;
     const lines = setUpRecord(projectDir);
     // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir);
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
 
     const server = toolServer.register(projectDir, tmbCommand);
     const mcpFile = shown(projectDir, server.file);
@@ -150,7 +153,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
   /** tmb's agent and skill files, its .mcp.json when tmb made it, and the settings file when it wires tmb's hooks. */
@@ -207,7 +210,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
       ...(server === null ? [] : [server]),
       ...settings.gaps(projectDir, tmbCommand),
       ...worktreeLinks.gaps(projectDir, sharedFolders),
-      ...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir)),
+      ...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)),
       ...skillFiles.gaps(projectDir, SKILLS),
     ];
   }

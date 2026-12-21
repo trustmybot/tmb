@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, registerHostModels, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
@@ -214,46 +214,70 @@ describe("validation", () => {
     expect(validateSetting("checks", [" bun test "])).toEqual(["bun test"]);
   });
 
-  test("stores each role's model and effort as given, and a role with a model alone", () => {
-    const models = { worker: { model: "Model-X", effort: "Mid" }, reviewer: { model: "model-y" } };
+  test("stores each host's role models as given, a role with a model alone, and a host's models apart from another's", () => {
+    const models = { "host-a": { worker: { model: "Model-X", effort: "Mid" }, reviewer: { model: "model-y" } }, "host-b": { worker: { model: "model-z" } } };
     expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
     expect(readSettings(store).role_models).toEqual(models);
-    expect(writeSetting(store, HUMAN, "role_models", { reviewer: { model: "model-y" }, worker: { effort: "Mid", model: "Model-X" } })).toBe(false);
+    expect(writeSetting(store, HUMAN, "role_models", { "host-b": { worker: { model: "model-z" } }, "host-a": { reviewer: { model: "model-y" }, worker: { effort: "Mid", model: "Model-X" } } })).toBe(false);
     expect(writeSetting(store, HUMAN, "role_models", {})).toBe(true);
     expect(readSettings(store).role_models).toEqual({});
   });
 
   test("refuses role models of the wrong shape, recording nothing", () => {
-    expect(() => validateSetting("role_models", [])).toThrow(/role models must map each role/);
-    expect(() => validateSetting("role_models", { Worker: { model: "m" } })).toThrow(/a role is named in lowercase/);
-    expect(() => validateSetting("role_models", { worker: "m" })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { worker: { model: "m", speed: "fast" } })).toThrow(/takes model and effort, not speed/);
-    expect(() => validateSetting("role_models", { worker: { model: " " } })).toThrow(SettingError);
-    expect(() => validateSetting("role_models", { worker: { effort: "mid" } })).toThrow(SettingError);
-    expect(() => validateSetting("role_models", { worker: { model: "m", effort: "" } })).toThrow(SettingError);
+    expect(() => validateSetting("role_models", [])).toThrow(/role models must map each host/);
+    expect(() => validateSetting("role_models", { "Host A": {} })).toThrow(/a host is named in lowercase/);
+    expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
+    expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model and effort, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
     expect(store.listSettingChanges()).toHaveLength(0);
   });
 
+  test("refuses a model a host that lists its models does not know, naming the key, and keeps the session word and an unlisted host's names", () => {
+    registerHostModels("host-listed", { knownModels: ["full-model-1"] });
+    try {
+      expect(validateSetting("role_models", { "host-listed": { worker: { model: "full-model-1", effort: "low" }, reviewer: { model: "Session" } }, "host-other": { worker: { model: "anything" } } })).toEqual({
+        "host-listed": { reviewer: { model: "session" }, worker: { model: "full-model-1", effort: "low" } },
+        "host-other": { worker: { model: "anything" } },
+      });
+      let refused: SettingError | null = null;
+      try {
+        validateSetting("role_models", { "host-listed": { worker: { model: "alias" } } });
+      } catch (error) {
+        refused = error as SettingError;
+      }
+      expect(refused?.message).toMatch(/host-listed does not know the model "alias" for the role worker; it knows full-model-1/);
+      expect(refused?.keyPath).toEqual(["role_models", "host-listed", "worker", "model"]);
+      expect(() => writeSetting(store, HUMAN, "role_models", { "host-listed": { worker: { model: "alias" } } })).toThrow(/does not know the model/);
+      expect(store.listSettingChanges()).toHaveLength(0);
+    } finally {
+      registerHostModels("host-listed", {});
+    }
+  });
+
   test("takes a model for the worker, the reviewer and a role the project created, not the planner, the Human or an unknown role", () => {
-    expect(() => writeSetting(store, HUMAN, "role_models", { planner: { model: "m" } })).toThrow(/not planner/);
-    expect(() => writeSetting(store, HUMAN, "role_models", { human: { model: "m" } })).toThrow(/not human/);
-    expect(() => writeSetting(store, HUMAN, "role_models", { designer: { model: "m" } })).toThrow(/not designer/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { planner: { model: "m" } } })).toThrow(/not planner/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { human: { model: "m" } } })).toThrow(/not human/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-b": { designer: { model: "m" } } })).toThrow(/not designer/);
     expect(store.listSettingChanges()).toHaveLength(0);
     store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-    expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m" }, worker: { model: "m", effort: "e" } })).toBe(true);
+    expect(writeSetting(store, HUMAN, "role_models", { "host-a": { designer: { model: "m" }, worker: { model: "m", effort: "e" } } })).toBe(true);
   });
 
   test("drops a stored pair of a role that no longer exists, and still refuses one the caller names", () => {
     store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-    writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" } });
+    writeSetting(store, HUMAN, "role_models", { "host-a": { designer: { model: "m1" } } });
     // A role deleted before team_role_delete took its pair away leaves the pair stored.
     store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "designer")!.id);
-    expect(writeSetting(store, HUMAN, "role_models", { designer: { model: "m1" }, worker: { model: "m2" } })).toBe(true);
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+    expect(writeSetting(store, HUMAN, "role_models", { "host-a": { designer: { model: "m1" }, worker: { model: "m2" } } })).toBe(true);
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "m2" } } });
     // A pair for the deleted role that is not the stored one is the caller's, so it is refused.
-    expect(() => writeSetting(store, HUMAN, "role_models", { designer: { model: "m3" }, worker: { model: "m2" } })).toThrow(/not designer/);
-    expect(() => writeSetting(store, HUMAN, "role_models", { painter: { model: "m1" } })).toThrow(/not painter/);
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "m2" } });
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { designer: { model: "m3" }, worker: { model: "m2" } } })).toThrow(/not designer/);
+    expect(() => writeSetting(store, HUMAN, "role_models", { "host-a": { painter: { model: "m1" } } })).toThrow(/not painter/);
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "m2" } } });
   });
 
   test("refuses host, retired as a setting, like any unknown setting", () => {
@@ -284,7 +308,7 @@ describe("settingLines", () => {
       "pull request tests: (not set; feature_pr runs no tests)",
     ]);
     const none = { account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null } as const;
-    expect(settingLines({ ...none, role_models: { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } } }).at(-6)).toBe("role models: worker m:e, reviewer n");
+    expect(settingLines({ ...none, role_models: { "host-a": { worker: { model: "m", effort: "e" }, reviewer: { model: "n" } }, "host-b": { worker: { model: "o" } }, "host-c": {} } }).at(-6)).toBe("role models: host-a: worker m:e, reviewer n; host-b: worker o");
     expect(settingLines({ ...none, role_models: {} }).at(-6)).toBe("role models: each role on its own default");
     expect(settingLines({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: [], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null })).toEqual([
       "host roles: (not set)",

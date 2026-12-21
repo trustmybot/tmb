@@ -3,6 +3,7 @@
 // from this file and writes it whole; the record keeps only the history of the writes.
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
@@ -40,6 +41,31 @@ function withRepoDefaults(stored: Record<string, unknown>): { flat: Record<strin
   return { flat, inDefaults };
 }
 
+/** Whether `value` is one role's pair as an old file holds it: a table with a text `model`. */
+function isRolePair(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Record<string, unknown>).model === "string";
+}
+
+/**
+ * The stored role models as a map from a host to its roles: an old file maps roles straight to
+ * pairs, which reads as the map of the host that claimed it (host-models.ts), under that host's
+ * own table once the file is written again. A host's own table wins over an old pair for the same
+ * role. A value of another shape is left for the check to refuse. Throws SettingError when an old
+ * map is read and no host claimed it.
+ */
+function hostRoleModelsRead(stored: unknown): unknown {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return stored;
+  const entries = Object.entries(stored);
+  const old = entries.filter(([, value]) => isRolePair(value));
+  if (old.length === 0) return stored;
+  const host = oldRoleModelsHost();
+  if (host === null) throw new SettingError(`role_models maps roles straight to pairs, as files did before one table per host, and no host is loaded to read them as its own: write [role_models.<host>] tables, one per host (${old.map(([role]) => role).join(", ")})`);
+  const own = Object.fromEntries(old);
+  const given = (stored as Record<string, unknown>)[host];
+  const hostMap = typeof given === "object" && given !== null && !Array.isArray(given) ? given : {};
+  return { ...Object.fromEntries(entries.filter(([, value]) => !isRolePair(value))), [host]: { ...own, ...hostMap } };
+}
+
 /**
  * Today's names for values stored under older ones: issue sync on reads as all, and the old keys and
  * values of the resolution strategy and the branching strategy (review_mode agile or truest) read
@@ -49,6 +75,7 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   const stored = withRepoDefaults(storedFile).flat;
   const settings: Record<string, unknown> = {};
   for (const name of SETTING_NAMES) settings[name] = stored[name] ?? null;
+  if (settings.role_models !== null) settings.role_models = hostRoleModelsRead(settings.role_models);
   if (settings.graph_resolution === null) settings.graph_resolution = stored[RESOLUTION_KEY_BEFORE_RENAME] ?? null;
   if (settings.branching_strategy === null) settings.branching_strategy = strategyRenamed(stored[STRATEGY_KEY_BEFORE_RENAME] ?? null);
   if (typeof stored[LEGACY_HOST_KEY] === "string" && stored[LEGACY_HOST_KEY].trim() !== "") {

@@ -192,19 +192,19 @@ ${JSON_NOTE}`;
   private writeAgentFiles(store: Store, projectDir: string, json: boolean): void {
     const { output } = this.context;
     const retry = `Run \`${runningName()} init\` to write them again.`;
-    let roles: SubagentRole[];
     let ids: Set<string>;
+    // Each host's roles carry that host's own models.
+    const roles = new Map<string, SubagentRole[]>();
     try {
-      const settings = readSettings(store);
-      ids = new Set(hostsSetUp(settings));
-      roles = subagentRolesOf(store);
+      ids = new Set(hostsSetUp(readSettings(store)));
+      for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) roles.set(adapter.id, subagentRolesOf(store, adapter.id));
     } catch (error) {
       output.err(`tmb skill: the skill is recorded, but the agent files were not rewritten: ${error instanceof Error ? error.message : String(error)}. ${retry}`);
       return;
     }
     for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
       try {
-        const lines = adapter.writeRoles?.(projectDir, roles) ?? [];
+        const lines = adapter.writeRoles?.(projectDir, roles.get(adapter.id)!) ?? [];
         if (!json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) output.out(line);
       } catch (error) {
         output.err(`tmb skill: the skill is recorded, but ${adapter.name}'s agent files were not rewritten: ${error instanceof Error ? error.message : String(error)}. ${retry}`);

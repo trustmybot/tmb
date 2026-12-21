@@ -4,7 +4,11 @@ import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.t
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { knownModelsOf } from "./host-models.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+
+/** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
+const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export class SettingError extends Error {
   override name = "SettingError";
@@ -126,12 +130,14 @@ export function validateRepoName(value: unknown): string {
   return name;
 }
 
-/** Checks the role models for shape: each role a role's name, each pair a non-empty model and, when given, effort; the session word is stored in lowercase. Throws SettingError. */
-function roleModels(value: unknown): RoleModels {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role models must map each role to its model and effort, got ${JSON.stringify(value)}`);
+/** Checks one host's role models: each role a role's name, each pair a non-empty model and, when given, effort; the session word is stored in lowercase, and any other model must be one the host knows, when it lists them. Throws SettingError. */
+function hostRoleModels(host: string, value: unknown): RoleModels {
+  const base = ["role_models", host];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`the models of ${host} must map each role to its model and effort, got ${JSON.stringify(value)}`, base);
+  const known = knownModelsOf(host);
   const models: RoleModels = {};
   for (const role of Object.keys(value).sort()) {
-    const at = ["role_models", role];
+    const at = [...base, role];
     if (!isRoleName(role)) throw new SettingError(`a role is named in lowercase letters, digits and -, got ${JSON.stringify(role)}`, at);
     const given = (value as Record<string, unknown>)[role];
     if (typeof given !== "object" || given === null || Array.isArray(given)) throw new SettingError(`the role ${role}'s model must be an object with model and effort, got ${JSON.stringify(given)}`, at);
@@ -140,11 +146,26 @@ function roleModels(value: unknown): RoleModels {
     if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
     const model = atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model));
     // The session word in any case is stored as the CLI's parseRoleModel stores it, so every reader matches it (trustmybot/tmb#564).
-    const pair: RoleModel = { model: model.toLowerCase() === SESSION_MODEL ? SESSION_MODEL : model };
+    const onSession = model.toLowerCase() === SESSION_MODEL;
+    if (!onSession && known !== null && !known.includes(model)) {
+      throw new SettingError(`${host} does not know the model ${JSON.stringify(model)} for the role ${role}; it knows ${known.join(", ")}, or ${SESSION_MODEL} for the session's own`, [...at, "model"]);
+    }
+    const pair: RoleModel = { model: onSession ? SESSION_MODEL : model };
     if (fields.effort !== undefined) pair.effort = atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
     models[role] = pair;
   }
   return models;
+}
+
+/** Checks the role models of every host, by the host's id, each as hostRoleModels does. Throws SettingError. */
+function roleModels(value: unknown): HostRoleModels {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`role models must map each host to its roles' models, got ${JSON.stringify(value)}`);
+  const hosts: HostRoleModels = {};
+  for (const host of Object.keys(value).sort()) {
+    if (!HOST_ID.test(host)) throw new SettingError(`a host is named in lowercase letters, digits and -, got ${JSON.stringify(host)}`, ["role_models", host]);
+    hosts[host] = hostRoleModels(host, (value as Record<string, unknown>)[host]);
+  }
+  return hosts;
 }
 
 /** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer and the roles the project created. */
@@ -157,14 +178,17 @@ function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
  * deleted role is carried by every merge, and is not the caller's to answer for. A pair that differs
  * from the stored one is the caller's own, so it stays to be refused.
  */
-export function withoutStalePairs(store: Store, before: RoleModels | null, models: RoleModels): RoleModels {
+export function withoutStalePairs(store: Store, before: HostRoleModels | null, models: HostRoleModels): HostRoleModels {
   if (before === null) return models;
   const created = new Set(store.listRoles().map((role) => role.name));
-  const kept: RoleModels = {};
-  for (const [role, pair] of Object.entries(models)) {
-    const was = before[role];
-    const stale = !takesRoleModel(role, created) && was !== undefined && was.model === pair.model && was.effort === pair.effort;
-    if (!stale) kept[role] = pair;
+  const kept: HostRoleModels = {};
+  for (const [host, pairs] of Object.entries(models)) {
+    kept[host] = {};
+    for (const [role, pair] of Object.entries(pairs)) {
+      const was = before[host]?.[role];
+      const stale = !takesRoleModel(role, created) && was !== undefined && was.model === pair.model && was.effort === pair.effort;
+      if (!stale) kept[host]![role] = pair;
+    }
   }
   return kept;
 }
@@ -173,9 +197,9 @@ export function withoutStalePairs(store: Store, before: RoleModels | null, model
  * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
  * and the roles the project created run as subagents; the planner and the Human do not.
  */
-export function roleModelsRefusal(store: Store, models: RoleModels): string | null {
+export function roleModelsRefusal(store: Store, models: HostRoleModels): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
-  const others = Object.keys(models).filter((role) => !takesRoleModel(role, created));
+  const others = [...new Set(Object.values(models).flatMap((pairs) => Object.keys(pairs)).filter((role) => !takesRoleModel(role, created)))];
   if (others.length === 0) return null;
   return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${created.size === 0 ? "" : `; the project's roles are ${[...created].join(", ")}`}`;
 }

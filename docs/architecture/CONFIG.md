@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The thirteen keys"]
+        S["The fourteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,13 +20,13 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the thirteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the fourteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 
 ## Project settings live in a config file
 
-**The thirteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The fourteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Labels, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. Then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Labels, Hosts, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
 
 ```toml
 # Only the Human edits this file, or an agent with the Human's approval.
@@ -68,6 +68,16 @@ base_branch = "main"
 # open | all | off
 issue_sync = "open"
 
+# Hosts
+# each host: planner | reviewer
+host_roles.claude-code = "planner"
+host_roles.codex = "planner"
+[role_models.claude-code]
+worker = { model = "claude-sonnet-5-5", effort = "medium" }
+
+[role_models.codex]
+worker = { model = "gpt-6-luna", effort = "medium" }
+
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
 # feature-branch | github-flow | trunk-based
@@ -82,7 +92,7 @@ base_branch = "main"
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Labels](#labels), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Labels](#labels), [Hosts](#hosts), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -130,22 +140,6 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden.
 
-## Hosts
-
-### `host_roles`
-
-- **Type:** object: `{"<host id>": "planner" | "reviewer"}`
-- **Default:** unset: a host not in it is the `planner`
-- **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
-- **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
-
-### `role_models`
-
-- **Type:** object: `{"<role>": {"model": string, "effort"?: string}}`
-- **Default:** unset: each role runs on its header's default pair. Onboarding offers the pair the host's adapter recommends
-- **Set by:** the Human, by the planner's card; the planner via `settings_set` on the Human's word
-- **Effect:** The model and effort each role's subagents run on ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). The names are the host's and are stored as given. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header.
-
 ## Labels
 
 ### `labels`
@@ -171,6 +165,31 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line.
 - **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
+
+## Hosts
+
+### `host_roles`
+
+- **Type:** object: `{"<host id>": "planner" | "reviewer"}`
+- **Default:** unset: a host not in it is the `planner`
+- **Set by:** `tmb init`, which keeps a host's stored role unless `--role` names another
+- **Effect:** Every host set up in the project, each with the role its main agent takes, by host id. The retired `host` key still loads and is removed by `tmb doctor --fix` ([Retired keys](#retired-keys)); a write tmb makes for another reason also drops it, once the host is in `host_roles`.
+
+### `role_models`
+
+- **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string}}}`, in the file one `[role_models.<host>]` table per host
+- **Default:** unset: each role runs on its header's default pair. Onboarding offers the pairs the host's adapter recommends
+- **Set by:** the Human, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the Human's word, which replaces the maps of the hosts it names and leaves the others
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex does, refuses a pair naming another, at its line; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+
+```toml
+[role_models.claude-code]
+worker = { model = "claude-sonnet-5-5", effort = "medium" }
+reviewer = { model = "claude-opus-5-5", effort = "high" }
+
+[role_models.codex]
+worker = { model = "gpt-6-luna", effort = "medium" }
+```
 
 ## Repo defaults
 

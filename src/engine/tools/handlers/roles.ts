@@ -168,8 +168,8 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     detachRoleFromProjectSkills(store, name, actor);
     // The role's model goes with it, so the setting names only roles that exist.
     const models = readSettings(store).role_models;
-    if (models?.[name] !== undefined) {
-      const { [name]: _gone, ...rest } = models;
+    if (models !== null && Object.values(models).some((pairs) => pairs[name] !== undefined)) {
+      const rest = Object.fromEntries(Object.entries(models).map(([host, pairs]) => [host, Object.fromEntries(Object.entries(pairs).filter(([role]) => role !== name))]));
       writeSetting(store, actor, "role_models", rest);
     }
     return { id: role.id, name, revoked: granted };
