@@ -1,6 +1,6 @@
 # The host adapter
 
-How tmb fits a host, the program that runs the agents: Claude Code or Codex, each alone in a project. Planned: mixing the two hosts in one project (trustmybot/tmb#18). The page says what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
+How tmb fits a host, the program that runs the agents: Claude Code or Codex, each alone in a project. Planned: Antigravity, driven through its `agy` command line (trustmybot/tmb#784), and mixing hosts in one project (trustmybot/tmb#18). Antigravity's rows below rest on real runs of agy 1.6.1 and on Antigravity's own docs. The page says what the adapter does, how subagents start, how a session learns its role, and what the host can deny. tmb is a program of its own, and the host is wired to it. The engine, with its gates and what it writes, is in [ENGINE.md](ENGINE.md).
 
 ```mermaid
 flowchart LR
@@ -61,6 +61,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 |---|---|---|---|---|
 | Claude Code, command line and desktop app | Supported | Tool server from the project's settings | Agent files in the project's `.claude/agents/<role>.md` | `.claude/skills/<name>/SKILL.md` in the project |
 | Codex, command line | Supported, alone in a project | Tool server from the project's `.codex/config.toml`, pre-approved | Agent files in the project's `.codex/agents/<role>.toml`, with `name`, `description` and the prompt as `developer_instructions`, and `model` and `model_reasoning_effort` only for a role on a Codex model, of which the adapter lists one, `gpt-6-luna`. The sandbox, approvals and tool servers come from the parent session, so the pre-tool hook denies Codex's file-edit tool, `apply_patch`, to a role with no `edit-files`; shell commands are left to Codex's own sandbox | `.agents/skills/<name>/SKILL.md` in the project, in the same format as Claude Code's |
+| Antigravity, `agy` command line | Planned, alone in a project | Tool server from the project's `.agents/mcp_config.json` (`mcpServers.tmb`, with `command` and `args`) | Agent files in the project's `.agents/agents/<role>.md`: frontmatter `name`, `description`, `model` and `tools`, the prompt as the body. `model` takes `inherit`, `flash` or `pro`. `tools` lists built-in tools only, such as `read_file`, `edit_file`, `write_file` and `run_command`, so a role with no `edit-files` gets no edit or write tool; agy rejects a tool server's tool there, yet a subagent reaches the project's tool servers whatever its list | `.agents/skills/<name>/SKILL.md` in the project, the same folder and format as Codex's |
 
 ## The tool server learns its session the host's way
 
@@ -70,6 +71,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 |---|---|---|
 | Claude Code | The server process's environment | At its start |
 | Codex | Each tool call's metadata: `sessionId`, with the turn and the model beside it | At the first call |
+| Antigravity | Each tool call's metadata: `antigravity.google/root_conversation_id`, the main agent's conversation, beside `antigravity.google/conversation_id` and `antigravity.google/parent_conversation_id`; a subagent's call names its own conversation and the same root | At the first call |
 
 - **Example 1.** Claude Code starts tmb's tool server for a session. The adapter reads the session id from the environment, and every call is recorded under it.
 - **Example 2.** Codex starts tmb's tool server with no session in its environment. The first tool call carries the session id in its metadata. The adapter reads it there, and that call and each later one are recorded under it.
@@ -84,10 +86,12 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 |---|---|---|
 | Claude Code | The tool server and the hooks in the project's settings | Trusting the project, when the host asks |
 | Codex | The tool server in `.codex/config.toml`, marked so its tools need no approval per call; the hooks in `.codex/hooks.json` | Trusting the project's path; adding `[sandbox_workspace_write] writable_roots` for the `objects`, `refs`, `logs` and `worktrees` folders under the git common dir, as absolute paths, to `.codex/config.toml`; and reviewing its hooks. Codex keeps trust per path, so each worktree is a new path. Codex's sandbox keeps `.git` read-only, and a linked worktree's commits write under the main repository's git dir, so without those roots a worker cannot commit. tmb names the lines and never writes them: loosening the sandbox is the Human's call |
+| Antigravity | The tool server in `.agents/mcp_config.json`; the hooks in `.agents/hooks.json`, under the key `tmb` | Allowing tmb's tools: the rule `mcp(tmb/*)` under `permissions.allow` in agy's user settings, `~/.gemini/antigravity-cli/settings.json`, or in a run's `--settings`. agy reads no project file for permissions: a rule in the project's `.agents/settings.json` or `.gemini/settings.json` is ignored, and a hook's allow does not approve a tool server's call. Without the rule an interactive session asks the Human at each call, and a headless run (`agy -p`) denies the call. tmb names the rule and never writes it: the user's settings are the Human's |
 
 - **Example.** `tmb init` runs in a project with Codex installed. It writes both files and prints three steps: trust this folder in Codex, add the sandbox lines it names, and review the hooks there.
 - **Edge case 1.** Codex runs with no one to ask, as a worker does. A tool that needs approval is cancelled there, which is why setup marks tmb's server as approved: without it no headless agent can call a tmb tool.
-- **Edge case 2.** The Human has not trusted the project. Codex loads neither the tool server nor the hooks, so no gate is asked. The close and the push still check every change.
+- **Edge case 2.** agy runs headless with no allow rule for tmb's tools. Each tmb call is denied and named in the run's `denied_actions`; the gates still hold, as they come from hooks, not from tmb's tools.
+- **Edge case 3.** The Human has not trusted the project. Codex loads neither the tool server nor the hooks, so no gate is asked. The close and the push still check every change.
 
 ## The session listener follows the host's session
 
@@ -97,6 +101,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 |---|---|---|---|---|
 | Claude Code | SessionStart | UserPromptSubmit, PreToolUse, SubagentStop | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter: Claude Code has no session timeout setting a hook can read |
 | Codex | SessionStart | UserPromptSubmit, PreToolUse | SessionEnd, once no other session of the project is open | 30 minutes, kept in the adapter |
+| Antigravity | SessionStart of the main agent | PreToolUse | None: agy has no session end event, and its Stop ends a turn, not the session, so the lease runs out | 30 minutes, kept in the adapter |
 
 - **Example 1.** The Human types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
 - **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
@@ -133,6 +138,7 @@ Why this way:
 
 - **Example 1.** A session opens. The host raises its session start event, and the engine answers with the role, the rules and the open work. The engine's own sections carry facts only; what to do with them is in the role and the skills.
 - **Example 2.** The role prompts tell the planner to plan, write a spec and ask the engine to start a task.
+- **Example 3.** In Antigravity the session start text reaches the main agent as a system message: the hook answers `{"injectSteps":[{"systemMessage":{"systemMessage":...}}]}`. A subagent's own SessionStart, whose `conversationId` is not its `rootConversationId`, gets no planner role.
 - **Edge case.** The agent ignores a prompt. The gate still holds: the host itself asks the engine at a gate, and the engine answers from the record.
 
 | Part | What it does | Can an agent skip it? |
@@ -187,7 +193,7 @@ No role prompt or skill words a question of its own, so the card and the termina
 - **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
 - **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
 - **Example 3.** A task is hard. The planner starts its worker at a higher effort.
-- **Edge case 1.** The Human picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort.
+- **Edge case 1.** The Human picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort. In Antigravity it is `inherit` too: agy's agent file takes `inherit`, `flash` or `pro` and no effort, so a role on any other model also gets `inherit`.
 - **Edge case 2.** A role has no pair. A shipped role runs on its header's pair; a role the project created has no header, so it runs on the session's model and effort.
 - **Edge case 3.** A pair names a model but no effort. The role takes no effort, so the host uses its default for that model: the header's effort may not suit another model.
 - **Edge case 4.** The Human types a model the adapter did not list, such as a local one. The engine stores the name as given and never checks it, and the model's provider is the host's own setup.
@@ -198,13 +204,13 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 
 **What the host cannot raise or deny, a later gate catches.** The adapter reports the limit and nothing switches over.
 
-| Question | Claude Code | Codex |
-|---|---|---|
-| Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run and inside its subagents too |
-| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools: a subagent's start is its `spawn_agent` call, whose gate reads the task from the plain `task_name` (`task_<id>`, `review_task_<id>` or `feature_<feature id>`), because Codex encrypts the call's `message` before the hook sees it, and SubagentStart and SubagentStop name the subagent. Also `apply_patch`, for a role with no edit right |
-| Does it name the agent that makes a call? | Yes | Yes: inside a subagent a hook's input names its `agent_type`, the role, and its `agent_id`; the main agent's names neither |
-| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does | The `cwd` in the event's input: Codex sets no variable that names the project. tmb walks up from it the same way |
+| Question | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run and inside its subagents too | Yes, from the project's `.agents/hooks.json`, in a headless run and inside subagents too: a PreToolUse hook answers `{"decision":"deny","reason":...}`, and agy gives the model the reason. A workspace hook that crashes, times out or prints no JSON fails open |
+| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools: a subagent's start is its `spawn_agent` call, whose gate reads the task from the plain `task_name` (`task_<id>`, `review_task_<id>` or `feature_<feature id>`), because Codex encrypts the call's `message` before the hook sees it, and SubagentStart and SubagentStop name the subagent. Also `apply_patch`, for a role with no edit right | The same tools: a subagent's start is PreToolUse of `invoke_subagent`, whose `TypeName` is the role and whose `Prompt` holds the start line in plain text. agy starts a subagent without waiting for it, and PostToolUse of `invoke_subagent` names the new subagent's `conversationId` in its result, which binds the run; that conversation's Stop ends it. A tool server's call reaches hooks as `call_mcp_tool`, with `ServerName`, `ToolName` and `Arguments` |
+| Does it name the agent that makes a call? | Yes | Yes: inside a subagent a hook's input names its `agent_type`, the role, and its `agent_id`; the main agent's names neither | Not by role: each hook's input names its `conversationId` and the main agent's as `rootConversationId`, so a subagent's differ. The adapter knows a subagent's role from the `invoke_subagent` call that started it |
+| Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does | The `cwd` in the event's input: Codex sets no variable that names the project. tmb walks up from it the same way | The `cwd` in the event's input, the project agy opened; agy runs the hook from `.agents/`, so not its own folder. tmb walks up from it the same way |
 
 - **Example.** The engine refuses a worker's start. The adapter turns the refusal into the host's own deny, with the reason.
-- **Edge case 1.** The host raises no event for an action. The close and the push check every change, whatever the host raised.
+- **Edge case 1.** The host raises no event for an action. agy gives no token counts, in neither its hooks nor its transcript, so an Antigravity run records no cost. The close and the push check every change, whatever the host raised.
 - **Edge case 2.** An event's input names a `cwd` outside the project the host opened, such as a test's temporary folder. The adapter still answers for the opened project. A folder with no record is allowed with nothing recorded, so trusting that `cwd` would let the gates fail open; the opened project's record makes them fail closed ([ENGINE.md](ENGINE.md#gates-fail-closed)).
