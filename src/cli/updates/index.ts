@@ -5,7 +5,7 @@ export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } 
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
-export { type HostSession, moveWait, type OpenTask, openTasksOf, projectTasks, type ProjectTasks } from "./move-rule.ts";
+export { type HostSession, liveTasksOf, moveWait, type OpenTask, projectTasks, type ProjectTasks, recordSchemaOf } from "./move-rule.ts";
 export { type PinHold, pinLines } from "./pin-hold.ts";
 export { runFront } from "./tool-front.ts";
 export { isCompiledEntry, type OnUpdateProgress, type UpdateProgress } from "./release-channel.ts";

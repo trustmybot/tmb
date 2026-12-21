@@ -149,7 +149,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        moveWait: (runningSchema) => moveWait(projectTasks(projectDir, hostSession, runningSchema), () => installedSchemaOf(installed), runningSchema),
+        moveWait: (runningSchema) => moveWait(projectTasks(projectDir, hostSession, runningSchema, updater.liveHostSessions()), () => installedSchemaOf(installed), runningSchema),
         ownSchema: SCHEMA_VERSION,
         installedSchema: () => installedSchemaOf(installed),
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },

@@ -102,19 +102,19 @@ describe("a cancelled tool call", () => {
 
 describe("why a session waits", () => {
   test("the move rule's reason is recorded once while it holds, and cleared when the session moves", async () => {
-    let reason: string | null = "one of its own tasks is in progress";
+    let reason: string | null = "one of its own tasks has a live run";
     const host = session(() => reason);
     await host.open();
     host.install();
     expect(texts(await host.call(2, "echo"))).toEqual([OWN]);
     expect(texts(await host.call(3, "echo"))).toEqual([OWN]);
-    expect(host.waits).toEqual(["one of its own tasks is in progress"]);
+    expect(host.waits).toEqual(["one of its own tasks has a live run"]);
     reason = "the record cannot be read";
     expect(texts(await host.call(4, "echo"))).toEqual([OWN]);
-    expect(host.waits).toEqual(["one of its own tasks is in progress", "the record cannot be read"]);
+    expect(host.waits).toEqual(["one of its own tasks has a live run", "the record cannot be read"]);
     reason = null;
     expect(texts(await host.call(5, "echo"))[0]).toBe(INSTALLED);
-    expect(host.waits).toEqual(["one of its own tasks is in progress", "the record cannot be read", null]);
+    expect(host.waits).toEqual(["one of its own tasks has a live run", "the record cannot be read", null]);
     await host.close();
   });
 });

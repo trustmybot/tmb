@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
-import { pinnedVersionLine } from "../../../src/cli/dispatch/hand-over.ts";
+import { HandOver, pinnedVersionLine } from "../../../src/cli/dispatch/hand-over.ts";
 import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { pinLines } from "../../../src/cli/updates/pin-hold.ts";
@@ -49,13 +49,18 @@ function liveProcess(): number {
 
 const HUMAN: Actor = { kind: "human" };
 
-/** Opens a task in the project's record, making the record; returns a function that closes the task. */
+/** The host session "busy", which the live sessions of these tests run as and whose worker run `openTask` leaves open. */
+const BUSY = { hostSession: { host: "claude-code", hostSessionId: "busy" } };
+
+/** Opens a task in the project's record, making the record, with a run of the host session "busy" on it; returns a function that closes the task. */
 function openTask(project: string): () => void {
   mkdirSync(project, { recursive: true });
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
   const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const session = opened.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+  opened.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
   opened.store.close();
   return () => {
     const again = openProjectStore(project, { create: false });
@@ -71,7 +76,7 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
     openTask(project);
     const old = updater("0.1.0-dev.1");
     const pid = liveProcess();
-    old.startSession(project, pid);
+    old.startSession(project, pid, BUSY);
     expect(old.pinOf(project)).toBeNull();
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
@@ -93,7 +98,7 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
     const old = updater("0.1.0-dev.1");
     const lagging = liveProcess();
     old.startSession(project, lagging);
-    old.startSession(project, process.ppid);
+    old.startSession(project, process.ppid, BUSY);
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
     installed.updateSession(process.ppid, { build: "0.1.0-dev.2" });
@@ -115,10 +120,10 @@ describe("a running session pins its project (trustmybot/tmb#159)", () => {
   test("tmb update names each session still on an old build, and why", () => {
     const installed = updater("0.1.0-dev.2");
     const pid = liveProcess();
-    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
-    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it moves at its next tool call; no task is open there, so commands typed there already run 0.1.0-dev.2"]);
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1", ...BUSY });
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it moves at its next tool call; no run of its own holds it there, so commands typed there already run 0.1.0-dev.2"]);
     const close = openTask(path.join(scratch, "a"));
-    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["a task is open there; it moves once the task closes"]);
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it waits: one of its own tasks has a live run"]);
     close();
     installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
@@ -151,101 +156,119 @@ function agentIn(project: string, hostSessionId: string): Actor {
   }
 }
 
-/** Opens a task in progress that `maker` started; returns its id. */
-function taskOf(project: string, maker: Actor, title: string): string {
+/** Opens a task in progress that `maker` started; with `live`, a worker run of `maker`'s session with no end on it too. Returns its id. */
+function taskOf(project: string, maker: Actor, title: string, live = false): string {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   try {
     const issueId = opened.store.createIssue(maker, { title });
-    return opened.store.appendTask(maker, { issueId, title, state: "in_progress" });
+    const taskId = opened.store.appendTask(maker, { issueId, title, state: "in_progress" });
+    if (live) opened.store.appendRun(maker, { role: "worker", taskId });
+    return taskId;
   } finally {
     opened.store.close();
   }
 }
 
-// 2026-12-21: a project stayed on .448 after .450 was installed. The only session on .448 had no
-// task of its own in progress, only a dormant one from a session long gone, so by 1_INSTALL.md
-// ("A running session keeps its build") it could move; pinOf pinned on any open task anyway.
-describe("a project is pinned by a lagging session's own tasks, not by other sessions' (2026-12-21)", () => {
-  test.skipIf(process.platform === "win32")("a dormant task of another session, with the record's schema unchanged, does not pin", () => {
+/** A session of `project` running as the host session `hostSessionId`, on `build`, with its own process. */
+function sessionOf(project: string, hostSessionId: string, build: string): number {
+  const pid = liveProcess();
+  updater(build).startSession(project, pid, { hostSession: { host: HOST, hostSessionId } });
+  return pid;
+}
+
+// trustmybot/tmb#827: a project stayed on an old build after every session was quit, because a task
+// left in progress pinned it. Only a live run holds a build: a run with no end whose session's
+// process still runs (1_INSTALL.md, "A running session keeps its build").
+describe("only a live run pins a project (trustmybot/tmb#827)", () => {
+  test.skipIf(process.platform === "win32")("a task in progress with no run, or only a run of a session that is gone, does not pin", () => {
     const project = path.join(scratch, "a");
     agentIn(project, "idle");
-    taskOf(project, agentIn(project, "gone"), "Dormant work");
-    updater("0.1.0-dev.1").startSession(project, liveProcess(), { hostSession: { host: HOST, hostSessionId: "idle" } });
+    taskOf(project, agentIn(project, "norun"), "Never run");
+    taskOf(project, agentIn(project, "gone"), "Left by a quit session", true);
+    sessionOf(project, "idle", "0.1.0-dev.1");
+    const installed = updater("0.1.0-dev.2", SCHEMA_VERSION - 1);
+    expect(installed.pinOf(project)).toBeNull();
+    expect(installed.holdOf(project)).toBeNull();
+  });
+
+  test.skipIf(process.platform === "win32")("after every session quit, a new session starts on the installed build, tasks open or not", () => {
+    const project = path.join(scratch, "a");
+    taskOf(project, agentIn(project, "quit"), "Left in progress", true);
+    // The quit session's lease is gone with its process; the session started after it has no run.
+    sessionOf(project, "fresh", "0.1.0-dev.1");
+    expect(updater("0.1.0-dev.2", SCHEMA_VERSION - 1).pinOf(project)).toBeNull();
+  });
+
+  test.skipIf(process.platform === "win32")("the session's own live run pins, and so does a schema the installed build does not share", () => {
+    const project = path.join(scratch, "a");
+    taskOf(project, agentIn(project, "busy"), "Work under way", true);
+    sessionOf(project, "busy", "0.1.0-dev.1");
+    expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBe("0.1.0-dev.1");
+  });
+
+  test.skipIf(process.platform === "win32")("another live session's run blocks a session's move only while the installed build's record schema differs from the record's", () => {
+    const project = path.join(scratch, "a");
+    agentIn(project, "idle");
+    taskOf(project, agentIn(project, "other"), "Work of another session", true);
+    sessionOf(project, "idle", "0.1.0-dev.1");
+    sessionOf(project, "other", "0.1.0-dev.0");
+    const idleReason = (installed: Updater) => installed.waiting("0.1.0-dev.2").find((entry) => entry.lease.build === "0.1.0-dev.1")!.reason;
+    expect(idleReason(updater("0.1.0-dev.2", SCHEMA_VERSION))).toBe("it moves at its next tool call; no run of its own holds it there, so commands typed there already run 0.1.0-dev.2");
+    expect(idleReason(updater("0.1.0-dev.2", SCHEMA_VERSION - 1))).toBe(`it waits: another session's task has a live run, and the installed build's record schema ${SCHEMA_VERSION - 1} differs from the record's ${SCHEMA_VERSION}`);
+    // The session with the live run holds the project; the one waiting on it is not named a holder.
+    const hold = updater("0.1.0-dev.2", SCHEMA_VERSION - 1).holdOf(project)!;
+    expect(hold.sessions.map((entry) => entry.lease.build)).toEqual(["0.1.0-dev.0"]);
+  });
+
+  test("a session that names no host session holds nothing of its own", () => {
+    const project = path.join(scratch, "a");
+    taskOf(project, agentIn(project, "gone"), "Left in progress", true);
+    updater("0.1.0-dev.1").startSession(project, liveProcess());
     expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBeNull();
   });
 
-  test.skipIf(process.platform === "win32")("the session's own task in progress pins, and so does a schema the installed build does not share", () => {
+  test("a lease whose process has ended pins nothing, even with its own run open", async () => {
     const project = path.join(scratch, "a");
-    const mine = agentIn(project, "busy");
-    updater("0.1.0-dev.1").startSession(project, liveProcess(), { hostSession: { host: HOST, hostSessionId: "busy" } });
-    taskOf(project, mine, "Work under way");
-    expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBe("0.1.0-dev.1");
-    const other = path.join(scratch, "b");
-    agentIn(other, "idle");
-    taskOf(other, agentIn(other, "gone"), "Dormant work");
-    updater("0.1.0-dev.1").startSession(other, process.ppid, { hostSession: { host: HOST, hostSessionId: "idle" } });
-    expect(updater("0.1.0-dev.2", SCHEMA_VERSION - 1).pinOf(other)).toBe("0.1.0-dev.1");
-    expect(updater("0.1.0-dev.2").pinOf(other)).toBe("0.1.0-dev.1");
-  });
-
-  test.skipIf(process.platform === "win32")("tmb update says a session with only other sessions' tasks open moves at its next tool call", () => {
-    const project = path.join(scratch, "a");
-    agentIn(project, "idle");
-    taskOf(project, agentIn(project, "gone"), "Dormant work");
-    updater("0.1.0-dev.1").startSession(project, liveProcess(), { hostSession: { host: HOST, hostSessionId: "idle" } });
-    const reasons = updater("0.1.0-dev.2", SCHEMA_VERSION).waiting("0.1.0-dev.2").map((entry) => entry.reason);
-    expect(reasons).toEqual(["it moves at its next tool call; only other sessions' tasks are in progress there and the record's schema is unchanged, so commands typed there already run 0.1.0-dev.2"]);
-  });
-
-  test("a session that names no host session counts every task as its own", () => {
-    const project = path.join(scratch, "a");
-    taskOf(project, agentIn(project, "gone"), "Dormant work");
-    updater("0.1.0-dev.1").startSession(project, liveProcess());
-    expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBe("0.1.0-dev.1");
-  });
-
-  test("a lease whose process has ended pins nothing, even with its own task in progress", async () => {
-    const project = path.join(scratch, "a");
-    const mine = agentIn(project, "busy");
-    taskOf(project, mine, "Work under way");
-    const pid = liveProcess();
-    updater("0.1.0-dev.1").startSession(project, pid, { hostSession: { host: HOST, hostSessionId: "busy" } });
+    taskOf(project, agentIn(project, "busy"), "Work under way", true);
+    const pid = sessionOf(project, "busy", "0.1.0-dev.1");
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
     const exited = new Promise((resolve) => alive!.once("exit", resolve));
     alive!.kill("SIGKILL");
     await exited;
+    expect(pid).toBeGreaterThan(0);
     expect(installed.pinOf(project)).toBeNull();
     expect(installed.holdOf(project)).toBeNull();
   });
 
-  test.skipIf(process.platform === "win32")("what holds a pinned project: the session, its process, and the tasks in progress with their titles", () => {
+  test.skipIf(process.platform === "win32")("what holds a pinned project: the session with a live run of its own and its tasks, never a dormant one", () => {
     const project = path.join(scratch, "a");
-    const mine = agentIn(project, "busy");
-    const id = taskOf(project, mine, "Work under way");
-    const pid = liveProcess();
-    const old = updater("0.1.0-dev.1");
-    old.startSession(project, pid, { hostSession: { host: HOST, hostSessionId: "busy" } });
-    old.updateSession(pid, { title: "Fix login" });
-    const hold = updater("0.1.0-dev.2").holdOf(project)!;
+    const id = taskOf(project, agentIn(project, "busy"), "Work under way", true);
+    taskOf(project, agentIn(project, "gone"), "Left by a quit session", true);
+    taskOf(project, agentIn(project, "norun"), "Never run");
+    const pid = sessionOf(project, "busy", "0.1.0-dev.1");
+    sessionOf(project, "idle", "0.1.0-dev.1");
+    updater("0.1.0-dev.1").updateSession(pid, { title: "Fix login" });
+    const hold = updater("0.1.0-dev.2", SCHEMA_VERSION - 1).holdOf(project)!;
     expect(hold.build).toBe("0.1.0-dev.1");
-    expect(hold.sessions.map((entry) => ({ pid: entry.lease.pid, reason: entry.reason }))).toEqual([{ pid, reason: "one of its own tasks is in progress" }]);
+    expect(hold.sessions.map((entry) => ({ pid: entry.lease.pid, reason: entry.reason }))).toEqual([{ pid, reason: "one of its own tasks has a live run" }]);
     expect(hold.tasks).toEqual([{ id, title: "Work under way" }]);
-    const lines = pinLines(hold);
-    expect(lines.join("\n")).toContain(`"Fix login"`);
-    expect(lines.join("\n")).toContain(`process ${pid} still runs`);
-    expect(lines.join("\n")).toContain(`"Work under way" (${id})`);
-    expect(lines.join("\n")).toMatch(/end or restart that session/);
-    expect(lines.join("\n")).toMatch(/close or abandon/);
+    const lines = pinLines(hold).join("\n");
+    expect(lines).toContain(`"Fix login"`);
+    expect(lines).toContain(`process ${pid} still runs`);
+    expect(lines).toContain(`"Work under way" (${id})`);
+    expect(lines).not.toContain("Left by a quit session");
+    expect(lines).toMatch(/end or restart that session/);
+    expect(lines).toMatch(/close or abandon/);
   });
 });
 
-describe("a project with no open task is not pinned", () => {
-  test("lagging sessions pin their project only while a task is open there", () => {
+describe("a project with no live run is not pinned", () => {
+  test("lagging sessions pin their project only while a live run is open there", () => {
     const project = path.join(scratch, "a");
     const close = openTask(project);
-    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
     close();
@@ -262,7 +285,7 @@ describe("a project with no open task is not pinned", () => {
     const project = path.join(scratch, "a");
     const close = openTask(project);
     close();
-    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBeNull();
     const db = new Database(projectDbPath(project));
@@ -280,7 +303,7 @@ describe("a project with no open task is not pinned", () => {
     const db = new Database(projectDbPath(project));
     db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
     db.close();
-    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
     const installed = updater("0.1.0-dev.2");
     expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
     const after = new Database(projectDbPath(project), { readonly: true });
@@ -315,10 +338,10 @@ describe("tmb --version in a project", () => {
   test.skipIf(process.platform === "win32")("pinned, it names the installed build and why the project waits; not pinned, it prints its own line alone", async () => {
     const project = path.join(scratch, "a");
     const close = openTask(project);
-    updater("0.1.0-dev.1").startSession(project, liveProcess());
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
     // The kept build prints its own line; the installed one adds the reason below it, then what holds the project and how to free it.
     const printed = await versionOutput(project);
-    expect(printed).toStartWith(`tmb-dev ${version} is installed; this project stays on 0.1.0-dev.1 while a task is open there, and its sessions move at their next tool call once the task closes.\n`);
+    expect(printed).toStartWith(`tmb-dev ${version} is installed; this project stays on 0.1.0-dev.1 while a session there has a live run, and its sessions move at their next tool call once the run ends.\n`);
     expect(printed).toContain("Held by the session in");
     expect(printed).toContain('"A task in the middle"');
     expect(printed).toContain("To free the project: end or restart that session, or close or abandon the task named above.");
@@ -327,7 +350,46 @@ describe("tmb --version in a project", () => {
   });
 
   test("the added line names both builds", () => {
-    expect(pinnedVersionLine("tmb", "1.2.0", "1.1.0")).toBe("tmb 1.2.0 is installed; this project stays on 1.1.0 while a task is open there, and its sessions move at their next tool call once the task closes.");
+    expect(pinnedVersionLine("tmb", "1.2.0", "1.1.0")).toBe("tmb 1.2.0 is installed; this project stays on 1.1.0 while a session there has a live run, and its sessions move at their next tool call once the run ends.");
+  });
+});
+
+describe("tmb dashboard in a pinned project (trustmybot/tmb#827)", () => {
+  /** A HandOver of the installed build, whose installed file answers the record-schema probe with `schema`, and what it printed; the kept build 0.1.0-dev.1 prints its own marker. */
+  function dashboardHandOver(schema: number): { handOver: HandOver; printed: () => string } {
+    const target = path.join(scratch, "bin", "tmb-dev");
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, `#!/bin/sh\necho ${schema}\n`);
+    chmodSync(target, 0o755);
+    const env = { TMB_UPDATE_FILE: target, TMB_STATE_DIR: path.join(scratch, "state"), PATH: process.env.PATH };
+    let out = "";
+    const stream = { write: (text: string) => ((out += text), true), isTTY: false };
+    const ports = { env, stdout: stream, stderr: stream, cwd: () => path.join(scratch, "a"), main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
+    const runtime = new Runtime(ports);
+    const kept = runtime.updater().keptFile("0.1.0-dev.1");
+    mkdirSync(path.dirname(kept), { recursive: true });
+    writeFileSync(kept, "#!/bin/sh\nexit 7\n");
+    chmodSync(kept, 0o755);
+    return { handOver: new HandOver(runtime), printed: () => out };
+  }
+
+  test.skipIf(process.platform === "win32")("it runs the installed build when its record schema equals the record's, as another command does not", () => {
+    const project = path.join(scratch, "a");
+    openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
+    const { handOver, printed } = dashboardHandOver(SCHEMA_VERSION);
+    expect(handOver.run("dashboard", undefined, [])).toBeNull();
+    expect(printed()).toBe("");
+    expect(handOver.run("status", undefined, [])?.status).toBe(7);
+  });
+
+  test.skipIf(process.platform === "win32")("it stays on the kept build when the schemas differ, and its first line names that build and why", () => {
+    const project = path.join(scratch, "a");
+    openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
+    const { handOver, printed } = dashboardHandOver(SCHEMA_VERSION - 1);
+    expect(handOver.run("dashboard", undefined, [])?.status).toBe(7);
+    expect(printed()).toBe(`tmb-dev dashboard serves tmb-dev 0.1.0-dev.1, not the installed ${version}: the installed build's record schema ${SCHEMA_VERSION - 1} differs from the record's ${SCHEMA_VERSION}.\n`);
   });
 });
 

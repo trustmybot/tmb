@@ -96,8 +96,8 @@ flowchart LR
     A["Session start, at most once an hour, or tmb update"] --> B["Look for a newer build on this channel"]
     B --> C["Download in the background, verify, keep"]
     C --> D["Install at the session's end, or on tmb update"]
-    D --> E["A running session moves at its next tool call, once none of its own tasks is in progress; with other sessions' tasks in progress, only to a build that keeps the record's schema"]
-    E --> F["Next session start with no task open: the project's wiring is refreshed and the refresh recorded"]
+    D --> E["A running session moves at its next tool call, once none of its own tasks has a live run; with other sessions' live runs, only to a build that keeps the record's schema"]
+    E --> F["Next session start with no live run in the project: the project's wiring is refreshed and the refresh recorded"]
 ```
 
 ### 2.1 First contact

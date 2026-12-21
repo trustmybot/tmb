@@ -22,7 +22,7 @@ export type Lease = {
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
   ancestors?: number[];
-  /** The host's own id for the session, so the record's tasks can be told apart as this session's and other sessions' (move-rule.ts); a lease written before it names none, and every task then counts as the session's. */
+  /** The host's own id for the session, so a run of the record can be matched to this session, a live one (move-rule.ts); a lease written before it names none, and no run is matched to it. */
   hostSession?: { host: string; hostSessionId: string } | null;
   /** Why the session could not move to the installed build, when it tried and failed. */
   moveError?: string | null;

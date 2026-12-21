@@ -52,13 +52,15 @@ function liveProcess(): number {
   return alive.pid!;
 }
 
-/** A record with a task in progress, its user_version set to `schema`. */
+/** A record with a task in progress and a live run of the host session "busy" on it, its user_version set to `schema`. */
 function recordAt(project: string, schema: number): void {
   mkdirSync(project, { recursive: true });
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
-  opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const session = opened.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+  opened.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
   opened.store.close();
   const db = new Database(projectDbPath(project));
   db.run(`PRAGMA user_version = ${schema}`);
@@ -77,7 +79,7 @@ function keptBuildAnswering(installed: Updater, answer: string): void {
 function pinnedProject(recordSchema: number): { project: string; installed: Updater } {
   const project = path.join(scratch, "a");
   recordAt(project, recordSchema);
-  updater(KEPT).startSession(project, liveProcess());
+  updater(KEPT).startSession(project, liveProcess(), { hostSession: { host: "claude-code", hostSessionId: "busy" } });
   return { project, installed: updater(INSTALLED) };
 }
 
@@ -120,14 +122,14 @@ describe("the move rule with a record newer than the session's own build", () =>
   });
 
   test("a record the session's own build reads still waits as before", () => {
-    expect(moveWait(facts(1, 0, OLDER), () => SCHEMA_VERSION, OLDER)).toBe("one of its own tasks is in progress");
+    expect(moveWait(facts(1, 0, OLDER), () => SCHEMA_VERSION, OLDER)).toBe("one of its own tasks has a live run");
     expect(moveWait(facts(0, 1, null), () => SCHEMA_VERSION, OLDER)).toBe("the record cannot be read");
   });
 
   test("reads the record's schema from the file, without upgrading it", () => {
     const project = path.join(scratch, "a");
     recordAt(project, SCHEMA_VERSION);
-    expect(moveWait(projectTasks(project, null, OLDER), () => null, OLDER)).toBeNull();
+    expect(moveWait(projectTasks(project, null, OLDER, []), () => null, OLDER)).toBeNull();
     const after = new Database(projectDbPath(project), { readonly: true });
     expect((after.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION);
     after.close();
@@ -142,11 +144,11 @@ describe("the move rule with a record newer than the session's own build", () =>
     db.run("ALTER TABLE sessions RENAME TO host_sessions");
     db.close();
     const session = { host: "claude-code", hostSessionId: "mine" };
-    expect(projectTasks(project, session, SCHEMA_VERSION)).toEqual({ own: 0, others: 0, schema: SCHEMA_VERSION + 1 });
-    expect(moveWait(projectTasks(project, session, SCHEMA_VERSION), () => null, SCHEMA_VERSION)).toBeNull();
+    expect(projectTasks(project, session, SCHEMA_VERSION, [])).toEqual({ own: 0, others: 0, schema: SCHEMA_VERSION + 1 });
+    expect(moveWait(projectTasks(project, session, SCHEMA_VERSION, []), () => null, SCHEMA_VERSION)).toBeNull();
     // An engine that reads up to that schema, or one whose schema is unknown, still reads the tables, and cannot.
-    expect(projectTasks(project, session, SCHEMA_VERSION + 1)).toBeNull();
-    expect(projectTasks(project, session, null)).toBeNull();
+    expect(projectTasks(project, session, SCHEMA_VERSION + 1, [])).toBeNull();
+    expect(projectTasks(project, session, null, [])).toBeNull();
   });
 });
 
@@ -240,7 +242,7 @@ describe("the tool server with a record newer than its own build", () => {
     expect(firstText(await host.call(2, "echo"))).toBe(INSTALLED);
     host.install(NEWER, SCHEMA_VERSION + 1);
     expect(firstText(await host.call(3, "echo"))).toBe(INSTALLED);
-    expect(host.waits).toEqual(["one of its own tasks is in progress"]);
+    expect(host.waits).toEqual(["one of its own tasks has a live run"]);
     await host.close();
   });
 
@@ -262,7 +264,7 @@ describe("the tool server with a record newer than its own build", () => {
     expect(firstText(await host.call(2, "echo"))).toBe(INSTALLED);
     host.install(NEWER, SCHEMA_VERSION);
     expect(firstText(await host.call(3, "echo"))).toBe(INSTALLED);
-    expect(host.waits).toEqual(["one of its own tasks is in progress"]);
+    expect(host.waits).toEqual(["one of its own tasks has a live run"]);
     await host.close();
   });
 });

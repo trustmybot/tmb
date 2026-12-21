@@ -1,4 +1,5 @@
 // `tmb dashboard`: serve the record as a local web page.
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
@@ -23,6 +24,14 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     return `  tmb dashboard [--port <n>] [--project <dir>]
                             Serve the record as a local web page, on port ${DEFAULT_PORT}
                             unless named; 0 picks a free one`;
+  }
+
+  /** The project the call names with `--project`, so the hand-over asks about that project's record; null when it names none. */
+  projectOf(args: readonly string[]): string | null {
+    const flag = args.findIndex((arg) => arg === "--project" || arg.startsWith("--project="));
+    if (flag < 0) return null;
+    const value = args[flag]!.includes("=") ? args[flag]!.slice("--project=".length) : args[flag + 1];
+    return value ? projectRootOf(path.resolve(this.runtime.cwd(), value)) : null;
   }
 
   protected parse(args: readonly string[]): DashboardOptions {

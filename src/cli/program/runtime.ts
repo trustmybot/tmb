@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
 import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
 import type { Output } from "./command.ts";
-import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
+import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, type HostSession, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
 import type { DoctorEnv } from "./doctor-env.ts";
 import { mergedPullsByGh } from "./github.ts";
 import { colourOn, Paint } from "./help.ts";
@@ -155,7 +155,16 @@ export class Runtime {
 
   /** Brings a project's host files to this tmb after an update (trustmybot/tmb#128). Never throws. */
   hostFileRefresh(projectDir: string): string | null {
-    return refreshProject({ projectDir, program: this.runningProgram(), tmbCommand: this.tmbCommand(), adapters: HOST_ADAPTERS });
+    return refreshProject({ projectDir, program: this.runningProgram(), tmbCommand: this.tmbCommand(), adapters: HOST_ADAPTERS, liveSessions: this.liveHostSessions() });
+  }
+
+  /** The host sessions whose process runs, for telling live runs from dead ones; none when they cannot be read. */
+  private liveHostSessions(): HostSession[] {
+    try {
+      return this.updater().liveHostSessions();
+    } catch {
+      return [];
+    }
   }
 
   /** The program the wiring of the project this run is in calls; null outside a project, with no wiring, or on any error. Never throws. */
