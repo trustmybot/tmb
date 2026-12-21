@@ -77,6 +77,8 @@ export class DashboardRoutes {
       // The commit the graph is at and whether a read is rebuilding it: answered at once, never
       // behind that read, so the page can say what it waits for.
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
+      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
+      "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
