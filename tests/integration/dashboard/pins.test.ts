@@ -20,7 +20,7 @@ const REPOS = ["shop", "lint"] as const;
 
 type Row = Record<string, unknown>;
 type ListPins = { cap: number; pins: Array<{ kind: string; id: string; repo: string | null; at: string; row: Row }> };
-type Made = { issues: string[]; task: string; run: string; check: string; setting: string };
+type Made = { issues: [string, string, string, string]; task: string; run: string; check: string; setting: string };
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -36,8 +36,8 @@ beforeAll(async () => {
     writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, lint: { base_branch: "main" } });
     for (const repo of REPOS) {
       const repoId = store.registerRepo(HUMAN, repo);
-      const issues = [1, 2, 3, 4].map((n) => store.createIssue(PLANNER, { title: `Issue ${n} of ${repo}`, repoId }));
-      const task = store.appendTask(PLANNER, { issueId: issues[0]!, title: `Task of ${repo}`, state: "in_progress", kind: "code", repo });
+      const issues = [1, 2, 3, 4].map((n) => store.createIssue(PLANNER, { title: `Issue ${n} of ${repo}`, repoId })) as Made["issues"];
+      const task = store.appendTask(PLANNER, { issueId: issues[0], title: `Task of ${repo}`, state: "in_progress", kind: "code", repo });
       const run = store.appendRun(WORKER, { taskId: task, role: "worker", startedAt: "2026-01-01T10:00:00.000Z" });
       const check = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: "2026-01-01T10:04:00.000Z" });
       const setting = store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: '["bun test"]', repo });

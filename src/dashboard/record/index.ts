@@ -16,8 +16,6 @@ export {
   type InsightTokens,
   type InsightTools,
   LIVE_ACTIVITY_ROWS,
-  type ListPins,
-  type PinnedRow,
   RecordQueries,
   type ReviewedThing,
   type RoleSpreads,
@@ -51,3 +49,4 @@ export {
   type Spread,
   TOP_TOOLS,
 } from "./insights.ts";
+export { type ListPins, type PinnedRow } from "./queries.ts";

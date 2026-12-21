@@ -329,3 +329,27 @@ export function useIssueWrite(id: string, action: IssueAction) {
     onSettled: () => refetchRecordReads(client),
   });
 }
+
+/** A dashboard list the Human can pin rows on. */
+export type PinList = 'issues' | 'tasks' | 'runs' | 'audit';
+
+/** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */
+export interface PinRef {
+  kind: string;
+  id: string;
+}
+
+/** GET /api/pins/:list: the list's pinned rows, newest pin first, each with the row as the list reads it. */
+export interface ListPins {
+  cap: number;
+  pins: Array<PinRef & { repo: string | null; at: string; row: Row }>;
+}
+
+/** Pins or unpins a row of `list`; a refusal, such as a pin past the cap, comes back as the mutation's error. */
+export function usePinWrite(list: PinList) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id }),
+    onSettled: () => refetchRecordReads(client),
+  });
+}
