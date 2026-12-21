@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { CONFIG_FILE_HEADER, configFilePath, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { emitToml, type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -105,12 +105,56 @@ describe("writes go through tmb", () => {
     expect(store.listSettingChanges()).toHaveLength(1);
   });
 
-  test("the file starts with the line on who edits it, then the set keys in SETTING_NAMES order", () => {
+  test("the file starts with the line on who edits it and the pointers, then the keys in their groups", () => {
     writeSetting(store, HUMAN, "issue_sync", "all");
     writeSetting(store, HUMAN, "checks", ["bun test"]);
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
-    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nhost_roles.claude-code = "planner"\nchecks = ["bun test"]\nissue_sync = "all"\n`);
+    expect(configText()).toBe(
+      [
+        CONFIG_FILE_HEADER,
+        '# For what a setting does and which value to pick, ask your planner: "explain my config.toml"',
+        "# Every key: docs/architecture/CONFIG.md",
+        "",
+        "# Workflow",
+        'checks = ["bun test"]',
+        "",
+        "# Issues",
+        "# open | all | off",
+        'issue_sync = "all"',
+        "",
+        "# Hosts",
+        "# each host: planner | reviewer",
+        'host_roles.claude-code = "planner"',
+        "",
+      ].join("\n"),
+    );
     expect(CONFIG_FILE_HEADER).toMatch(/^# Only the Human edits this file, or an agent with the Human's approval/);
+  });
+
+  test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
+    const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", issue_sync: "open", account: "octo", host_roles: { codex: "reviewer" }, role_models: { worker: { model: "opus" } }, labels: { groups: { area: { labels: {} } } }, branching_strategy: "github-flow", graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
+    const text = configFileContents(settings);
+    const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every"));
+    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Labels", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    expect(text.indexOf("[repo_defaults]")).toBeGreaterThan(text.indexOf("labels.groups"));
+    expect(text.split("\n").filter((line) => line.startsWith("[repos"))).toEqual(["[repos.api]", '[repos."apps/x"]', "[repos.web]"]);
+    expect(text).toContain("# feature-branch | github-flow | trunk-based\nbranching_strategy");
+    expect(text).toContain("# human | planner\npr_merger");
+    expect(text).toContain("# name-based | type-based\ngraph_resolution");
+    expect(text).not.toContain("repos.web.");
+  });
+
+  test("a file written whole reads back as the same settings", () => {
+    const settings = { ...defaultSettings(), base_branch: "main", checks: ["bun test"], branching_strategy: "trunk-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", pr_tests: { command: "x", report: "y.xml" } }, empty: { exempt: true } } } as Settings;
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), configFileContents(settings));
+    expect(readSettings(store)).toEqual(settings);
+  });
+
+  test("an empty repos table is written as [repos] and reads back empty", () => {
+    writeSetting(store, HUMAN, "repos", {});
+    expect(configText()).toContain("# Repos\n[repos]\n");
+    expect(readSettings(store).repos).toEqual({});
   });
 
   test("a transaction around writes that rolls back puts the file back with the rows", () => {
@@ -156,7 +200,7 @@ describe("an existing project's settings move into the file once", () => {
     expect(existsSync(configFilePath(tmbDir))).toBe(false);
 
     writeSetting(store, HUMAN, "checks", ["bun test"]);
-    expect(configText()).toBe(`${CONFIG_FILE_HEADER}\nbase_branch = "develop"\nchecks = ["bun test"]\nrepos."apps/web".base_branch = "main"\nrepos."apps/web".checks = ["bun test"]\n`);
+    expect(configText()).toContain('# Workflow\nbase_branch = "develop"\nchecks = ["bun test"]\n\n# Repos\n[repos."apps/web"]\nbase_branch = "main"\nchecks = ["bun test"]\n');
     expect(store.listSettingChanges()).toHaveLength(4);
   });
 
@@ -301,6 +345,31 @@ describe("a hand edit a write would refuse", () => {
   test("a bad value under the resolution strategy's old key is named at that key's line", () => {
     handEdit('base_branch = "main"', 'graph_links = "guess"');
     expect(refusal().message).toBe(`${file()}:3: graph resolution must be name-based or type-based, got "guess"`);
+  });
+
+  test("repo defaults under [repo_defaults] read as the settings, and an old file's top-level keys still read", () => {
+    handEdit('base_branch = "main"', "[repo_defaults]", 'branching_strategy = "trunk-based"', 'graph_resolution = "type-based"', 'issue_remote = "upstream"', "pr_tests.command = \"bun test\"", 'pr_tests.report = "r.xml"');
+    const settings = readSettings(store);
+    expect([settings.branching_strategy, settings.graph_resolution, settings.issue_remote, settings.pr_tests]).toEqual(["trunk-based", "type-based", "upstream", { command: "bun test", report: "r.xml" }]);
+    handEdit('branching_strategy = "github-flow"', 'issue_remote = "origin"');
+    expect([readSettings(store).branching_strategy, readSettings(store).issue_remote]).toEqual(["github-flow", "origin"]);
+  });
+
+  test("the next write moves an old file's top-level defaults under [repo_defaults]", () => {
+    handEdit('base_branch = "main"', 'branching_strategy = "github-flow"');
+    writeSetting(store, HUMAN, "checks", ["bun test"]);
+    expect(configText()).toContain('[repo_defaults]\n# feature-branch | github-flow | trunk-based\nbranching_strategy = "github-flow"\n');
+    expect(configText().split("\n").filter((line) => line.startsWith("branching_strategy"))).toHaveLength(1);
+  });
+
+  test("a bad value under [repo_defaults] is named at its own line", () => {
+    handEdit('base_branch = "main"', "[repo_defaults]", 'branching_strategy = "agil"');
+    expect(refusal().message).toBe(`${file()}:4: branching strategy must be feature-branch, github-flow, trunk-based, got "agil"`);
+  });
+
+  test("a key [repo_defaults] does not take is refused at its line", () => {
+    handEdit("[repo_defaults]", 'checks = ["x"]');
+    expect(refusal().message).toBe(`${file()}:3: repo_defaults takes branching_strategy, graph_resolution, issue_remote, pr_tests, not checks`);
   });
 
   test("a valid file written by tmb reads back as written", () => {

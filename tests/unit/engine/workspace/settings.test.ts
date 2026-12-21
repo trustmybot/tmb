@@ -464,7 +464,7 @@ describe("graph resolution under its old name", () => {
     expect(store.listSettingChanges()).toHaveLength(1);
     writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
-    expect(text).toContain('graph_resolution = "name-based"');
+    expect(text).toContain('[repo_defaults]\n# name-based | type-based\ngraph_resolution = "name-based"');
     expect(text).not.toContain("graph_links");
   });
 
@@ -483,7 +483,7 @@ describe("graph resolution under its old name", () => {
     writeSetting(store, HUMAN, "base_branch", "main");
     const text = readFileSync(configFilePath(dir), "utf8");
     expect(text).not.toContain("graph_links");
-    expect(text).toContain('repos.web.graph_resolution = "type-based"');
+    expect(text).toContain('[repos.web]\nbase_branch = "main"\ngraph_resolution = "type-based"');
     expect(writeSetting(store, HUMAN, "repos", repos)).toBe(false);
   });
 

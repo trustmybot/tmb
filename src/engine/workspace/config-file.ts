@@ -6,12 +6,12 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, type HostRoles, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
+import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { SettingError, validateLegacyHost, validateSetting } from "./setting-validation.ts";
-import { emitToml, type TomlTable, tomlKeyLines } from "./toml.ts";
+import { tomlKeyLines } from "./toml.ts";
 
-/** The file's first line: the only fence around it (CONFIG.md, Example 6). */
-export const CONFIG_FILE_HEADER = "# Only the Human edits this file, or an agent with the Human's approval.";
+export { CONFIG_FILE_HEADER, configFileContents };
 
 /** The config file in `folder`, the folder that holds the record. */
 export function configFilePath(folder: string): string {
@@ -19,11 +19,34 @@ export function configFilePath(folder: string): string {
 }
 
 /**
+ * The stored keys with the `[repo_defaults]` table's keys read as top-level ones, in the file's
+ * order, as an old file holds them; `inDefaults` names the keys that came from the table, whose
+ * place in the file is under it. A key set in both places reads from the table.
+ */
+function withRepoDefaults(stored: Record<string, unknown>): { flat: Record<string, unknown>; inDefaults: ReadonlySet<string> } {
+  const flat: Record<string, unknown> = {};
+  const inDefaults = new Set<string>();
+  for (const [key, value] of Object.entries(stored)) {
+    if (key !== REPO_DEFAULTS_KEY) {
+      flat[key] = value;
+      continue;
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    for (const [inner, innerValue] of Object.entries(value)) {
+      flat[inner] = innerValue;
+      inDefaults.add(inner);
+    }
+  }
+  return { flat, inDefaults };
+}
+
+/**
  * Today's names for values stored under older ones: issue sync on reads as all, and the old keys and
  * values of the resolution strategy and the branching strategy (review_mode agile or truest) read
  * as the new ones, for the workspace and each repo.
  */
-export function normalisedSettings(stored: Record<string, unknown>): Settings {
+export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
+  const stored = withRepoDefaults(storedFile).flat;
   const settings: Record<string, unknown> = {};
   for (const name of SETTING_NAMES) settings[name] = stored[name] ?? null;
   if (settings.graph_resolution === null) settings.graph_resolution = stored[RESOLUTION_KEY_BEFORE_RENAME] ?? null;
@@ -82,9 +105,20 @@ function keyLine(lineOf: (path: readonly string[]) => number | null, keyPath: re
  * list that breaks it reads as the default (Edge case 2). Throws SettingError naming the file, the
  * key's line and the rule.
  */
-function checkStoredSettings(file: string, text: string, stored: Record<string, unknown>, settings: Settings): void {
+function checkStoredSettings(file: string, text: string, storedFile: Record<string, unknown>, settings: Settings): void {
   let lineOf: ((path: readonly string[]) => number | null) | null = null;
+  const refuse = (message: string, keyPath: readonly string[]): never => {
+    lineOf ??= tomlKeyLines(text);
+    const line = keyLine(lineOf, keyPath);
+    throw new SettingError(line === null ? `${file}: ${keyPath.join(".")}: ${message}` : `${file}:${line}: ${message}`, [...keyPath]);
+  };
+  const table = storedFile[REPO_DEFAULTS_KEY];
+  if (REPO_DEFAULTS_KEY in storedFile && (typeof table !== "object" || table === null || Array.isArray(table))) refuse(`${REPO_DEFAULTS_KEY} must be a table, got ${JSON.stringify(table)}`, [REPO_DEFAULTS_KEY]);
+  const { flat: stored, inDefaults } = withRepoDefaults(storedFile);
+  const allowedInDefaults: readonly string[] = [...REPO_DEFAULT_NAMES, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME];
   for (const key of Object.keys(stored)) {
+    const where = inDefaults.has(key) ? [REPO_DEFAULTS_KEY] : [];
+    if (where.length > 0 && !allowedInDefaults.includes(key)) refuse(`${REPO_DEFAULTS_KEY} takes ${REPO_DEFAULT_NAMES.join(", ")}, not ${key}`, [REPO_DEFAULTS_KEY, key]);
     // An old key is read only when the new one is not set; then its value is the new one's.
     const renamedTo = Object.keys(KEYS_BEFORE_RENAME).find((now) => KEYS_BEFORE_RENAME[now] === key);
     const name = renamedTo !== undefined && !Object.hasOwn(stored, renamedTo) ? renamedTo : key;
@@ -93,7 +127,8 @@ function checkStoredSettings(file: string, text: string, stored: Record<string, 
         validateLegacyHost(stored[key]);
       } catch (error) {
         if (!(error instanceof SettingError)) throw error;
-        const line = (lineOf ??= tomlKeyLines(text))([key]);
+        lineOf ??= tomlKeyLines(text);
+        const line = lineOf([key]);
         throw new SettingError(line === null ? `${file}: ${key}: ${error.message}` : `${file}:${line}: ${error.message}`, [key]);
       }
       continue;
@@ -103,10 +138,7 @@ function checkStoredSettings(file: string, text: string, stored: Record<string, 
       validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
     } catch (error) {
       if (!(error instanceof SettingError)) throw error;
-      const keyPath = error.keyPath ?? [key];
-      lineOf ??= tomlKeyLines(text);
-      const line = keyLine(lineOf, keyPath);
-      throw new SettingError(line === null ? `${file}: ${keyPath.join(".")}: ${error.message}` : `${file}:${line}: ${error.message}`, keyPath);
+      refuse(error.message, [...where, ...(error.keyPath ?? [key])]);
     }
   }
 }
@@ -139,19 +171,6 @@ export function readConfigFile(folder: string): Settings {
  */
 export function readProjectSettings(projectDir: string): Settings {
   return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
-}
-
-/**
- * The config file's text for `settings`: the header line, then each set key in SETTING_NAMES
- * order, unset keys left out.
- */
-export function configFileContents(settings: Partial<Settings>): string {
-  const table: TomlTable = {};
-  for (const name of SETTING_NAMES) {
-    const value = settings[name];
-    if (value !== null && value !== undefined) table[name] = value as TomlTable[string];
-  }
-  return `${CONFIG_FILE_HEADER}\n${emitToml(table)}`;
 }
 
 /** Writes `settings` as the config file in `folder`, as configFileContents words it. Atomic: a temp file renamed over the old one. */

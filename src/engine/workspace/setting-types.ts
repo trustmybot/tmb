@@ -8,6 +8,13 @@ export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy",
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
+ * The settings a repo follows when it sets none of its own: the config file holds them under
+ * `[repo_defaults]` (CONFIG.md, "Repo defaults"). The Settings type keeps their plain names.
+ */
+export const REPO_DEFAULTS_KEY = "repo_defaults";
+export const REPO_DEFAULT_NAMES = ["branching_strategy", "graph_resolution", "issue_remote", "pr_tests"] as const satisfies readonly SettingName[];
+
+/**
  * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
  * none. Unset is open, the cheap choice for a big repo. Records written when the setting was on or
  * off read on as all, which is what on did.
