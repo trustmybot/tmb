@@ -9,7 +9,7 @@ import { baseCommit, HandlerError, resolveCommit } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, buildLayer, type BuildStats, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -277,11 +277,15 @@ function viewRepo(store: Store, projectDir: string, options: ViewTarget): Repo {
   return repo;
 }
 
-/** Indexes a repo's base branch now (the project folder's in a single-repo project); with `rebuild`, forgets every cached parse and rebuilds from scratch. */
+/**
+ * Indexes a repo's base branch now (the project folder's in a single-repo project); with `rebuild`, forgets every cached parse and rebuilds from scratch.
+ * With `installTools`, the build installs the pinned tool of each detected language whose tool is missing (code-graph's `installTools`); a read never does.
+ * `places` are where the build looks for tools; this machine's when not given.
+ */
 export async function indexProject(
   projectDir: string,
   store: Store,
-  options: { rebuild: boolean; repo?: Repo },
+  options: { rebuild: boolean; repo?: Repo; installTools?: boolean; places?: CopyPlaces },
 ): Promise<BuildStats & { baseBranch: string; repo: string | null }> {
   const repo = options.repo ?? resolveRepo(store, projectDir, undefined);
   const baseBranch = baseBranchOf(repo);
@@ -289,7 +293,12 @@ export async function indexProject(
   const db = openGraphDb(projectDir, repo.name);
   try {
     if (options.rebuild) db.run("DELETE FROM parsed");
-    const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, { force: true, strategy: resolutionStrategyOf(readSettings(store), repo.name) });
+    const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, {
+      force: true,
+      strategy: resolutionStrategyOf(readSettings(store), repo.name),
+      ...(options.installTools === true ? { installTools: true } : {}),
+      ...(options.places === undefined ? {} : { places: options.places }),
+    });
     dropEndedLayers(db, store);
     return { ...stats, baseBranch, repo: repo.name };
   } finally {

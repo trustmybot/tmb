@@ -11,6 +11,7 @@ import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
 import { loadCodeGraph } from "./load.ts";
+import { provideTypescriptScript } from "./typescript-script.ts";
 import { unavailableCodeGraph } from "./unavailable.ts";
 
 export type * from "@trustmybot/code-graph";
@@ -121,7 +122,12 @@ export const graphDbPath = (projectDir: string, repo: string | null = null): str
 export const openGraphDb = (projectDir: string, repo: string | null = null): Database => cg.openGraphDb(projectDir, repo, graphFiles());
 export const openGraphDbReadOnly = (projectDir: string, repo: string | null = null): Database => cg.openGraphDbReadOnly(projectDir, repo, graphFiles());
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
-export const buildLayer = (db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> =>
-  cg.buildLayer(db, repoDir, commit, layer, { ...options, places: options.places ?? machinePlaces() });
+export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
+  // The built-in code-graph of a compiled tmb has no platform package folder to find its TypeScript script
+  // in. Extracted here, at a build, so loading code-graph (--version, update) writes no state; code-graph
+  // reads the variable at each build.
+  if (codeGraphFrom === null) await provideTypescriptScript();
+  return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: options.places ?? machinePlaces() });
+}
 export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);
 export const toolRows = (languages: readonly string[], places: CodeGraph.CopyPlaces = machinePlaces()): CodeGraph.ToolRow[] => cg.toolRows(languages, places);

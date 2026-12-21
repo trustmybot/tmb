@@ -46,7 +46,7 @@ const builds = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-update-build-")
 const old = path.join(builds, process.platform === "win32" ? "tmb.exe" : "tmb");
 let failed = false;
 try {
-  buildTmb(OLD[channel], old);
+  await buildTmb(OLD[channel], old);
   // Installed under the channel's own name, as the installer does.
   const scenario = prepareInstall(old, {}, programName(channel));
   try {

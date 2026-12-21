@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { withoutCompileLeftovers } from "../../scripts/compile-leftovers.ts";
+import type { CompileSpec } from "../../scripts/build.ts";
 
 export const ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -19,29 +19,20 @@ export function assetName(os: string, arch: string): string {
   return `tmb-${os === "darwin" ? "darwin" : "linux"}-${arch === "arm64" || arch === "aarch64" ? "arm64" : "x64"}`;
 }
 
+/** What the chain compiles: tmb's own compile options (scripts/build.ts) with the chain's version, git sha, outfile and target (this machine when null). */
+export function chainCompileSpec(version: string, outfile: string, target: string | null): CompileSpec {
+  return { outfile, version, gitSha: "chain", ...(target ? { target } : {}) };
+}
+
 /**
  * Compiles tmb from this checkout for `target` (such as linux-x64; this machine when null) into
- * `outfile`, stamped with `version`, the way scripts/build.ts does, dashboard styles included.
+ * `outfile`, stamped with `version`, the way scripts/build.ts does.
  * Runs only where the checkout's packages are installed, never in the container.
  */
 export async function buildTmb(version: string, outfile: string, target: string | null): Promise<void> {
-  const tailwind = (await import("bun-plugin-tailwind")).default;
+  const { compileTmb } = await import("../../scripts/build.ts");
   mkdirSync(path.dirname(outfile), { recursive: true });
-  // Tailwind looks for class names from the folder it runs in, so the build runs in the checkout.
-  const cwd = process.cwd();
-  process.chdir(ROOT);
-  const result = await withoutCompileLeftovers(ROOT, () =>
-    Bun.build({
-      entrypoints: [path.join(ROOT, "src", "cli", "index.ts")],
-      compile: { outfile, ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
-      minify: true,
-      define: { TMB_VERSION: JSON.stringify(version), TMB_GIT_SHA: JSON.stringify("chain") },
-      plugins: [tailwind],
-      throw: false,
-    }),
-  ).finally(() => process.chdir(cwd));
-  for (const log of result.logs) console.error(log);
-  if (!result.success) throw new Error(`the build of ${version} for ${target ?? "this machine"} failed`);
+  await compileTmb(chainCompileSpec(version, outfile, target));
 }
 
 /** Lays `binary` out as the dev channel's release in `releaseDir`, with the install script beside it. */

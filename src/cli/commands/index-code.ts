@@ -51,7 +51,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
             continue;
           }
           try {
-            const stats = await indexProject(projectDir, opened.store, { rebuild, repo });
+            const stats = await indexProject(projectDir, opened.store, { rebuild, repo, installTools: true });
             all.push(stats);
             if (!json) printStats(output, projectDir, stats);
           } catch (error) {
@@ -69,7 +69,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
         output.out(json ? JSON.stringify({ repo: null, skipped: NO_COMMIT }, null, 2) : skippedLine(null));
         return 0;
       }
-      const stats = await indexProject(projectDir, opened.store, { rebuild });
+      const stats = await indexProject(projectDir, opened.store, { rebuild, installTools: true });
       if (json) output.out(JSON.stringify(stats, null, 2));
       else printStats(output, projectDir, stats);
       return 0;

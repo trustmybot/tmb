@@ -93,7 +93,7 @@ export abstract class SetupRun {
     if (!opened.ok) throw new SetupError(`cannot index the code graph: ${opened.error.message}`);
     const of = repo?.name ? ` of ${repo.name}` : "";
     try {
-      const stats = await indexProject(projectDir, opened.store, { rebuild: false, repo });
+      const stats = await indexProject(projectDir, opened.store, { rebuild: false, repo, installTools: true, places: this.options.tools?.places });
       const what = repo?.name ? `of ${repo.name} from ${stats.baseBranch}` : `of ${stats.baseBranch}`;
       out(`Indexed the code graph ${what} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notReadSummary(stats.notRead) === "" ? "" : `; ${notReadSummary(stats.notRead)}`}.`);
     } catch (error) {
