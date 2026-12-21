@@ -514,6 +514,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     top: 0;
     left: 0;
     z-index: 1;
+    background: var(--tmb-popover);
   }
   .tmb-theme-face {
     position: absolute;
@@ -527,9 +528,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: 0.25rem 0.75rem;
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
-    background: var(--tmb-chrome);
-    -webkit-backdrop-filter: blur(26px) saturate(180%);
-    backdrop-filter: blur(26px) saturate(180%);
+    background: var(--tmb-popover);
     box-shadow: var(--tmb-bar-shadow);
     color: var(--fgColor-default);
     font-size: 0.8125rem;

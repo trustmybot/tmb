@@ -89,6 +89,28 @@ describe("the Theme menu", () => {
   });
 });
 
+describe("the Theme menu's layer", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+
+  test("sits above every other layer of the page, from a portal on the body", () => {
+    const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-theme-layer"))?.[1]);
+    const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
+    expect(others.length).toBeGreaterThan(0);
+    expect(layerZ).toBeGreaterThan(Math.max(...others));
+    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
+  });
+
+  test("draws its tiles and their rows of choices on an opaque surface, so nothing behind reads through", () => {
+    const popover = /--tmb-popover:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css);
+    expect(popover).not.toBeNull();
+    for (const selector of [".tmb-theme-tile", ".tmb-theme-face"]) {
+      expect(rule(selector)).toMatch(/background:\s*var\(--tmb-popover\);/);
+      expect(rule(selector)).not.toContain("backdrop-filter");
+    }
+  });
+});
+
 describe("the background and font settings", () => {
   test("an unknown or missing stored background falls back to Static, a known one is kept, a choice is stored and applied", () => {
     expect(report.settings.background).toEqual({ unknown: "static", missing: "static", kept: "aurora", storedAfterSet: "rain", attributeAfterSet: "rain" });
