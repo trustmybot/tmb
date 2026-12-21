@@ -35,7 +35,6 @@ export interface Column {
   hideBelow?: 'sm' | 'md';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
-  sortable?: boolean;
 }
 
 const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
@@ -104,7 +103,6 @@ export function DataTable({
         // first ascending and last descending, where an empty value sorted before.
         accessorFn: (r) => (c.sortValue ? c.sortValue(r) : r[c.key]) ?? undefined,
         sortUndefined: -1,
-        enableSorting: c.sortable !== false,
         header: c.header,
         cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.row.original[c.key])),
       })),
@@ -139,36 +137,29 @@ export function DataTable({
               <tr key={hg.id}>
                 {hg.headers.map((h) => {
                   const dir = h.column.getIsSorted();
-                  const canSort = h.column.getCanSort();
                   return (
                     <th
                       key={h.id}
                       scope="col"
-                      aria-sort={canSort ? (dir ? ARIA_SORT[dir] : 'none') : undefined}
+                      aria-sort={dir ? ARIA_SORT[dir] : 'none'}
                       className={cx(
                         'whitespace-nowrap p-0 text-xs font-semibold text-fg-muted',
                         hideClass(byKey.get(h.column.id)),
                       )}
                     >
-                      {canSort ? (
-                        <button
-                          type="button"
-                          data-sort-target=""
-                          className={cx(
-                            `group flex w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 py-2 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
-                            dir && 'text-fg',
-                          )}
-                          title={byKey.get(h.column.id)?.title}
-                          onClick={h.column.getToggleSortingHandler()}
-                        >
-                          {flexRender(h.column.columnDef.header, h.getContext())}
-                          <SortIcon dir={dir} />
-                        </button>
-                      ) : (
-                        <span className="flex border-b border-(--tmb-line) px-4 py-2 max-sm:px-2" title={byKey.get(h.column.id)?.title}>
-                          {flexRender(h.column.columnDef.header, h.getContext())}
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        data-sort-target=""
+                        className={cx(
+                          `group flex w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 py-2 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                          dir && 'text-fg',
+                        )}
+                        title={byKey.get(h.column.id)?.title}
+                        onClick={h.column.getToggleSortingHandler()}
+                      >
+                        {flexRender(h.column.columnDef.header, h.getContext())}
+                        <SortIcon dir={dir} />
+                      </button>
                     </th>
                   );
                 })}
@@ -208,11 +199,13 @@ export function DataTable({
             {visible.length === 0 && (
               <tr>
                 <td colSpan={columns.length}>
-                  {empty ?? <Blankslate
-                    icon={TableIcon}
-                    heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
-                    description={rows.length === 0 ? undefined : 'Try a different filter.'}
-                  />}
+                  {empty ?? (
+                    <Blankslate
+                      icon={TableIcon}
+                      heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
+                      description={rows.length === 0 ? undefined : 'Try a different filter.'}
+                    />
+                  )}
                 </td>
               </tr>
             )}
