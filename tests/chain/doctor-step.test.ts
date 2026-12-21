@@ -49,3 +49,13 @@ test("a warning that does not name `tools install` or the index command is not a
   expect(graphLacksLanguageTool([warned("api", "packages are not installed: run bun install")], "api", PROGRAM)).toBe(false);
   expect(graphLacksLanguageTool([warned("api", noteOf("pyright", "python"), "`tmb-dev init`")], "api", PROGRAM)).toBe(false);
 });
+
+test("a warning only about the project's uninstalled dependencies still passes, and a name-based or failed note does not", () => {
+  const dependencies = 'typescript, tsx, javascript: the TypeScript compiler: the project in the repo\'s top folder (tsconfig.json): 1 imported package (bun:test) could not be found, so calls into them are stored unresolved until the project\'s dependencies are installed';
+  expect(graphTypeBased([warned("api", dependencies)], "api")).toBe(true);
+  expect(graphTypeBased([warned("api", dependencies), current("api")], "api")).toBe(true);
+  expect(graphLacksLanguageTool([warned("api", dependencies)], "api", PROGRAM)).toBe(false);
+  expect(graphTypeBased([warned("api", `${dependencies}, so name-based resolution`)], "api")).toBe(false);
+  expect(graphTypeBased([warned("api", "typescript: the TypeScript compiler failed to start")], "api")).toBe(false);
+  expect(graphTypeBased([current("api"), warned("api", "typescript: the TypeScript compiler failed to start")], "api")).toBe(false);
+});

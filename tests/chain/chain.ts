@@ -87,12 +87,29 @@ export function graphCurrent(findings: Finding[], repo: string): boolean {
 }
 
 /**
- * Whether doctor finds the code graph of `repo` current and has no code graph warning for it, as
- * after init installed the repo's language tools and indexed type-based.
+ * A language tools note that is only about the project's own uninstalled dependencies: imported
+ * packages the compiler could not find, which the project acts on by installing them.
+ */
+const DEPENDENCY_NOTE = /^[^:]+: .+: \d+ imported packages? \([^)]*\) could not be found, so calls into them are stored unresolved until the project's dependencies are installed$/;
+
+/** Whether `finding` is a warn whose language tools note is only about the project's uninstalled dependencies. */
+function warnsOnlyOfDependencies(finding: Finding, repo: string): boolean {
+  const prefix = `the code graph of ${repo}: its language tools note "`;
+  if (finding.status !== "warn" || !finding.summary.startsWith(prefix) || !finding.summary.endsWith('"')) return false;
+  return DEPENDENCY_NOTE.test(finding.summary.slice(prefix.length, -1));
+}
+
+/**
+ * Whether doctor finds the code graph of `repo` current, or warns only that the project's own
+ * dependencies are not installed, and no code graph finding for it says name-based resolution, names
+ * `tools install` or says a language tool failed: init installed the repo's language tools and
+ * indexed type-based.
  */
 export function graphTypeBased(findings: Finding[], repo: string): boolean {
-  const warned = findings.some((finding) => finding.check === "code graph" && finding.status !== "ok" && finding.summary.includes(` of ${repo}`));
-  return graphCurrent(findings, repo) && !warned;
+  const ofRepo = findings.filter((finding) => finding.check === "code graph" && finding.summary.includes(` of ${repo}`));
+  const sound = ofRepo.some((finding) => (finding.status === "ok" && graphCurrent([finding], repo)) || warnsOnlyOfDependencies(finding, repo));
+  const toolProblem = ofRepo.some((finding) => /name-based|tools install|failed/.test(`${finding.summary} ${finding.fix ?? ""}`));
+  return sound && !toolProblem;
 }
 
 /**

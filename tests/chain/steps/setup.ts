@@ -78,7 +78,7 @@ export const doctorStep: Step = {
     for (const repo of REPOS) {
       if (NEEDS_LANGUAGE_TOOL.includes(repo)) {
         // init installed the tools of the languages it detected (the TypeScript compiler, pyright), so the graph is type-based and doctor has no language-tool note (trustmybot/tmb#728, tmb#816).
-        checks.ok(`doctor finds the code graph of ${repo} current, with no language tool warning: init installed its language tools`, graphTypeBased(fresh, repo) && !graphLacksLanguageTool(fresh, repo, PROGRAM), showFindings(of("code graph")));
+        checks.ok(`doctor finds the code graph of ${repo} current, with no language tool missing or failed: init installed its language tools`, graphTypeBased(fresh, repo) && !graphLacksLanguageTool(fresh, repo, PROGRAM), showFindings(of("code graph")));
       } else {
         checks.ok(`doctor finds the code graph of ${repo} current`, graphCurrent(fresh, repo), showFindings(of("code graph")));
       }
