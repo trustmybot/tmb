@@ -45,7 +45,7 @@ export type TmbEvent = {
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
   toolCalls?: number;
   tools?: Record<string, ToolUse>;
-  /** For an agent starting: the effort its host runs it at, when the host says. */
+  /** For an agent starting or stopping: the effort its host runs it at, when the host says; a stop's fills a run whose start gave none. */
   effort?: string;
   /** For an agent starting: the model its host runs it on, when the host says (trustmybot/tmb#411). */
   model?: string;
@@ -514,12 +514,14 @@ class EventRules {
   private endStoppedRun(role: RoleName, run: Run): Decision {
     const { event } = this;
     const outcome = this.outcomeOf(run);
-    // A model the start did not name comes from the stop's transcript; one already set stays (trustmybot/tmb#411).
+    // The stop's transcript names the exact model, which replaces the start's alias; the start's stays in requested_model.
+    // With no transcript evidence the model stays as the start set it (trustmybot/tmb#411).
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
     this.store.endRun(this.actor, run.id, {
       outcome,
       ...this.stopCostOn(run),
       model: transcriptModel(event),
+      ...(run.effort === null && event.effort !== undefined ? { effort: event.effort } : {}),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
     this.run = run.id;

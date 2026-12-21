@@ -123,7 +123,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const { runtime } = this;
     const pid = runtime.ports.pid;
     if (updater.active) updater.tidy();
-    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
+    const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
+    // The engine acts in the session the host names (serve above), so its tasks are this session's.
+    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
+    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
+    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), hostSession });
     const abort = new AbortController();
     const checking = checkAtSessionStart(updater, abort.signal);
     let ended = false;
@@ -139,10 +143,6 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
-    const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
-    // The engine acts in the session the host names (serve above), so its tasks are this session's.
-    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
-    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
     try {
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({

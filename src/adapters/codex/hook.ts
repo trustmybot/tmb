@@ -4,6 +4,7 @@ import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectS
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
+import { readRollout } from "./rollout.ts";
 import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
@@ -201,13 +202,20 @@ export class CodexHookTranslator {
 
   /**
    * A subagent's turn ended: the engine ends its run and records the subagent on it, so a later resume
-   * reopens it. Codex gives no token use, so the run has no cost. Codex takes no answer.
+   * reopens it. The subagent's rollout, named by agent_transcript_path, gives its resolved model, effort and
+   * token use; with none readable the run has no cost and guesses no model. Codex takes no answer.
    */
   private subagentStop(input: JsonObject): string {
     const role = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
-    decide({ ...eventOf(input, "after-agent-stop", role), cost: null });
+    const { usage, effort } = readRollout(stringField(input, "agent_transcript_path"));
+    decide({
+      ...eventOf(input, "after-agent-stop", role),
+      cost: usage,
+      ...(usage === null ? {} : { usageSource: "transcript" as const }),
+      ...(effort === null ? {} : { effort }),
+    });
     return "";
   }
 
@@ -216,9 +224,10 @@ export class CodexHookTranslator {
     return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID }).context;
   }
 
-  /** Codex takes no answer to a session's end; the session's row ends. tmb reads no Codex token use yet, so the row has no cost. */
+  /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject): string {
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost: null });
+    const { usage } = readRollout(stringField(input, "transcript_path"));
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost: usage });
     return "";
   }
 
