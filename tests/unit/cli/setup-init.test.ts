@@ -40,9 +40,38 @@ describe("choosing the host", () => {
     expect(settings().host).toBe("a");
     expect(settings().host_roles).toEqual({ a: "planner", b: "planner" });
     expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual(["tmb is set up for Host A. Next:", "tmb is set up for Host B. Next:"]);
-    await init({ adapters: [A, B], flags: { host: "b" } });
+  });
+
+  test("on a set-up project, adds only the hosts not yet wired and keeps the stored settings", async () => {
+    await init({ adapters: [A, MISSING] });
+    writeSettings(project, { host_roles: { a: "reviewer" } });
+    const before = settings();
+    setUpWith.length = 0;
+    output.length = 0;
+    await init({ adapters: [A, B], flags: { role: "planner" } });
+    expect(setUpWith).toEqual(["b"]);
+    expect(output[0]).toBe("Host A is already set up here; adding Host B.");
+    expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual(["tmb is set up for Host B. Next:"]);
+    expect(settings()).toEqual({ ...before, host_roles: { a: "reviewer", b: "planner" } });
+  });
+
+  test("with every installed host already wired, a plain init sets up none and says so in one line", async () => {
     await init({ adapters: [A, B] });
-    expect(setUpWith).toEqual(["a", "b", "b", "b", "a"]);
+    setUpWith.length = 0;
+    output.length = 0;
+    const before = settings();
+    await init({ adapters: [A, B] });
+    expect(setUpWith).toEqual([]);
+    expect(output.filter((line) => line.includes("already set up here"))).toEqual(["Host A and Host B are already set up here; nothing to add. Pass --host to set one up again."]);
+    expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual([]);
+    expect(settings()).toEqual(before);
+  });
+
+  test("--host sets up the named host even when it is already wired", async () => {
+    await init({ adapters: [A, B] });
+    setUpWith.length = 0;
+    await init({ adapters: [A, B], flags: { host: "b" } });
+    expect(setUpWith).toEqual(["b"]);
     expect(settings().host).toBe("b");
   });
 
@@ -132,12 +161,18 @@ describe("this release's supported hosts", () => {
     expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); setting tmb up for each. Pass --host to set up one.");
     expect(setUpWith).toEqual(["claude-code", "codex"]);
     expect(settings().host_roles).toEqual({ "claude-code": "planner", codex: "planner" });
-    await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
+  });
+
+  test("a project wired for Claude Code only gets Codex added, and Claude Code's role is untouched", async () => {
+    await init({ adapters: [CLAUDE_CODE, CODEX_MISSING], supportedHostIds: release() });
+    writeSettings(project, { host_roles: { "claude-code": "reviewer" } });
+    setUpWith.length = 0;
     output.length = 0;
     await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
-    expect(output[0]).toBe("Several hosts are installed (Host CODEX and Host CLAUDE-CODE); setting tmb up for each. Pass --host to set up one.");
-    expect(setUpWith).toEqual(["claude-code", "codex", "codex", "codex", "claude-code"]);
-    expect(settings().host).toBe("codex");
+    expect(setUpWith).toEqual(["codex"]);
+    expect(output[0]).toBe("Host CLAUDE-CODE is already set up here; adding Host CODEX.");
+    expect(settings().host).toBe("claude-code");
+    expect(settings().host_roles).toEqual({ "claude-code": "reviewer", codex: "planner" });
   });
 
   test("an installed host that is not supported is neither set up nor named", async () => {
@@ -189,7 +224,9 @@ describe("tmb init", () => {
     expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, issue_remote: null, host: "a", host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
-    expect(output.slice(-3)).toEqual(["tmb is set up for Host A. Next:", "  1. Run `host-a` in this folder; it starts as the reviewer.", "To change the settings, ask the planner, or edit `.tmb/config.toml`."]);
+    expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");
+    expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual([]);
+    expect(output.at(-1)).toBe("To change the settings, ask the planner, or edit `.tmb/config.toml`.");
   });
 
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {

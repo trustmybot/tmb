@@ -50,6 +50,8 @@ import { NO_SETTINGS, SetupRun } from "./run.ts";
 type Initialised = {
   /** Each host wired, the stored one first when installed; the first is the record's `host` setting. */
   readonly hosts: readonly { readonly adapter: HostAdapter; readonly role: HostRole }[];
+  /** The role of the project's main host, which init's closing lines speak for; the stored one when this run added none. */
+  readonly mainRole: HostRole;
   readonly recorded: number;
   /** Said first and last when the host is not supported in this release. */
   readonly warning: string | null;
@@ -68,7 +70,7 @@ export class InitRun extends SetupRun {
     // Before the next steps, so they stay the last thing read.
     this.nameMissingTools();
     for (const { adapter, role } of init.hosts) this.sayReady(adapter, role);
-    const mainRole = init.hosts[0]!.role;
+    const mainRole = init.mainRole;
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
     const settings = this.storedSettings() ?? NO_SETTINGS;
@@ -106,7 +108,7 @@ export class InitRun extends SetupRun {
     const answered = validatedFlags({ role: this.flags.role });
     const stored = this.storedSettings() ?? NO_SETTINGS;
 
-    const adapters = this.chooseHosts(stored.host);
+    const adapters = this.chooseHosts(stored.host, stored.host_roles);
     const supported = options.supportedHostIds ?? SUPPORTED_HOST_IDS;
     // Only a host --host names can be unsupported: without it, init skips every host that is not.
     const unsupported = adapters.find((adapter) => !supported.includes(adapter.id));
@@ -146,7 +148,12 @@ export class InitRun extends SetupRun {
     // The role is the host's main agent's: kept from an earlier init of this host unless --role names another.
     const hosts = adapters.map((adapter) => ({ adapter, role: answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
     const hostRoles = { ...(stored.host_roles ?? {}), ...Object.fromEntries(hosts.map(({ adapter, role }) => [adapter.id, role])) };
-    const recorded = this.storeAnswers({ host: adapters[0]!.id, host_roles: hostRoles }, "init");
+    // Only --host, or a record with no host yet, sets the stored `host`: appending leaves it and every stored role as they are.
+    const first = adapters[0];
+    const setsHost = first !== undefined && (this.flags.host !== undefined || stored.host === null);
+    const recorded = this.storeAnswers(setsHost ? { host: first.id, host_roles: hostRoles } : { host_roles: hostRoles }, "init");
+    const mainHost = setsHost ? first.id : stored.host;
+    const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
     if (repos !== null) {
       for (const name of workingRepos(repos)) {
@@ -162,14 +169,16 @@ export class InitRun extends SetupRun {
     }
     // With code-graph unavailable there is no graph to build: init says why once, naming the fix, and the rest of tmb works.
     if (codeGraphUnavailableParts !== null) out(`The code graph is not built: ${codeGraphUnavailableParts.reason}; ${codeGraphUnavailableParts.fix}. tmb's own tools work without it.`);
-    return { hosts, recorded, warning, conflicts };
+    return { hosts, mainRole, recorded, warning, conflicts };
   }
 
   /**
    * The hosts init wires: the one --host names, else every supported host installed, the stored one
-   * first and the rest in adapter order. A host that is installed but not supported is skipped, unnamed. Never asks.
+   * first and the rest in adapter order. On a project whose host_roles is set, without --host, only the
+   * installed supported hosts not yet in host_roles: init appends and never wires a host again. A host
+   * that is installed but not supported is skipped, unnamed. Never asks.
    */
-  private chooseHosts(storedHost: string | null): readonly HostAdapter[] {
+  private chooseHosts(storedHost: string | null, storedRoles: Readonly<Record<string, HostRole>> | null): readonly HostAdapter[] {
     const { out, flags } = this;
     const { adapters } = this.options;
     const supportedAdapters = adapters.filter((adapter) => (this.options.supportedHostIds ?? SUPPORTED_HOST_IDS).includes(adapter.id));
@@ -184,6 +193,17 @@ export class InitRun extends SetupRun {
     const installed = supportedAdapters.filter((adapter) => adapter.detect().installed);
     if (installed.length === 0) {
       throw new SetupError(`no supported host is installed; tmb supports ${supportedHosts(supportedAdapters)}. Install one, then run ${runningName()} init again.`);
+    }
+    const wired = storedRoles === null ? [] : installed.filter((adapter) => storedRoles[adapter.id] !== undefined);
+    if (wired.length > 0) {
+      const added = installed.filter((adapter) => !wired.includes(adapter));
+      const kept = listed(wired.map((adapter) => adapter.name));
+      if (added.length === 0) {
+        out(`${kept} ${wired.length === 1 ? "is" : "are"} already set up here; nothing to add. Pass --host to set one up again.`);
+      } else {
+        out(`${kept} ${wired.length === 1 ? "is" : "are"} already set up here; adding ${listed(added.map((adapter) => adapter.name))}.`);
+      }
+      return added;
     }
     if (installed.length === 1) {
       out(`Found ${installed[0]!.name}, the one supported host installed; setting tmb up for it.`);
