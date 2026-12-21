@@ -10,7 +10,7 @@ import { CodexConfigFile } from "./config-toml.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
 import { CodexRoleFiles } from "./role-files.ts";
 import { sandboxWritableRootsToml } from "./sandbox.ts";
 
@@ -67,6 +67,9 @@ export class CodexAdapter implements HostAdapter {
     namesAgentOnToolCall: true,
     events: CODEX_EVENTS,
   };
+
+  /** Codex identifies a subagent's start by its `task_name` alone, so a brief gives the exact one. */
+  readonly spawnName = spawnNameOf;
 
   /** A project skill sits where Codex reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;

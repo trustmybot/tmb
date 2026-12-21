@@ -75,10 +75,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 40 stored: a run has no `requested_model`, in its row or
+ * in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeRequestedModelToV40(db: Database): void {
+  db.run("ALTER TABLE runs DROP COLUMN requested_model");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.requested_model') WHERE record_kind = 'run'");
+  });
+}
+
+/**
  * Turns a current database back into what version 39 stored: a repo row has no `root_commit`, in its row or
  * in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeRepoRootToV39(db: Database): void {
+  downgradeRequestedModelToV40(db);
   db.run("ALTER TABLE repos DROP COLUMN root_commit");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'repo' AND type = 'updated' AND json_type(data, '$.root_commit') IS NOT NULL AND json_type(data, '$.path') IS NULL");

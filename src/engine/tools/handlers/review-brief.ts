@@ -8,6 +8,7 @@ import { type Feature, type Review, type Store, featureDependencies } from "../.
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
+import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { HandlerError } from "../errors.ts";
@@ -235,9 +236,12 @@ export function takesReview(feature: Feature): boolean {
 export function openReviewWorktree(store: Store, projectDir: string, feature: Feature, tip: string): DetachedWorktree {
   const repoDir = featureDir(store, projectDir, feature);
   const worktree = reviewWorktreePath(projectDir, feature);
-  const kept = cleanDetachedWorktreeAt(repoDir, worktree, tip);
-  if (kept !== null) return kept;
   const shared = sharedFoldersOf(readSettings(store), feature.repo);
+  const kept = cleanDetachedWorktreeAt(repoDir, worktree, tip);
+  if (kept !== null) {
+    const stale = new SharedFolders().staleLine(repoDir, worktree, shared);
+    return stale === null ? kept : { ...kept, notLinkedStale: stale };
+  }
   const old = removeDetachedWorktree(repoDir, worktree, shared);
   if (old !== null) throw new HandlerError("refused", `the review worktree of ${feature.name} from an earlier feature_brief could not be replaced: ${old}`);
   const added = addDetachedWorktree(repoDir, worktree, tip, shared);

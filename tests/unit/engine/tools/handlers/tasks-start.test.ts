@@ -68,6 +68,25 @@ describe("task_start", () => {
     expect(exclude.split("\n").filter((line) => line === "/node_modules")).toHaveLength(1);
   });
 
+  test("an old main folder with a newer base: a differing lockfile links nothing and task_start names the folder and the lockfile", () => {
+    writeFileSync(path.join(project, ".gitignore"), ".tmb/\nnode_modules/\n");
+    writeFileSync(path.join(project, "bun.lock"), "new\n");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "newer lockfile");
+    // The main folder's checkout still holds the old lockfile and the dependencies built for it.
+    writeFileSync(path.join(project, "bun.lock"), "old\n");
+    mkdirSync(path.join(project, "node_modules", "dep"), { recursive: true });
+    writeSetting(store, HUMAN, "shared_folders", ["node_modules"]);
+
+    const started = taskStart(store, PLANNER, spec(), context());
+    expect(existsSync(path.join(started.worktree, "node_modules"))).toBe(false);
+    expect(started.notLinked).toBeUndefined();
+    expect(started.notLinkedStale).toContain("node_modules");
+    expect(started.notLinkedStale).toContain("bun.lock");
+    expect(started.notLinkedStale).toContain("install");
+    expect(readFileSync(path.join(project, "bun.lock"), "utf8")).toBe("old\n");
+  });
+
   test("with no shared folders, the worktree links nothing and the start names nothing", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(started.notLinked).toBeUndefined();

@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
 
 export const HOST_ID = "codex";
 export const HOST_NAME = "Codex";
@@ -98,6 +98,14 @@ const SPAWN_NAME = new RegExp(`^(task|review_task|feature)_(${RECORD_ID_PART})$`
 const START_LINE_KEYS = { task: "task_id", review_task: "review_task", feature: "feature" } as const;
 
 /**
+ * The `task_name` a spawn carries for a start on the record `id`: `task_<id>` for a worker, `review_task_<id>`
+ * or `feature_<id>` for a reviewer, the id in lowercase. The inverse of startLineOfSpawnName.
+ */
+export function spawnNameOf(kind: SpawnNameKind, id: string): string {
+  return `${kind}_${id.toLowerCase()}`;
+}
+
+/**
  * The engine's start line a spawn's `task_name` stands for: `task_<id>` a worker's `task_id=<ID>`,
  * `review_task_<id>` a reviewer's `review_task=<ID>`, `feature_<id>` a reviewer's `feature=<ID>`, a
  * feature branch named by its record id since a name's `/` cannot be in task_name. Null for any other name.
@@ -112,7 +120,8 @@ export function startLineOfSpawnName(taskName: string): string | null {
 /** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
 const SPAWN_TASK_NAME =
   "set `task_name` to `task_<task id in lowercase>` for a worker, and `review_task_<task id in lowercase>` or `feature_<feature id in lowercase>` for a reviewer, " +
-  "because Codex encrypts the `message` before tmb's hook sees it, so tmb reads the task from `task_name`";
+  "because Codex encrypts the `message` before tmb's hook sees it, so tmb reads the task from `task_name`; " +
+  "the brief from task_start and feature_brief, and the review line of a task_close answer, carry the exact name as `spawnName`";
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
 export const DEFAULT_SUBAGENT = "default";

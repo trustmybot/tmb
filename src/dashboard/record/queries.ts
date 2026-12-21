@@ -82,7 +82,7 @@ LEFT JOIN features f ON f.id = t.feature_id`;
 // branch its first review judged, or that review's task's branch.
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name,
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at
 FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
 LEFT JOIN reviews v ON v.id = (SELECT id FROM reviews WHERE run_id = r.id ORDER BY id LIMIT 1)
