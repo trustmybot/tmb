@@ -7,7 +7,7 @@
 // merged, and a task abandoned. An issue whose body lists a required outcome still unmet stays open
 // even when its work is merged (IP-10, record/required-outcomes.ts).
 import { type Actor, issueWorkDone, type MirroredRow, requiredOutcomes, type Store } from "../../record/index.ts";
-import type { RemoteIssueWriter } from "./common.ts";
+import { recordableStatus, type RemoteIssueWriter } from "./common.ts";
 
 export { issueWorkDone };
 
@@ -66,8 +66,9 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
-    if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason) {
-      store.mirror.updateMirrored(actor, "issue", row.id, { state: answer.issue.state, state_reason: answer.issue.stateReason, remote_updated_at: answer.issue.remoteUpdatedAt });
+    const status = recordableStatus(answer.issue.status);
+    if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason || (status !== undefined && now.status !== status)) {
+      store.mirror.updateMirrored(actor, "issue", row.id, { state: answer.issue.state, state_reason: answer.issue.stateReason, ...status, remote_updated_at: answer.issue.remoteUpdatedAt });
     }
     return `issue ${row.id}: its work is all on the base branch, so it is closed on ${remote}`;
   } catch (error) {

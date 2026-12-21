@@ -99,6 +99,7 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
         body: "bring it in",
         state: "open",
         stateReason: null,
+        status: null,
         type: "Feature",
         labels: ["type/feature"],
         assignees: ["octocat"],

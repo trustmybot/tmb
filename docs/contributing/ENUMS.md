@@ -92,6 +92,21 @@ These two states deliberately match GitHub's issue states. The engine checks it.
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's own writes. A value outside the list that the syncer mirrors from the remote is kept as it is and ordered after `low`; an issue with no priority comes last. NULL on an issue from before version 26 (trustmybot/tmb#402).
 
+### `issues.status` — an issue's status, not a task's state
+
+| Value | Source | Meaning |
+|---|---|---|
+| `draft` | GitHub | Open, not yet ready to be planned |
+| `backlog` | GitHub | Open, waiting to be picked |
+| `todo` | GitHub | Open, picked for the next work |
+| `in_progress` | GitHub | Open, with work under way |
+| `in_review` | GitHub | Open, with work waiting for review |
+| `done` | GitHub | Closed as completed |
+| `not_planned` | GitHub | Closed, will not be done |
+| `duplicate` | GitHub | Closed as a duplicate of another issue |
+
+An issue's status in GitHub's words, lower case with `_` for a space; it is not a task's state (`tasks.state`). The first five are open, the last three closed, and an issue's `state` and `state_reason` always agree with it (`done` is `completed`). The engine checks it on tmb's own writes. A name the syncer mirrors from the remote that is off the list is kept as GitHub wrote it; NULL on a mirrored issue until the syncer reads it.
+
 ### `issue_links.kind` — how one issue links to another
 
 | Value | Source | Meaning |

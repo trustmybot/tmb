@@ -7,7 +7,7 @@ import { type Actor, type Store, ValueError, openStore } from "../../../../src/e
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -52,23 +52,24 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
       .run(closed, by, at(2), at(3));
     old.query("INSERT INTO search (record_kind, record_id, issue_id, title, body) VALUES ('issue', ?, ?, 'Closed', '')").run(closed, closed);
     const oldIssues = old.query("SELECT * FROM issues ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = old.query(EVENTS_SQL).all();
     old.close();
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
-      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id }));
+      // Version 43 gives a local issue its status by its state: open reads backlog, closed reads done.
+      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, status: row.state === "closed" ? "done" : "backlog" }));
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.
-      const events = db.query("SELECT * FROM events ORDER BY id").all();
+      const events = db.query(EVENTS_SQL).all();
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(events.slice(oldEvents.length)).toMatchObject([
         { record_kind: "repo" },
@@ -266,7 +267,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     expect(Object.keys(detail).sort()).toEqual(["comments", "intent", "issue", "newestDecision", "progress"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
-    expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
+    expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", status: "backlog", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
     expect(Object.keys(issueListSchema.properties ?? {}).sort()).toEqual(["limit", "milestone", "offset", "order", "repo", "state"]);
     expect(Object.keys(issueGetSchema.properties ?? {})).toEqual(["id"]);
     const names = Object.keys(OPERATIONS);

@@ -45,7 +45,7 @@ import {
   withGraphAreas,
   withTriageMark,
 } from "../../workspace/index.ts";
-import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
+import { FAILED, IN_REVIEW, IN_PROGRESS, type OperationContext, APPROVED, recordableStatus, type RemoteIssueEdit, type RemoteIssueWriter } from "./common.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -702,7 +702,7 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) after.body = held.body;
-    if (changes.state !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason });
+    if (changes.state !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held.status) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
     }

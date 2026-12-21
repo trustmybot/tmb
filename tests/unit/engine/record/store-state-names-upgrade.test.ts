@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -84,7 +84,7 @@ describe("an upgrade from v30 to the adopted state names", () => {
     const v30 = peek((db) => ({
       taskStates: (db.query("SELECT DISTINCT state FROM tasks ORDER BY state").all() as { state: string }[]).map((row) => row.state),
       featureStates: (db.query("SELECT DISTINCT state FROM features ORDER BY state").all() as { state: string }[]).map((row) => row.state),
-      events: db.query("SELECT * FROM events ORDER BY id").all(),
+      events: db.query(EVENTS_SQL).all(),
     }));
     expect(v30.taskStates).toEqual(["closed", "dropped", "failed", "open", "ready"]);
     expect(v30.featureStates).toEqual(["closed", "dropped", "open", "ready"]);
@@ -95,9 +95,9 @@ describe("an upgrade from v30 to the adopted state names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v30.events);
+      expect(db.query(EVENTS_SQL).all()).toEqual(v30.events);
     });
     expect(s.listTasks("abandoned").map((task) => [task.title, task.abandonReason])).toEqual([["abandoned", "not needed"]]);
     expect(s.listTasks("done").map((task) => task.title)).toEqual(["done"]);

@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -67,7 +67,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
       tables: tableNames(db),
       discussions: db.query("SELECT * FROM discussions ORDER BY id").all(),
       guards: db.query("SELECT * FROM guard_decisions ORDER BY id").all(),
-      events: db.query("SELECT * FROM events ORDER BY id").all(),
+      events: db.query(EVENTS_SQL).all(),
       kinds: (db.query("SELECT DISTINCT record_kind FROM events ORDER BY record_kind").all() as { record_kind: string }[]).map((row) => row.record_kind),
     }));
     expect(v31.tables).toEqual([
@@ -91,7 +91,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(tableNames(db)).toEqual([
         "comments",
         "gate_decisions",
@@ -109,7 +109,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),
       );
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v31.events);
+      expect(db.query(EVENTS_SQL).all()).toEqual(v31.events);
     });
 
     // The readers find the rows, and the events an older tmb wrote, by the new names.
