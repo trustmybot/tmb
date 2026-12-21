@@ -1,7 +1,7 @@
 // The dashboard's header: a slim glass bar on the content column's edges, scrolling with the page.
 import { PulseIcon } from '@primer/octicons-react';
 import { useReducedMotion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { markDay, markNight } from '../assets/index.ts';
 import { SlidingNumber } from './SlidingNumber.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
@@ -35,7 +35,8 @@ function Clock() {
   );
 }
 
-export function AppHeader() {
+/** The header; `filter`, when given, stands beside the Theme button. */
+export function AppHeader({ filter }: { filter?: ReactNode }) {
   return (
     <header className="tmb-glass-bar relative z-[5] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card px-3.5 py-2">
       <div className="flex items-center gap-2.5 text-[0.95rem] font-semibold whitespace-nowrap text-fg">
@@ -49,6 +50,7 @@ export function AppHeader() {
           Live
           <Clock />
         </span>
+        {filter}
         <ThemeMenu />
       </div>
     </header>

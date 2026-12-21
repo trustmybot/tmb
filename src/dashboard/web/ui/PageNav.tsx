@@ -6,6 +6,9 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { Dock, DockIcon, DockItem, DockLabel, DOCK_TILE_RATIO } from './Dock.tsx';
 
 export type NavTab = readonly [key: string, label: string, icon: Icon];
+/** A tab's link: by default its page alone; a caller may carry what the address keeps across pages. */
+export type TabHref = (key: string) => string;
+const pageOnly: TabHref = (key) => `#/${key}`;
 
 export const COMPACT_NAV_QUERY = '(max-width: 860px), (hover: none)';
 export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -42,7 +45,7 @@ function useRem(): number {
   return useSyncExternalStore(subscribeResize, readRem, () => FALLBACK_REM);
 }
 
-export function PageDock({ tabs, active, magnify = true }: { tabs: readonly NavTab[]; active: string; magnify?: boolean }) {
+export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { tabs: readonly NavTab[]; active: string; magnify?: boolean; hrefOf?: TabHref }) {
   const rem = useRem();
   const base = Math.round(rem * 6.25);
   return (
@@ -56,7 +59,7 @@ export function PageDock({ tabs, active, magnify = true }: { tabs: readonly NavT
         distance={Math.round(rem * 9)}
       >
         {tabs.map(([key, label, TabIcon]) => (
-          <DockItem key={key} href={`#/${key}`} current={key === active} className="tmb-dock-item">
+          <DockItem key={key} href={hrefOf(key)} current={key === active} className="tmb-dock-item">
             <DockIcon className="tmb-dock-icon">
               <TabIcon />
             </DockIcon>
@@ -68,14 +71,14 @@ export function PageDock({ tabs, active, magnify = true }: { tabs: readonly NavT
   );
 }
 
-export function PageTabBar({ tabs, active, animate = true }: { tabs: readonly NavTab[]; active: string; animate?: boolean }) {
+export function PageTabBar({ tabs, active, animate = true, hrefOf = pageOnly }: { tabs: readonly NavTab[]; active: string; animate?: boolean; hrefOf?: TabHref }) {
   return (
     <div className="tmb-nav">
       <nav aria-label={NAV_LABEL} className="tmb-nav-bar tmb-glass-bar tmb-tabbar">
         {tabs.map(([key, label, TabIcon]) => {
           const current = key === active;
           return (
-            <a key={key} href={`#/${key}`} aria-current={current ? 'page' : undefined} className="tmb-tab">
+            <a key={key} href={hrefOf(key)} aria-current={current ? 'page' : undefined} className="tmb-tab">
               {current && (
                 <motion.span
                   layoutId="tmb-tab-current"
@@ -94,8 +97,8 @@ export function PageTabBar({ tabs, active, animate = true }: { tabs: readonly Na
   );
 }
 
-export function PageNav({ tabs, active }: { tabs: readonly NavTab[]; active: string }) {
+export function PageNav({ tabs, active, hrefOf = pageOnly }: { tabs: readonly NavTab[]; active: string; hrefOf?: TabHref }) {
   const compact = useMediaQuery(COMPACT_NAV_QUERY);
   const calm = useMediaQuery(REDUCED_MOTION_QUERY);
-  return compact ? <PageTabBar tabs={tabs} active={active} animate={!calm} /> : <PageDock tabs={tabs} active={active} magnify={!calm} />;
+  return compact ? <PageTabBar tabs={tabs} active={active} animate={!calm} hrefOf={hrefOf} /> : <PageDock tabs={tabs} active={active} magnify={!calm} hrefOf={hrefOf} />;
 }

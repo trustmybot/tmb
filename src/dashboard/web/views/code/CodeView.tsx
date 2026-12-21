@@ -1,7 +1,7 @@
 import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, SyncIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { type GraphStatus, useApi, useGraphStatus } from '../../api/index.ts';
-import { Loading, useHashParam, Subhead } from '../../shared/index.ts';
+import { Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
 import { DatabasesView } from './DatabasesView.tsx';
 import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
@@ -17,7 +17,7 @@ export function CodeView({ part }: { part?: string }) {
   const dir = useHashParam('dir');
   const file = useHashParam('file');
   const fn = useHashParam('fn');
-  const repo = useHashParam('repo');
+  const repo = useHashParam(REPO_PARAM);
   const repos = useApi<{ repos: string[] }>('graph/repos');
   return (
     <div className="space-y-4">
@@ -63,7 +63,7 @@ export function CodeView({ part }: { part?: string }) {
 
 /** The links between the code graph and the databases' diagrams, in the repo the address names. */
 /** A part's link: it opens the part afresh, carrying only the repo, never what the current page has open or filters by. */
-const partHref = (path: string, repo: string | null) => `#/${path}${repo === null ? '' : `?${new URLSearchParams({ repo })}`}`;
+const partHref = (path: string, repo: string | null) => `#/${path}${repo === null ? '' : `?${new URLSearchParams({ [REPO_PARAM]: repo })}`}`;
 
 function PartNav({ databases, repo }: { databases: boolean; repo: string | null }) {
   const parts = [

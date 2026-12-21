@@ -1,6 +1,6 @@
 import { CheckIcon, CommentIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { EntityList, type ListChip, type ListSort, type ListTab, ListRow, statusLook, toneClass } from '../../shared/index.ts';
+import { EntityList, hrefFor, type ListChip, type ListSort, type ListTab, ListRow, statusLook, toneClass } from '../../shared/index.ts';
 import { RelativeTime } from '../../ui/index.ts';
 import { MilestoneMenu } from './MilestoneMenu.tsx';
 import { hasMilestone, milestoneLabel } from './milestones.ts';
@@ -30,7 +30,7 @@ function IssueRow({ issue }: { issue: Row }) {
     <ListRow
       icon={<StateIcon size={16} className={`${toneClass(tone)} text-(--tone-text)`} aria-label={open ? 'Open issue' : 'Closed issue'} />}
       tone={tone}
-      href={`#/issues/${String(issue['id'])}`}
+      href={hrefFor('issue', issue['id'])}
       title={String(issue['title'] ?? '')}
       meta={
         <span>

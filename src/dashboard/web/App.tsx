@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { HELP, helpKey, HelpToggletip, PAGE_NAME } from './shared/index.ts';
+import { HELP, helpKey, HelpToggletip, PAGE_NAME, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, type NavTab } from './ui/index.ts';
 import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
@@ -43,6 +43,8 @@ export function App() {
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
   const page = PAGE_NAME[help];
+  // Read so that the dock's links follow the chosen repo.
+  useHashParam(REPO_PARAM);
   useEffect(() => {
     document.title = `${page} · ${APP_NAME}`;
   }, [page]);
@@ -50,7 +52,7 @@ export function App() {
     <>
       <Backdrop />
       <div className="tmb-column">
-        <AppHeader />
+        <AppHeader filter={<RepoFilter />} />
         <main className="min-w-0 space-y-4">
           <div className="flex justify-end">
             <HelpToggletip key={help} page={page} help={HELP[help]} />
@@ -64,7 +66,7 @@ export function App() {
           )}
         </main>
       </div>
-      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tab) ? tab : 'overview'} />
+      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tab) ? tab : 'overview'} hrefOf={(key) => pageHref(key)} />
     </>
   );
 }

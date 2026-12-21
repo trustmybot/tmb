@@ -1,7 +1,7 @@
 // The Code page's shared text helpers and navigation: links to a place, the breadcrumb and the search box.
 import { useState, type ReactNode } from 'react';
 import { useApi } from '../../api/index.ts';
-import { hrefWith, useHashParam } from '../../shared/index.ts';
+import { hrefWith, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { functionPlace, graphQuery, placeParams, type Place } from './address.ts';
 import { rootName } from './folders.ts';
@@ -26,7 +26,7 @@ export const LINK = 'text-fg-link hover:underline';
 
 export function Breadcrumb({ path, last }: { path: string; last?: ReactNode }) {
   const parts = path === '.' ? [] : path.split('/');
-  const repo = useHashParam('repo');
+  const repo = useHashParam(REPO_PARAM);
   return (
     <nav aria-label="Path" className="flex flex-wrap items-center gap-1 text-sm">
       {repo !== null && (

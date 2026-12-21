@@ -3,6 +3,7 @@ import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
 import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
+import { pageHref } from './route.ts';
 
 export const SHA_LENGTH = 7;
 
@@ -17,9 +18,9 @@ export type EntityKind = 'task' | 'issue' | 'feature';
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
   switch (kind) {
-    case 'task': return `#/tasks/${encodeURIComponent(value)}`;
-    case 'issue': return `#/issues/${encodeURIComponent(value)}`;
-    case 'feature': return `#/tasks?feature=${encodeURIComponent(value)}`;
+    case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
+    case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
+    case 'feature': return pageHref('tasks', { feature: value });
   }
 }
 

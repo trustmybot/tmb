@@ -4,6 +4,7 @@ import type { Row } from '../../api/index.ts';
 import { Blankslate, Box, BoxHeader, ExpandingSearch } from '../../ui/index.ts';
 import { FIELD } from '../classes.ts';
 import { ENTITY_LINK } from '../columns.tsx';
+import { inRepo, useChosenRepo } from '../repo.ts';
 import { hrefWith } from '../route.ts';
 import { StateTabs } from './StateTabs.tsx';
 import { useListParams } from './useListParams.ts';
@@ -53,6 +54,7 @@ export const syncSearch = (state: SearchState, hashQ: string): SearchState => (h
 
 export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], tab, path, noun, emptyIcon, searchPlaceholder, controls }: EntityListProps) {
   const params = useListParams();
+  const repo = useChosenRepo();
   const hashQ = params.get('q') ?? '';
   const [searchState, setSearchState] = useState<SearchState>(() => ({ text: hashQ, synced: hashQ }));
   const synced = syncSearch(searchState, hashQ);
@@ -116,7 +118,7 @@ export function EntityList({ rows, tabs, sorts, matches, renderRow, chips = [], 
         {shown.length === 0 ? (
           <Blankslate
             icon={emptyIcon}
-            heading={needle ? 'No Results Matched Your Search' : `No ${current.label} ${noun[2]}`}
+            heading={needle ? 'No Results Matched Your Search' : inRepo(`No ${current.label} ${noun[2]}`, repo)}
             description={needle ? 'Try a different search.' : undefined}
           />
         ) : (

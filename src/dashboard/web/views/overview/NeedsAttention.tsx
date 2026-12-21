@@ -1,6 +1,6 @@
 import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
 import type { AttentionEntry } from '../../api/index.ts';
-import { Badge, hrefFor, Loading } from '../../shared/index.ts';
+import { Badge, hrefFor, inRepo, Loading, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, CounterLabel, RelativeTime } from '../../ui/index.ts';
 
 export const NOTHING_NEEDS_ATTENTION = 'Nothing Needs Attention';
@@ -30,6 +30,7 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
 
 /** The exceptions the planner must see, as the engine derives them; says so in words when there is none. */
 export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Error | null } }) {
+  const repo = useChosenRepo();
   return (
     <Box className="min-w-0" role="region" aria-labelledby="needs-attention-heading">
       <BoxHeader className="flex items-center gap-2">
@@ -44,7 +45,7 @@ export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Err
           <Loading q={q}>{() => null}</Loading>
         </div>
       ) : q.data.length === 0 ? (
-        <Blankslate icon={CheckCircleIcon} heading={NOTHING_NEEDS_ATTENTION} description="No failed task, failed or stale review, or unmet outcome in the record." />
+        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task, failed or stale review, or unmet outcome in the record." />
       ) : (
         <div>
           {q.data.map((entry) => (

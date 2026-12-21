@@ -1,6 +1,6 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
 import type { ActivityRun } from '../../api/index.ts';
-import { Avatar, Badge, ENTITY_LINK, hrefFor, Loading } from '../../shared/index.ts';
+import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
@@ -62,6 +62,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
 
 /** Agent runs still running, newest first, then the most recently ended, as the record's read limits them. */
 export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | null } }) {
+  const repo = useChosenRepo();
   return (
     <Box className="min-w-0" role="region" aria-labelledby="live-activity-heading">
       <BoxHeader className="flex items-center justify-between gap-2">
@@ -71,7 +72,7 @@ export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | 
             Live Activity
           </h2>
         </span>
-        <a href="#/runs" className="text-xs text-accent hover:underline">
+        <a href={pageHref('runs')} className="text-xs text-accent hover:underline">
           View All Runs
         </a>
       </BoxHeader>
@@ -80,7 +81,7 @@ export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | 
           <Loading q={q}>{() => null}</Loading>
         </div>
       ) : q.data.length === 0 ? (
-        <Blankslate icon={PlayIcon} heading="No Agent Runs Yet" description="A run shows here while it runs, and after it ends." />
+        <Blankslate icon={PlayIcon} heading={inRepo('No Agent Runs Yet', repo)} description="A run shows here while it runs, and after it ends." />
       ) : (
         <div>
           {q.data.map((run) => (

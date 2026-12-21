@@ -2,7 +2,7 @@
 // types, one readable row each, with the unnamed callbacks inside a function folded into its row.
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
-import { type Column, DataTable, useHashParam } from '../../shared/index.ts';
+import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
 import { Breadcrumb, functionPlace, LINK, lines, placeHref, plural } from './navigation.tsx';
 import type { FileData, FileSymbol } from './types.ts';
@@ -66,7 +66,7 @@ const COLUMNS: Column[] = [
 ];
 
 export function FileLevel({ data }: { data: FileData }) {
-  const repo = useHashParam('repo');
+  const repo = useHashParam(REPO_PARAM);
   const rows = useMemo<Row[]>(
     () =>
       symbolRows(data.symbols).map((row) => ({

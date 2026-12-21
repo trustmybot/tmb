@@ -19,6 +19,7 @@ import {
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
 import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
+import { inRepo, useChosenRepo } from './repo.ts';
 
 export interface Column {
   key: string;
@@ -68,6 +69,7 @@ export function DataTable({
   divider?: (row: Row) => boolean;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const repo = useChosenRepo();
   const [globalFilter, setGlobalFilter] = useState('');
   const defs = useMemo<ColumnDef<typeof features, Row>[]>(
     () =>
@@ -171,7 +173,7 @@ export function DataTable({
                 <td colSpan={columns.length}>
                   <Blankslate
                     icon={TableIcon}
-                    heading={rows.length === 0 ? 'No Rows Yet' : 'No Matching Rows'}
+                    heading={rows.length === 0 ? inRepo('No Rows Yet', repo) : 'No Matching Rows'}
                     description={rows.length === 0 ? undefined : 'Try a different filter.'}
                   />
                 </td>

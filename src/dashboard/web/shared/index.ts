@@ -8,7 +8,9 @@ export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy
 export { HelpToggletip } from './HelpToggletip.tsx';
 export { EntityList, type ListChip, ListRow, type ListSort, type ListTab, useListParams } from './list/index.ts';
 export { Loading } from './Loading.tsx';
-export { hrefWith, useHashParam } from './route.ts';
+export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
+export { RepoFilter } from './RepoFilter.tsx';
+export { hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';
 export { Subhead } from './Subhead.tsx';
 export { isRunning, STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { statusText, taskState } from './taskState.ts';
