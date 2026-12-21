@@ -43,7 +43,7 @@ On Windows, set `$env:TMB_CHANNEL` or `$env:TMB_INSTALL_VERSION` before running 
 The examples on this page say `tmb`; use the name of the program you installed.
 
 - **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it.
-- **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead.
+- **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead. A session still on an older build when a newer one reshapes the record writes nothing: its call is refused with the same words and "call the tool again", and the session moves to the installed build at its next tool call.
 - **A `tmb` whose version names dev or rc keeps following that channel.** The installer points it out when it installs the channel's own name.
 
 | Command | Does |
@@ -55,9 +55,9 @@ The examples on this page say `tmb`; use the name of the program you installed.
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
 
 - **A look at session start,** at most once an hour. A newer build is downloaded in the background and checked against the published checksums. `tmb update`, or the end of any session, installs it at once. With no network tmb runs the version it has.
-- **A running session keeps its build** until its next tool call with none of its own tasks in progress. While other sessions' tasks are in progress, it moves only to a build that keeps the record's schema, so their tasks never meet a reshaped record ([1_INSTALL.md](../flows/1_INSTALL.md#a-running-session-keeps-its-build)). It then moves by itself and says so in one line; the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
+- **An update is hot.** Every tmb call runs the installed build at once, and a running session's tool server moves to it at its next tool call, whatever tasks and runs are open ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). It says so in one line, and the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
-- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start with no task in progress, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
+- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
 - **`TMB_NO_UPDATE=1` turns updates off.** A tmb run from source never updates itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 

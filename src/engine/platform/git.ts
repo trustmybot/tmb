@@ -35,7 +35,7 @@ export function keepFromChildren(name: string, value: string): void {
 
 /**
  * A copy of `env` without the hand-over variables, so a tmb that a subprocess starts, such as
- * git's pre-push hook, hands over to the project's pinned build like any other call instead of
+ * git's pre-push hook, runs as the installed build like any other call instead of
  * acting as the build that marked the call; and without the variables keepFromChildren marked,
  * while they hold the value marked (one the Human set is theirs, and kept). On Windows a name
  * matches whatever its case.

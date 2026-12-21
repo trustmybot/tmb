@@ -1,6 +1,6 @@
 // Install update test against the real release repo: an older tmb on the channel is
 // installed into a throwaway HOME and must update itself to the channel's newest release,
-// at once, while a running session keeps its build until it is free. Never touches the real HOME.
+// at once, and a running session moves to it at its next tool call. Never touches the real HOME.
 //   bun tests/install/update.ts <dev|rc|stable> [expected-version]
 // With an expected version, the channel's newest release must be it. A channel with no
 // release yet is skipped with a notice.

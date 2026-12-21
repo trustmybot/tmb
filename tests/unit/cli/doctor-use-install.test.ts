@@ -156,19 +156,7 @@ describe("how far behind the installed build is", () => {
   });
 });
 
-describe("the program a kept build runs as", () => {
-  test("a build kept for a project's running sessions is not called a second install", () => {
-    const bin = path.join(root, "bin");
-    const kept = path.join(root, "state", "builds", "1.1.0");
-    mkdirSync(bin, { recursive: true });
-    mkdirSync(kept, { recursive: true });
-    writeFileSync(path.join(bin, "tmb"), "", { mode: 0o755 });
-    writeFileSync(path.join(kept, "tmb"), "", { mode: 0o755 });
-    const finding = programCheck(env(root, { version: "1.1.0", installed: path.join(kept, "tmb"), path: bin, platform: "linux", versionOf: () => "1.2.0" }));
-    expect(finding.status).toBe("ok");
-    expect(finding.summary).toBe("tmb 1.1.0, on the stable channel: the build kept for this project's running sessions; the tmb on the PATH is 1.2.0, and hands over to it until they move");
-  });
-
+describe("the program that is not the one on the PATH", () => {
   test("an installed file that is neither on the PATH nor a kept build is still named", () => {
     const bin = path.join(root, "bin");
     const other = path.join(root, "other");

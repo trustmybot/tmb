@@ -21,8 +21,8 @@ export type UpdaterOptions = {
   /** The program this tmb is, named by its installed file; worked out from `target` when not given. */
   program?: Program;
   /**
-   * True in a kept build an installed one handed a call over to: it serves a pinned project and
-   * never updates the installed file itself. `target` is then the installed file.
+   * True in a kept build an installed one handed a call over to: it is the front's engine for a
+   * session that has not moved yet, and never updates the installed file itself. `target` is then the installed file.
    */
   handedOver?: boolean;
 };
@@ -57,19 +57,6 @@ export function updaterOptions(version: string, compiled: boolean, env: NodeJS.P
 const installedVersions = new Map<string, { stamp: string; version: string }>();
 export function installedVersionOf(file: string): string | null {
   return askInstalled(installedVersions, file, ["--version"], (stdout) => stdout.trim().split(/\s+/)[1] ?? null);
-}
-
-/** The probe that prints a build's record schema version and opens no record (src/cli/commands/mcp.ts). */
-export const SCHEMA_PROBE = ["mcp", "--schema-version"];
-
-/**
- * The record schema version of the tmb installed at `file`, read without starting its engine or
- * opening a record; null when it cannot say, as a build older than the probe cannot. An answer is
- * asked again only when the file changes; a failure, at the next call.
- */
-const installedSchemas = new Map<string, { stamp: string; version: number }>();
-export function installedSchemaOf(file: string): number | null {
-  return askInstalled(installedSchemas, file, SCHEMA_PROBE, (stdout) => (/^\d+$/.test(stdout.trim()) ? Number(stdout.trim()) : null));
 }
 
 /**

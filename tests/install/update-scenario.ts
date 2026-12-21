@@ -1,7 +1,7 @@
 // One install updating itself, the way a user's does: an older tmb is installed, a host
 // session starts its tool server, and the newer build on its channel is installed at once.
-// The running session's project stays on the old build while a task is open, then the
-// session moves to the new build at its next tool call (trustmybot/tmb#159). Shared by the
+// Whatever tasks and runs are open, a command typed in the project runs the new build at once and
+// the session moves to it at its next tool call (trustmybot/tmb#159, #827). Shared by the
 // Install test against the real release repo and the integration test against a local one.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -173,26 +173,22 @@ export async function waitForStaged(scenario: Scenario, session: Session, timeou
   }
 }
 
-/** Opens a task in the project's record, as a started task would be; returns a function that closes it. */
-export function openTask(scenario: Scenario): () => void {
+/** Opens a task in progress in the project's record with a live run on it (a worker run with no end), as a worker mid-task leaves it. */
+export function openTask(scenario: Scenario): void {
   const opened = openProjectStore(scenario.project, { create: false });
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   const issueId = store.createIssue(HUMAN, { title: "Work in progress" });
   const taskId = store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const session = store.openSession({ host: "test", hostSessionId: "busy", role: "worker" });
+  store.appendRun({ kind: "agent", role: "worker", host: "test", session }, { role: "worker", taskId });
   store.close();
-  return () => {
-    const again = openProjectStore(scenario.project, { create: false });
-    if (!again.ok) throw again.error;
-    again.store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "folded", causeRef: null } });
-    again.store.close();
-  };
 }
 
 /**
  * The whole story for one channel, from an older install to `expected`: the update installs at
- * once while a session runs; the session's project stays on the old build while a task is open,
- * and the session moves to the new build at its first tool call after the task closes. Logs the
+ * once while a session runs with a task in progress and a live run open; a command typed in the
+ * project runs the new build at once, and the session moves to it at its next tool call. Logs the
  * steps it saw, in order, and throws at the first one that is wrong. With `moves` false, a move
  * to `expected` may fail (a release older than the move), and the session must say so.
  */
@@ -202,7 +198,7 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   if (before === expected) throw new Error(`the installed tmb is already ${expected}; the scenario needs an older one`);
   log(`installed ${before}`);
 
-  const closeTask = openTask(scenario);
+  openTask(scenario);
   const session = await startSession(scenario);
   await waitForStaged(scenario, session);
   log("a session start kept the newer build");
@@ -210,30 +206,25 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   const updated = await runUpdate(scenario);
   if (updated.status !== 0) throw new Error(`tmb update failed: ${updated.output}`);
   if (installedVersion(scenario) !== expected) throw new Error(`tmb update did not install ${expected} at once: ${updated.output}`);
-  if (!updated.output.includes(`stays on ${before}`) || !updated.output.includes("a task is open")) throw new Error(`tmb update did not name the session that stays on ${before}: ${updated.output}`);
+  if (!updated.output.includes(`stays on ${before}`) || !updated.output.includes("it moves at its next tool call") || /\btasks?\b/.test(updated.output.replace(/Updated .*/, ""))) {
+    throw new Error(`tmb update did not say the session moves at its next tool call, or named a task: ${updated.output}`);
+  }
   log(`while a session runs, tmb update installs at once and names the session: ${updated.output}`);
 
-  const pinned = installedVersion(scenario, scenario.project);
-  if (pinned !== before) throw new Error(`in the running session's project, tmb runs ${pinned}, expected ${before}`);
-  log(`in the session's project, tmb still runs ${before}`);
+  const typed = installedVersion(scenario, scenario.project);
+  if (typed !== expected) throw new Error(`in the running session's project, a typed tmb runs ${typed}, expected ${expected}`);
+  log(`with a task in progress and a live run, a command typed in the session's project runs ${expected}`);
 
-  const held = await session.call();
-  if (held.includes("moved this session")) throw new Error(`the session moved while a task was open: ${held}`);
-  log("with a task open, the session's tool call is answered by the old build");
-
-  closeTask();
   const next = await session.call();
   if (moves) {
-    if (!next.includes(`moved this session from ${before} to ${expected}`)) throw new Error(`the session did not move to ${expected} once the task closed: ${next}; it printed: ${session.stderr().trim()}`);
-    const after = installedVersion(scenario, scenario.project);
-    if (after !== expected) throw new Error(`after the move, tmb in the project runs ${after}, expected ${expected}`);
-    log(`once the task closed, the next tool call moved the session to ${expected}`);
+    if (!next.includes(`moved this session from ${before} to ${expected}`)) throw new Error(`the session did not move to ${expected} at its next tool call: ${next}; it printed: ${session.stderr().trim()}`);
+    log(`with a task in progress and a live run, the next tool call moved the session to ${expected}`);
   } else if (next.includes("moved this session")) {
-    log(`once the task closed, the next tool call moved the session to ${expected}`);
+    log(`the next tool call moved the session to ${expected}`);
   } else if (next.includes(`stays on ${before}`)) {
     log(`the session could not move to ${expected}, and said so`);
   } else {
-    throw new Error(`once the task closed, the session neither moved nor said why: ${next}`);
+    throw new Error(`at its next tool call, the session neither moved nor said why: ${next}`);
   }
 
   await session.end();

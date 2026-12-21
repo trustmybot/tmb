@@ -1,9 +1,8 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
-// tools. When a newer build is installed and the session is free (between two tool calls, with
-// none of its own tasks open, and other sessions' tasks open only when the new build keeps the
-// record's schema: move-rule.ts), the front starts the installed build's engine, repeats the opening exchange
-// with it, and retires the old one, so the host sees no break and the session moves to the new
+// tools. When a newer build is installed and the session is between two tool calls, whatever
+// tasks are open (docs/flows/1_INSTALL.md, "Hot update"), the front starts the installed build's
+// engine, repeats the opening exchange with it, and retires the old one, so the host sees no break and the session moves to the new
 // build by itself. When the move fails, the old engine keeps serving and the session is told how
 // to restart the tool server in its host.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -25,16 +24,6 @@ export type FrontOptions = {
   installedEngine: string[] | null;
   /** The version the installed file reports, or null when it cannot say. */
   installedVersion: () => string | null;
-  /**
-   * Why the session may not move to the installed build now, or null when it may (move-rule.ts);
-   * asked before the installed engine starts, since starting it may upgrade the record. Given the
-   * record schema version the running engine reads up to, null when it is unknown.
-   */
-  moveWait: (runningSchema: number | null) => string | null;
-  /** The record schema version this build's own engine reads up to. */
-  ownSchema: number;
-  /** The record schema version the installed build reads up to, or null when it cannot say; asked just before a move, for the engine moved to. */
-  installedSchema: () => number | null;
   /** Env for every engine. A moved-in engine also gets TMB_MOVED_FROM, the version it replaces. */
   env: NodeJS.ProcessEnv;
   /** Called when the engine the session runs changes version: at its first answer, and after a move. */
@@ -126,8 +115,6 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   let opening: Message | null = null;
   let engineVersion: string | null = null;
-  /** The record schema version the running engine reads up to; a move replaces the engine, never the front, so it changes with the move. */
-  let engineSchema: number | null = options.ownSchema;
   let failedFor: string | null = null;
   /** Requests the host sent that the engine has not answered yet. */
   const inFlight = new Set<string | number>();
@@ -181,7 +168,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     finish = resolve;
   });
 
-  /** Moves the session to the installed build when one other than its own is there and the move rule lets it. Returns the line to tell the session, or null. */
+  /** Moves the session to the installed build when one other than its own is there and none of its own calls is still running. Returns the line to tell the session, or null. */
   const maybeMove = async (): Promise<string | null> => {
     if (options.installedEngine === null || opening === null || engineVersion === null) return null;
     const installed = options.installedVersion();
@@ -190,15 +177,12 @@ export async function runFront(options: FrontOptions): Promise<number> {
       waitFor(null);
       return null;
     }
-    const reason = inFlight.size > 0 ? OWN_CALL_RUNNING : options.moveWait(engineSchema);
-    if (reason !== null) {
-      waitFor(reason);
+    if (inFlight.size > 0) {
+      waitFor(OWN_CALL_RUNNING);
       return null;
     }
     waitFor(null);
     const from = engineVersion;
-    // Asked before the new engine starts, so the answer is the build that starts; unknown when it cannot say.
-    const nextSchema = options.installedSchema();
     const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
     try {
       const answer = await next.request("initialize", opening.params, MOVE_TIMEOUT_MS);
@@ -207,7 +191,6 @@ export async function runFront(options: FrontOptions): Promise<number> {
       engine = next;
       old.retire();
       engineVersion = versionOf(answer) ?? installed;
-      engineSchema = nextSchema;
       options.onVersion(engineVersion);
       // The new build may serve other tools; the host asks for the list again.
       toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });

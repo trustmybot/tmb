@@ -398,7 +398,6 @@ describe("runListener", () => {
   });
 
   test("a listener of an older build whose record a newer build upgraded exits at its next check; the next renew starts one", async () => {
-    // A pinned session's listener keeps its kept build after the pin ends (trustmybot/tmb#159).
     withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
     holdRow();
     const listener = listen();
@@ -424,6 +423,40 @@ describe("runListener", () => {
     const spawn = fakeSpawn(5000);
     expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, alive: () => false, spawn: spawn.spawn, command: ["/new/tmb"] })).toEqual({ started: true, pid: 5000 });
     expect(spawn.spawned.map((each) => each.command)).toEqual([["/new/tmb", "sync", "listen"]]);
+  });
+
+  test("a record reshaped by a second connection between a check's open and its write ends the listener once, without a failed check", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    holdRow();
+    let reshapeAtNextCheck = false;
+    // The check reads the clock while its store is open. Nothing in a check writes today, so the clock stands in for the write: a second connection reshapes the record, then this store's write meets the guard.
+    const now = (): Date => {
+      if (reshapeAtNextCheck) {
+        reshapeAtNextCheck = false;
+        withStore((open) => {
+          const db = new Database(projectDbPath(dir));
+          try {
+            db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+          } finally {
+            db.close();
+          }
+          open.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), claimedBy: OWN_ID });
+        });
+      }
+      return T0;
+    };
+    const listener = listen({ now });
+    expect(listener.gh.running()).toEqual([PR(2)]);
+    reshapeAtNextCheck = true;
+    listener.timer.tick();
+    expect(await listener.run).toMatchObject({ end: "no_record" });
+    expect(reshapeAtNextCheck).toBe(false);
+    expect(listener.logs.filter((line) => line.includes("check failed"))).toEqual([]);
+    expect(listener.timer.stopped()).toBe(true);
+    // Ticking again runs no further check.
+    const logged = listener.logs.length;
+    listener.timer.tick();
+    expect(listener.logs).toHaveLength(logged);
   });
 
   test("a missing gh leaves its reason in last_error, and with no child able to run it exits and clears its claim", async () => {

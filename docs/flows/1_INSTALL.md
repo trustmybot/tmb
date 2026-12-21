@@ -125,7 +125,7 @@ What else a session start does:
 
 ## Upgrade
 
-**An install follows one channel and updates itself. A running session keeps the build it started with while one of its own tasks is open, and while another session's task is open unless the new build keeps the record's shape,** so a task never meets a new build half way.
+**An install follows one channel and updates itself, and an update is hot: every running session moves to the new build at its next tool call, whatever tasks and runs are open.**
 
 ```mermaid
 flowchart TD
@@ -136,21 +136,13 @@ flowchart TD
     D -- "no, or no network" --> R
     D -- yes --> E["Keep it"]
     E --> F["Installed at a session's end, or by the update command"]
-    F --> G{"A session still running in a project?"}
-    G -- no --> K["The next open of the record upgrades it"]
-    G -- yes --> T{"A task in progress there?"}
-    T -- "one of its own" --> H["That session and its project keep their build"]
-    T -- "only other sessions'" --> O["It moves only to a build with the record's schema; the project follows"]
-    T -- no --> P["The session keeps its build; every other tmb call there runs the new build"]
-    O --> J
-    H --> I{"Its next tool call, with none of its own tasks in progress?"}
-    P --> I
-    I -- no --> H
+    F --> G["Every tmb call runs the installed build at once: Claude Code's events, git's push hook, a command the Human types, the dashboard"]
+    G --> I{"A running session's next tool call, with none of its own calls still running?"}
+    I -- no --> H["Waits for that call to end"]
+    H --> I
     I -- yes --> J["Its tool server moves to the new build and says so"]
-    J --> K
-    K --> L{"Next session start: no task in progress?"}
-    L -- yes --> M["Init's wiring is redone; Claude Code reads it from the session after"]
-    L -- no --> N["Waits, and says so"]
+    J --> K["The next open of the record upgrades it"]
+    K --> M["Next session start: init's wiring is redone; Claude Code reads it from the session after"]
 ```
 
 ### An update installs at once
@@ -175,35 +167,24 @@ flowchart TD
 ```
 
 - **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it. `TMB_NO_UPDATE=1` turns updates off.
-- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. In a project that stays on an older build it prints that build's line, then the installed build and that the project waits for its task in progress to finish, then what holds it and how to free it (see "A running session keeps its build").
+- **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. It always runs the installed build, in every project (see "Hot update").
 - **Edge case 1.** A tmb run from source never updates itself.
 - **Edge case 2.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
 
-### A running session keeps its build
+### Hot update
 
-**A running session stays on its build while one of its own tasks is in progress. Its project stays on that build while a task is in progress there, until one session there moves.** Every tmb call there then runs that build: Claude Code's events, the tool server, git's push hook, a command the Human types. The record keeps its shape and the host files stay as they are until the session moves.
+**After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
 
-A task is the session's when it was made in that session or one of its runs was; a task that names no session, or any task when the record does not know the session, counts as the session's. A session with only other sessions' tasks in progress moves only when the new build keeps the record's schema version, which tmb reads from the installed build before starting its tool server, so the move upgrades nothing. A schema version tmb cannot read counts as a reshape: the session then waits until no task is in progress.
+Every tmb call there runs the installed build from the moment it is installed: Claude Code's events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server stays on the build it started with until its next tool call, then moves by itself, says so in one line and keeps its conversation. The one thing that delays the move is a call of the session's own that is still running: the server never swaps its engine under an unanswered call. A call the Human cancels no longer counts. The record's schema moves forward with the newest build, and a build that meets a record newer than it reads moves on the same way. tmb never closes or drops a task, nor ends a run, because of an update.
 
-- **Example 1.** The session has no task in progress. Every other tmb call in its project runs the new build at once, so `tmb --version` there shows the update. At its next tool call the session's tool server moves to the new build by itself, says so, and keeps its conversation.
-- **Example 2.** One of its tasks is in progress. The session and its project stay on its build. `tmb update` names each session still on an old build, with its folder, title and start time, and why it waits; several that wait alike in one folder are counted in one line. At each tool call that does not move, the session records one reason it waits: a call of its own is still running, one of its own tasks is in progress, another session's task is in progress and the installed build's record schema differs from the record's (both versions named), the installed build's schema cannot be read, or the record cannot be read. `tmb doctor` and `tmb update` show that reason; a session from a build that records none shows the older line. The reason clears once the session moves.
-- **Example 2a. A dormant task.** A session on an old build has no task of its own in progress, and a task a long-gone session left in progress sits in the record. Only another session's task is open and the installed build has the record's schema, so the session may move and holds nothing: every tmb call in the project runs the new build. A session whose build records no host session id counts every task as its own, so there the dormant task still holds the project.
-- **Example 2b. What holds a pinned project.** In a pinned project `tmb --version` and `tmb doctor` print, below the old build's own output, the installed build and the old build's name, then one line per holding session and the tasks, and the way out. `tmb update` prints the same under each project that still waits.
-
-  ```text
-  tmb 0.1.0-dev.450 is installed; this project stays on 0.1.0-dev.448 while a task is open there, and its sessions move at their next tool call once the task closes.
-  Held by the session in /work/shop ("Fix login", started 12/21/2026, 10:19:33 AM; its process 83132 still runs): one of its own tasks is in progress.
-  Tasks in progress there: "Add refunds" (01MAC1T67MC437DPJ3TM9Z7DGK).
-  To free the project: end or restart that session, or close or abandon the task named above. tmb never ends a session or drops a task by itself.
-  ```
-
-  A session whose process has ended holds nothing: its lease is cleared the next time tmb reads the sessions. tmb never closes or drops a task for the Human.
-- **Example 3.** A session's tool call runs git, as `task_close` and `feature_pr` do when they push. git's pre-push hook then calls tmb, and that call hands over to the project's pinned build like any other call: the git tmb starts never inherits the variables that mark a call already handed over.
-- **Example 4.** The Human cancels a tool call (Esc in Claude Code) and the tool server never answers it. The cancelled call no longer holds the session: it moves at its next tool call by the same rule. A schema the installed build failed to report once is asked again at the next call.
+- **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
+- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or the reason the session recorded: a call of its own is still running, or a move failed. `tmb doctor` shows the same reason; the reason clears once the session moves.
+- **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
+- **Example 4.** A session's tool call runs git, as `task_close` and `feature_pr` do when they push. git's pre-push hook calls the installed build.
 - **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
-- **Edge case 2.** tmb cannot read the project's record to see whether a task is in progress. The project stays on the session's build, as with a task in progress. A project with no record has no task, and runs the new build.
-- **Edge case 3.** Several sessions run in one project and one of them moves. The project runs the new build from then on, since the moved session may have upgraded the record; with another session's task in progress it moved only to a build with the record's schema, so it upgraded nothing. Each other session moves at its own next tool call, by the same rule.
-- **Edge case 4.** The record's schema is already newer than a session's build reads, as when a newer build upgraded it. That build can serve nothing there, so it holds nothing back. Every tmb call in the project runs the installed build, even with a task in progress, once tmb reads both versions: the record's from its file, without upgrading it, and the kept build's from that build. The session's tool server moves at its next tool call, whatever task is in progress, unless a call of its own is still running. When either version cannot be read, the project stays on the session's build.
+- **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
+- **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.
+- **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. The session's listener ends at its next check, without looping.
 
 ### The record follows the program
 
@@ -219,7 +200,7 @@ A task is the session's when it was made in that session or one of its runs was;
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
-- **Edge case 1.** A task is in progress. The refresh waits; it never runs while a task is in progress.
+- **Edge case 1.** A task is in progress, with a live run or not. The refresh does not wait for it (see "Hot update").
 - **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`.
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
@@ -305,7 +286,7 @@ flowchart TD
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
 | `task_start` is refused: no branching strategy | None is set yet | Ask the planner to set the one it recommends, or set `branching_strategy` in `.tmb/config.toml` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
-| Host files are still an older version's | A task is open, so the refresh waits | Close or abandon the task; the next session start refreshes |
-| A session stays on an old build | A task is open in its project, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |
+| Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
+| A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

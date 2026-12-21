@@ -101,10 +101,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
     if (stdout !== "") this.runtime.out(stdout);
     if (stderr !== "") this.runtime.err(stderr);
-    // The listener runs this build, not the installed file the wiring names (tmbCommand): under
-    // hand-over that is the session's kept build, so the listener never moves the record past the
-    // build its sessions are pinned to (trustmybot/tmb#159). It inherits TMB_HANDED_OVER=1 and so
-    // never hands over again: the spawned process is the listener, whose pid the start's claim names.
+    // The listener runs this build, the one that answered the hook, not the installed file the wiring
+    // names (tmbCommand): a session the front still serves with a kept build gets a listener of that
+    // build, and the listener ends at its next check once a newer build reshapes the record. It
+    // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
+    // the spawned process is the listener, whose pid the start's claim names.
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;

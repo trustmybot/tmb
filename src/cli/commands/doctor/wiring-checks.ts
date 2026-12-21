@@ -105,11 +105,11 @@ export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store
     findings.push(finding("program tie", { status: "ok", summary: `tied to ${wiredWithVersion(wired.program, history)}` }));
   }
   const root = path.resolve(projectDir);
-  const pinned = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && entry.build !== env.version && env.isRunning(entry.pid));
-  for (const entry of pinned) {
-    // The reason the session recorded for waiting; a session from a build that records none keeps today's line.
-    const until = entry.waitReason === null ? " until it restarts" : `: ${entry.waitReason}`;
-    findings.push(finding("program tie", { status: "ok", summary: `a running session (process ${entry.pid}) keeps this project on ${env.program.name} ${entry.build}${until}` }));
+  const lagging = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && entry.build !== env.version && env.isRunning(entry.pid));
+  for (const entry of lagging) {
+    // The reason the session recorded for waiting (a call of its own still running); otherwise it has not made its next tool call yet.
+    const until = entry.waitReason === null ? "it moves to this build at its next tool call" : `${entry.waitReason}; it then moves to this build at its next tool call`;
+    findings.push(finding("program tie", { status: "ok", summary: `a running session (process ${entry.pid}) is still on ${env.program.name} ${entry.build}: ${until}` }));
   }
   return findings;
 }

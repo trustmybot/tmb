@@ -2,8 +2,8 @@
 // project's wiring names its program, and the record keeps the version that last wired it; when a
 // session starts under the wired program at another version, newer or older, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
-// the Human's own entries alone; it asks nothing and changes no setting. It waits while a task is
-// open, leaves a project tied to another program to the Human's `tmb init`, and never fails the
+// the Human's own entries alone; it asks nothing and changes no setting. It never waits for a task or
+// a run, leaves a project tied to another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
 import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
@@ -30,7 +30,7 @@ const UNCHANGED = /(?:nothing to (?:add|change|remove)\.|already holds the recor
 const KEPT_AS_YOURS = /, so it was kept as yours; /;
 
 /** What a refresh found to do, read from the record before anything is written. */
-type Plan = { kind: "none" } | { kind: "wait"; from: ProgramTie } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
+type Plan = { kind: "none" } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
 
 function planOf(options: RefreshOptions): Plan {
   const opened = openProjectStore(options.projectDir, { create: false });
@@ -42,7 +42,6 @@ function planOf(options: RefreshOptions): Plan {
     if (from === null || from.version === options.program.version) return { kind: "none" };
     const settings = readSettings(opened.store);
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
-    if (opened.store.listTasks("in_progress").length > 0) return { kind: "wait", from };
     const ids = new Set(hostsSetUp(settings));
     // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
     const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));
@@ -76,9 +75,6 @@ export function refreshProject(options: RefreshOptions): string | null {
   if (plan.kind === "none") return null;
   const { from } = plan;
   const span = `from ${program.name} ${from.version} to ${program.version}`;
-  if (plan.kind === "wait") {
-    return `This project's host files are still ${program.name} ${from.version}'s, and ${program.version} runs now: tmb refreshes them at the first session start with no task open.`;
-  }
   try {
     const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
     writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));

@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 import { isId, newId } from "../platform/index.ts";
 import { type Actor, type ActorColumns, actorColumns, actorFromColumns, assertWriter } from "./actor.ts";
 import { type EventType, type RecordKind, type StoredEvent, applyEvent, assertValues, currentEventData, currentRecordKind, storedRecordKinds } from "./projections.ts";
+import { assertRecordNotNewer } from "./newer-record.ts";
 import { PROJECTION_TABLES } from "./schema.ts";
 
 /** Details an entry keeps in its event's data, beyond its columns (trustmybot/tmb#408). */
@@ -67,8 +68,7 @@ export class EventLog {
     assertWriter(actor);
     const stored = asStoredData(data);
     assertValues(recordKind, stored, actor);
-    return this.db
-      .transaction(() => {
+    return this.write(() => {
         const newest = this.db.query("SELECT max(id) AS id FROM events").get() as { id: string | null };
         const event: StoredEvent = {
           id: newId(newest.id ?? undefined),
@@ -88,6 +88,19 @@ export class EventLog {
           .run(event.id, recordKind, recordId, type, JSON.stringify(event.data), who.actor_kind, who.actor_role, who.actor_host, who.actor_source, who.actor_remote ?? null, who.actor_session ?? null, event.at);
         applyEvent(this.db, { ...event, actor: actorFromColumns(who) });
         return event;
+      });
+  }
+
+  /**
+   * The one place a write transaction opens: under the write lock, the record's schema version is
+   * checked before `work` runs, so an older build with the record open writes nothing to a record
+   * a newer one has reshaped (trustmybot/tmb#827). Nested, it joins the outer transaction's check.
+   */
+  write<T>(work: () => T): T {
+    return this.db
+      .transaction(() => {
+        assertRecordNotNewer(this.db);
+        return work();
       })
       .immediate();
   }
@@ -110,7 +123,7 @@ export class EventLog {
 
   /** Runs `work` in one transaction: the reads it makes and the records it writes stand or fall together. */
   transaction<T>(work: () => T): T {
-    return this.db.transaction(work).immediate();
+    return this.write(work);
   }
 
   /** Every event of one record, oldest first. */
@@ -153,15 +166,13 @@ export class EventLog {
 
   /** Empties every projection and the search index, then replays all events into them. */
   rebuildProjections(): void {
-    this.db
-      .transaction(() => {
+    this.write(() => {
         for (const table of PROJECTION_TABLES) this.db.run(`DELETE FROM ${table}`);
         this.db.run("DELETE FROM search");
         for (const row of this.db.query("SELECT * FROM events ORDER BY id").iterate() as IterableIterator<EventRow>) {
           applyEvent(this.db, toEvent(row));
         }
-      })
-      .immediate();
+      });
   }
 }
 

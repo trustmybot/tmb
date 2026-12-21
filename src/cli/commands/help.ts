@@ -13,7 +13,6 @@ export class HelpCommand implements Command {
   readonly summary = "Show help for a command";
   readonly listing = listed("Program");
   /** Help always runs in this build. */
-  readonly handsOver = false;
 
   constructor(
     private readonly runtime: Runtime,

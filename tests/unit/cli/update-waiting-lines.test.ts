@@ -7,7 +7,7 @@ setDefaultTimeout(30_000);
 
 const lease = (pid: number, project: string, title: string | null = null) => ({ pid, project, startedAt: "2026-01-02T03:04:05.000Z", build: "1.0.0-dev.1", title });
 const NEXT_CALL = "it moves at its next tool call";
-const OPEN_TASK = "a task is open there; it moves once the task closes";
+const RUNNING_CALL = "a call of its own is still running";
 
 test("a session alone is named by its title and start time", () => {
   const lines = waitingLines([{ lease: lease(1, "/p", "Bro"), reason: NEXT_CALL }]);
@@ -23,18 +23,17 @@ test("several sessions that wait alike in one project are one counted line", () 
 
 test("another project or another reason is its own line", () => {
   const lines = waitingLines([
-    { lease: lease(1, "/p"), reason: OPEN_TASK },
-    { lease: lease(2, "/p"), reason: OPEN_TASK },
+    { lease: lease(1, "/p"), reason: RUNNING_CALL },
+    { lease: lease(2, "/p"), reason: RUNNING_CALL },
     { lease: lease(3, "/q"), reason: NEXT_CALL },
   ]);
   expect(lines).toHaveLength(2);
-  expect(lines[0]).toBe("2 sessions in /p stay on 1.0.0-dev.1: a task is open there; they move once the task closes.");
+  expect(lines[0]).toBe("2 sessions in /p stay on 1.0.0-dev.1: a call of its own is still running.");
   expect(lines[1]).toStartWith("The session in /q (started ");
 });
 
-test("with no task open, the line says commands typed there already run the new build", () => {
-  const reason = `${NEXT_CALL}; no task is open there, so commands typed there already run 1.0.0-dev.2`;
-  const waiting = [1, 2].map((pid) => ({ lease: lease(pid, "/p"), reason }));
-  expect(waitingLines(waiting)).toEqual(["2 sessions in /p stay on 1.0.0-dev.1: they move at their next tool call; no task is open there, so commands typed there already run 1.0.0-dev.2."]);
-  expect(waitingLines(waiting.slice(1))[0]).toEndWith("stays on 1.0.0-dev.1: it moves at its next tool call; no task is open there, so commands typed there already run 1.0.0-dev.2.");
+test("no line names a task as what holds a session", () => {
+  const waiting = [1, 2].map((pid) => ({ lease: lease(pid, "/p"), reason: NEXT_CALL }));
+  expect(waitingLines(waiting)).toEqual(["2 sessions in /p stay on 1.0.0-dev.1: they move at their next tool call."]);
+  expect(waitingLines(waiting).join("\n")).not.toMatch(/task is open|live run/);
 });
