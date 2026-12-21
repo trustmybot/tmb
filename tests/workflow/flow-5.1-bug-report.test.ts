@@ -3,7 +3,7 @@
 // account and recorded. Scripted as tool calls through the tool server, with no model; a fake
 // `gh` stands in for GitHub.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fakeGh } from "../lib/fake-gh.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
@@ -25,6 +25,9 @@ delete env.TMB_NO_FEEDBACK;
 delete env.DO_NOT_TRACK;
 // The setting lives in the program's state folder: this file's own, so turning it on reaches no other test.
 env.TMB_STATE_DIR = path.join(scratch, "state");
+// Tool installs stay off here too, as in every isolated state folder (tests/lib/isolate-state.ts).
+mkdirSync(env.TMB_STATE_DIR, { recursive: true });
+writeFileSync(path.join(env.TMB_STATE_DIR, "tools.json"), JSON.stringify({ install: false }));
 
 describe("flow 5.1: a bug report", () => {
   test("the planner drafts a cleaned report, nothing is sent without the Human's yes, and on a yes it is filed and recorded", async () => {
