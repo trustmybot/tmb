@@ -6,10 +6,16 @@ import { type OperationContext } from "./common.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { graphActor, REPO } from "./graph-view.ts";
+import { servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
 
 // --- code_graph_feedback ---------------------------------------------------------------------------
 
-export const GRAPH_LOOKUPS = ["code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope"] as const;
+/**
+ * The lookups a miss may name: every code-graph read tool tmb serves through the passthrough, so a lookup
+ * added there (code_graph_diff among them, which writes only a cache) is reportable with no second edit. The write tools (code_graph_*_set, *_remove) and
+ * code_graph_feedback are not lookups.
+ */
+export const GRAPH_LOOKUPS: readonly string[] = [...new Set([...servedCodeGraphToolNames(), ...Object.keys(WRITING_CODE_GRAPH_TOOLS)])].filter((name) => !/_(set|remove)$/.test(name) && name !== "code_graph_feedback");
 
 export const graphMissSchema: InputSchema = {
   type: "object",
