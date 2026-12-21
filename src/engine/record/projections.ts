@@ -108,7 +108,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
     columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...REMOTE_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
-    updatable: ["body", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
+    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...REMOTE_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
     lists: { kind: COMMENT_KINDS },
