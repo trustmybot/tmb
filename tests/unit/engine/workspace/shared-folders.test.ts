@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SharedFolders } from "../../../../src/engine/workspace/shared-folders.ts";
+import { SharedFolders, staleFoldersLine } from "../../../../src/engine/workspace/shared-folders.ts";
 import type { Git } from "../../../../src/engine/platform/index.ts";
 
 setDefaultTimeout(30_000);
@@ -61,10 +61,11 @@ describe("linking shared folders into a worktree", () => {
   test("a folder other than node_modules is linked whole, and a missing one is reported", () => {
     const { main, wt, done } = fixture();
     try {
-      const missing = new SharedFolders(noGit).link(main, wt, ["cache", "nope"]);
+      const { missing, stale } = new SharedFolders(noGit).link(main, wt, ["cache", "nope"]);
       expect(lstatSync(path.join(wt, "cache")).isSymbolicLink()).toBe(true);
       expect(realpathSync(path.join(wt, "cache"))).toBe(path.join(main, "cache"));
       expect(missing).toEqual(["nope"]);
+      expect(stale).toBeNull();
     } finally {
       done();
     }
@@ -88,6 +89,76 @@ describe("linking shared folders into a worktree", () => {
       const git = { run: () => ({ ok: true, stdout: path.join(main, "git"), stderr: "", code: 0 }) } as unknown as Git;
       expect(new SharedFolders(git).hide(main, ["node_modules"])).toBe(true);
       expect(readFileSync(path.join(main, "git/info/exclude"), "utf8")).toContain("/node_modules");
+    } finally {
+      done();
+    }
+  });
+});
+
+describe("linking shared folders when a lockfile differs", () => {
+  test("an old main folder with a newer base: a differing lockfile links nothing and names the folders and the lockfile", () => {
+    const { main, wt, done } = fixture();
+    try {
+      writeFileSync(path.join(main, "bun.lock"), "old\n");
+      writeFileSync(path.join(wt, "bun.lock"), "new\n");
+      const { missing, stale } = new SharedFolders(noGit).link(main, wt, ["node_modules", "cache", "nope"]);
+      expect(missing).toEqual(["nope"]);
+      expect(stale).toEqual({ folders: ["node_modules", "cache"], lockfiles: ["bun.lock"] });
+      expect(lstatSync(path.join(wt, "node_modules"), { throwIfNoEntry: false })).toBeUndefined();
+      expect(lstatSync(path.join(wt, "cache"), { throwIfNoEntry: false })).toBeUndefined();
+      expect(readFileSync(path.join(main, "bun.lock"), "utf8")).toBe("old\n");
+      expect(staleFoldersLine(stale!)).toContain("node_modules, cache");
+      expect(staleFoldersLine(stale!)).toContain("bun.lock");
+      expect(staleFoldersLine(stale!)).toContain("install command");
+    } finally {
+      done();
+    }
+  });
+
+  test("a lockfile on one side only differs", () => {
+    const { main, wt, done } = fixture();
+    try {
+      writeFileSync(path.join(wt, "uv.lock"), "x\n");
+      expect(new SharedFolders(noGit).link(main, wt, ["cache"]).stale).toEqual({ folders: ["cache"], lockfiles: ["uv.lock"] });
+      writeFileSync(path.join(main, "go.sum"), "y\n");
+      expect(new SharedFolders(noGit).link(main, wt, ["cache"]).stale?.lockfiles).toEqual(["uv.lock", "go.sum"]);
+    } finally {
+      done();
+    }
+  });
+
+  test("lockfiles with the same content link as before, and so do folders with no lockfile on either side", () => {
+    const { main, wt, done } = fixture();
+    try {
+      expect(new SharedFolders(noGit).link(main, wt, ["cache"]).stale).toBeNull();
+      expect(lstatSync(path.join(wt, "cache")).isSymbolicLink()).toBe(true);
+      rmSync(path.join(wt, "cache"));
+      for (const dir of [main, wt]) writeFileSync(path.join(dir, "bun.lock"), "same\n");
+      const outcome = new SharedFolders(noGit).link(main, wt, ["cache", "node_modules"]);
+      expect(outcome.stale).toBeNull();
+      expect(lstatSync(path.join(wt, "cache")).isSymbolicLink()).toBe(true);
+      expect(readFileSync(path.join(wt, "node_modules/lib/index.ts"), "utf8")).toBe("// wt\n");
+    } finally {
+      done();
+    }
+  });
+
+  test("two parallel worktrees: the one with the main folder's lockfile is linked, the other is not, and the main folder is untouched", () => {
+    const { main, wt, done } = fixture();
+    const other = path.join(path.dirname(wt), "wt2");
+    try {
+      mkdirSync(other);
+      writeFileSync(path.join(main, "bun.lock"), "one\n");
+      writeFileSync(path.join(wt, "bun.lock"), "one\n");
+      writeFileSync(path.join(other, "bun.lock"), "two\n");
+      const linked = new SharedFolders(noGit).link(main, wt, ["cache"]);
+      const withheld = new SharedFolders(noGit).link(main, other, ["cache"]);
+      expect(linked.stale).toBeNull();
+      expect(lstatSync(path.join(wt, "cache")).isSymbolicLink()).toBe(true);
+      expect(withheld.stale).toEqual({ folders: ["cache"], lockfiles: ["bun.lock"] });
+      expect(lstatSync(path.join(other, "cache"), { throwIfNoEntry: false })).toBeUndefined();
+      expect(readFileSync(path.join(main, "bun.lock"), "utf8")).toBe("one\n");
+      expect(realpathSync(path.join(wt, "cache"))).toBe(path.join(main, "cache"));
     } finally {
       done();
     }

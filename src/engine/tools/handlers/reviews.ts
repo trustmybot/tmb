@@ -72,7 +72,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, found);
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
-    return { ...brief, reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null };
+    return { ...brief, reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
   }
 
   record(input: unknown): ReviewRecordResult {

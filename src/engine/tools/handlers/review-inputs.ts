@@ -93,6 +93,8 @@ export type FeatureBrief = {
   worktree?: string | null;
   /** The project's folder inside that worktree, where the reviewer reads the code and runs the tests. */
   projectFolder?: string | null;
+  /** One line naming the shared folders left unlinked in the review worktree because a lockfile differs; absent when none. */
+  notLinkedStale?: string;
 };
 
 export type ReviewRecordResult = {
