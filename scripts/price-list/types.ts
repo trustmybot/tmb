@@ -21,9 +21,8 @@ export type Key = {
 export type Step = { from: string | null; amount: number };
 export type Listed = { key: Key; steps: Step[] };
 export type Skipped = { model: string; reason: string };
-/** A model the page still shows but whose price we could not read: unlike a skip we understand, it must not end its price. */
-export type Unread = { model: string; tier: Key["tier"] };
-export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; unread?: Unread[] };
+/** `present`: the ids of every model that has a section on the page, read or not; a price of one of them that the read gives no amount for is not a price that ended. */
+export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; present?: string[] };
 
 export type Row = Key & {
   vendor: Vendor;
@@ -53,7 +52,6 @@ export function keyId(key: Key): string {
 export class Collector {
   private readonly listed = new Map<string, Listed>();
   readonly skipped: Skipped[] = [];
-  readonly unread: Unread[] = [];
 
   add(key: Partial<Key> & Pick<Key, "model" | "kind" | "tier">, steps: Step[]): void {
     const full: Key = { cache_ttl: null, prompt_over: null, prompt_up_to: null, region: null, ...key };
@@ -69,12 +67,7 @@ export class Collector {
     this.skipped.push({ model, reason });
   }
 
-  skipUnread(model: string, tier: Key["tier"], reason: string): void {
-    this.skip(`${model} (${tier})`, reason);
-    this.unread.push({ model, tier });
-  }
-
   result(): ParsedVendor {
-    return { listed: [...this.listed.values()], skipped: this.skipped, unread: this.unread };
+    return { listed: [...this.listed.values()], skipped: this.skipped };
   }
 }

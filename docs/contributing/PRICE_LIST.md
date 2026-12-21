@@ -90,8 +90,8 @@ A published date without a time starts at 00:00 UTC.
 |---|---|
 | Prices gone | More than 20% |
 | Prices changed at once | More than 50% |
-| One price's change | More than 10 times, or to or from zero |
-| Priced models still on Google's page, but with no price the job can read | Any |
+| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it |
+| A price of a model still on Google's page that the job can no longer read | Any |
 
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
 - **Example 2.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
@@ -104,4 +104,5 @@ A published date without a time starts at 00:00 UTC.
 - Tokens other than text, and anything priced per minute, image, call or hour of storage.
 - OpenAI's regional uplift, its discounts for background requests, and promotions it dates only in prose.
 - OpenRouter models priced by the time of day, or by which model it picks.
+- A price above an OpenRouter prompt limit, when OpenRouter does not state it there.
 - Google's cache writes on Gemini Helium: the price page does not say whether it counts as a Gemini 4 model.

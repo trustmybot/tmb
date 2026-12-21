@@ -165,19 +165,50 @@ describe("a source that fails", () => {
     t.done();
   });
 
-  test("a Google model still on the page whose cell turns unreadable refuses Google; --accept google ends its price", async () => {
+  const GOOGLE_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
+  const carbonStandardBroken: [string, string][] = [
+    ["a reworded caching cell", GOOGLE_PRICING.replace("$0.20   \nImplicit caching only (explicit caching is not supported).", "$0.20 per 1M tokens")],
+    ["a renamed caching label", GOOGLE_PRICING.replace("Context caching price", "Cached input price")],
+    ["an unknown paid header", GOOGLE_PRICING.replace("Paid Tier, per 1M tokens in USD", "Paid Tier, per million tokens")],
+  ];
+
+  for (const [name, page] of carbonStandardBroken) {
+    test(`a priced Google model still on the page with ${name} refuses Google and changes nothing; --accept google lets it through`, async () => {
+      const t = setup();
+      await main([t.file], t.io());
+      const before = rowsOf(t.file).prices;
+      const rows = before.length;
+      expect(await main([t.file], t.io({ [GOOGLE_URL]: page }, "2026-12-22T17:17:00.000Z"))).toBe(1);
+      expect(t.err.join("\n")).toMatch(/google: refused: gemini-4-carbon .*\(standard\) is on the page but this read gives it no price.*--accept google/);
+      expect(rowsOf(t.file).prices).toEqual(before);
+      t.err.length = 0;
+      expect(await main([t.file, "--accept", "google"], t.io({ [GOOGLE_URL]: page }, "2026-12-22T17:17:00.000Z"))).toBe(0);
+      expect(rowsOf(t.file).prices.length).toBeGreaterThan(rows);
+      t.done();
+    });
+  }
+
+  test("a model whose section is gone from the page still ends its prices, without a refusal", async () => {
     const t = setup();
     await main([t.file], t.io());
-    const before = rowsOf(t.file).prices.length;
-    const reworded = { "https://ai.google.dev/gemini-api/docs/pricing.md.txt": GOOGLE_PRICING.replace(/\$2\.00 \(text\) \$12\.00 \(audio\)/, "Contact sales") };
-    expect(await main([t.file], t.io(reworded, "2026-12-22T17:17:00.000Z"))).toBe(1);
-    expect(t.err.join("\n")).toMatch(/google: refused: gemini-3\.5-live \(standard\) .*could not be read.*--accept google/);
-    expect(rowsOf(t.file).prices.length).toBe(before);
-    t.err.length = 0;
-    expect(await main([t.file, "--accept", "google"], t.io(reworded, "2026-12-22T17:17:00.000Z"))).toBe(0);
-    const ended = rowsOf(t.file).prices.slice(before).filter((r) => r.vendor === "google" && r.model === "gemini-3.5-live");
+    const rows = rowsOf(t.file).prices.length;
+    const gone = GOOGLE_PRICING.replace(/## Gemini 3\.5 Flash Live[\s\S]*?(?=## Gemini 3\.5 Transcribe)/, "");
+    expect(await main([t.file], t.io({ [GOOGLE_URL]: gone }, "2026-12-22T17:17:00.000Z"))).toBe(0);
+    const ended = rowsOf(t.file).prices.slice(rows).filter((r) => r.model === "gemini-3.5-live");
     expect(ended.length).toBeGreaterThan(0);
     expect(ended.every((r) => r.amount === null)).toBe(true);
+    t.done();
+  });
+
+  test("a price dated later that is more than 10 times the one before it is refused", async () => {
+    const t = setup();
+    await main([t.file], t.io());
+    const before = rowsOf(t.file).prices;
+    const wild = GOOGLE_PRICING.replace("$1.50 starting January 1, 2027.", "$15.00 starting January 1, 2027.");
+    expect(wild).not.toBe(GOOGLE_PRICING);
+    expect(await main([t.file], t.io({ [GOOGLE_URL]: wild }, "2026-12-22T17:17:00.000Z"))).toBe(1);
+    expect(t.err.join("\n")).toMatch(/google: refused: .*more than 10x.*gemini-3\.8-flash input 0\.75 -> 15 from 2027-01-01/);
+    expect(rowsOf(t.file).prices).toEqual(before);
     t.done();
   });
 

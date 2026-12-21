@@ -153,8 +153,13 @@ describe("google", () => {
     expect(steps(parsed, { model: "gemini-3.8-flash", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBeUndefined();
   });
 
-  test("a model skipped for no text input and output price is marked unread with its id and tier", () => {
-    expect(parsed.unread).toEqual([{ model: "gemini-3.5-transcribe", tier: "standard" }]);
+  test("present has the id of every model with a section, read or not", () => {
+    expect(parsed.present).toEqual(["gemini-4-carbon", "gemini-3.8-flash", "gemini-3.8-flash-preview", "gemini-3.1-pro-preview", "gemini-3.5-live", "gemini-3.5-transcribe"]);
+  });
+
+  test("a gemini-4 cache write steps with the input price that steps after its start", () => {
+    const stepped = parseGoogle(GOOGLE_PRICING.replace("\n$4.00\n", "\n$4.00 through January 19, 2027.   \n$6.00 starting January 20, 2027.\n"));
+    expect(steps(stepped, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toEqual([{ from: "2027-01-12", amount: 5 }, { from: "2027-01-20", amount: 7.5 }]);
   });
 
   test("a reworded cache-write sentence throws, and a page with no cache-write mention keeps today's behaviour", () => {

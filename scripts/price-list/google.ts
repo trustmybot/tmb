@@ -84,6 +84,7 @@ export function parseGoogle(text: string): ParsedVendor {
   const out = new Collector();
   const cacheWrite = /Starting ([A-Za-z]+ \d{1,2}, \d{4}), cache writes on all Gemini 4 models cost ([\d.]+)x your service tier's base input rate/.exec(text);
   if (!cacheWrite && /cache[- ]writ/i.test(text)) throw new Error("the page mentions cache writes but not in the sentence about Gemini 4 cache writes we know");
+  const present = new Set<string>();
   const sections = text.split(/^## /m).slice(1);
   for (const section of sections) {
     const heading = section.slice(0, section.indexOf("\n")).trim();
@@ -94,6 +95,7 @@ export function parseGoogle(text: string): ParsedVendor {
       if (!(p.startsWith("*") && p.endsWith("*"))) break;
       ids.push(...[...p.matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
     }
+    for (const id of ids) present.add(id);
     const found = tables(section);
     if (found.length === 0) continue;
     if (ids.length === 0) {
@@ -112,7 +114,7 @@ export function parseGoogle(text: string): ParsedVendor {
       }
       for (const id of ids) {
         if (!prices.has("input") || !prices.has("output")) {
-          out.skipUnread(id, table.tier, "no text input price and text output price");
+          out.skip(`${id} (${table.tier})`, "no text input price and text output price");
           continue;
         }
         for (const [kind, variants] of prices) {
@@ -120,15 +122,20 @@ export function parseGoogle(text: string): ParsedVendor {
         }
         if (cacheWrite && id.startsWith("gemini-4-") && prices.has("cache_read") && table.tier !== "batch") {
           const from = isoDate(cacheWrite[1]!);
+          const times = Number(cacheWrite[2]);
+          const write = (amount: number): number => Number((amount * times).toPrecision(12));
           for (const v of prices.get("input")!) {
             const base = [...v.steps].reverse().find((s) => s.from === null || s.from <= from);
-            if (base) out.add({ model: id, kind: "cache_write", cache_ttl: "5m", tier: table.tier, prompt_over: v.over, prompt_up_to: v.upTo }, [{ from, amount: Number((base.amount * Number(cacheWrite[2])).toPrecision(12)) }]);
+            if (!base) continue;
+            // An input price that steps after the cache write starts takes the cache write with it.
+            const later = v.steps.filter((s) => s.from !== null && s.from > from).map((s) => ({ from: s.from, amount: write(s.amount) }));
+            out.add({ model: id, kind: "cache_write", cache_ttl: "5m", tier: table.tier, prompt_over: v.over, prompt_up_to: v.upTo }, [{ from, amount: write(base.amount) }, ...later]);
           }
         }
       }
     }
   }
-  const result = out.result();
+  const result = { ...out.result(), present: [...present] };
   if (result.listed.length === 0) throw new Error("no model with a text input and output price on the page");
   return result;
 }
