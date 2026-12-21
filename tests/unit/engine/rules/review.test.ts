@@ -1,7 +1,7 @@
 // The doc review of one change: the scan's mechanical findings at the head, kept only on lines the
 // change added or changed, with the doc-review-ignore opt-out; nothing scanned when no doc page changed.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { REVIEW_VOCABULARY, reviewChange } from "../../../../src/engine/rules/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -107,6 +107,31 @@ describe("reviewChange", () => {
       commit({ "package.json": '{ "name": "tmb" }\n', [TABLE]: "export const nothing = 1;\n", "skills/x/SKILL.md": "# X\n" });
       base = git(dir, "rev-parse", "HEAD").trim();
       expect(unknownAt(commit(step))).toEqual(["task_inner", "task_merge"]);
+    });
+  });
+
+  describe("a code-graph pin", () => {
+    const TABLE = "src/engine/tools/handlers/operation-table.ts";
+    const table = "const DEFINITIONS = {\n  task_close: {\n  },\n} as const;\n";
+    const graphTools = { ...TOOLS, prefixes: ["task_", "code_graph_"] };
+    const step = { "skills/x/SKILL.md": "# X\n\nCall MCP tool: `code_graph_newtool`\n" };
+    const manifest = (name: string, pin: string) => JSON.stringify({ name, dependencies: { "@trustmybot/code-graph": pin } });
+    const unknownAt = (head: string) => reviewChange({ dir, base, head, tools: () => graphTools, record: RECORD })!.filter((finding) => finding.type === "unknown_tool").map((finding) => finding.subject);
+    const running = (JSON.parse(readFileSync(path.join(import.meta.dir, "../../../../package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies["@trustmybot/code-graph"]!;
+
+    test("tmb's commit pinning another code-graph than the running build does not report a code_graph_ name", () => {
+      const head = commit({ "package.json": manifest("tmb", `${running}-next`), [TABLE]: table, ...step });
+      expect(unknownAt(head)).toEqual([]);
+    });
+
+    test("tmb's commit with the running build's pin still reports an unknown code_graph_ name", () => {
+      const head = commit({ "package.json": manifest("tmb", running), [TABLE]: table, ...step });
+      expect(unknownAt(head)).toEqual(["code_graph_newtool"]);
+    });
+
+    test("another project's commit with a different pin still reports it", () => {
+      const head = commit({ "package.json": manifest("other", `${running}-next`), [TABLE]: table, ...step });
+      expect(unknownAt(head)).toEqual(["code_graph_newtool"]);
     });
   });
 
