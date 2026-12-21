@@ -25,7 +25,8 @@ import {
   workspaceRepos,
 } from "../engine/index.ts";
 import { type Repo, remoteName } from "./github.ts";
-import { foldPullRequest, type PullRequestFold } from "./sync.ts";
+import { FLOOR_MS } from "./reader.ts";
+import { foldPullRequest, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
 /** The sync_state row of the session listener, on the origin remote. */
@@ -36,6 +37,8 @@ export const LISTENER_MAX_MS = 24 * 60 * 60_000;
 export const LISTENER_CHECK_MS = 60_000;
 /** The listener's log, in the project's .tmb folder: its stdout and stderr, so the spawner holds neither. */
 export const LISTENER_LOG = "listener.log";
+/** The lists a running listener also reads every FLOOR_MS: the issue and pull request conversations, not their state. */
+export const LISTENED_COMMENT_LISTS = ["comments", "review_comments"] as const;
 /** The events a listener subscribes to: a merge or a close, a review, a finished check suite. */
 export const LISTENED_EVENTS = [
   "com.github.pull_request.state.changed.v1",
@@ -77,6 +80,8 @@ export type RunListenerOptions = {
   gh?: GhListen;
   /** How a repo's remote is asked about a pull request; the user's own gh unless a test records the answers. */
   askFor?: (repoDir: string) => Ask;
+  /** How the comment lists are read, one repo after another; syncProject on those two lists through askFor unless a test records the reads. */
+  readComments?: (projectDir: string) => Promise<readonly SyncOutcome[]>;
   now?: () => Date;
   /** Calls `tick` every `ms` until the returned stop is called; setInterval unless a test drives the ticks. */
   every?: (ms: number, tick: () => void) => () => void;
@@ -351,7 +356,12 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const gh = options.gh ?? listenThroughGh;
   const askFor = options.askFor ?? ((dir: string) => askThroughGh(dir));
   const log = options.log ?? (() => undefined);
+  const readComments =
+    options.readComments ?? ((dir: string) => syncProject(dir, { lists: LISTENED_COMMENT_LISTS, askFor, now: clock, by: id }));
   const startedAt = clock().getTime();
+  // The session start has just read the comments, so the first listener read is due a floor after it started.
+  let commentsReadAt = startedAt;
+  let readingComments = false;
   const children = new Map<string, Followed>();
   const failed = new Set<string>();
   const asking = new Set<Promise<void>>();
@@ -478,6 +488,32 @@ export async function runListener(projectDir: string, options: RunListenerOption
     for (const target of targets) if (!ended && !children.has(target.url) && !failed.has(target.url)) follow(target);
   };
 
+  // At most one read per FLOOR_MS, and none while the last one runs. A read another poll's claim holds
+  // back is skipped quietly and tried at the next check; any other failure is logged and ends nothing.
+  const readCommentsIfDue = (): void => {
+    if (ended || readingComments || clock().getTime() - commentsReadAt < FLOOR_MS) return;
+    readingComments = true;
+    const run = (async () => {
+      try {
+        const outcomes = await readComments(projectDir);
+        const held = outcomes.length > 0 && outcomes.every((outcome) => !outcome.ok && outcome.cannot === "held");
+        if (!held) commentsReadAt = clock().getTime();
+        for (const outcome of outcomes) {
+          if (outcome.ok) {
+            if (outcome.count.created + outcome.count.updated > 0) log(`${outcome.remote}: comments read, ${outcome.count.created} new, ${outcome.count.updated} edited`);
+          } else if (outcome.cannot !== "held") log(`${outcome.remote ?? outcome.repo}: comments not read (${outcome.cannot}: ${outcome.why})`);
+        }
+      } catch (error) {
+        commentsReadAt = clock().getTime();
+        log(`comments not read: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })().finally(() => {
+      readingComments = false;
+      asking.delete(run);
+    });
+    asking.add(run);
+  };
+
   const check = (): void => {
     if (ended) return;
     try {
@@ -494,6 +530,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
       });
       if (verdict === null) end("no_record", "the project has no record");
       else if (verdict !== "running") end(verdict[0], verdict[1]);
+      else readCommentsIfDue();
     } catch (error) {
       log(`check failed: ${error instanceof Error ? error.message : String(error)}`);
     }

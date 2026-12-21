@@ -23,7 +23,7 @@ import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 
 export type ThemeSetting = 'background' | 'font' | 'colorMode';
 
-/** Set on the document root while the Theme menu is open, so that what sits under the menu can step aside. */
+/** Set on the document root from the Theme menu's opening until its close animation ends, so that what sits under the menu can step aside. */
 export const THEME_MENU_OPEN_ATTRIBUTE = 'data-theme-menu-open';
 
 const menuOpenListeners = new Set<() => void>();
@@ -72,6 +72,9 @@ const EDGE = 8;
 const FADE = { duration: 0.15 };
 const SWAP = { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const };
 const FOCUSABLE = 'button:not([disabled])';
+const CLOSE_S = 0.6;
+/** How long the menu stays in its closing state at most, should its close animation never report its end. */
+export const CLOSE_DEADLINE_MS = CLOSE_S * 1000 * 2;
 
 type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number };
 
@@ -163,7 +166,7 @@ function SettingRow({
   );
 }
 
-function Goo({ open, geometry, count }: { open: boolean; geometry: Geometry; count: number }) {
+function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geometry; count: number; onClosed: () => void }) {
   const filterId = `tmb-goo-${useId().replace(/[^a-z0-9]/gi, '')}`;
   const { size, gap } = geometry;
   const rowTop = (i: number) => (i + 1) * (size + gap);
@@ -176,7 +179,8 @@ function Goo({ open, geometry, count }: { open: boolean; geometry: Geometry; cou
       style={{ left: -GOO_PAD, top: -GOO_PAD, width: size + GOO_PAD * 2, height: rowTop(count - 1) + size + GOO_PAD * 2, filter: `url(#${filterId})` }}
       initial={{ opacity: GOO_OPACITY }}
       animate={{ opacity: [GOO_OPACITY, GOO_OPACITY, 0] }}
-      transition={{ duration: open ? 0.75 : 0.6, times: [0, 0.8, 1] }}
+      transition={{ duration: open ? 0.75 : CLOSE_S, times: [0, 0.8, 1] }}
+      onAnimationComplete={open ? undefined : onClosed}
     >
       <svg width="0" height="0">
         <filter id={filterId} colorInterpolationFilters="sRGB">
@@ -207,8 +211,10 @@ export function ThemeMenu() {
   const [expanded, setExpanded] = useState<ThemeSetting | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [played, setPlayed] = useState(false);
+  const [closing, setClosing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const still = useMediaQuery(REDUCED_MOTION_QUERY);
   const background = BACKGROUND.use();
@@ -238,16 +244,57 @@ export function ThemeMenu() {
     return () => window.removeEventListener('resize', measure);
   }, [measure, open]);
 
-  useLayoutEffect(() => {
-    publishMenuOpen(open);
-    return () => publishMenuOpen(false);
-  }, [open]);
+  const shown = open || closing;
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    setExpanded(null);
-    if (returnFocus) button.current?.focus({ preventScroll: true });
-  }, []);
+  useLayoutEffect(() => {
+    publishMenuOpen(shown);
+    return () => publishMenuOpen(false);
+  }, [shown]);
+
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const placeHole = () => {
+      const box = button.current?.getBoundingClientRect();
+      const style = scrim.current?.style;
+      if (!box || !style) return;
+      style.setProperty('--tmb-scrim-hole-x', `${box.left + box.width / 2}px`);
+      style.setProperty('--tmb-scrim-hole-y', `${box.top + box.height / 2}px`);
+      style.setProperty('--tmb-scrim-hole-r', `${Math.hypot(box.width, box.height) / 2}px`);
+      style.setProperty('--tmb-scrim-hole-left', `${box.left}px`);
+      style.setProperty('--tmb-scrim-hole-top', `${box.top}px`);
+      style.setProperty('--tmb-scrim-hole-right', `${box.right}px`);
+      style.setProperty('--tmb-scrim-hole-bottom', `${box.bottom}px`);
+    };
+    placeHole();
+    window.addEventListener('scroll', placeHole, { capture: true, passive: true });
+    window.addEventListener('resize', placeHole);
+    return () => {
+      window.removeEventListener('scroll', placeHole, { capture: true });
+      window.removeEventListener('resize', placeHole);
+    };
+  }, [shown]);
+
+  const close = useCallback(
+    (returnFocus: boolean) => {
+      setOpen(false);
+      setClosing(!still);
+      setExpanded(null);
+      if (returnFocus) button.current?.focus({ preventScroll: true });
+    },
+    [still],
+  );
+  const closed = useCallback(() => setClosing(false), []);
+  const gooShown = !still && played;
+
+  useEffect(() => {
+    if (!closing) return;
+    if (!gooShown) {
+      closed();
+      return;
+    }
+    const deadline = setTimeout(closed, CLOSE_DEADLINE_MS);
+    return () => clearTimeout(deadline);
+  }, [closing, gooShown, closed]);
 
   useEffect(() => {
     if (!open) return;
@@ -293,6 +340,7 @@ export function ThemeMenu() {
   const toggle = () => {
     if (open) return close(true);
     setPlayed(true);
+    setClosing(false);
     setOpen(true);
   };
 
@@ -366,7 +414,18 @@ export function ThemeMenu() {
       {geometry &&
         createPortal(
           <div className="tmb-theme-layer" style={{ top: geometry.top, left: geometry.left, width: geometry.size, height: geometry.size }}>
-            {!still && played && <Goo key={String(open)} open={open} geometry={geometry} count={rows.length} />}
+            {shown && (
+              <motion.div
+                ref={scrim}
+                className="tmb-theme-scrim"
+                aria-hidden="true"
+                data-open={open || undefined}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: open ? 1 : 0 }}
+                transition={FADE}
+              />
+            )}
+            {gooShown && <Goo key={String(open)} open={open} geometry={geometry} count={rows.length} onClosed={closed} />}
             <motion.div
               ref={panel}
               id={panelId}

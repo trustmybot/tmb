@@ -91,7 +91,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 41 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
       expect(tableNames(db)).toEqual([
         "comments",
         "gate_decisions",
@@ -103,7 +103,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
         "sqlite_autoindex_comments_1",
         "sqlite_autoindex_gate_decisions_1",
       ]);
-      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(v31.discussions);
+      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual((v31.discussions as Record<string, unknown>[]).map((row) => ({ ...row, author_association: null })));
       // The step to version 33 then names a decision still waiting `pending`.
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(
         (v31.guards as { decision: string }[]).map((guard) => (guard.decision === "asked" ? { ...guard, decision: "pending" } : guard)),

@@ -2,11 +2,13 @@
 // connection. Each returns rows in the shape the web pages show, snake_case as stored, with
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
-import { type Actor, type ExceptionCause, featureTipReader, memoisedTipOf, type ModelUsage, pendingExceptions, runCostOf, Store } from "../../engine/index.ts";
+import { type Actor, type ExceptionCause, type FeatureTipOf, featureTipReader, memoisedTipOf, type ModelUsage, pendingExceptions, runCostOf, Store } from "../../engine/index.ts";
 
 export type Row = Record<string, unknown>;
 
 const RECENT_RUNS = 10;
+/** How long a feature branch's tip, as read from git, serves every Needs attention read, so the Overview tabs that poll share one run of git per branch. */
+export const TIP_CACHE_MS = 1500;
 /** The most runs the Overview's Live activity card lists: the running ones first, then the newest ended. */
 export const LIVE_ACTIVITY_ROWS = 8;
 export const LIST_LIMIT_MAX = 1000;
@@ -256,8 +258,16 @@ const AUDIT_SOURCES: Array<[select: string, inRepo: RepoCondition | null]> = [
 export class RecordQueries {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
   private readonly store: Store;
+  /** Each feature branch's last tip read from git, by its project folder, repo and name, with when it was read. */
+  private readonly tips = new Map<string, { at: number; commit: string | null }>();
 
-  constructor(private readonly db: Database) {
+  constructor(
+    private readonly db: Database,
+    /** How a feature branch's tip is read from git; a test hands one that counts its reads. */
+    private readonly tipReader: (store: Store, projectDir: string) => FeatureTipOf = featureTipReader,
+    /** The clock the tip cache runs on; a test hands one it moves itself. */
+    private readonly now: () => number = Date.now,
+  ) {
     this.store = new Store(db);
   }
 
@@ -416,7 +426,7 @@ export class RecordQueries {
    * Narrowed to a repo, those whose work is in it.
    */
   needsAttention(projectDir: string, repo?: string): AttentionEntry[] {
-    const tips = memoisedTipOf(this.store, featureTipReader(this.store, projectDir));
+    const tips = memoisedTipOf(this.store, this.cachedTipOf(projectDir));
     const inRepo = (kind: AttentionWorkKind, id: string) => repo === undefined || this.db.query(WORK_IN_REPO[kind]).get(repo, id) !== null;
     return pendingExceptions(this.store, tips).flatMap((entry) => {
       const work_kind = WORK_OF_CAUSE[entry.cause];
@@ -431,6 +441,20 @@ export class RecordQueries {
         at: this.eventTime(entry.revision) ?? this.updatedAt(work_kind, entry.workId),
       } satisfies AttentionEntry;
     });
+  }
+
+  private cachedTipOf(projectDir: string): FeatureTipOf {
+    const read = this.tipReader(this.store, projectDir);
+    return (feature) => {
+      const key = JSON.stringify([projectDir, feature.repo, feature.name]);
+      const at = this.now();
+      let kept = this.tips.get(key);
+      if (kept === undefined || at - kept.at >= TIP_CACHE_MS) {
+        kept = { at, commit: read(feature) };
+        this.tips.set(key, kept);
+      }
+      return kept.commit;
+    };
   }
 
   private eventTime(id: string): string | null {

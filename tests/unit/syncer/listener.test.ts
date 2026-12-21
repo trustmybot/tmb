@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { type Actor, emptySyncRow, projectDbPath, SCHEMA_VERSION, type Store, type SyncRow, writeSetting } from "../../../src/engine/index.ts";
 import {
   type Answer,
+  Folder,
   type GhListen,
   type GhListenHandlers,
   listenArgs,
@@ -20,8 +21,9 @@ import {
   type RunListenerOptions,
   startListener,
   stopListener,
+  type SyncOutcome,
 } from "../../../src/syncer/index.ts";
-import { dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -467,5 +469,114 @@ describe("runListener", () => {
     holdRow();
     const refused = withStore((store) => store.mirror.claim(REMOTE, ["issues", "comments"], "poll", new Date(T0.getTime() + 120_000).toISOString(), T0.toISOString(), false));
     expect(refused).toBeNull();
+  });
+});
+
+describe("runListener reading comments", () => {
+  const FLOOR = 2 * 60_000;
+  const holdRow = (): void => putListenerRow({ claimedBy: OWN_ID, claimUntil: new Date(T0.getTime() + 60 * 60_000).toISOString(), syncedAt: T0.toISOString() });
+  const outcome = (fields: Partial<SyncOutcome> = {}): SyncOutcome => ({ repo: ".", remote: REMOTE, ok: true, changed: true, count: { created: 1, updated: 0, skipped: 0 }, incomplete: [], fullPass: false, ...fields }) as SyncOutcome;
+  const at = (ms: number): Date => new Date(T0.getTime() + ms);
+
+  /** A listener whose comment read is a recorder: `answers` gives what each read returns. */
+  function listenWithReads(answers: (() => Promise<SyncOutcome[]>)[] = []) {
+    const reads: string[] = [];
+    const listener = listen({
+      readComments: async (projectDir) => {
+        reads.push(projectDir);
+        return (answers[reads.length - 1] ?? (async () => [outcome()]))();
+      },
+    });
+    return { ...listener, reads };
+  }
+
+  test("reads the comments at the first check a floor after it started, and again only a floor later", async () => {
+    holdRow();
+    const listener = listenWithReads();
+    listener.clock.set(at(60_000));
+    listener.timer.tick();
+    expect(listener.reads).toEqual([]);
+    listener.clock.set(at(FLOOR));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 1, "the first comment read");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    listener.clock.set(at(FLOOR + 60_000));
+    listener.timer.tick();
+    listener.clock.set(at(2 * FLOOR - 1));
+    listener.timer.tick();
+    expect(listener.reads).toHaveLength(1);
+    listener.clock.set(at(2 * FLOOR));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 2, "the second comment read");
+    expect(listener.reads).toEqual([dir, dir]);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("reads nothing once the listener ends, and starts no second read while one runs", async () => {
+    holdRow();
+    let release: () => void = () => undefined;
+    const listener = listenWithReads([() => new Promise((resolve) => (release = () => resolve([outcome()])))]);
+    listener.clock.set(at(FLOOR));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 1, "the read");
+    listener.clock.set(at(3 * FLOOR));
+    listener.timer.tick();
+    expect(listener.reads).toHaveLength(1);
+    release();
+    listener.stop.abort();
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+    listener.timer.tick();
+    expect(listener.reads).toHaveLength(1);
+  });
+
+  test("a read another poll's claim holds is skipped quietly and tried again at the next check", async () => {
+    holdRow();
+    const held = outcome({ ok: false, cannot: "held", why: "claimed until later", until: "later" } as Partial<SyncOutcome>);
+    const listener = listenWithReads([async () => [held]]);
+    listener.clock.set(at(FLOOR));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 1, "the held read");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    listener.clock.set(at(FLOOR + 60_000));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 2, "the retry");
+    expect(listener.logs.filter((line) => line.includes("comments not read"))).toEqual([]);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("a failed read, returned or thrown, is logged and the listener keeps running", async () => {
+    holdRow();
+    const failed = outcome({ ok: false, cannot: "rate_limited", why: "slow down" } as Partial<SyncOutcome>);
+    const listener = listenWithReads([async () => [failed], async () => { throw new Error("gh vanished"); }]);
+    listener.clock.set(at(FLOOR));
+    listener.timer.tick();
+    await until(() => listener.logs.some((line) => line.includes("rate_limited: slow down")), "the logged failure");
+    listener.clock.set(at(2 * FLOOR));
+    listener.timer.tick();
+    await until(() => listener.logs.some((line) => line.includes("gh vanished")), "the logged throw");
+    listener.clock.set(at(3 * FLOOR));
+    listener.timer.tick();
+    await until(() => listener.reads.length === 3, "a read after the failures");
+    listener.stop.abort();
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+  });
+
+  test("with the real read, a new comment on a held issue is recorded without a session start or a tool call", async () => {
+    withStore((store) => new Folder(store, ".").fold(changes()));
+    holdRow();
+    const reply = { html_url: "https://github.com/trustmybot/tmb/issues/1#issuecomment-31", node_id: "IC31", id: 31, user: { login: "reviewer" }, body: "an in-issue reply", created_at: "2026-12-06T10:01:00Z", updated_at: "2026-12-06T10:01:00Z" };
+    const comments: Answer = { sent: true, status: 200, headers: {}, body: JSON.stringify([reply]) };
+    const noReview: Answer = { sent: true, status: 200, headers: {}, body: "[]" };
+    const listener = listen({ answers: [["/issues/comments", comments], ["/pulls/comments", noReview]] });
+    listener.clock.set(at(FLOOR));
+    listener.timer.tick();
+    await until(() => withStore((store) => store.mirror.findMirrored("comment", "IC31")) !== null, "the recorded reply");
+    expect(withStore((store) => store.mirror.findMirrored("comment", "IC31"))).toMatchObject({ body: "an in-issue reply" });
+    expect(listener.asks.asked.map((request) => request.path).every((path) => path.includes("/comments"))).toBe(true);
+    expect(listener.logs.some((line) => line.includes("comments read, 1 new"))).toBe(true);
+    listener.stop.abort();
+    await listener.run;
   });
 });

@@ -146,6 +146,7 @@ describe("the Code Graph's repo cards", () => {
     const elapsed = Number(/data-elapsed="(\d+)"/.exec(card)?.[1]);
     expect(elapsed).toBeGreaterThanOrEqual(125);
     expect(elapsed).toBeLessThan(135);
+    expect(card).toContain("running for 2 minutes<");
     expect(card).toContain("fedcba9");
     expect(card).toContain('data-spot-tone="run"');
     expect(card).not.toContain("abcdef0");

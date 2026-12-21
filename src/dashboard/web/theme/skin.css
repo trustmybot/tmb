@@ -75,6 +75,8 @@
   --tmb-rain-opacity: 0.2;
   --tmb-aurora-opacity: 0.85;
   --tmb-stars-opacity: 0.8;
+  --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
+  --tmb-scrim-blur: 6px;
 }
 
 :root[data-font="geist"] {
@@ -499,6 +501,32 @@ html[data-tmb-reveal]::view-transition-new(root) {
     position: absolute;
     inset: 0;
     outline: none;
+  }
+  .tmb-theme-scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--tmb-scrim);
+    -webkit-backdrop-filter: blur(var(--tmb-scrim-blur));
+    backdrop-filter: blur(var(--tmb-scrim-blur));
+    --tmb-scrim-hole: radial-gradient(
+      circle at var(--tmb-scrim-hole-x, -100vmax) var(--tmb-scrim-hole-y, -100vmax),
+      transparent var(--tmb-scrim-hole-r, 0px),
+      var(--tmb-bg) calc(var(--tmb-scrim-hole-r, 0px) + 1px)
+    );
+    -webkit-mask-image: var(--tmb-scrim-hole);
+    mask-image: var(--tmb-scrim-hole);
+    clip-path: polygon(
+      evenodd,
+      0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px),
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-bottom, -1px),
+      var(--tmb-scrim-hole-right, -1px) var(--tmb-scrim-hole-bottom, -1px),
+      var(--tmb-scrim-hole-right, -1px) var(--tmb-scrim-hole-top, -1px),
+      var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px)
+    );
+  }
+  .tmb-theme-scrim[data-open] {
+    pointer-events: auto;
   }
 
   .tmb-page-help {

@@ -87,8 +87,8 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 41 });
-      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null })));
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
@@ -133,11 +133,11 @@ describe("a pull request's comment (trustmybot/tmb#411)", () => {
     const first = s.appendComment(PLANNER, { pullRequestId, kind: "note", body: "first on the pull request" });
     const second = s.appendComment(HUMAN, { pullRequestId, kind: "decision", body: "merge after the review" });
     expect(s.listPullRequestComments(pullRequestId)).toEqual([
-      { id: first, issueId: null, pullRequestId, kind: "note", body: "first on the pull request", remoteAuthor: null, createdBy: PLANNER, createdAt: expect.any(String) },
-      { id: second, issueId: null, pullRequestId, kind: "decision", body: "merge after the review", remoteAuthor: null, createdBy: HUMAN, createdAt: expect.any(String) },
+      { id: first, issueId: null, pullRequestId, kind: "note", body: "first on the pull request", remoteAuthor: null, authorAssociation: null, createdBy: PLANNER, createdAt: expect.any(String) },
+      { id: second, issueId: null, pullRequestId, kind: "decision", body: "merge after the review", remoteAuthor: null, authorAssociation: null, createdBy: HUMAN, createdAt: expect.any(String) },
     ]);
     expect(s.listComments(issueId)).toEqual([
-      { id: onIssue, issueId, pullRequestId: null, kind: "note", body: "on the issue", remoteAuthor: null, createdBy: PLANNER, createdAt: expect.any(String) },
+      { id: onIssue, issueId, pullRequestId: null, kind: "note", body: "on the issue", remoteAuthor: null, authorAssociation: null, createdBy: PLANNER, createdAt: expect.any(String) },
     ]);
     // A pull request's decision is not the issue's.
     expect(s.newestDecision(issueId)).toBeNull();
