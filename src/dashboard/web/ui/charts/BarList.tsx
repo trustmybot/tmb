@@ -1,0 +1,97 @@
+// Horizontal bars, one row per item with its label and value as text, and an optional marker on
+// each bar, such as a p50 inside a p95 bar.
+import { scaleLinear } from '@visx/scale';
+import { useId } from 'react';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, useGrowOnce, useTip } from './parts.tsx';
+import { defaultFormat, type Series, seriesLook, svgId } from './series.ts';
+
+const ROW = 34;
+const BAR_TOP = 16;
+const BAR_HEIGHT = 12;
+const MARKER_OVERHANG = 3;
+
+export interface BarListItem {
+  key: string;
+  label: string;
+  value: number;
+  /** A second value marked on the bar, with its name, such as { label: 'p50', value: 3 }. */
+  marker?: { label: string; value: number };
+}
+
+export interface BarListProps {
+  label: string;
+  items: readonly BarListItem[];
+  /** The one series every bar belongs to; an ordinary teal series when left out. */
+  series?: Series;
+  /** The value's name in each row's text, such as "p95". */
+  valueLabel?: string;
+  format?: (value: number) => string;
+}
+
+const DEFAULT_SERIES: Series = { key: 'value', label: 'Value' };
+
+export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
+  [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
+
+function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, width }: BarListProps & { width: number }) {
+  const prefix = svgId(useId());
+  const grow = useGrowOnce();
+  const { tip, show, hide } = useTip();
+  const look = seriesLook(series, 0);
+  const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0)));
+  const x = scaleLinear<number>({ domain: [0, max], range: [0, width - 1] });
+  const height = items.length * ROW;
+
+  return (
+    <>
+      <ChartSvg label={label} width={width} height={height}>
+        <SeriesPatterns prefix={prefix} looks={[look]} />
+        {items.map((item, i) => {
+          const top = i * ROW;
+          const text = rowText(item, format, valueLabel);
+          return (
+            <g key={item.key} data-item={item.key}>
+              <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)`}>
+                {item.label}
+              </text>
+              <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
+                {text}
+              </text>
+              <line x1={0} x2={width} y1={top + BAR_TOP + BAR_HEIGHT / 2} y2={top + BAR_TOP + BAR_HEIGHT / 2} className="stroke-(--tmb-chart-grid)" />
+              <Bar
+                x={0.5}
+                y={top + BAR_TOP}
+                width={x(item.value)}
+                height={BAR_HEIGHT}
+                corner="right"
+                grows="right"
+                grow={grow}
+                order={i}
+                style={barStyle(prefix, 0, look)}
+                label={`${item.label}: ${text}`}
+                tip={{ x: Math.max(x(item.value) / 2, 40), y: top + BAR_TOP, text: `${item.label}: ${text}` }}
+                onShow={show}
+                onHide={hide}
+              />
+              {item.marker && (
+                <line
+                  data-marker={item.marker.label}
+                  x1={x(item.marker.value)}
+                  x2={x(item.marker.value)}
+                  y1={top + BAR_TOP - MARKER_OVERHANG}
+                  y2={top + BAR_TOP + BAR_HEIGHT + MARKER_OVERHANG}
+                  className="pointer-events-none stroke-(--tmb-chart-marker) [stroke-width:2]"
+                />
+              )}
+            </g>
+          );
+        })}
+      </ChartSvg>
+      <ChartTip tip={tip} />
+    </>
+  );
+}
+
+export function BarList(props: BarListProps) {
+  return <ChartFrame>{(width) => <Plot {...props} width={width} />}</ChartFrame>;
+}

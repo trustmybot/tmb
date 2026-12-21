@@ -1,0 +1,109 @@
+// Columns over an ordered category axis such as days, one series plain or several stacked. A
+// category with no value for a series draws it as 0; a category not measured draws no column.
+import { Group } from '@visx/group';
+import { scaleBand, scaleLinear } from '@visx/scale';
+import { useId } from 'react';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import { defaultFormat, type Series, seriesLooks, svgId } from './series.ts';
+
+const HEIGHT = 200;
+const MARGIN = { top: 8, right: 8, bottom: 22 };
+const MIN_TICK_SPACING = 56;
+const Y_TICKS = 4;
+const BAND_PADDING = 0.25;
+
+export interface ColumnCategory {
+  key: string;
+  label: string;
+  /** Each series' value by its key; a series left out counts as 0. */
+  values: Readonly<Record<string, number | undefined>>;
+  notMeasured?: boolean;
+}
+
+export interface ColumnChartProps {
+  /** The chart's finding in words, read as the image's label. */
+  label: string;
+  /** One series draws plain columns; several stack in this order, the first at the bottom. */
+  series: readonly Series[];
+  categories: readonly ColumnCategory[];
+  format?: (value: number) => string;
+}
+
+/** Every `step`-th category's label, so labels keep their spacing at any width. */
+export const labelStep = (count: number, innerWidth: number) => Math.max(1, Math.ceil(count / Math.max(1, Math.floor(innerWidth / MIN_TICK_SPACING))));
+
+function Plot({ label, series, categories, format = defaultFormat, width }: ColumnChartProps & { width: number }) {
+  const prefix = svgId(useId());
+  const grow = useGrowOnce();
+  const { tip, show, hide } = useTip();
+  const looks = seriesLooks(series);
+  const totals = categories.map((c) => (c.notMeasured ? 0 : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
+  const yMax = Math.max(1, ...totals);
+  const y = scaleLinear<number>({ domain: [0, yMax], range: [HEIGHT - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
+  const ticks = y.ticks(Y_TICKS);
+  const left = Math.max(...ticks.map((t) => textWidth(format(t)))) + 8;
+  const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
+  const step = labelStep(categories.length, width - left - MARGIN.right);
+  const stacked = series.length > 1;
+  let order = 0;
+
+  return (
+    <>
+      <ChartSvg label={label} width={width} height={HEIGHT}>
+        <SeriesPatterns prefix={prefix} looks={looks} />
+        {ticks.map((t) => (
+          <Group key={t} top={y(t)}>
+            <line x1={left} x2={width - MARGIN.right} className={t === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
+            <text x={left - 6} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
+              {format(t)}
+            </text>
+          </Group>
+        ))}
+        {categories.map((c, i) => {
+          const bx = x(c.key) ?? 0;
+          let base = y(0);
+          const top = series.reduce((last, s, si) => ((c.values[s.key] ?? 0) > 0 ? si : last), -1);
+          return (
+            <g key={c.key} data-category={c.key} data-not-measured={c.notMeasured ? '' : undefined}>
+              {!c.notMeasured &&
+                series.map((s, si) => {
+                  const value = c.values[s.key] ?? 0;
+                  const height = base - y(value);
+                  base -= height;
+                  const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
+                  return (
+                    <Bar
+                      key={s.key}
+                      x={bx}
+                      y={base}
+                      width={x.bandwidth()}
+                      height={height}
+                      corner={si === top ? 'top' : 'none'}
+                      grows="up"
+                      grow={grow}
+                      order={order++}
+                      style={barStyle(prefix, si, looks[si]!)}
+                      label={`${name}: ${format(value)}`}
+                      tip={{ x: bx + x.bandwidth() / 2, y: base, text: `${name}: ${format(value)}` }}
+                      onShow={show}
+                      onHide={hide}
+                    />
+                  );
+                })}
+              {i % step === 0 && (
+                <text x={bx + x.bandwidth() / 2} y={HEIGHT - 6} textAnchor="middle" className={LABEL_CLASS}>
+                  {c.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </ChartSvg>
+      <ChartTip tip={tip} />
+    </>
+  );
+}
+
+export function ColumnChart(props: ColumnChartProps) {
+  return <ChartFrame>{(width) => <Plot {...props} width={width} />}</ChartFrame>;
+}

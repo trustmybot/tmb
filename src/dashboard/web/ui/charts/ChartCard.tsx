@@ -1,0 +1,125 @@
+// The skin's glass card around one chart: title, a one-line subtitle, the chart or its rows as a
+// table, a legend, an optional note, and a menu to view the rows as a table or download them as CSV.
+import { DownloadIcon, GraphIcon, KebabHorizontalIcon, TableIcon } from '@primer/octicons-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Box, BoxHeader } from '../Box.tsx';
+import { buttonClass } from '../Button.tsx';
+import { type ChartTable, csvFileName, downloadCsv } from './csv.ts';
+import { Legend, type LegendEntry } from './parts.tsx';
+
+const MENU_ITEM =
+  'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
+
+export type ChartView = 'chart' | 'table';
+
+function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: ChartView; onToggle: () => void; onDownload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  const choose = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <div ref={root} className="relative">
+      <button type="button" className={buttonClass('invisible', 'small')} aria-label={`${title} options`} aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <KebabHorizontalIcon size={16} aria-hidden="true" />
+      </button>
+      <div id={id} role="menu" aria-label={`${title} options`} hidden={!open} className="absolute right-0 z-20 mt-1 w-48 rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--tmb-shadow)">
+        <button type="button" role="menuitem" data-action="toggle-view" className={MENU_ITEM} onClick={choose(onToggle)}>
+          {view === 'table' ? <GraphIcon size={16} aria-hidden="true" /> : <TableIcon size={16} aria-hidden="true" />}
+          {view === 'table' ? 'View as chart' : 'View as table'}
+        </button>
+        <button type="button" role="menuitem" data-action="download-csv" className={MENU_ITEM} onClick={choose(onDownload)}>
+          <DownloadIcon size={16} aria-hidden="true" />
+          Download CSV
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: React.Ref<HTMLTableCaptionElement> }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm tabular-nums">
+        <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
+          {caption}
+        </caption>
+        <thead>
+          <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
+            {table.columns.map((c) => (
+              <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, i) => (
+            <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
+              {row.map((cell, j) => (
+                <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
+                  {String(cell)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export interface ChartCardProps {
+  title: string;
+  subtitle: string;
+  /** The rows the chart draws, for the table view and the CSV. */
+  table: ChartTable;
+  legend?: readonly LegendEntry[];
+  /** One line under the chart, such as how many rows were not measured. */
+  note?: ReactNode;
+  initialView?: ChartView;
+  children: ReactNode;
+}
+
+export function ChartCard({ title, subtitle, table, legend = [], note, initialView = 'chart', children }: ChartCardProps) {
+  const [view, setView] = useState<ChartView>(initialView);
+  const captionRef = useRef<HTMLTableCaptionElement>(null);
+  const chosen = useRef(false);
+  useEffect(() => {
+    if (view === 'table' && chosen.current) captionRef.current?.focus();
+  }, [view]);
+  const toggle = () => {
+    chosen.current = true;
+    setView(view === 'table' ? 'chart' : 'table');
+  };
+  return (
+    <Box className="min-w-0" data-chart-card="">
+      <BoxHeader className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-fg">{title}</h3>
+          <p className="truncate text-xs text-fg-muted">{subtitle}</p>
+        </div>
+        <CardMenu title={title} view={view} onToggle={toggle} onDownload={() => downloadCsv(table, csvFileName(title))} />
+      </BoxHeader>
+      <div className="space-y-3 px-4 py-3">
+        {view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}
+        <Legend entries={legend} />
+        {note && <p className="text-xs text-fg-muted">{note}</p>}
+      </div>
+    </Box>
+  );
+}

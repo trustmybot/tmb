@@ -70,6 +70,19 @@
   --tone-accent: var(--tmb-teal);
   --tone-accent-text: var(--fgColor-default);
 
+  /* The charts' tokens (ui/charts): ordinary series step down the teal and end on the neutral grey,
+     as the language bars do; the wash, an opacity with a night value below, is the series' fill behind a hatched, dotted or outlined series. */
+  --tmb-chart-series-0: light-dark(#0d9488, #2dd4bf);
+  --tmb-chart-series-1: light-dark(rgb(13 148 136 / 0.7), rgb(45 212 191 / 0.7));
+  --tmb-chart-series-2: light-dark(rgb(13 148 136 / 0.48), rgb(45 212 191 / 0.48));
+  --tmb-chart-series-3: light-dark(rgb(13 148 136 / 0.3), rgb(45 212 191 / 0.3));
+  --tmb-chart-other: light-dark(rgb(110 119 129 / 0.55), rgb(139 148 158 / 0.55));
+  --tmb-chart-wash: 0.16;
+  --tmb-chart-grid: light-dark(rgb(12 60 54 / 0.1), rgb(255 255 255 / 0.08));
+  --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));
+  --tmb-chart-label: light-dark(#4d6166, #94a3b3);
+  --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
+
   --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
   --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
   --tmb-rain-opacity: 0.2;
@@ -142,6 +155,7 @@
 
 /* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
 [data-color-mode="dark"] {
+  --tmb-chart-wash: 0.24;
   --tmb-rain-opacity: 0.3;
   --tmb-aurora-opacity: 0.55;
   --tmb-stars-opacity: 0.9;
@@ -151,6 +165,7 @@
 }
 @media (prefers-color-scheme: dark) {
   [data-color-mode="auto"] {
+    --tmb-chart-wash: 0.24;
     --tmb-rain-opacity: 0.3;
     --tmb-aurora-opacity: 0.55;
     --tmb-stars-opacity: 0.9;
