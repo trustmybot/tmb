@@ -206,7 +206,7 @@ export async function updatesItself(scenario: Scenario, expected: string, log: (
   const updated = await runUpdate(scenario);
   if (updated.status !== 0) throw new Error(`tmb update failed: ${updated.output}`);
   if (installedVersion(scenario) !== expected) throw new Error(`tmb update did not install ${expected} at once: ${updated.output}`);
-  if (!updated.output.includes(`is still on ${before}`) || !updated.output.includes("it moves at its next tool call") || /\btasks?\b/.test(updated.output.replace(/Updated .*/, ""))) {
+  if (!updated.output.includes(`stays on ${before}`) || !updated.output.includes("it moves at its next tool call") || /\btasks?\b/.test(updated.output.replace(/Updated .*/, ""))) {
     throw new Error(`tmb update did not say the session moves at its next tool call, or named a task: ${updated.output}`);
   }
   log(`while a session runs, tmb update installs at once and names the session: ${updated.output}`);
