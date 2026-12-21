@@ -23,12 +23,47 @@ function sessionsNamed(projects: string[]): string {
 export function oldBuildChecks(env: DoctorEnv): Finding[] {
   const builds = keptBuilds(env.stateDir, env.isRunning).filter((build) => build.version !== env.version);
   if (builds.length === 0) return [finding("old builds", { status: "ok", summary: "no old build is kept on disk" })];
-  return builds.map((build) => {
-    const size = formatBytes(build.bytes);
+  const unused = builds.filter((build) => build.usedBy.length === 0);
+  const findings: Finding[] = [];
+  for (const build of builds) {
     if (build.usedBy.length > 0) {
-      return finding("old builds", { status: "ok", summary: `${env.program.name} ${build.version} (${size}) is kept: ${sessionsNamed(build.usedBy.map((entry) => entry.project))} still uses it` });
+      findings.push(finding("old builds", { status: "ok", summary: `${env.program.name} ${build.version} (${formatBytes(build.bytes)}) is kept: ${sessionsNamed(build.usedBy.map((entry) => entry.project))} still uses it` }));
     }
-    return finding("old builds", {
+  }
+  if (unused.length >= 2) {
+    const name = env.program.name;
+    const total = formatBytes(unused.reduce((sum, build) => sum + build.bytes, 0));
+    const versions = unused.map((build) => build.version).join(", ");
+    findings.push(finding("old builds", {
+      status: "warn",
+      summary: `${unused.length} old builds (${total}) are kept on disk and no session uses them: ${name} ${versions}`,
+      fix: {
+        say: `delete them with \`${name} doctor --fix\``,
+        ask: `Delete ${unused.length} old builds no session uses (${total}): ${name} ${versions}?`,
+        apply: () => {
+          // Checked again at the moment of deleting: a session may have started on one since.
+          const now = keptBuilds(env.stateDir, env.isRunning);
+          const deleted: string[] = [];
+          const kept: string[] = [];
+          for (const build of unused) {
+            const current = now.find((candidate) => candidate.version === build.version);
+            if (current && current.usedBy.length > 0) {
+              kept.push(`${build.version} (${sessionsNamed(current.usedBy.map((entry) => entry.project))} started on it meanwhile)`);
+              continue;
+            }
+            rmSync(build.dir, { recursive: true, force: true });
+            deleted.push(build.version);
+          }
+          const didDelete = deleted.length > 0 ? `Deleted ${deleted.length} old build${deleted.length === 1 ? "" : "s"}: ${deleted.join(", ")}.` : "Deleted no old build.";
+          return kept.length > 0 ? `${didDelete} Kept ${kept.join("; ")}.` : didDelete;
+        },
+      },
+    }));
+    return findings;
+  }
+  for (const build of unused) {
+    const size = formatBytes(build.bytes);
+    findings.push(finding("old builds", {
       status: "warn",
       summary: `${env.program.name} ${build.version} (${size}) is kept on disk and no session uses it`,
       fix: {
@@ -42,8 +77,9 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
           return `Deleted the old build ${build.version} (${size}).`;
         },
       },
-    });
-  });
+    }));
+  }
+  return findings;
 }
 
 type Staged = { version?: unknown; from?: unknown; file?: unknown };
