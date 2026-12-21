@@ -21,7 +21,7 @@ export function PeriodControl({ scope }: { scope: InsightScope }) {
   const choose = (value: PeriodChoice) =>
     goQuery(periodChanges(value === 'custom' ? customFrom(period, today) : { preset: value as PresetKey }));
   return (
-    <div className="flex flex-wrap items-start gap-3" data-period-control="">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-period-control="">
       <SegmentedControl label="Period" segments={SEGMENTS} value={period.preset} onChange={choose} />
       {period.preset === 'custom' && <CustomDates from={period.from} to={period.to} today={today} />}
     </div>
@@ -66,9 +66,11 @@ function CustomDates({ from, to, today }: { from: string; to: string; today: str
     </label>
   );
   return (
-    <div role="group" aria-label="Custom dates" className="flex flex-wrap items-center gap-x-3 gap-y-2" data-custom-dates="">
-      {input('from', 'From')}
-      {input('to', 'To')}
+    <>
+      <div role="group" aria-label="Custom dates" className="flex flex-wrap items-center gap-x-3 gap-y-2" data-custom-dates="">
+        {input('from', 'From')}
+        {input('to', 'To')}
+      </div>
       {refusal && (
         <p id={messageId} role="alert" className="flex basis-full items-center gap-1.5 text-sm text-fg" data-period-refusal="">
           <AlertIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
@@ -77,6 +79,6 @@ function CustomDates({ from, to, today }: { from: string; to: string; today: str
           </span>
         </p>
       )}
-    </div>
+    </>
   );
 }

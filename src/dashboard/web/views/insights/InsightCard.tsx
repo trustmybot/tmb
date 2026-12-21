@@ -91,7 +91,7 @@ export function InsightCard<T, M extends CardModel>({
         <Blankslate
           icon={GraphIcon}
           heading={noDataText(scope.period)}
-          description={[m.note, inForce, ignored].filter(Boolean).join(' ') || undefined}
+          description={[m.note && `${m.note}.`, inForce, ignored].filter(Boolean).join(' ') || undefined}
           action={
             narrowed && (
               <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
