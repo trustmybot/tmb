@@ -1,0 +1,95 @@
+// agy reads subagent definitions from the project's .agents/agents/<name>.md: YAML frontmatter with
+// `name`, `description` and `model`, then the prompt as the body. tmb writes one file per subagent role,
+// named and keyed by the role's name, marks it as its own with a YAML comment, and never touches an agent
+// file it did not write, nor one of its own the Human edited since. Its `tools` list holds agy's built-in
+// tools for the role's capabilities; the pre-tool hook also denies agy's edit tools to a role with no edit right.
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { CAPABILITIES, type HostAgentFile, type SubagentRole } from "../../engine/index.ts";
+import { MarkedFiles, TmbMark } from "../common/index.ts";
+import { AGENT_KEYS, ANTIGRAVITY_MODELS, CAPABILITY_TOOLS, CHECKSUM_LINE_PREFIX, FALLBACK_TOOLS, FILES, INHERIT_MODEL, MARKERS, SANDBOX_NOTE } from "./host.ts";
+
+/** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
+export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
+
+/** The model the role's agent file names: the role's when agy takes it, else the session's, `inherit`. */
+export function agentModel(role: SubagentRole): string {
+  return role.model !== undefined && ANTIGRAVITY_MODELS.includes(role.model) ? role.model : INHERIT_MODEL;
+}
+
+/** agy's built-in tools for the role's capabilities, in CAPABILITY_TOOLS's order; FALLBACK_TOOLS when none maps. */
+export function agentTools(role: SubagentRole): string[] {
+  const tools = [...new Set(CAPABILITIES.filter((capability) => role.capabilities.includes(capability)).flatMap((capability) => CAPABILITY_TOOLS[capability]))];
+  return tools.length > 0 ? tools : [...FALLBACK_TOOLS];
+}
+
+// JSON's double-quoted strings are YAML double-quoted strings.
+const yamlString = (text: string): string => JSON.stringify(text);
+
+/** The role as an agy agent file: the marker and the checksum, then `name`, `description`, `model`, `subagent`, `mainAgent` and `tools`, then the role's prompt as the body, followed by the agy sandbox note when the role runs commands. */
+export function agentFileText(role: SubagentRole): string {
+  const lines = [
+    ...AGENT_FILE_MARK.head,
+    `${AGENT_KEYS.name}: ${yamlString(role.name)}`,
+    `${AGENT_KEYS.description}: ${yamlString(role.description)}`,
+    `${AGENT_KEYS.model}: ${agentModel(role)}`,
+    `${AGENT_KEYS.subagent}: true`,
+    `${AGENT_KEYS.mainAgent}: false`,
+    `${AGENT_KEYS.tools}: [${agentTools(role).join(", ")}]`,
+    "---",
+    role.prompt.trimEnd(),
+    ...(role.capabilities.includes("run-commands") ? ["", SANDBOX_NOTE] : []),
+    "",
+  ];
+  return AGENT_FILE_MARK.withChecksum(lines.join("\n"));
+}
+
+/** tmb's agent files in the project's .agents/agents. */
+export class AntigravityRoleFiles extends MarkedFiles<SubagentRole> {
+  constructor() {
+    super("role");
+  }
+
+  dir(projectDir: string): string {
+    return path.join(projectDir, FILES.agentsDir);
+  }
+
+  filePath(projectDir: string, roleName: string): string {
+    return path.join(this.dir(projectDir), `${roleName}${FILES.agentFileExtension}`);
+  }
+
+  /** Every agent file in .agents/agents, whoever wrote it, sorted: the role its file name gives, its path, and whether tmb's mark opens it. */
+  agentFiles(projectDir: string): HostAgentFile[] {
+    return this.agentFileNames(projectDir).map((name) => {
+      const file = path.join(this.dir(projectDir), name);
+      return { name: name.slice(0, -FILES.agentFileExtension.length), file, tmb: AGENT_FILE_MARK.isOurs(file) };
+    });
+  }
+
+  protected override textOf(): (role: SubagentRole) => string {
+    return agentFileText;
+  }
+
+  protected override isOurs(file: string): boolean {
+    return AGENT_FILE_MARK.isOurs(file);
+  }
+
+  protected override isEdited(file: string): boolean {
+    return AGENT_FILE_MARK.isEdited(file);
+  }
+
+  protected override ownedFiles(projectDir: string, only: (file: string) => boolean): string[] {
+    return this.agentFileNames(projectDir)
+      .map((name) => path.join(this.dir(projectDir), name))
+      .filter((file) => only(file) && AGENT_FILE_MARK.isOurs(file));
+  }
+
+  private agentFileNames(projectDir: string): string[] {
+    const dir = this.dir(projectDir);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(FILES.agentFileExtension))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+  }
+}

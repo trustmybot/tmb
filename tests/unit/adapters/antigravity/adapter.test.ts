@@ -1,0 +1,394 @@
+// The Antigravity adapter as the command line sees it: detect, setup and remove of the tool server in
+// .agents/mcp_config.json, tmb's hook set in .agents/hooks.json, the agent files in .agents/agents, the
+// skills in .agents/skills, the Human's step, its limits and its place in the registry as a supported host.
+import { spawnSync } from "node:child_process";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter, AntigravityAdapter } from "../../../../src/adapters/antigravity/index.ts";
+import { SANDBOX_NOTE } from "../../../../src/adapters/antigravity/host.ts";
+import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
+import { withChecksum } from "../../../../src/adapters/common/index.ts";
+import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
+import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const COMMAND = ["/opt/tmb/bin/tmb"];
+const MARKER = "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.";
+
+let dir: string;
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-antigravity-adapter-")));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const configFile = () => path.join(dir, ".agents", "mcp_config.json");
+const agentFile = (name: string) => path.join(dir, ".agents", "agents", `${name}.md`);
+const skillFile = (name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
+const readConfig = () => JSON.parse(readFileSync(configFile(), "utf8")) as Record<string, unknown>;
+const hooksFile = () => path.join(dir, ".agents", "hooks.json");
+const readHooks = () => JSON.parse(readFileSync(hooksFile(), "utf8")) as Record<string, unknown>;
+const HUMAN_HOOKS = { mine: { SessionStart: [{ type: "command", command: "echo mine" }], Stop: [{ type: "command", command: "echo done" }] } };
+const hookLine = (name: string) => `"${COMMAND[0]}" hook --host antigravity ${name}`;
+const TMB_HOOKS = {
+  SessionStart: [{ type: "command", command: hookLine("session-start") }],
+  PreToolUse: [{ matcher: "invoke_subagent|define_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
+  PostToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: hookLine("post-tool-use") }] }],
+  Stop: [{ type: "command", command: hookLine("stop") }],
+};
+
+/** An agent file's frontmatter, parsed, and its body. */
+function agentParts(text: string): { frontmatter: Record<string, unknown>; body: string } {
+  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  if (match === null) throw new Error(`no frontmatter in ${text.slice(0, 80)}`);
+  return { frontmatter: Bun.YAML.parse(match[1]!) as Record<string, unknown>, body: match[2]! };
+}
+
+const role = (extra: Partial<SubagentRole> = {}): SubagentRole => ({ name: "helper", description: "Helps: with \"quotes\".", prompt: "Help.\n", capabilities: ["read-files"], ...extra });
+
+/** Every file under the project with its bytes, the record's folder left out. */
+function snapshot(project: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (folder: string) => {
+    for (const name of readdirSync(folder)) {
+      const full = path.join(folder, name);
+      if (path.relative(project, full) === ".tmb") continue;
+      if (statSync(full).isDirectory()) walk(full);
+      else files[path.relative(project, full)] = readFileSync(full, "utf8");
+    }
+  };
+  walk(project);
+  return files;
+}
+
+describe.skipIf(process.platform === "win32")("detect", () => {
+  test("reports the version when agy runs, and nothing on a path without it", () => {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "agy"), `#!/bin/sh\n[ "$1" = "--version" ] || exit 9\necho 'agy 1.6.1'\n`);
+    chmodSync(path.join(bin, "agy"), 0o755);
+    expect(adapter.detect(bin)).toEqual({ installed: true, version: "1.6.1" });
+    expect(adapter.detect(dir)).toEqual({ installed: false });
+  });
+});
+
+describe("the tool server", () => {
+  test("setup on an empty project writes .agents/mcp_config.json with mcpServers.tmb, and a second setup changes nothing", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain("Created .agents/mcp_config.json with the tmb tool server.");
+    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] } } });
+    expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
+
+    const after = snapshot(dir);
+    expect(adapter.setup(dir, COMMAND)).toContain(".agents/mcp_config.json already registers the tmb tool server; nothing to add.");
+    expect(snapshot(dir)).toEqual(after);
+  });
+
+  test("remove on a project setup made from nothing deletes exactly what setup created", () => {
+    adapter.setup(dir, COMMAND);
+    const lines = adapter.remove(dir);
+    expect(lines).toContain("Removed the tmb tool server and the now-empty .agents/mcp_config.json.");
+    expect(lines).toContain("Removed the now-empty .agents/ tmb created.");
+    expect(lines.some((line) => line.startsWith("Kept the record at"))).toBe(true);
+    expect(snapshot(dir)).toEqual({});
+    expect(existsSync(path.join(dir, ".tmb", "antigravity-created.json"))).toBe(false);
+    expect(adapter.ownFiles(dir)).toEqual([]);
+  });
+
+  test("setup keeps a server the Human has, and remove takes out only tmb's, giving back their files", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(configFile(), JSON.stringify({ mcpServers: { mine: { command: "my-server", args: ["--x"] } } }, null, 2) + "\n");
+    const before = snapshot(dir);
+
+    expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
+    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] } } });
+    expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".agents/agents/worker.md", ".agents/skills/tmb-planning/SKILL.md", ".agents/mcp_config.json"]));
+
+    const lines = adapter.remove(dir);
+    expect(lines).toContain("Removed the tmb tool server from .agents/mcp_config.json.");
+    expect(lines).not.toContain("Removed the now-empty .agents/ tmb created.");
+    expect(snapshot(dir)).toEqual(before);
+    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] } } });
+  });
+
+  test("a server the Human added after setup stays, with the file tmb created", () => {
+    adapter.setup(dir, COMMAND);
+    const config = readConfig() as { mcpServers: Record<string, unknown> };
+    writeFileSync(configFile(), JSON.stringify({ mcpServers: { ...config.mcpServers, mine: { command: "my-server" } } }));
+    adapter.remove(dir);
+    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server" } } });
+  });
+
+  test("remove where tmb set nothing up says so and changes nothing", () => {
+    expect(adapter.remove(dir)).toEqual(["No tmb tool server found in .agents/mcp_config.json; nothing to remove."]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("a config that is not a JSON object is refused, not overwritten", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(configFile(), "[1]\n");
+    expect(() => adapter.setup(dir, COMMAND)).toThrow(/mcp_config\.json is not a JSON object/);
+    expect(readFileSync(configFile(), "utf8")).toBe("[1]\n");
+    expect(adapter.wiredCommand(dir)).toBeNull();
+  });
+});
+
+describe("the hooks", () => {
+  test("setup on an empty project writes .agents/hooks.json with tmb's set under tmb, and a second setup changes nothing", () => {
+    expect(adapter.setup(dir, COMMAND)).toContain("Created .agents/hooks.json with tmb's hooks.");
+    expect(readHooks()).toEqual({ tmb: TMB_HOOKS });
+    expect(adapter.ownFiles(dir)).toContain(".agents/hooks.json");
+    const after = snapshot(dir);
+    expect(adapter.setup(dir, COMMAND)).toContain(".agents/hooks.json already wires tmb's hooks; nothing to add.");
+    expect(snapshot(dir)).toEqual(after);
+  });
+
+  test("remove deletes the hooks file setup created", () => {
+    adapter.setup(dir, COMMAND);
+    expect(adapter.remove(dir)).toContain("Removed tmb's hooks and the now-empty .agents/hooks.json.");
+    expect(existsSync(hooksFile())).toBe(false);
+  });
+
+  test("setup adds tmb's set beside the Human's own, and remove takes out only tmb's, giving back their file", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(hooksFile(), JSON.stringify(HUMAN_HOOKS, null, 2) + "\n");
+    const before = readFileSync(hooksFile(), "utf8");
+
+    expect(adapter.setup(dir, COMMAND)).toContain("Wrote tmb's hooks to .agents/hooks.json.");
+    expect(readHooks()).toEqual({ ...HUMAN_HOOKS, tmb: TMB_HOOKS });
+
+    expect(adapter.remove(dir)).toContain("Removed tmb's hooks from .agents/hooks.json.");
+    expect(readFileSync(hooksFile(), "utf8")).toBe(before);
+    expect(adapter.ownFiles(dir)).not.toContain(".agents/hooks.json");
+  });
+
+  test("a set the Human added after setup stays, with the file tmb created", () => {
+    adapter.setup(dir, COMMAND);
+    writeFileSync(hooksFile(), JSON.stringify({ ...readHooks(), ...HUMAN_HOOKS }));
+    adapter.remove(dir);
+    expect(readHooks()).toEqual(HUMAN_HOOKS);
+  });
+
+  test("setup rewrites a tmb set that differs, as when the tmb command moved", () => {
+    adapter.setup(dir, ["/old/tmb"]);
+    expect(adapter.setup(dir, COMMAND)).toContain("Wrote tmb's hooks to .agents/hooks.json.");
+    expect(readHooks()).toEqual({ tmb: TMB_HOOKS });
+  });
+
+  test("a hooks file that is not a JSON object is refused, not overwritten", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(hooksFile(), "[1]\n");
+    expect(() => adapter.setup(dir, COMMAND)).toThrow(/hooks\.json is not a JSON object/);
+    expect(readFileSync(hooksFile(), "utf8")).toBe("[1]\n");
+  });
+});
+
+describe("role files", () => {
+  test("setup writes .agents/agents/worker.md and reviewer.md with name, description, model, subagent, mainAgent, tools and the prompt body", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    for (const shipped of SUBAGENT_ROLES) {
+      expect(lines).toContain(`Wrote the ${shipped.name} role to .agents/agents/${shipped.name}.md.`);
+      const text = readFileSync(agentFile(shipped.name), "utf8");
+      expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
+      const { frontmatter, body } = agentParts(text);
+      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
+      const note = shipped.capabilities.includes("run-commands") ? `\n${SANDBOX_NOTE}` : "";
+      expect(body).toBe(`${shipped.prompt.trimEnd()}\n${note}${note ? "\n" : ""}`);
+    }
+    expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
+  });
+
+  test("a role with run-commands ends with the agy sandbox note naming BypassSandbox, .git and bun; one without gets none", () => {
+    expect(SANDBOX_NOTE).toMatch(/BypassSandbox: true/);
+    expect(SANDBOX_NOTE).toMatch(/\.git/);
+    expect(SANDBOX_NOTE).toMatch(/bun/);
+    for (const name of ["worker", "reviewer"]) {
+      const shipped = SUBAGENT_ROLES.find((candidate) => candidate.name === name)!;
+      expect(shipped.capabilities).toContain("run-commands");
+      expect(agentFileText(shipped).endsWith(`${SANDBOX_NOTE}\n`)).toBe(true);
+    }
+    expect(agentParts(agentFileText(role({ capabilities: ["read-files", "edit-files"] }))).body).toBe("Help.\n");
+    expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
+  });
+
+  test("model is the role's when flash or pro, else inherit", () => {
+    for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
+    for (const model of [SESSION_MODEL, "opus", "gemini-3-pro", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
+  });
+
+  test("a model set for an antigravity role reaches its agent file, and one agy does not know is refused when written", () => {
+    adapter.setup(dir, COMMAND);
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { worker: { model: "pro" } } });
+      expect(() => writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { reviewer: { model: "gemini-3-pro" } } })).toThrow(/antigravity does not know the model "gemini-3-pro"/);
+    } finally {
+      opened.store.close();
+    }
+    adapter.setup(dir, COMMAND);
+    expect(agentParts(readFileSync(agentFile("worker"), "utf8")).frontmatter.model).toBe("pro");
+    expect(agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter.model).toBe("inherit");
+  });
+
+  test("setup gives the worker agy's edit and command tools and the reviewer none to edit with, as a flow list after model", () => {
+    adapter.setup(dir, COMMAND);
+    const worker = readFileSync(agentFile("worker"), "utf8");
+    expect(worker).toMatch(/^model: .*\nsubagent: true\nmainAgent: false\ntools: \[read_file, edit_file, write_file, run_command, manage_task\]\n---\n/m);
+    const reviewer = agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter;
+    expect(reviewer).toMatchObject({ subagent: true, mainAgent: false });
+    expect(reviewer.tools).toEqual(expect.arrayContaining(["read_file"]));
+    expect(reviewer.tools).not.toContain("edit_file");
+    expect(reviewer.tools).not.toContain("write_file");
+  });
+
+  test("tools follow the capability table's order with no duplicates, and a role with no capability gets read_file", () => {
+    expect(agentTools(role({ capabilities: ["run-commands", "edit-files", "read-files", "run-commands"] }))).toEqual(["read_file", "edit_file", "write_file", "run_command", "manage_task"]);
+    expect(agentTools(role({ capabilities: ["run-commands"] }))).toEqual(["run_command", "manage_task"]);
+    expect(agentTools(role({ capabilities: [] }))).toEqual(["read_file"]);
+    expect(agentParts(agentFileText(role({ model: "pro", capabilities: ["read-files", "edit-files"] }))).frontmatter).toEqual({
+      name: "helper",
+      description: 'Helps: with "quotes".',
+      model: "pro",
+      subagent: true,
+      mainAgent: false,
+      tools: ["read_file", "edit_file", "write_file"],
+    });
+  });
+
+  test("a role file the previous tmb wrote, with no tools line and tmb's checksum, is rewritten by setup; one the Human edited is kept", () => {
+    const previousText = (shipped: SubagentRole) =>
+      withChecksum(
+        ["---", MARKER, `name: ${JSON.stringify(shipped.name)}`, `description: ${JSON.stringify(shipped.description)}`, `model: ${agentModel(shipped)}`, "---", shipped.prompt.trimEnd(), ""].join("\n"),
+        "# checksum: ",
+        2,
+      );
+    const [worker, reviewer] = ["worker", "reviewer"].map((name) => SUBAGENT_ROLES.find((shipped) => shipped.name === name)!);
+    mkdirSync(path.dirname(agentFile("worker")), { recursive: true });
+    writeFileSync(agentFile("worker"), previousText(worker!));
+    const edited = `${previousText(reviewer!)}mine\n`;
+    writeFileSync(agentFile("reviewer"), edited);
+
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain("Wrote the worker role to .agents/agents/worker.md.");
+    expect(readFileSync(agentFile("worker"), "utf8")).toBe(agentFileText(worker!));
+    expect(lines).toContain(
+      ".agents/agents/reviewer.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's reviewer role back.",
+    );
+    expect(readFileSync(agentFile("reviewer"), "utf8")).toBe(edited);
+  });
+
+  test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {
+    adapter.setup(dir, COMMAND);
+    expect(adapter.writeRoles(dir, [...SUBAGENT_ROLES, role()])).toContain("Wrote the helper role to .agents/agents/helper.md.");
+    expect(adapter.writeRoles(dir, SUBAGENT_ROLES)).toContain("Removed tmb's role file .agents/agents/helper.md, for a role this version no longer has.");
+    expect(existsSync(agentFile("helper"))).toBe(false);
+  });
+
+  test("a file whose marker line the Human deleted is no longer tmb's: setup and remove keep it", () => {
+    adapter.setup(dir, COMMAND);
+    const unmarked = readFileSync(agentFile("worker"), "utf8").replace(`${MARKER}\n`, "");
+    writeFileSync(agentFile("worker"), unmarked);
+
+    expect(adapter.setup(dir, COMMAND)).toContain(".agents/agents/worker.md is not tmb's, so it was kept as it is and the worker role was not written.");
+    expect(adapter.teamFiles.agentFiles(dir).map(({ name, tmb }) => ({ name, tmb }))).toEqual([
+      { name: "reviewer", tmb: true },
+      { name: "worker", tmb: false },
+    ]);
+    expect(adapter.ownFiles(dir)).not.toContain(".agents/agents/worker.md");
+    adapter.remove(dir);
+    expect(readFileSync(agentFile("worker"), "utf8")).toBe(unmarked);
+    expect(existsSync(agentFile("reviewer"))).toBe(false);
+  });
+
+  test("an edited agent file is kept as the Human's and reported as a conflict", () => {
+    adapter.setup(dir, COMMAND);
+    writeFileSync(agentFile("worker"), `${readFileSync(agentFile("worker"), "utf8")}mine\n`);
+    const edited = readFileSync(agentFile("worker"), "utf8");
+    expect(adapter.setup(dir, COMMAND)).toContain(
+      ".agents/agents/worker.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's worker role back.",
+    );
+    expect(readFileSync(agentFile("worker"), "utf8")).toBe(edited);
+    expect(adapter.conflicts(dir)).toEqual([{ file: ".agents/agents/worker.md", shipped: true }]);
+  });
+});
+
+describe("skill files", () => {
+  test("setup writes each of tmb's skills to .agents/skills/<name>/SKILL.md, marked", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    for (const skill of SKILLS) {
+      expect(lines).toContain(`Wrote the ${skill.name} skill to .agents/skills/${skill.name}/SKILL.md.`);
+      const text = readFileSync(skillFile(skill.name), "utf8");
+      expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
+      expect(text).toContain(`name: ${JSON.stringify(skill.name)}`);
+    }
+    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILLS.map((skill) => skill.name).sort());
+    expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
+    expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
+    expect(adapter.wiringGaps(dir)).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")(".gitignore", () => {
+  test("setup keeps the config, the hooks file, each agent file and each skill folder of tmb's out of git, once", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain("Added .agents/mcp_config.json to .gitignore.");
+    expect(lines).toContain("Added .agents/hooks.json to .gitignore.");
+    expect(lines).toContain("Added .agents/agents/worker.md to .gitignore.");
+    expect(lines).toContain("Added .agents/skills/tmb-planning/ to .gitignore.");
+    const gitignore = readFileSync(path.join(dir, ".gitignore"), "utf8");
+    expect(adapter.setup(dir, COMMAND).filter((line) => line.endsWith("to .gitignore."))).toEqual([]);
+    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(gitignore);
+  });
+});
+
+describe("what is left to the Human, and what agy can do", () => {
+  test("pendingSteps names allowing tmb's tools with mcp(tmb/*) in agy's user settings, which tmb never writes", () => {
+    const steps = adapter.pendingSteps(dir);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toContain("`mcp(tmb/*)`");
+    expect(steps[0]).toContain("`permissions.allow`");
+    expect(steps[0]).toContain("~/.gemini/antigravity-cli/settings.json");
+    expect(steps[0]).toContain("--settings");
+    adapter.setup(dir, COMMAND);
+    expect(existsSync(path.join(dir, ".agents", "settings.json"))).toBe(false);
+  });
+
+  test("limits: denies tool calls, a model per role, does not name the agent, raises the events its hooks carry", () => {
+    expect(adapter.limits).toEqual({
+      canDenyToolCall: true,
+      modelPerRole: true,
+      namesAgentOnToolCall: false,
+      events: ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"],
+    });
+    expect(adapter.reconnectToolServer).toBe("quit agy and start it again in this folder");
+    expect(adapter.command).toBe("agy");
+    expect(adapter.name).toBe("Antigravity");
+  });
+
+  test("the session listener starts on SessionStart, renews on PreToolUse and runs out after 30 minutes, as agy has no session end", () => {
+    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["pre-tool-use"], stop: [], leaseMs: 30 * 60_000 });
+  });
+
+  test("the parts are passed in, so a test can hand in its own", () => {
+    const own = new AntigravityAdapter({ ...adapter.parts });
+    expect(own.parts.toolServer).toBe(adapter.parts.toolServer);
+    expect(own.limits).toEqual(adapter.limits);
+  });
+});
+
+describe("the registry", () => {
+  test("adapterById('antigravity') returns the adapter and SUPPORTED_HOST_IDS lists antigravity", () => {
+    expect(adapterById("antigravity")).toBe(adapter);
+    expect(HOST_ADAPTERS).toContain(adapter);
+    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
+  });
+});

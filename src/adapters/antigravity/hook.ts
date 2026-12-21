@@ -1,0 +1,294 @@
+// agy's hooks in, the engine's events out; the engine's answers back as agy reads a hook: a JSON object on
+// stdout, exit 0. agy fails a workspace hook open (a non-zero exit, a timeout or bad JSON allows the call),
+// so a deny is `{"decision":"deny","reason":...}` and every other answer is JSON too.
+import { realpathSync } from "node:fs";
+import path from "node:path";
+import { type Decision, decide, handleEvent, projectRootOf, projectSubagentRoles, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "../../engine/index.ts";
+import type { HookRun } from "../host-adapter.ts";
+import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import type { AntigravityAgentRoles } from "./agent-roles.ts";
+import type { HookName } from "./hooks-json.ts";
+import { DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
+
+/**
+ * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
+ * tools a worker names its task with and those that need a run open. agy gives PostToolUse no failed start
+ * tmb has seen, so no start failure.
+ */
+export const ANTIGRAVITY_EVENTS: readonly TmbEventType[] = ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"];
+
+const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES;
+const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES;
+
+/** The answer that changes nothing: an allow, no injected step, no rewritten result. */
+const NOTHING = "{}";
+
+function stringField(object: JsonObject, key: string): string | undefined {
+  const value = object[key];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+/** The agent's working folder agy names: the input's `cwd`, else its first workspace path. agy runs the hook from .agents/, so never the hook's own folder. */
+function agentFolderOf(input: JsonObject): string | undefined {
+  const workspaces = Array.isArray(input.workspacePaths) ? input.workspacePaths : [];
+  const first = typeof workspaces[0] === "string" && workspaces[0].trim() !== "" ? workspaces[0] : undefined;
+  return stringField(input, "cwd") ?? first;
+}
+
+/** The project the session runs in: from the agent's folder tmb looks up to the folder holding its record. */
+function projectDirOf(input: JsonObject): string {
+  return projectRootOf(agentFolderOf(input) ?? process.cwd());
+}
+
+/** The main agent's conversation, which every hook of the session names: tmb's id for the session. */
+function hostSessionIdOf(input: JsonObject): string | undefined {
+  return stringField(input, "rootConversationId") ?? stringField(input, "conversationId");
+}
+
+/** The subagent a hook came from, its own conversation; undefined for the main agent's hooks, whose conversation is the root. */
+function subagentIdOf(input: JsonObject): string | undefined {
+  const own = stringField(input, "conversationId");
+  const root = stringField(input, "rootConversationId");
+  return own !== undefined && root !== undefined && own !== root ? own : undefined;
+}
+
+function resolved(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
+function denyReply(answer: Decision): string {
+  return answer.decision === "deny" ? JSON.stringify({ decision: "deny", reason: answer.reason }) : NOTHING;
+}
+
+/**
+ * Why a subagent's role may not use agy's edit tools, or null when it may: a role of the project's whose
+ * tools have no edit right. The agent file's `tools` leaves them out, and the pre-tool hook guards again. Throws when
+ * the record cannot be read.
+ */
+function editRefusal(projectDir: string, role: string): string | null {
+  const subagent = projectSubagentRoles(projectDir, HOST_ID).find((each) => each.name === role);
+  if (subagent === undefined || subagent.capabilities.includes("edit-files")) return null;
+  return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
+}
+
+/** The new subagent's conversationId from a start's result: the JSON object after SPAWN_RESULT_PREFIX. Undefined when the result names none. */
+export function startedConversationId(result: string): string | undefined {
+  const at = result.indexOf(SPAWN_RESULT_PREFIX);
+  if (at < 0) return undefined;
+  const open = result.indexOf("{", at + SPAWN_RESULT_PREFIX.length);
+  if (open < 0) return undefined;
+  for (let close = result.indexOf("}", open); close >= 0; close = result.indexOf("}", close + 1)) {
+    let named: unknown;
+    try {
+      named = JSON.parse(result.slice(open, close + 1));
+    } catch {
+      continue;
+    }
+    return isObject(named) ? stringField(named, "conversationId") : undefined;
+  }
+  return undefined;
+}
+
+/** A tool server call's own arguments: an object, or JSON text holding one; none otherwise. */
+function toolArguments(args: JsonObject): JsonObject {
+  const value = args[MCP_FIELDS.args];
+  if (isObject(value)) return value;
+  if (typeof value !== "string") return {};
+  try {
+    const parsedValue: unknown = JSON.parse(value);
+    return isObject(parsedValue) ? parsedValue : {};
+  } catch {
+    return {};
+  }
+}
+
+function parsed(stdinText: string): JsonObject {
+  const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);
+  return isObject(input) ? input : {};
+}
+
+/** Translates each agy hook tmb wires; one instance per adapter, with the record of which role each subagent runs. */
+export class AntigravityHookTranslator {
+  private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
+    "session-start": (input, run) => this.sessionStart(input, run),
+    "pre-tool-use": (input) => this.preToolUse(input),
+    "post-tool-use": (input) => this.postToolUse(input),
+    stop: (input) => this.stop(input),
+  };
+
+  constructor(private readonly agentRoles: AntigravityAgentRoles) {}
+
+  /** An event of `role`, in the session the input names; `hostAgentId` when the event is the subagent's own. */
+  private eventOf(input: JsonObject, type: TmbEventType, action: string, role: string, hostAgentId?: string): TmbEvent {
+    const hostSessionId = hostSessionIdOf(input);
+    return {
+      type,
+      projectDir: projectDirOf(input),
+      host: HOST_ID,
+      role,
+      action,
+      ...(hostSessionId === undefined ? {} : { hostSessionId }),
+      ...(hostAgentId === undefined ? {} : { hostAgentId }),
+    };
+  }
+
+  /** The subagent a hook came from with the role its start named; null for the main agent, or a subagent tmb saw no start of. */
+  private subagentOf(input: JsonObject): { id: string; role: string } | null {
+    const id = subagentIdOf(input);
+    if (id === undefined) return null;
+    const role = this.agentRoles.roleOf(projectDirOf(input), id);
+    return role === undefined ? null : { id, role };
+  }
+
+  /**
+   * The main agent's session start: the role and the project's state in one system message, opening the
+   * record's session under its conversation. A subagent's own SessionStart gets nothing: its role's prompt
+   * is its agent file's body, and its run was opened by the gate at its start.
+   */
+  private sessionStart(input: JsonObject, run: HookRun): string {
+    if (subagentIdOf(input) !== undefined) return NOTHING;
+    const projectDir = projectDirOf(input);
+    const refreshed = run.refresh?.(projectDir) ?? null;
+    const answer = handleEvent({
+      type: "session-start",
+      projectDir,
+      unattended: run.unattended,
+      host: HOST_ID,
+      feedback: run.feedback,
+      refreshed,
+      doctor: run.doctor,
+      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
+      hostSessionId: hostSessionIdOf(input),
+    });
+    return answer.context === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: answer.context } }] });
+  }
+
+  /**
+   * The main agent's start of a subagent, any agent's definition of a new one, which is denied, a
+   * subagent's edit, or a subagent's call of one of tmb's tools; any other tool raises nothing. Every deny the engine gives reaches agy, such as a record tmb cannot
+   * read, as the gates fail closed.
+   */
+  private preToolUse(input: JsonObject): string {
+    const call = isObject(input.toolCall) ? input.toolCall : {};
+    const tool = stringField(call, "name");
+    const args = isObject(call.args) ? call.args : {};
+    if (tool === SPAWN_TOOL) return this.spawn(input, args);
+    if (tool === DEFINE_AGENT_TOOL) return denyReply({ decision: "deny", reason: DEFINE_AGENT_DENY_REASON });
+    if (tool !== undefined && EDIT_TOOLS.includes(tool)) return this.edit(input);
+    if (tool === MCP_TOOL && stringField(args, MCP_FIELDS.server) === SERVER_KEY) return this.tmbToolCall(input, args);
+    return NOTHING;
+  }
+
+  /**
+   * The main agent's start of a subagent: the gate judges it under the agent file `TypeName` names, from
+   * the start line its plain `Prompt` holds. An allowed start of a tmb role opens its run; a denied one says
+   * how to start a subagent in agy. A subagent's own start of another raises nothing.
+   */
+  private spawn(input: JsonObject, args: JsonObject): string {
+    if (subagentIdOf(input) !== undefined) return NOTHING;
+    const role = stringField(args, SPAWN_FIELDS.role) ?? UNNAMED_AGENT;
+    const action = stringField(args, SPAWN_FIELDS.prompt) ?? "";
+    const answer = decide({ ...this.eventOf(input, "before-agent-start", action, role), runner: role });
+    return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE}` } : answer);
+  }
+
+  /** A subagent's edit, denied when its role's tools have no edit right; the main agent's edits, and an unknown subagent's, are not judged. */
+  private edit(input: JsonObject): string {
+    const subagent = this.subagentOf(input);
+    if (subagent === null) return NOTHING;
+    let refusal: string | null;
+    try {
+      refusal = editRefusal(projectDirOf(input), subagent.role);
+    } catch (error) {
+      refusal = `tmb cannot read the ${subagent.role} role's tools, so it allows no edit: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    return refusal === null ? NOTHING : denyReply({ decision: "deny", reason: refusal });
+  }
+
+  /**
+   * A subagent's call of one of tmb's tools that names a task or needs a run open, under the role its start
+   * named. A worker naming its task from a folder that is not the project's raises the folder gate; agy
+   * gives a subagent the project folder as cwd, which must never be adopted as a task's worktree, so from
+   * there the call only reopens or binds its run. The main agent's calls raise nothing.
+   */
+  private tmbToolCall(input: JsonObject, args: JsonObject): string {
+    const subagent = this.subagentOf(input);
+    const tool = stringField(args, MCP_FIELDS.tool);
+    if (subagent === null || tool === undefined) return NOTHING;
+    const naming = TASK_NAMING_TOOLS.includes(tool);
+    if (!naming && !RUN_TOOLS.includes(tool)) return NOTHING;
+    const folder = agentFolderOf(input);
+    const task = stringField(toolArguments(args), "id");
+    const projectDir = projectDirOf(input);
+    if (naming && subagent.role === "worker" && folder !== undefined && task !== undefined && resolved(folder) !== resolved(projectDir)) {
+      const closing = tool === TASK_CLOSE_TOOL_NAME;
+      return denyReply(decide({ ...this.eventOf(input, "worker-in-folder", folder, subagent.role, subagent.id), task: task.toUpperCase(), ...(closing ? { closing } : {}) }));
+    }
+    return denyReply(decide(this.eventOf(input, "agent-tool-call", tool, subagent.role, subagent.id)));
+  }
+
+  /**
+   * After the main agent's start of a subagent: agy names the new subagent's conversation in the result, so
+   * tmb records its role for that conversation's later hooks and binds it to the run the gate opened. A
+   * failed start names none.
+   */
+  private postToolUse(input: JsonObject): string {
+    const call = isObject(input.toolCall) ? input.toolCall : {};
+    if (stringField(call, "name") !== SPAWN_TOOL || subagentIdOf(input) !== undefined || stringField(input, "error") !== undefined) return NOTHING;
+    const args = isObject(call.args) ? call.args : {};
+    const role = stringField(args, SPAWN_FIELDS.role);
+    const result = stringField(input, "result");
+    const id = result === undefined ? undefined : startedConversationId(result);
+    if (role === undefined || id === undefined) return NOTHING;
+    this.agentRoles.remember(projectDirOf(input), id, role);
+    decide({ ...this.eventOf(input, "agent-tool-call", SPAWN_TOOL, role, id), started: true });
+    return NOTHING;
+  }
+
+  /**
+   * A subagent's turn ended: the engine ends its run and records the subagent on it. agy gives no token
+   * use, so the run has no cost. The main agent's Stop ends a turn, not the session, so it raises nothing.
+   */
+  private stop(input: JsonObject): string {
+    const subagent = this.subagentOf(input);
+    if (subagent === null) return NOTHING;
+    decide({ ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id), cost: null });
+    return NOTHING;
+  }
+
+  /** The project a hook's input names; null when the input is no JSON. */
+  projectOf(stdinText: string): string | null {
+    try {
+      return projectDirOf(parsed(stdinText));
+    } catch {
+      return null;
+    }
+  }
+
+  /** The main agent's conversation a hook's input names; null when it names none or is no JSON. */
+  sessionIdOf(stdinText: string): string | null {
+    try {
+      return hostSessionIdOf(parsed(stdinText)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Turns agy's hook input into the engine's event and the engine's answer into agy's JSON. Throws on an unknown hook or bad input. */
+  answer(event: string, stdinText: string, run: HookRun): string {
+    const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
+    if (!answer) throw new Error(`unknown hook event '${event}'`);
+    return answer(parsed(stdinText), run);
+  }
+}
+
+/** The main agent's conversation that made a tool call, from the call's `_meta`; null when it names none. */
+export function sessionIdOfMeta(meta: unknown): string | null {
+  if (!isObject(meta)) return null;
+  const id = meta[ROOT_CONVERSATION_META_KEY];
+  return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
+}

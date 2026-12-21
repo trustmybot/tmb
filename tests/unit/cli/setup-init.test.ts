@@ -125,8 +125,8 @@ describe("a host this release does not support yet", () => {
     expect(setUpWith).toEqual(["b", "a"]);
   });
 
-  test("in this release, Claude Code and Codex are supported", () => {
-    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex"]);
+  test("in this release, Claude Code, Codex and Antigravity are supported", () => {
+    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
   });
 });
 
