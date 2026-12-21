@@ -65,15 +65,13 @@ export function clampLimit(raw: string | null): number {
 const CHOSEN_REPO = "WITH chosen AS (SELECT id FROM repos WHERE path = ?) ";
 const CHOSEN_ID = "(SELECT id FROM chosen)";
 
+/**
+ * Every issue, task and feature branch names its repo (schema v39); an issue from before issues did
+ * got its remote's repo, else its tasks' (schema v30).
+ */
+const ISSUE_IN_REPO = `i.repo_id = ${CHOSEN_ID}`;
 const TASK_IN_REPO = `t.repo_id = ${CHOSEN_ID}`;
 const FEATURE_IN_REPO = `f.repo_id = ${CHOSEN_ID}`;
-/**
- * An issue names its repo itself (schema v26); one from before that names none, so it belongs to
- * its remote's repo, or, with no remote, to the repo of any of its tasks.
- */
-const ISSUE_IN_REPO = `(i.repo_id = ${CHOSEN_ID} OR (i.repo_id IS NULL AND (
-  EXISTS (SELECT 1 FROM remotes ir WHERE ir.id = i.remote AND ir.repo_id = ${CHOSEN_ID})
-  OR (i.remote IS NULL AND EXISTS (SELECT 1 FROM tasks it WHERE it.issue_id = i.id AND it.repo_id = ${CHOSEN_ID})))))`;
 
 /** One condition per kind of row in a read, true when the row is in the chosen repo. */
 type RepoCondition = string;
