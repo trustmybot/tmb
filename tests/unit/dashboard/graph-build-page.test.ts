@@ -6,6 +6,7 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { escapeRegExp } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,7 +43,7 @@ async function home(builds: unknown[] = CARDS.map((card) => ({ repo: card.repo, 
 }
 
 const cardOf = (html: string, repo: string) => html.split('data-repo-card="').find((part) => part.startsWith(`${repo}"`)) ?? "";
-const buttonOf = (html: string, key: string) => new RegExp(`<button[^>]*data-build-button="${key.replace(/[.*]/g, "\\$&")}"[^>]*>[^]*?</button>`).exec(html)?.[0] ?? "";
+const buttonOf = (html: string, key: string) => new RegExp(`<button[^>]*data-build-button="${escapeRegExp(key)}"[^>]*>[^]*?</button>`).exec(html)?.[0] ?? "";
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 afterEach(() => {
