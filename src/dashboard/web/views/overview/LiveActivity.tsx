@@ -30,7 +30,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
   const role = String(run['role'] ?? '');
   const where = whereRan(run);
   return (
-    <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
+    <BoxRow data-run={String(run['id'])} data-running={run.running} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <span className="mt-0.5">
         <Badge value={run.running ? 'running' : (run['outcome'] ?? 'ended')} />
       </span>
@@ -45,7 +45,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
         </span>
         {where && <span className="block truncate text-xs text-fg-muted">{where}</span>}
       </span>
-      <span className="mt-0.5 text-right text-xs text-fg-muted">
+      <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5 sm:text-right">
         {run.running ? (
           <span className="text-sm text-fg">
             <Elapsed since={run['started_at']} />
