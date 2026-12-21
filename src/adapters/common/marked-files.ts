@@ -91,7 +91,7 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       const relative = path.relative(projectDir, file);
       if (!existsSync(file)) gaps.push(`${relative} is missing: the ${item.name} ${this.kind} is not written`);
       else if (!this.isOurs(file)) gaps.push(`${relative} is not tmb's, so the ${item.name} ${this.kind} is not tmb's either; tmb leaves it alone`);
-      else if (this.isEdited(file)) gaps.push(`${relative} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`);
+      else if (this.isEdited(file)) gaps.push(`${relative} differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back`);
       else if (readFileSync(file, "utf8") !== textOf(item)) gaps.push(`${relative} is not this version's ${item.name} ${this.kind}`);
     }
     const wanted = this.wanted(projectDir, items);
@@ -121,7 +121,7 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
       ...result.current.map((name) => `${file(name)} already holds the ${name} ${this.kind}; nothing to change.`),
       ...result.notOurs.map((name) => `${file(name)} is not tmb's, so it was kept as it is and the ${name} ${this.kind} was not written.`),
       ...result.edited.map(
-        (name) => `${file(name)} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's ${name} ${this.kind} back.`,
+        (name) => `${file(name)} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's ${name} ${this.kind} back.`,
       ),
       ...result.removed.map((removed) => `Removed tmb's ${this.kind} file ${shown(projectDir, removed)}, for a ${this.kind} this version no longer has.`),
       ...result.editedGone.map(

@@ -34,7 +34,7 @@ describe("tmb init with a file of tmb's the Human edited", () => {
     expect(settings().host).toBe("a");
     const lines = readFileSync(LOG(), "utf8").trimEnd().split("\n");
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toStartWith(".claude/agents/worker.md: this version still ships it; to settle it, delete the file and run tmb init again");
+    expect(lines[0]).toStartWith(".claude/agents/worker.md: this version still ships it; to settle it, delete the file and run tmb init --host <host> again");
     expect(lines[1]).toStartWith(".claude/skills/old/SKILL.md: this version no longer ships it; ");
     expect(output.at(-1)).toBe(
       "2 files of tmb's you edited are kept as yours, so tmb init ends with exit status 1: .tmb/init-conflicts.log names each and how to settle it. The planner reads it at its session start and asks the Human.",

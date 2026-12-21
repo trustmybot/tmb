@@ -223,11 +223,11 @@ describe("role files", () => {
     expect(roleFiles.write(project, [changed])).toEqual({ written: [], current: [], notOurs: [], edited: ["fixture-worker"], removed: [], editedGone: [] });
     expect(readFileSync(file, "utf8")).toBe(edited);
     expect(roleFiles.setUp(project, [changed])).toContain(
-      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's fixture-worker role back.`,
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's fixture-worker role back.`,
     );
     expect(readFileSync(file, "utf8")).toBe(edited);
 
-    // Deleting it and running init again takes tmb's back.
+    // Deleting it and running init --host <host> again takes tmb's back.
     rmSync(file);
     expect(roleFiles.write(project, [changed]).written).toEqual(["fixture-worker"]);
     expect(readFileSync(file, "utf8")).toBe(roleFileText(changed));
@@ -349,7 +349,7 @@ describe("role files", () => {
     editByHand(roleFiles.filePath(project, "fixture-worker"));
     editByHand(roleFiles.filePath(project, "plain"));
     expect(roleFiles.gaps(project, [FIXTURE])).toEqual([
-      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back`,
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back`,
       `${path.join(".claude", "agents", "plain.md")} differs from what tmb wrote and is kept as yours, for a role this version no longer has`,
     ]);
     // An unchanged file that is not this version's keeps today's line.

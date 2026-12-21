@@ -144,16 +144,16 @@ describe("edits, conflicts and gaps", () => {
     const edited = [readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")];
 
     const lines = adapter.setup(dir, COMMAND);
-    expect(lines).toContain(".codex/agents/worker.toml differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's worker role back.");
-    expect(lines).toContain(".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init to take tmb's tmb-planning skill back.");
+    expect(lines).toContain(".codex/agents/worker.toml differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's worker role back.");
+    expect(lines).toContain(".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's tmb-planning skill back.");
     expect([readFileSync(agentFile("worker"), "utf8"), readFileSync(skillFile("tmb-planning"), "utf8")]).toEqual(edited);
     expect(adapter.conflicts(dir)).toEqual([
       { file: ".codex/agents/worker.toml", shipped: true },
       { file: ".agents/skills/tmb-planning/SKILL.md", shipped: true },
     ]);
     expect(adapter.wiringGaps(dir)).toEqual([
-      ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back",
-      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; delete it and run tmb init to take tmb's back",
+      ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back",
+      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back",
     ].map((line) => line.split("/").join(path.sep)));
   });
 

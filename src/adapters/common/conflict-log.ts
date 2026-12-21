@@ -18,7 +18,7 @@ const NAMED_AT_MOST = 4;
 const STILL_SHIPPED = "this version still ships it";
 const NO_LONGER_SHIPPED = "this version no longer ships it";
 const SETTLE =
-  "to settle it, delete the file and run tmb init again to take tmb's version back, or delete tmb's marker line (the one opening `# Written by tmb`) to keep it as yours, and tmb never touches it again.";
+  "to settle it, delete the file and run tmb init --host <host> again to take tmb's version back, or delete tmb's marker line (the one opening `# Written by tmb`) to keep it as yours, and tmb never touches it again.";
 const LINE = new RegExp(`^(.+): (?:${STILL_SHIPPED}|${NO_LONGER_SHIPPED}); `);
 
 export function conflictLogPath(projectDir: string): string {
