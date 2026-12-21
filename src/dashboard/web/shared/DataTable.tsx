@@ -134,7 +134,7 @@ export function DataTable({
                     >
                       <button
                         type="button"
-                        className={`group -mx-1 inline-flex cursor-pointer items-center gap-1 rounded-inner px-1 font-semibold hover:text-fg ${FOCUS_RING}`}
+                        className={`group -mx-1 -my-0.5 inline-flex cursor-pointer items-center gap-1 rounded-chip px-1 py-0.5 font-semibold hover:text-fg ${FOCUS_RING}`}
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >

@@ -293,21 +293,15 @@
     white-space: nowrap;
   }
 
-  .tmb-live-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 3px;
-    background: var(--tmb-green);
-    animation: tmb-pulse 2s ease-out infinite;
+  .tmb-live-pulse {
+    color: var(--tmb-green);
+    animation: tmb-pulse 2s ease-in-out infinite;
   }
 }
 
 @keyframes tmb-pulse {
-  from {
-    box-shadow: 0 0 0 0 var(--tmb-green);
-  }
-  to {
-    box-shadow: 0 0 0 7px transparent;
+  50% {
+    opacity: 0.35;
   }
 }
 

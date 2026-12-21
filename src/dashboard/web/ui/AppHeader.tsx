@@ -1,5 +1,5 @@
 // The dashboard's header: a slim glass bar on the content column's edges, scrolling with the page.
-import { DeviceDesktopIcon, MoonIcon, SunIcon } from '@primer/octicons-react';
+import { DeviceDesktopIcon, MoonIcon, PulseIcon, SunIcon } from '@primer/octicons-react';
 import { useEffect, useState } from 'react';
 import { markDay, markNight } from '../assets/index.ts';
 import { nextColorMode, useColorMode, type ColorMode } from '../theme/index.ts';
@@ -53,7 +53,7 @@ export function AppHeader() {
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <span className={`${CONTROL} gap-2 px-3 whitespace-nowrap text-fg-muted`}>
-          <span aria-hidden="true" className="tmb-live-dot" />
+          <PulseIcon size={14} aria-hidden="true" className="tmb-live-pulse" />
           Live
           <Clock />
         </span>
