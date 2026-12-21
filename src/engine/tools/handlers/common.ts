@@ -14,6 +14,7 @@ import { HandlerError } from "../errors.ts";
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
+/** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
@@ -28,6 +29,7 @@ export type OperationContext = {
   remoteIssues?: RemoteIssueWriter;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
+  host?: string;
   skillEvaluator?: SkillEvaluator;
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];

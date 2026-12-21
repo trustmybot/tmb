@@ -1,0 +1,93 @@
+// How `config.toml` is written for a person to read and grep: the settings in fixed groups, each
+// under a comment heading, with the options of a setting that takes one of a fixed set listed
+// above it (CONFIG.md, "The file's layout").
+import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
+import { BRANCHING_STRATEGIES, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings } from "./setting-types.ts";
+import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
+
+/** The file's first line: the only fence around it (CONFIG.md, Example 6). */
+export const CONFIG_FILE_HEADER = "# Only the Human edits this file, or an agent with the Human's approval.";
+
+/** The lines after the first: where to ask, and where every key is explained. */
+const CONFIG_FILE_POINTERS = [
+  '# For what a setting does and which value to pick, ask your planner: "explain my config.toml"',
+  "# Every key: CONFIG.md, in tmb's repository",
+];
+
+/** The values a setting may take, for the settings that take one of a fixed set; the lists are the code's own. */
+const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
+  pr_merger: PR_MERGERS,
+  issue_sync: ISSUE_SYNC_MODES,
+  branching_strategy: BRANCHING_STRATEGIES,
+  graph_resolution: RESOLUTION_STRATEGIES,
+};
+
+/** The comment line above a setting: its options, and for host_roles the roles each host takes. */
+function optionsComment(name: SettingName): string[] {
+  if (name === "host_roles") return [`# each host: ${HOST_ROLES.join(" | ")}`];
+  const options = OPTIONS[name];
+  return options === undefined ? [] : [`# ${options.join(" | ")}`];
+}
+
+/** The scalar settings by group, in the file's order; a group with no key set is left out. */
+const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
+  { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
+  { heading: "Issues", names: ["issue_sync", "account"] },
+  { heading: "Labels", names: ["labels"] },
+  { heading: "Hosts", names: ["host_roles", "role_models"] },
+];
+
+/** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */
+const TABLED: readonly SettingName[] = ["role_models"];
+
+const isSet = (value: unknown): boolean => value !== null && value !== undefined;
+const asToml = (value: unknown): TomlValue => value as TomlValue;
+
+/** The lines of each setting of `names` that is set, each under its options comment; a tabled setting is left to tableBlocks. */
+function settingBlock(settings: Partial<Settings>, names: readonly SettingName[]): string[] {
+  return names.filter((name) => isSet(settings[name]) && !TABLED.includes(name)).flatMap((name) => [...optionsComment(name), ...tomlLines({ [name]: asToml(settings[name]) })]);
+}
+
+/** One `[role_models.<host>]` table per host, in the host's id order, each role's pair an inline table; a host with no role has its header alone. */
+function roleModelBlocks(settings: Partial<Settings>): string[][] {
+  if (!isSet(settings.role_models)) return [];
+  const hosts = settings.role_models as Record<string, Record<string, unknown>>;
+  return Object.keys(hosts)
+    .sort()
+    .map((host) => tomlInlineTableBlock(["role_models", host], hosts[host] as TomlTable));
+}
+
+/** One repo's policy as a table: its fields in a fixed order. */
+function repoBlock(name: string, policy: Record<string, unknown>): string[] {
+  const table: TomlTable = {};
+  for (const field of REPO_POLICY_FIELDS) if (isSet(policy[field])) table[field] = asToml(policy[field]);
+  return tomlTableBlock(["repos", name], table);
+}
+
+/**
+ * The config file's text for `settings`: the header, then each set key in its group, scalar keys
+ * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * Unset keys are left out.
+ */
+export function configFileContents(settings: Partial<Settings>): string {
+  const sections: string[][] = [[CONFIG_FILE_HEADER, ...CONFIG_FILE_POINTERS]];
+  for (const group of GROUPS) {
+    const block = settingBlock(settings, group.names);
+    const tables = group.names.includes("role_models") ? roleModelBlocks(settings) : [];
+    // An empty role_models has no host table to hold it, so it stays one key before the tables.
+    const empty = group.names.includes("role_models") && isSet(settings.role_models) && tables.length === 0 ? ["role_models = {}"] : [];
+    const lines = [...block, ...empty, ...tables.flatMap((table, at) => [...(at === 0 && block.length + empty.length === 0 ? [] : [""]), ...table])];
+    if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
+  }
+  const defaults = settingBlock(settings, REPO_DEFAULT_NAMES);
+  if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
+  if (isSet(settings.repos)) {
+    const repos = settings.repos as Record<string, Record<string, unknown>>;
+    const names = Object.keys(repos).sort();
+    sections.push(["# Repos", ...(names.length === 0 ? ["[repos]"] : names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!)]))]);
+  }
+  return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
+}
+
+/** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), ...REPO_DEFAULT_NAMES, "repos"];

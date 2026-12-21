@@ -118,20 +118,20 @@ export type ModelOffer = { model: string; effort: string; label: string; detail:
  */
 export const MODEL_OFFERS: readonly ModelOffer[] = [
   {
-    model: "opus",
+    model: "claude-opus-5-5",
     effort: "medium",
     label: "Opus, medium effort",
     detail: "Careful work for a fair number of tokens",
     reason: "it does a task or a review well without the tokens a higher effort or a session on the dearest model spends",
   },
   {
-    model: "opus",
+    model: "claude-opus-5-5",
     effort: "high",
     label: "Opus, high effort",
     detail: "Better on hard work, more tokens per task",
   },
   {
-    model: "sonnet",
+    model: "claude-sonnet-5-5",
     effort: "medium",
     label: "Sonnet, medium effort",
     detail: "Fewest tokens, may miss more on hard work",

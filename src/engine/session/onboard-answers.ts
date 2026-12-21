@@ -35,7 +35,7 @@ export type OnboardAnswers = {
   checks?: string[];
   shared_folders?: string[];
   issue_sync?: IssueSync;
-  /** Each role's model by the role's name: its pair, the session's included. */
+  /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
   role_models: Record<string, RoleModel>;
   /** In a workspace: each repo's answers, by the repo's name. */
   repos: Record<string, RepoAnswers>;

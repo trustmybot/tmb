@@ -275,7 +275,7 @@ describe("a published skill is one of the role's skills, and the drift check hol
     install("pdf-forms", ["worker", "designer"], tagged);
     withStore((store) => {
       expect(projectSkillsOf(store, "worker")).toEqual(["pdf-forms"]);
-      expect(subagentRolesOf(store).find((role) => role.name === "worker")!.skills).toContain("pdf-forms");
+      expect(subagentRolesOf(store, "host-a").find((role) => role.name === "worker")!.skills).toContain("pdf-forms");
       expect(listProjectSkills(store).map((skill) => skill.source)).toEqual([`${url}#skills/pdf-forms@${tagged}`]);
     });
   });

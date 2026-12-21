@@ -1,0 +1,88 @@
+// `tmb doctor` and the config file's retired and unknown keys: a retired key is warned about with its
+// replacement and removed by --fix with every other line kept; an unknown key is reported and kept.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { configFilePath, readProjectSettings } from "../../../src/engine/index.ts";
+import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
+
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const file = (): string => configFilePath(path.join(project, ".tmb"));
+const keysFindings = () => of(runChecks(env()), "config keys");
+
+describe("retired and unknown config keys", () => {
+  test("a clean file gives one ok finding", () => {
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  test("a retired key is warned about once, naming its replacement", () => {
+    writeFileSync(file(), `host = "claude-code"\n${readFileSync(file(), "utf8")}`);
+    const findings = keysFindings();
+    expect(findings.map((finding) => finding.status)).toEqual(["warn"]);
+    expect(findings[0]!.summary).toContain("retired key host: replaced by host_roles");
+    expect(findings[0]!.summary).toContain("host_roles names every host set up");
+    expect(findings[0]!.fix!.apply).toBeDefined();
+  });
+
+  test("--fix removes the retired key after a yes, keeping every other line and comment", async () => {
+    const before = readFileSync(file(), "utf8");
+    writeFileSync(file(), `# my note\nhost = "claude-code" # old\n${before}`);
+    const { ask } = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(ask).io);
+    expect(readFileSync(file(), "utf8")).toBe(`# my note\n${before}`);
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  test("--fix folds the host into host_roles when it lacks it, in a [host_roles] table or in dotted lines", async () => {
+    writeFileSync(file(), 'host = "codex"\n[host_roles]\nclaude-code = "planner"\n');
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(readFileSync(file(), "utf8")).toBe('[host_roles]\ncodex = "planner"\nclaude-code = "planner"\n');
+
+    writeFileSync(file(), 'host = "codex"\nhost_roles.claude-code = "reviewer"\nbase_branch = "main"\n');
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(readFileSync(file(), "utf8")).toBe('host_roles.claude-code = "reviewer"\nhost_roles.codex = "planner"\nbase_branch = "main"\n');
+    expect(readProjectSettings(project).host_roles).toEqual({ codex: "planner", "claude-code": "reviewer" });
+
+    writeFileSync(file(), 'host = "codex"\nbase_branch = "main"\n');
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(readFileSync(file(), "utf8")).toBe('host_roles.codex = "planner"\nbase_branch = "main"\n');
+  });
+
+  test("a no to --fix leaves the file as it was", async () => {
+    const text = `host = "claude-code"\n${readFileSync(file(), "utf8")}`;
+    writeFileSync(file(), text);
+    await runDoctorCommand(["--fix"], env(), io(answering("n").ask).io);
+    expect(readFileSync(file(), "utf8")).toBe(text);
+  });
+
+  test("an unknown key is reported apart and --fix never removes it", async () => {
+    const text = `${readFileSync(file(), "utf8")}`;
+    // Before the tables, so it is a top-level key.
+    writeFileSync(file(), `reveiw_mode_x = "agile"\n${text}`);
+    const findings = keysFindings();
+    expect(findings.map((finding) => finding.status)).toEqual(["warn"]);
+    expect(findings[0]!.summary).toContain("tmb does not know: reveiw_mode_x");
+    expect(findings[0]!.summary).not.toContain("retired");
+    expect(findings[0]!.fix!.apply).toBeUndefined();
+    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    expect(readFileSync(file(), "utf8")).toContain("reveiw_mode_x");
+  });
+
+  test("a retired and an unknown key are two findings", () => {
+    writeFileSync(file(), `host = "claude-code"\nnope = 1\n${readFileSync(file(), "utf8")}`);
+    expect(keysFindings().map((finding) => finding.summary.includes("retired"))).toEqual([true, false]);
+  });
+
+  test("the old names a file may still hold, and [repo_defaults], are not unknown", () => {
+    writeFileSync(file(), `graph_links = "built-in"\nreview_mode = "agile"\n${readFileSync(file(), "utf8")}`);
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
+  });
+
+  test("a file that does not parse gives no finding here", () => {
+    writeFileSync(file(), "base_branch = = 1\n");
+    expect(keysFindings()).toEqual([]);
+  });
+});

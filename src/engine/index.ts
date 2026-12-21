@@ -102,7 +102,8 @@ export { detectChecks } from "./gates/index.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChosenVia, chooseBranchingStrategy, presetLabel } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
-export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
+export { type HostModelRules, registerHostModels } from "./workspace/index.ts";
+export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, prMergerOf, prTestsOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
@@ -130,7 +131,7 @@ export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerm
 export { bareIdRefusal, createIdFactory, findBareIds } from "./platform/index.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
-export { configFileContents, configFilePath, defaultSettings, readProjectSettings } from "./workspace/index.ts";
+export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
@@ -146,3 +147,5 @@ export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type Issue, 
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";
+
+export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";

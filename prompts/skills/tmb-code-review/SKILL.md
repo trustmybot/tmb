@@ -1,6 +1,6 @@
 ---
 name: tmb-code-review
-description: Reviews a finished change the reviewer did not write, a whole feature branch or one task's commit, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= or review_task= and a name or id, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers found through the code graph, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+description: Reviews a finished change the reviewer did not write, a whole feature branch or one task's commit, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= or review_task= and a name or id, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -36,19 +36,25 @@ Wait for: the intent, the files, the success criteria and the kind (`code` or `d
 
 ### Phase 2: Find what the change reaches
 
-#### Step 4: Find the callers
+#### Step 4: Find the callers and tests
+Run these two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
+
 For each changed or removed function, type, file or table:
 Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), feature (the branch's name) or task_id (for one task), so the graph reads the code under review; with neither it reads the base branch
 Wait for: what calls, imports, reads and tests it, and the references it could not resolve
 Read those places. Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
 
+Then, for the changed symbols together:
+Call MCP tool: `code_graph_tests_for`
+Parameters: names (the changed symbols), feature or task_id as above
+Wait for: the tests that reach them, nearest first; a symbol with no test is a finding to weigh
+
 Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:
 
 | The question | Call MCP tool |
 |---|---|
 | A signature or a relied-on behaviour changed: who calls it at any depth, and which tests cover them? | `code_graph_impact` with name |
-| Does a test reach each changed symbol? | `code_graph_tests_for` with names (the changed symbols); a symbol with no test is a finding to weigh |
 | Does the change let one part reach another it must not, or how does a request reach the changed function? | `code_graph_path` with from and to |
 | Did the range add code nothing calls? | `code_graph_dead` with area (where the range landed); judge only rows the range added |
 | A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
@@ -56,9 +62,16 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 #### Step 5: Probe
 Run read-only commands in the brief's folder: git, searches, the project's tests and checks, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
 
+#### Step 6: Check the graph's answers
+Compare each answer from Steps 4 and 5 with what reading, searching and the probes found: a caller, an import or a test the graph left out, one it named that does not exist, or lookups that disagree.
+For each wrong or missed answer:
+Call MCP tool: `code_graph_feedback`
+Parameters: lookup (the lookup that answered), query (what you asked it), detail (what was wrong or missing, and where the real answer is, as file and line)
+Wait for: the miss recorded. A graph answer that was wrong is a note about the graph, never a finding about the change.
+
 ### Phase 3: Judge
 
-#### Step 6: Walk the checklist
+#### Step 7: Walk the checklist
 Look at each, where the diff reaches it:
 
 | Look at | Ask |
@@ -72,11 +85,11 @@ Look at each, where the diff reaches it:
 | Files outside the spec | Compare the files each task's commits changed with the files in its spec. Report each one outside by name; judge its content with the rest. |
 | Docs tasks | A docs task changes no program behaviour. A config value or a switch in a data file that does is blocking: name the part to redo as a code task. A prompt, skill or role file is docs even when it changes what an agent does; every tool, parameter, error text and file it names must match the code. |
 
-#### Step 7: Check the brief's doc findings
+#### Step 8: Check the brief's doc findings
 A feature branch's brief carries `docFindings`: the doc review's findings on the lines `reviewRange` changed, a page, a line and a type each. Read each cited line and say whether the finding holds. When the brief has `docReviewProblem` instead, the review could not run: say so in your report. You cannot run the doc scan yourself.
 The scan finds only mechanical defects. When `reviewRange` changes a doc, prompt or skill page, load the tmb-doc-review skill and follow its feature-branch phase for those pages: it judges contradictions, gaps and drift from the Human's decisions.
 
-#### Step 8: Classify each finding
+#### Step 9: Classify each finding
 Each finding names the file and line, the scenario (the input or state, and what goes wrong) and one class:
 
 | Class | When |
@@ -89,7 +102,7 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 
 ### Phase 4: Record, then report
 
-#### Step 9: Record the verdict
+#### Step 10: Record the verdict
 CRITICAL: record before you write the report, in the same turn.
 For a feature branch:
 Call MCP tool: `feature_review`
@@ -103,8 +116,8 @@ Wait for: the review's id; a fail reopens the task
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
 
-#### Step 10: Report
-The verdict and the review's id first, then each finding with its class, then the probes you ran and their results, then what you did not check.
+#### Step 11: Report
+The verdict and the review's id first, then each finding with its class, then the probes you ran and their results, then what you did not check. End with a **Code graph** section: each lookup you ran, whether its answer was right, and each `code_graph_feedback` you recorded.
 
 ## Examples
 
@@ -112,9 +125,9 @@ Example 1: a first review
 User says: "feature=feat/csv-export"
 Actions:
 1. `feature_brief` gives the tip, two tasks and the review folder; `task_brief` on each gives its criteria.
-2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder.
+2. `code_graph_symbol` on the changed `formatRow` shows the invoice export calls it too; `code_graph_tests_for` names the invoice test, which still passes in the review folder. A search finds a third caller the graph left out: `code_graph_feedback` records it.
 3. A probe with a note holding a quote shows the cell splits: blocking, with the file, line and input.
-4. `feature_review` with `fail` and that finding, then the report.
+4. `feature_review` with `fail` and that finding, then the report, ending with its Code graph section.
 Result: a recorded fail the planner turns into one fix task.
 
 Example 2: the round after the fix

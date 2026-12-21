@@ -45,6 +45,27 @@ export function emitToml(table: TomlTable): string {
   return text.length === 0 ? "" : `${text.join("\n")}\n`;
 }
 
+/** A table's values as dotted-key lines, in its key order: the lines under a `[header]`, or at the top of the file. */
+export function tomlLines(table: TomlTable): string[] {
+  return Object.keys(table).flatMap((key) => lines(tomlKey(key), table[key]!));
+}
+
+/** A `[header]` line for the table at `path` and its values, so each table of a file stands on its own. */
+export function tomlTableBlock(path: readonly string[], table: TomlTable): string[] {
+  return [`[${path.map(tomlKey).join(".")}]`, ...tomlLines(table)];
+}
+
+function inline(key: string, value: TomlValue): string {
+  if (!isTable(value)) return scalarText(key, value);
+  const keys = Object.keys(value);
+  return keys.length === 0 ? "{}" : `{ ${keys.map((inner) => `${tomlKey(inner)} = ${inline(`${key}.${tomlKey(inner)}`, value[inner]!)}`).join(", ")} }`;
+}
+
+/** A `[header]` line for the table at `path`, then one line per key, each value that is a table as an inline table: `worker = { model = "a", effort = "b" }`. */
+export function tomlInlineTableBlock(path: readonly string[], table: TomlTable): string[] {
+  return [`[${path.map(tomlKey).join(".")}]`, ...Object.keys(table).map((key) => `${tomlKey(key)} = ${inline(tomlKey(key), table[key]!)}`)];
+}
+
 const BARE_KEY_CHAR = /[A-Za-z0-9_-]/;
 
 /** A quoted key's text: a basic string's escapes read as JSON's, which they are but for a few. */

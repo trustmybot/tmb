@@ -1,7 +1,7 @@
 // The model and effort each subagent role runs on. The project stores a pair per role; the host's
 // adapter names the pairs it offers and writes each role's pair into the host's role definitions.
 // The engine names no host and no model: it stores what it is given.
-import { type RoleModel, type RoleModels, SESSION_MODEL, SettingError } from "../workspace/index.ts";
+import { type HostRoleModels, type RoleModel, SESSION_MODEL, SettingError } from "../workspace/index.ts";
 
 /**
  * The model a role stores to run on the session's model and effort, whatever the role's header names.
@@ -65,12 +65,12 @@ export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
   return a.model === b.model && a.effort === b.effort;
 }
 
-/** The stored role models with `changes` applied: a pair sets the role's own, null takes it away. */
-export function mergedRoleModels(current: RoleModels | null, changes: Readonly<Record<string, RoleModel | null>>): RoleModels {
-  const next: RoleModels = { ...(current ?? {}) };
+/** The stored role models with `changes` applied to the host's own map: a pair sets the role's own, null takes it away. Other hosts' maps stay. */
+export function mergedRoleModels(current: HostRoleModels | null, host: string, changes: Readonly<Record<string, RoleModel | null>>): HostRoleModels {
+  const own: Record<string, RoleModel> = { ...(current?.[host] ?? {}) };
   for (const [role, pair] of Object.entries(changes)) {
-    if (pair === null) delete next[role];
-    else next[role] = pair;
+    if (pair === null) delete own[role];
+    else own[role] = pair;
   }
-  return next;
+  return { ...(current ?? {}), [host]: own };
 }

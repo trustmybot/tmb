@@ -187,7 +187,7 @@ No role prompt or skill words a question of its own, so the card and the termina
 | Name a default model and effort in each subagent role's header ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#3-write-a-role)) | tmb |
 | Name the host's models and efforts, and the pair it recommends for each role | Adapter |
 | Choose a pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | Human |
-| Write each role's pair into its definition: the project's when set, else the header's, with the header's other fields the host reads | Adapter |
+| Write each role's pair into its definition: the project's for this host when set, else the header's, with the header's other fields the host reads. A host reads its own table of `role_models` alone, with full model IDs ([CONFIG.md](CONFIG.md#role_models)) | Adapter |
 | Start one subagent on another pair when the task calls for it, the way the adapter says the host takes it | Planner |
 
 - **Example 1.** Onboarding in Claude Code recommends Opus at medium effort for the worker and for the reviewer. The Human keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.

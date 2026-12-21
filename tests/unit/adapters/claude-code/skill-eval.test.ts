@@ -276,7 +276,7 @@ describe("the case scaffold", () => {
     expect(calls).toEqual(["--flag init --host claude-code"]);
     const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
     expect(config.base_branch).toBe("main");
-    expect(config.branching_strategy).toBe("feature-branch");
+    expect((config.repo_defaults as Record<string, unknown>).branching_strategy).toBe("feature-branch");
     expect(config.checks).toEqual(["bun test", "bun run lint"]);
     expect(config.host_roles).toEqual({ "claude-code": "planner" });
     // The case's own scaffold runs without unattended mode.
@@ -369,7 +369,7 @@ describe("the case scaffold", () => {
       expect(calls).toEqual(["--flag init --host claude-code"]);
       const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
       expect(config.repos).toEqual(REPOS);
-      expect(config.branching_strategy).toBe("feature-branch");
+      expect((config.repo_defaults as Record<string, unknown>).branching_strategy).toBe("feature-branch");
       expect(config.host_roles).toEqual({ "claude-code": "planner" });
       expect(config.base_branch).toBeUndefined();
     });

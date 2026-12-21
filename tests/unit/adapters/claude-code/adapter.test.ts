@@ -48,14 +48,14 @@ describe("adapter setup and remove", () => {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     const id = opened.store.createRole({ kind: "agent", role: "planner", host: "claude-code" }, { name: "designer", purpose: "Draws the screens", prompt: "You are the designer." });
-    adapter.writeRoles(project, subagentRolesOf(opened.store));
+    adapter.writeRoles(project, subagentRolesOf(opened.store, "claude-code"));
     const written = readFileSync(agentFile, "utf8");
     expect(written).toContain("You are the designer.");
     expect(written).toContain('Pass `role: "designer"` on every call');
     adapter.setup(project, BINARY);
     expect(existsSync(agentFile)).toBe(true);
     opened.store.deleteRole({ kind: "agent", role: "planner", host: "claude-code" }, id);
-    adapter.writeRoles(project, subagentRolesOf(opened.store));
+    adapter.writeRoles(project, subagentRolesOf(opened.store, "claude-code"));
     opened.store.close();
     expect(existsSync(agentFile)).toBe(false);
     expect(existsSync(path.join(project, ".claude", "agents", "worker.md"))).toBe(true);

@@ -28,7 +28,7 @@ beforeEach(() => {
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
   store = opened.store;
-  adapter.writeRoles(project, subagentRolesOf(store));
+  adapter.writeRoles(project, subagentRolesOf(store, "claude-code"));
   rewrites = 0;
   // The same listener tmb mcp hands the server for the Claude Code host, counting its calls.
   session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, roles) => {

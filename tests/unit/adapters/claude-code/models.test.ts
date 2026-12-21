@@ -36,17 +36,19 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const context = () => ({ projectDir: project, questionUi: askUserQuestion, modelAdvice: adapter.recommendModels });
+const context = () => ({ projectDir: project, questionUi: askUserQuestion, modelAdvice: adapter.recommendModels, host: adapter.id });
 
 describe("the models Claude Code recommends", () => {
   test("Opus at medium effort first for the worker and the reviewer, then the others; none for another role", () => {
     for (const role of ["worker", "reviewer"]) {
       const choices = adapter.recommendModels.choices(role);
-      expect(choices[0]).toMatchObject({ model: "opus", effort: "medium", label: "Opus, medium effort" });
+      expect(choices[0]).toMatchObject({ model: "claude-opus-5-5", effort: "medium", label: "Opus, medium effort" });
       expect(choices[0]!.reason).toBeDefined();
-      expect(choices.map((choice) => `${choice.model}:${choice.effort}`)).toEqual(["opus:medium", "opus:high", "sonnet:medium"]);
+      expect(choices.map((choice) => `${choice.model}:${choice.effort}`)).toEqual(["claude-opus-5-5:medium", "claude-opus-5-5:high", "claude-sonnet-5-5:medium"]);
       for (const choice of choices) {
-        expect(MODELS.aliases as readonly string[]).toContain(choice.model);
+        // tmb writes a full model ID, never an alias; Claude Code still takes an alias the Human types.
+        expect(choice.model).toMatch(/^claude-(opus|sonnet)-\d+-\d+$/);
+        expect(MODELS.aliases as readonly string[]).not.toContain(choice.model);
         expect(MODELS.efforts as readonly string[]).toContain(choice.effort!);
       }
     }
@@ -85,7 +87,7 @@ describe("the session's questions on Claude Code", () => {
   });
 
   test("on a second run the stored pair is first; a typed pair is offered and stays within the limits", () => {
-    writeSetting(store, HUMAN, "role_models", { worker: { model: "sonnet", effort: "medium" }, reviewer: { model: "claude-opus-5-5", effort: "max" } });
+    writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { model: "claude-sonnet-5-5", effort: "medium" }, reviewer: { model: "claude-opus-5-5", effort: "max" } } });
     const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
     const asked = layout.cards.flatMap((card) => card.questions);
     const worker = asked.find((question) => question.header === "Worker model")!;
@@ -108,11 +110,11 @@ describe("the session's questions on Claude Code", () => {
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }
     onboardAnswer(store, PLANNER, { answers }, context());
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "opus", effort: "medium" }, reviewer: { model: "session" } });
-    adapter.writeRoles(project, subagentRolesOf(store));
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" }, reviewer: { model: "session" } } });
+    adapter.writeRoles(project, subagentRolesOf(store, adapter.id));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8");
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
-    expect(worker).toContain('model: "opus"');
+    expect(worker).toContain('model: "claude-opus-5-5"');
     expect(worker).toContain('effort: "medium"');
     // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
     expect(reviewer).toContain('model: "inherit"');
@@ -121,9 +123,9 @@ describe("the session's questions on Claude Code", () => {
 
   // trustmybot/tmb#564: the tool path stores the session word as the CLI does, so the agent file gets inherit.
   test("settings_set with the session word in any case stores the canonical session pair, and the worker's agent file gets inherit", () => {
-    settingsSet(store, PLANNER, { role_models: { worker: { model: "Session" }, reviewer: { model: " SESSION " } } }, { projectDir: project });
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "session" }, reviewer: { model: "session" } });
-    adapter.writeRoles(project, subagentRolesOf(store));
+    settingsSet(store, PLANNER, { role_models: { "claude-code": { worker: { model: "Session" }, reviewer: { model: " SESSION " } } } }, { projectDir: project });
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "session" }, reviewer: { model: "session" } } });
+    adapter.writeRoles(project, subagentRolesOf(store, adapter.id));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8").split(/^---$/m)[1]!;
     expect(worker).toMatch(/^model: "inherit"$/m);
     expect(worker).not.toContain("Session");

@@ -6,6 +6,7 @@ import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
 import { AREA_LESS_CHECK, areaLessCheck } from "./area-less-check.ts";
+import { retiredKeysCheck } from "./retired-keys-check.ts";
 import { finding, holdsRecord, oneLine, recordCheck, type RecordState } from "./record-check.ts";
 import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remoteSyncCheck, settingsCheck, unfinishedCheck } from "./state-checks.ts";
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
@@ -62,6 +63,8 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
 const PLACE_CHECKS: readonly Check<ProjectPlace>[] = [
   { name: "gh", run: ({ env }) => ghCheck(env) },
   { name: "other records", run: ({ projectDir }) => otherRecordsCheck(projectDir) },
+  // Reads the file alone, so a file the loader refuses for an unknown key is still reported.
+  { name: "config keys", run: ({ projectDir }) => retiredKeysCheck(projectDir) },
 ];
 
 /** The project's checks, in the order they print; `skip` names checks to leave out. */
