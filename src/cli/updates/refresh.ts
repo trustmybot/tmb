@@ -25,6 +25,10 @@ export type RefreshOptions = {
   adapters: readonly HostAdapter[];
   /** The host sessions whose process runs, which tell a task's live run from a dead one (move-rule.ts); none when omitted. */
   liveSessions?: readonly HostSession[];
+  /** A live session of the project has no host session id (move-rule.ts): runs matching no live session count. */
+  unknownSessionLive?: boolean;
+  /** The leases cannot be read: the refresh waits, as it does for a record that cannot say. */
+  leasesUnreadable?: boolean;
 };
 
 /** A wiring line that says nothing changed. The adapters and the push gate end those this way. */
@@ -46,7 +50,7 @@ function planOf(options: RefreshOptions): Plan {
     const settings = readSettings(opened.store);
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
     // Only a live run holds the refresh back, as it holds a session on its build (move-rule.ts); a record that cannot say waits.
-    if ((liveTasksOf(options.projectDir, options.liveSessions ?? [])?.length ?? 1) > 0) return { kind: "wait", from };
+    if (options.leasesUnreadable || (liveTasksOf(options.projectDir, options.liveSessions ?? [], options.unknownSessionLive)?.length ?? 1) > 0) return { kind: "wait", from };
     const ids = new Set(hostsSetUp(settings));
     // Settings that name no host, as wiredProgram's fallback: the hosts whose wiring reads a command.
     const hosts = ids.size === 0 ? options.adapters.filter((adapter) => (adapter.wiredCommand?.(options.projectDir)?.length ?? 0) > 0) : options.adapters.filter((adapter) => ids.has(adapter.id));

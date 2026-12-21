@@ -84,8 +84,10 @@ function sessionIdsOf(rows: readonly { id: string; parent_id: string | null; hos
  * one of `live` (the host sessions whose process runs) or `session`, counting the sessions each
  * started. Oldest first. A run that names no session never holds, nor does one whose session's
  * process is gone, even with no end recorded: tmb never closes such a run, it stops counting it.
+ * Except while a live lease of the project has no host session (`unknownLive`): then a run that
+ * matches no live session counts, as that unknown session's own.
  */
-function liveTasksIn(db: Database, session: HostSession | null, live: readonly HostSession[]): LiveTask[] {
+function liveTasksIn(db: Database, session: HostSession | null, live: readonly HostSession[], unknownLive: boolean): LiveTask[] {
   const rows = db.query("SELECT id, parent_id, host, host_session_id FROM sessions").all() as { id: string; parent_id: string | null; host: string; host_session_id: string }[];
   const liveIds = sessionIdsOf(rows, session === null ? live : [...live, session]);
   const mineIds = session === null ? new Set<string>() : sessionIdsOf(rows, [session]);
@@ -99,9 +101,11 @@ function liveTasksIn(db: Database, session: HostSession | null, live: readonly H
     .all() as { id: string; title: string; session_id: string }[];
   const tasks = new Map<string, LiveTask>();
   for (const run of runs) {
-    if (!liveIds.has(run.session_id)) continue;
+    // A live session with no host session id (Codex's tool server) cannot be matched to its runs: while one lives, a run that matches no known live session is that unknown session's, which fails safe.
+    const unmatched = unknownLive && !liveIds.has(run.session_id);
+    if (!liveIds.has(run.session_id) && !unmatched) continue;
     const task = tasks.get(run.id) ?? { id: run.id, title: run.title, mine: false };
-    task.mine ||= mineIds.has(run.session_id);
+    task.mine ||= mineIds.has(run.session_id) || (unmatched && session === null);
     tasks.set(run.id, task);
   }
   return [...tasks.values()];
@@ -117,11 +121,12 @@ function inProgressIn(db: Database): number {
  * without upgrading or writing it. A task holds only while it has a live run (liveTasksIn): `live`
  * are the host sessions whose process runs, from the leases. A task is this session's when a live
  * run of it is this session's, counting the sessions this one started. An unknown session owns
- * nothing. A project with no record has no task; null when the record cannot be read. A record
+ * nothing, unless `unknownLive` (liveTasksIn) and then it owns the runs no known live session
+ * owns. A project with no record has no task; null when the record cannot be read. A record
  * past `runningSchema` (as in moveWait) is not counted, since a later schema may have reshaped
  * its tables: its counts are 0.
  */
-export function projectTasks(projectDir: string, session: HostSession | null, runningSchema: number | null, live: readonly HostSession[]): ProjectTasks | null {
+export function projectTasks(projectDir: string, session: HostSession | null, runningSchema: number | null, live: readonly HostSession[], unknownLive: boolean = false): ProjectTasks | null {
   const dbPath = projectDbPath(projectDir);
   if (!existsSync(dbPath)) return { own: 0, others: 0, schema: null };
   let db: Database | undefined;
@@ -129,7 +134,7 @@ export function projectTasks(projectDir: string, session: HostSession | null, ru
     db = new Database(dbPath, { readonly: true, strict: true });
     const schema = (db.query("SELECT user_version AS version FROM pragma_user_version").get() as { version: number }).version;
     if (pastRunning(schema, runningSchema) || inProgressIn(db) === 0) return { own: 0, others: 0, schema };
-    const tasks = liveTasksIn(db, session, live);
+    const tasks = liveTasksIn(db, session, live, unknownLive);
     const own = tasks.filter((task) => task.mine).length;
     return { own, others: tasks.length - own, schema };
   } catch {
@@ -147,13 +152,13 @@ export type OpenTask = { id: string; title: string };
  * upgrading or writing the record, so a person can be told which ones hold a project on an old
  * build. Empty with no record; null when it cannot be read.
  */
-export function liveTasksOf(projectDir: string, live: readonly HostSession[]): OpenTask[] | null {
+export function liveTasksOf(projectDir: string, live: readonly HostSession[], unknownLive: boolean = false): OpenTask[] | null {
   const dbPath = projectDbPath(projectDir);
   if (!existsSync(dbPath)) return [];
   let db: Database | undefined;
   try {
     db = new Database(dbPath, { readonly: true, strict: true });
-    return inProgressIn(db) === 0 ? [] : liveTasksIn(db, null, live).map(({ id, title }) => ({ id, title }));
+    return inProgressIn(db) === 0 ? [] : liveTasksIn(db, null, live, unknownLive).map(({ id, title }) => ({ id, title }));
   } catch {
     return null;
   } finally {

@@ -176,6 +176,17 @@ describe("the record's tasks with a live run, by session", () => {
     expect(projectTasks(scratch, null, SCHEMA_VERSION, [THEIRS])).toEqual({ own: 0, others: 1, schema: SCHEMA_VERSION });
   });
 
+  test("while a live session has no host session id, a run matching no live session is that session's own", () => {
+    openTask(scratch, null, agentIn(scratch, "unmatched", "worker"));
+    openTask(scratch, null, agentIn(scratch, "mine", "worker"));
+    expect(projectTasks(scratch, null, SCHEMA_VERSION, [MINE], true)).toEqual({ own: 1, others: 1, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, MINE, SCHEMA_VERSION, [MINE], true)).toEqual({ own: 1, others: 1, schema: SCHEMA_VERSION });
+    expect(liveTasksOf(scratch, [], true)).toHaveLength(2);
+    // With no live lease at all, or only known ones, the same runs hold nothing.
+    expect(projectTasks(scratch, null, SCHEMA_VERSION, [], false)).toEqual({ own: 0, others: 0, schema: SCHEMA_VERSION });
+    expect(projectTasks(scratch, null, SCHEMA_VERSION, [MINE], false)).toEqual({ own: 0, others: 1, schema: SCHEMA_VERSION });
+  });
+
   test("with no live session of the project the move rule lets a session move, tasks open or not", () => {
     openTask(scratch, null, agentIn(scratch, "theirs", "worker"));
     expect(moveWait(projectTasks(scratch, MINE, SCHEMA_VERSION, []), () => SCHEMA_VERSION + 1, SCHEMA_VERSION)).toBeNull();

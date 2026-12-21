@@ -260,6 +260,12 @@ export class Updater {
     return this.leases(-1).flatMap((lease) => lease.hostSession ?? []);
   }
 
+  /** True when a tmb session of `projectDir` still runs whose host session id is unknown (Codex's tool server names none), so its runs cannot be told from the dead ones' (move-rule.ts). */
+  unknownSessionIn(projectDir: string): boolean {
+    const project = path.resolve(projectDir);
+    return this.leases(-1).some((lease) => lease.hostSession == null && path.resolve(lease.project) === project);
+  }
+
   /** Projects of the tmb sessions still running, other than the one of process `except`. */
   liveSessions(except: number = process.pid): string[] {
     return this.leases(except).map((lease) => lease.project);
@@ -295,13 +301,13 @@ export class Updater {
     });
     if (waits.length === 0) return null;
     // Only a session with a live run of its own holds; the others wait on it, and are named only when none does (a record that cannot be read).
-    const holders = waits.filter(({ lease }) => (projectTasks(path.resolve(lease.project), lease.hostSession ?? null, null, this.liveHostSessions())?.own ?? 0) > 0);
+    const holders = waits.filter(({ lease }) => (projectTasks(path.resolve(lease.project), lease.hostSession ?? null, null, this.liveHostSessions(), this.unknownSessionIn(lease.project))?.own ?? 0) > 0);
     const sessions = holders.length > 0 ? holders : waits;
     const build = sessions[0]!.lease.build ?? this.options.version;
     const record = recordSchemaOf(project);
     const kept = record === null ? null : installedSchemaOf(this.keptFile(build));
     if (record !== null && kept !== null && record > kept) return null;
-    return { build, project, sessions, tasks: liveTasksOf(project, this.liveHostSessions()) };
+    return { build, project, sessions, tasks: liveTasksOf(project, this.liveHostSessions(), this.unknownSessionIn(project)) };
   }
 
   /** Why the session of `lease` may not move to the installed build now (move-rule.ts); null when it may. */
@@ -312,7 +318,7 @@ export class Updater {
     if (open === false) return null;
     if (open === null) return "the record cannot be read";
     const target = this.options.target;
-    return moveWait(projectTasks(project, lease.hostSession ?? null, null, this.liveHostSessions()), () => (target ? installedSchemaOf(target) : null), null);
+    return moveWait(projectTasks(project, lease.hostSession ?? null, null, this.liveHostSessions(), this.unknownSessionIn(project)), () => (target ? installedSchemaOf(target) : null), null);
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */

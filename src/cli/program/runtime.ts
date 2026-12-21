@@ -155,15 +155,17 @@ export class Runtime {
 
   /** Brings a project's host files to this tmb after an update (trustmybot/tmb#128). Never throws. */
   hostFileRefresh(projectDir: string): string | null {
-    return refreshProject({ projectDir, program: this.runningProgram(), tmbCommand: this.tmbCommand(), adapters: HOST_ADAPTERS, liveSessions: this.liveHostSessions() });
+    const live = this.liveLeases(projectDir);
+    return refreshProject({ projectDir, program: this.runningProgram(), tmbCommand: this.tmbCommand(), adapters: HOST_ADAPTERS, ...live });
   }
 
-  /** The host sessions whose process runs, for telling live runs from dead ones; none when they cannot be read. */
-  private liveHostSessions(): HostSession[] {
+  /** The host sessions whose process runs, for telling live runs from dead ones, and whether one of `projectDir` names none. An unreadable lease list is flagged, so the refresh waits. */
+  private liveLeases(projectDir: string): { liveSessions: HostSession[]; unknownSessionLive: boolean; leasesUnreadable: boolean } {
     try {
-      return this.updater().liveHostSessions();
+      const updater = this.updater();
+      return { liveSessions: updater.liveHostSessions(), unknownSessionLive: updater.unknownSessionIn(projectDir), leasesUnreadable: false };
     } catch {
-      return [];
+      return { liveSessions: [], unknownSessionLive: false, leasesUnreadable: true };
     }
   }
 

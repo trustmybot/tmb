@@ -221,11 +221,11 @@ describe("only a live run pins a project (trustmybot/tmb#827)", () => {
     expect(hold.sessions.map((entry) => entry.lease.build)).toEqual(["0.1.0-dev.0"]);
   });
 
-  test("a session that names no host session holds nothing of its own", () => {
+  test("a session that names no host session owns the unended runs no known live session owns, so it pins", () => {
     const project = path.join(scratch, "a");
     taskOf(project, agentIn(project, "gone"), "Left in progress", true);
     updater("0.1.0-dev.1").startSession(project, liveProcess());
-    expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBeNull();
+    expect(updater("0.1.0-dev.2", SCHEMA_VERSION).pinOf(project)).toBe("0.1.0-dev.1");
   });
 
   test("a lease whose process has ended pins nothing, even with its own run open", async () => {
@@ -313,6 +313,45 @@ describe("a project with no live run is not pinned", () => {
     updater("0.1.0-dev.1").startSession(bare, process.ppid);
     expect(installed.pinOf(bare)).toBeNull();
     expect(existsSync(path.dirname(projectDbPath(bare)))).toBe(false);
+  });
+});
+
+// A session whose tool server names no host session id (Codex's) cannot be matched to its runs
+// (move-rule.ts): while one lives, an unended run matching no live session is its own.
+describe("a live session with no host session id (trustmybot/tmb#827)", () => {
+  test("it keeps its build and pins the project while an unended run is open; with no live lease the same run pins nothing", () => {
+    const project = path.join(scratch, "a");
+    const close = openTask(project);
+    const installed = updater("0.1.0-dev.2");
+    expect(installed.pinOf(project)).toBeNull();
+    const pid = liveProcess();
+    updater("0.1.0-dev.1").startSession(project, pid);
+    expect(installed.pinOf(project)).toBe("0.1.0-dev.1");
+    expect(installed.holdOf(project)?.tasks).toEqual([expect.objectContaining({ title: "A task in the middle" })]);
+    close();
+    expect(installed.pinOf(project)).toBeNull();
+  });
+
+  test("with only known live sessions, an unmatched unended run holds nothing", () => {
+    const project = path.join(scratch, "a");
+    openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), { hostSession: { host: "claude-code", hostSessionId: "other" } });
+    expect(updater("0.1.0-dev.2").pinOf(project)).toBeNull();
+  });
+
+  test("a known session's own live run still pins", () => {
+    const project = path.join(scratch, "a");
+    openTask(project);
+    updater("0.1.0-dev.1").startSession(project, liveProcess(), BUSY);
+    expect(updater("0.1.0-dev.2").pinOf(project)).toBe("0.1.0-dev.1");
+  });
+
+  test("an unreadable lease list makes the host-file refresh wait", () => {
+    const runtime = new Runtime({ env: { TMB_STATE_DIR: path.join(scratch, "state") }, stdout: { write: () => true, isTTY: false }, stderr: { write: () => true, isTTY: false }, cwd: () => scratch } as unknown as ProcessPorts);
+    runtime.updater = () => {
+      throw new Error("lease list unreadable");
+    };
+    expect((runtime as unknown as { liveLeases(project: string): { leasesUnreadable: boolean } }).liveLeases(scratch).leasesUnreadable).toBe(true);
   });
 });
 

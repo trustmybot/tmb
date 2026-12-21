@@ -231,6 +231,32 @@ describe("refreshing a project's host files after an update", () => {
     expect(refreshes(dir)).toHaveLength(1);
   });
 
+  test("an unreadable lease list holds the refresh back, as an unreadable record does", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    ageFiles(dir);
+    const before = wiredFiles(dir);
+    const line = refreshProject({ projectDir: dir, program: { name: "tmb", version: B }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS, leasesUnreadable: true });
+    expect(line).toContain("at the first session start with no live run in the project");
+    expect(wiredFiles(dir)).toEqual(before);
+    expect(refreshes(dir)).toHaveLength(0);
+  });
+
+  test("a live session with no host session id holds the refresh back for a run matching no live session", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    ageFiles(dir);
+    withStore(dir, (store) => {
+      const issueId = store.createIssue(HUMAN, { title: "work" });
+      const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
+      const session = store.openSession({ host: "codex", hostSessionId: "unmatched", role: "worker" });
+      store.appendRun({ kind: "agent", role: "worker", host: "codex", session }, { role: "worker", taskId });
+    });
+    const options = { projectDir: dir, program: { name: "tmb", version: B }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS };
+    expect(refreshProject({ ...options, unknownSessionLive: true })).toContain("at the first session start with no live run in the project");
+    expect(refreshProject(options)).toContain("tmb refreshed");
+  });
+
   test("a task in progress whose run's session is gone does not hold the refresh back", () => {
     const dir = newProject("p");
     wire(dir, A);
