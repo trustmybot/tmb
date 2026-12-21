@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { daysBetween, FILTER_NONE, HISTOGRAM_BUCKETS, histogram, parseFilters, parsePeriod, passesFilters, PeriodError, percentile, spreadOf, topWithOther } from "../../../src/dashboard/record/insights.ts";
+import { CHANGE_THRESHOLDS, COMPARE_MEASURES, daysBetween, FILTER_NONE, measureChange, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, parseFilters, parsePeriod, passesFilters, PeriodError, percentile, spreadOf, topWithOther } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -167,5 +167,70 @@ describe("topWithOther", () => {
 
   test("no tools: an empty list and an empty other row", () => {
     expect(topWithOther(new Map(), 3)).toEqual({ tools: [], other: { tools: 0, calls: 0 } });
+  });
+});
+
+describe("compare periods", () => {
+  const tokens = { unit: "tokens", better: "lower" } as const;
+  const runs = { unit: "count", better: "none" } as const;
+  const rate = { unit: "rate", better: "higher" } as const;
+
+  test("every measure names its unit and which way is better, tokens among them, in one list", () => {
+    const byKey = Object.fromEntries(COMPARE_MEASURES.map((m) => [m.key, m]));
+    expect(byKey.totalTokens).toMatchObject({ unit: "tokens", better: "lower" });
+    expect(byKey.tokensPerRun).toMatchObject({ unit: "tokens", better: "lower" });
+    expect(byKey.firstPassRate).toMatchObject({ unit: "rate", better: "higher" });
+    expect(byKey.agentRuns).toMatchObject({ unit: "count", better: "none" });
+    expect(byKey.closedTasks).toMatchObject({ unit: "count", better: "none" });
+    expect(byKey.medianRunDurationMs).toMatchObject({ unit: "duration", better: "lower" });
+    expect(COMPARE_MEASURES).toHaveLength(12);
+    expect(CHANGE_THRESHOLDS).toEqual({ percent: 5, points: 1 });
+  });
+
+  test("a count, tokens or a duration changes in percent of Period 1, called better or worse only past 5% in its own direction", () => {
+    expect(measureChange(tokens, 100, 80)).toEqual({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" });
+    expect(measureChange(tokens, 100, 120)).toEqual({ kind: "change", amount: 20, scale: "percent", direction: "up", word: "worse" });
+    expect(measureChange(tokens, 100, 105)).toMatchObject({ amount: 5, word: "about the same" });
+    expect(measureChange(tokens, 100, 105.1)).toMatchObject({ word: "worse" });
+    expect(measureChange(tokens, 100, 96)).toMatchObject({ direction: "down", word: "about the same" });
+    expect(measureChange(tokens, 100, 100)).toEqual({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" });
+    expect(measureChange({ unit: "duration", better: "lower" }, 1000, 2000)).toMatchObject({ amount: 100, word: "worse" });
+  });
+
+  test("a measure with no better direction says only up or down past the threshold", () => {
+    expect(measureChange(runs, 10, 20)).toMatchObject({ amount: 100, word: "up" });
+    expect(measureChange(runs, 10, 5)).toMatchObject({ amount: -50, word: "down" });
+    expect(measureChange(runs, 100, 102)).toMatchObject({ word: "about the same" });
+  });
+
+  test("a rate changes in percentage points, past 1 point; a higher rate is better", () => {
+    expect(measureChange(rate, 0.5, 0.6)).toMatchObject({ scale: "points", direction: "up", word: "better" });
+    expect((measureChange(rate, 0.5, 0.6) as { amount: number }).amount).toBeCloseTo(10, 10);
+    expect(measureChange(rate, 0.5, 0.4)).toMatchObject({ scale: "points", word: "worse" });
+    expect(measureChange(rate, 0.5, 0.505)).toMatchObject({ word: "about the same" });
+    expect(measureChange(rate, 0, 0.25)).toMatchObject({ kind: "change", amount: 25, word: "better" });
+  });
+
+  test("a Period 1 of zero or none has no baseline; a Period 2 of none has no data", () => {
+    expect(measureChange(tokens, 0, 50)).toEqual({ kind: "no_baseline" });
+    expect(measureChange(tokens, null, 50)).toEqual({ kind: "no_baseline" });
+    expect(measureChange(rate, null, 0.5)).toEqual({ kind: "no_baseline" });
+    expect(measureChange(tokens, 0, null)).toEqual({ kind: "no_baseline" });
+    expect(measureChange(tokens, 40, null)).toEqual({ kind: "no_data" });
+  });
+
+  test("Period 1 is parsed as any period, the 30 days before the last 30 when none is named", () => {
+    const today = "2026-12-21";
+    expect(parseBaselinePeriod({ days: null, from: null, to: null }, today)).toEqual({ from: "2026-10-23", to: "2026-11-21" });
+    expect(daysBetween("2026-10-23", "2026-11-21")).toHaveLength(30);
+    expect(parseBaselinePeriod({ days: "7", from: null, to: null }, today)).toEqual({ from: "2026-12-15", to: today });
+    expect(parseBaselinePeriod({ days: null, from: "2026-11-01", to: "2026-11-30" }, today)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(() => parseBaselinePeriod({ days: "14", from: null, to: null }, today)).toThrow(PeriodError);
+  });
+
+  test("the days two periods share, none when they do not touch", () => {
+    expect(periodOverlap({ from: "2026-12-01", to: "2026-12-10" }, { from: "2026-12-08", to: "2026-12-20" })).toEqual({ from: "2026-12-08", to: "2026-12-10" });
+    expect(periodOverlap({ from: "2026-12-01", to: "2026-12-10" }, { from: "2026-12-10", to: "2026-12-20" })).toEqual({ from: "2026-12-10", to: "2026-12-10" });
+    expect(periodOverlap({ from: "2026-12-01", to: "2026-12-09" }, { from: "2026-12-10", to: "2026-12-20" })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
-import type { InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
@@ -371,6 +371,90 @@ describe("the filters", () => {
       { value: "reviewer", runs: 0 },
       { value: "worker", runs: 0 },
     ]);
+  });
+});
+
+describe("compare periods", () => {
+  const byKey = (read: InsightCompare) => Object.fromEntries(read.measures.map((m) => [m.key, m])) as Record<string, ComparedMeasure>;
+  const PERIOD_1 = `p1_from=${dayBack(41)}&p1_to=${dayBack(39)}`;
+
+  test("each measure in both periods, with what it rests on and its change from Period 1, tokens among them", async () => {
+    const compared = await read<InsightCompare>(`compare?days=7&${PERIOD_1}`);
+    expect(compared.period1).toMatchObject({ from: dayBack(41), to: dayBack(39), hasData: true });
+    expect(compared.period2).toMatchObject({ from: dayBack(6), to: dayBack(0), hasData: true });
+    expect(compared.overlap).toBeNull();
+    expect(compared.thresholds).toEqual({ percent: 5, points: 1 });
+    expect(compared.period1.tokensPerDay).toEqual([
+      { day: dayBack(41), tokens: 0 },
+      { day: dayBack(40), tokens: 1010 },
+      { day: dayBack(39), tokens: 0 },
+    ]);
+    expect(compared.period2.tokensPerDay.find((d) => d.day === dayBack(1))!.tokens).toBe(861);
+    const m = byKey(compared);
+    expect(compared.measures.map((x) => x.key)).toEqual([
+      "totalTokens",
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheHitShare",
+      "agentRuns",
+      "tokensPerRun",
+      "medianRunDurationMs",
+      "closedTasks",
+      "firstPassRate",
+      "checkPassRate",
+      "toolCallsPerRun",
+    ]);
+    expect(m.totalTokens!).toMatchObject({ unit: "tokens", better: "lower", period1: { value: 1010, basis: 1 }, period2: { value: 861, basis: 3 } });
+    expect(m.totalTokens!.change).toMatchObject({ kind: "change", scale: "percent", direction: "down", word: "better" });
+    expect((m.totalTokens!.change as { amount: number }).amount).toBeCloseTo(((861 - 1010) / 1010) * 100, 6);
+    expect(m.inputTokens!.period2.value).toBe(310);
+    expect(m.outputTokens!.period2.value).toBe(151);
+    expect(m.cacheReadTokens!.period2.value).toBe(300);
+    expect(m.agentRuns!).toMatchObject({ better: "none", period1: { value: 1, basis: 1 }, period2: { value: 5, basis: 5 }, change: { kind: "change", amount: 400, direction: "up", word: "up" } });
+    expect(m.tokensPerRun!).toMatchObject({ period1: { value: 1010, basis: 1 }, period2: { value: 287, basis: 3 }, change: { word: "better" } });
+    expect(m.medianRunDurationMs!).toMatchObject({ unit: "duration", period1: { value: 60_000, basis: 1 }, period2: { value: 300_000, basis: 4 }, change: { amount: 400, word: "worse" } });
+    expect(m.toolCallsPerRun!).toMatchObject({ period1: { value: 9, basis: 1 }, period2: { value: 7, basis: 2 }, change: { direction: "down", word: "better" } });
+    expect(m.closedTasks!).toMatchObject({ period1: { value: 0, basis: 0 }, period2: { value: 2, basis: 2 }, change: { kind: "no_baseline" } });
+    expect(m.firstPassRate!).toMatchObject({ unit: "rate", period1: { value: null, basis: 0 }, change: { kind: "no_baseline" } });
+    expect(m.checkPassRate!).toMatchObject({ period1: { value: 1, basis: 1 }, period2: { value: 0.5, basis: 2 }, change: { kind: "change", amount: -50, scale: "points", direction: "down", word: "worse" } });
+    expect(m.cacheHitShare!.period1.value).toBe(0);
+    expect(m.cacheHitShare!.period2.value).toBeCloseTo(300 / 710, 10);
+    expect(m.cacheHitShare!.change).toMatchObject({ kind: "change", scale: "points", word: "better" });
+  });
+
+  test("the filters and the repo apply to both periods", async () => {
+    const m = byKey(await read<InsightCompare>(`compare?days=7&${PERIOD_1}&role=worker`));
+    expect(m.agentRuns!.period1.value).toBe(1);
+    expect(m.agentRuns!.period2.value).toBe(3);
+    const planners = byKey(await read<InsightCompare>(`compare?days=7&${PERIOD_1}&role=planner`));
+    expect(planners.agentRuns!).toMatchObject({ period1: { value: 0 }, period2: { value: 1 }, change: { kind: "no_baseline" } });
+    expect((await fetch(new URL(`api/insights/compare?days=7&${PERIOD_1}&repo=nope`, dashboard.url))).status).toBe(404);
+  });
+
+  test("Period 1 with no parameters is the 30 days before the last 30; periods that share days name them", async () => {
+    const compared = await read<InsightCompare>("compare");
+    expect(compared.period1).toMatchObject({ from: dayBack(59), to: dayBack(30) });
+    expect(compared.period2).toMatchObject({ from: dayBack(29), to: dayBack(0) });
+    expect(compared.overlap).toBeNull();
+    expect((await read<InsightCompare>("compare?days=7&p1_days=30")).overlap).toEqual({ from: dayBack(6), to: dayBack(0) });
+  });
+
+  test("a period with nothing in it says so, and a measure with no data in Period 2 has no change", async () => {
+    const compared = await read<InsightCompare>(`compare?from=${dayBack(20)}&to=${dayBack(10)}&${PERIOD_1}`);
+    expect(compared.period2.hasData).toBe(false);
+    expect(byKey(compared).checkPassRate!.change).toEqual({ kind: "no_data" });
+  });
+
+  test("a Period 1 it cannot name is refused under its own parameter names", async () => {
+    const refused = async (query: string) => {
+      const res = await fetch(new URL(`api/insights/compare?${query}`, dashboard.url));
+      expect(res.status).toBe(400);
+      return (await res.json()) as { error: string; message: string };
+    };
+    expect((await refused("p1_days=14")).message).toContain("p1_days must be one of");
+    expect(await refused(`p1_from=${dayBack(1)}&p1_to=${dayBack(2)}`)).toMatchObject({ error: "invalid_input", message: `Period 1: p1_from ${dayBack(1)} is after p1_to ${dayBack(2)}` });
+    expect((await refused("days=14")).error).toBe("invalid_input");
   });
 });
 

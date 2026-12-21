@@ -68,6 +68,29 @@ describe("each building block draws from its props alone, every value and label 
     expect(markup.match(/tabindex="0"/g)).toHaveLength(5);
   });
 
+  test("ColumnChart, grouped: each series' column side by side from zero, in its own pattern, and a value left out draws no column", () => {
+    const markup = html(
+      createElement(ColumnChart, {
+        label: "Period 2 used fewer tokens",
+        series: [
+          { key: "period1", label: "Period 1" },
+          { key: "period2", label: "Period 2" },
+        ],
+        categories: [
+          { key: "day-1", label: "Day 1", values: { period1: 100, period2: 80 } },
+          { key: "day-2", label: "Day 2", values: { period1: 50 } },
+        ],
+        grouped: true,
+      }),
+    );
+    const text = words(markup);
+    for (const label of ["Day 1, Period 1: 100", "Day 1, Period 2: 80", "Day 2, Period 1: 50"]) expect(text).toContain(label);
+    expect(text).not.toContain("Day 2, Period 2");
+    expect(markup.match(/data-bar=""/g)).toHaveLength(3);
+    expect(markup).toContain('data-pattern="solid"');
+    expect(markup).toContain('data-pattern="hatch"');
+  });
+
   test("BarList: one row per item with its label, its value and its marker as text", () => {
     const markup = html(
       createElement(BarList, {

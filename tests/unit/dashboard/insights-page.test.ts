@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread } from "../../../src/dashboard/web/api/index.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -20,7 +20,10 @@ const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const period = await import(path.join(INSIGHTS, "period.ts"));
 const filters = await import(path.join(INSIGHTS, "filters.ts"));
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
-const { BarList, StackedBar } = await import(path.join(WEB, "ui", "index.ts"));
+const compare = await import(path.join(INSIGHTS, "compare.ts"));
+const { ChangeCell, ComparePickers } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
+const ui = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, StackedBar } = ui;
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Column = { series: { key: string; label?: string; kind?: string; word?: string; icon?: unknown; tone?: string; other?: boolean }[]; categories: { key: string; label: string; values: Record<string, number> }[] };
@@ -442,5 +445,140 @@ describe("a card's states", () => {
     const empty = textOf(card(noTools, "30", { role: ["worker"], model: [], effort: [] }, ignored));
     expect(empty).toContain(ignored.note);
     expect(empty).not.toContain("Clear filters");
+  });
+});
+
+describe("compare periods", () => {
+  const today = "2026-12-21";
+  const none = { role: [], model: [], effort: [] };
+  const params = (query: string) => new URLSearchParams(query);
+
+  test("the address names the mode: Compare Periods only with compare=1, the single period otherwise", () => {
+    expect(compare.modeOf(params(""))).toBe("single");
+    expect(compare.modeOf(params("days=7"))).toBe("single");
+    expect(compare.modeOf(params("compare=1&days=7"))).toBe("compare");
+    expect(compare.modeChanges("compare")).toEqual({ compare: "1" });
+    expect(compare.modeChanges("single")).toEqual({ compare: null, p1_days: null, p1_from: null, p1_to: null });
+  });
+
+  test("Period 1 has its own names in the address, the 30 days before the last 30 when it names none, and Period 2 keeps today's names", () => {
+    expect(compare.baselineOf(params("compare=1"), today)).toEqual({ preset: "custom", from: "2026-10-23", to: "2026-11-21" });
+    expect(compare.baselineOf(params("compare=1&p1_days=90&days=7"), today)).toEqual({ preset: "90" });
+    expect(compare.baselineOf(params("compare=1&p1_from=2026-11-01&p1_to=2026-11-30"), today)).toEqual({ preset: "custom", from: "2026-11-01", to: "2026-11-30" });
+    expect(compare.baselineOf(params("compare=1&p1_from=2026-11-30&p1_to=2026-11-01"), today)).toEqual({ preset: "custom", from: "2026-10-23", to: "2026-11-21" });
+    expect(period.periodOf(params("compare=1&p1_days=90&days=7"), today)).toEqual({ preset: "7" });
+    expect(period.periodChanges({ preset: "7" }, period.BASELINE_NAMES)).toEqual({ p1_days: "7", p1_from: null, p1_to: null });
+  });
+
+  test("Swap puts each period in the other's place", () => {
+    expect(compare.swapChanges({ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "7" })).toEqual({
+      p1_days: "7",
+      p1_from: null,
+      p1_to: null,
+      days: null,
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+  });
+
+  test("the compare read takes both periods, the time zone offset, the filters and the repo", () => {
+    expect(compare.compareRead({ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "30" }, { role: ["worker"], model: [], effort: [] }, 60, "tmb")).toBe(
+      "insights/compare?days=30&p1_from=2026-11-01&p1_to=2026-11-30&tz_offset=60&role=worker&repo=tmb",
+    );
+    expect(compare.compareRead({ preset: "all" }, { preset: "7" }, none, 0, null)).toBe("insights/compare?days=7&p1_days=all&tz_offset=0");
+  });
+
+  test("a change reads as its signed amount and its word, in % or percentage points; no baseline and no data in words", () => {
+    expect(compare.changeLook({ kind: "change", amount: 12.345, scale: "percent", direction: "up", word: "worse" })).toEqual({ amount: "+12.3%", word: "worse", arrow: "up" });
+    expect(compare.changeLook({ kind: "change", amount: -50, scale: "points", direction: "down", word: "worse" })).toEqual({ amount: "\u221250 pp", word: "worse", arrow: "down" });
+    expect(compare.changeLook({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" })).toEqual({ amount: "0%", word: "about the same", arrow: "flat" });
+    expect(compare.changeLook({ kind: "no_baseline" })).toEqual({ amount: "", word: "no baseline", arrow: "none" });
+    expect(compare.changeLook({ kind: "no_data" })).toEqual({ amount: "", word: "no data in Period 2", arrow: "none" });
+  });
+
+  const measure = (change: ComparedMeasure["change"]): ComparedMeasure => ({
+    key: "tokensPerRun",
+    name: "Tokens per run",
+    unit: "tokens",
+    better: "lower",
+    basis: { one: "measured run", many: "measured runs" },
+    period1: { value: 1000, basis: 4 },
+    period2: { value: 800, basis: 1 },
+    change,
+  });
+
+  test("each change shows an arrow icon, the signed number and the word, never colour alone", () => {
+    const better = textOf(renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" }) })));
+    expect(better).toContain("\u221220%");
+    expect(better).toContain("better");
+    const markup = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" }) }));
+    expect(markup).toContain("octicon-arrow-down");
+    expect(markup).toContain('data-change="better"');
+    const worse = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: 20, scale: "percent", direction: "up", word: "worse" }) }));
+    expect(worse).toContain("octicon-arrow-up");
+    expect(textOf(worse)).toContain("worse");
+    const same = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" }) }));
+    expect(same).toContain("octicon-dash");
+    expect(textOf(same)).toContain("about the same");
+    const noBaseline = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "no_baseline" }) }));
+    expect(textOf(noBaseline)).toContain("no baseline");
+    expect(noBaseline).toContain("<svg");
+  });
+
+  test("values read in their unit, with what they rest on", () => {
+    expect(compare.valueWords(null, "tokens")).toBe("No data");
+    expect(compare.valueWords(1_234_567, "tokens")).toBe("1.2M");
+    expect(compare.valueWords(0.625, "rate")).toBe("62.5%");
+    expect(compare.valueWords(300_000, "duration")).toBe("5 min");
+    expect(compare.valueWords(7, "count")).toBe("7");
+    expect(compare.valueWords(22 / 3, "count")).toBe("7.3");
+    expect(compare.basisWords(1, { one: "measured run", many: "measured runs" })).toBe("1 measured run");
+    expect(compare.basisWords(12, { one: "measured run", many: "measured runs" })).toBe("12 measured runs");
+    expect(compare.betterWords({ better: "lower" })).toBe("Lower is better");
+    expect(compare.betterWords({ better: "none" })).toBe("Neither way is better");
+  });
+
+  const period1 = { from: "2026-11-01", to: "2026-11-03", hasData: true, tokensPerDay: [{ day: "2026-11-01", tokens: 10 }, { day: "2026-11-02", tokens: 20 }, { day: "2026-11-03", tokens: 30 }] };
+  const period2 = { from: "2026-12-01", to: "2026-12-02", hasData: false, tokensPerDay: [{ day: "2026-12-01", tokens: 0 }, { day: "2026-12-02", tokens: 0 }] };
+
+  test("periods that share days say so, naming the days; a period with no data says so in words", () => {
+    expect(compare.overlapWords({ overlap: null })).toBeNull();
+    expect(compare.overlapWords({ overlap: { from: "2026-12-08", to: "2026-12-10" } })).toBe("The two periods overlap: they share 3 days, 8 Dec to 10 Dec 2026. What happened on those days counts in both.");
+    expect(compare.noDataWords({ period1, period2 })).toEqual(["Period 2, 1 Dec to 2 Dec 2026, has no data under these filters."]);
+  });
+
+  test("the chart aligns both periods by day number, Period 1 solid and Period 2 hatched, each named with its days in the legend", () => {
+    expect(compare.daySeries({ period1, period2 }).map((s: { label: string }) => s.label)).toEqual(["Period 1 (baseline), 1 Nov to 3 Nov 2026", "Period 2, 1 Dec to 2 Dec 2026"]);
+    expect(compare.dayAligned({ period1, period2 })).toEqual([
+      { key: "day-1", label: "Day 1", values: { period1: 10, period2: 0 } },
+      { key: "day-2", label: "Day 2", values: { period1: 20, period2: 0 } },
+      { key: "day-3", label: "Day 3", values: { period1: 30, period2: undefined } },
+    ]);
+    expect(compare.dayTable({ period1, period2 }).rows[2]).toEqual([3, "2026-11-03", 30, "", ""]);
+    const { Legend, seriesLook } = ui;
+    const legend = renderToStaticMarkup(createElement(Legend, { entries: compare.daySeries({ period1, period2 }).map((series: unknown) => ({ series })) }));
+    expect(legend).toContain('data-swatch="solid"');
+    expect(legend).toContain('data-swatch="hatch"');
+    expect(seriesLook(compare.daySeries({ period1, period2 })[1], 1).pattern).toBe("hatch");
+  });
+
+  test("the rows sort by each column's value", () => {
+    const read: InsightCompare = { period1, period2, overlap: null, thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" }), key: "x" }] };
+    expect(compare.compareRows(read).map((r: Record<string, unknown>) => [r.key, r.period1, r.period2, r.change])).toEqual([
+      ["tokensPerRun", 1000, 800, null],
+      ["x", 1000, 800, -20],
+    ]);
+  });
+
+  test("the pickers: Period 1 (baseline) and Period 2, each with presets and Custom Dates under its own names, and a Swap button", () => {
+    const markup = renderToStaticMarkup(createElement(ComparePickers, { scope: { period: { preset: "30" }, filters: none, today }, period1: { preset: "custom", from: "2026-10-23", to: "2026-11-21" } }));
+    const text = textOf(markup);
+    expect(text).toContain("Period 1 (baseline)");
+    expect(text).toContain("Period 2");
+    expect(text).toContain("Swap periods");
+    expect(markup).toContain('aria-label="Period 1 (baseline)"');
+    expect(markup).toContain('aria-label="Period 2"');
+    expect(markup).toContain('name="p1_from"');
+    expect(markup).toContain('value="2026-10-23"');
   });
 });

@@ -58,7 +58,7 @@ function PickerRow({ label, children }: { label: string; children: React.ReactNo
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };
 
-function ChangeCell({ measure }: { measure: ComparedMeasure }) {
+export function ChangeCell({ measure }: { measure: ComparedMeasure }) {
   const look = changeLook(measure.change);
   const Arrow = look.arrow === 'none' ? InfoIcon : ARROWS[look.arrow];
   const tone = WORD_TONE[look.word];
