@@ -1,4 +1,5 @@
 // `tmb dashboard`: serve the record as a local web page.
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";

@@ -167,7 +167,7 @@ describe("one line before a command typed with another program", () => {
     const err = { write: (text: string) => ((stderr += text), true), isTTY: false };
     const ports = { env: { PATH: process.env.PATH, TMB_STATE_DIR: path.join(root, "state"), ...extraEnv }, stdout: out, stderr: err, cwd: () => cwd, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
     let ran = false;
-    const command = { name, handsOver: false, asksHelp: () => false, run: async () => ((ran = true), 0) };
+    const command = { name, asksHelp: () => false, run: async () => ((ran = true), 0) };
     const table = { get: (asked: string) => (asked === name ? command : undefined), help: {} } as unknown as CommandTable;
     const status = await new CommandLine(new Runtime(ports), table).run([name]);
     return { stderr, ran, status };

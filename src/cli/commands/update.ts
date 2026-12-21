@@ -1,6 +1,6 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { formatBytes, type OnUpdateProgress, pinLines, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build. */
@@ -11,7 +11,6 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   readonly summary = "Look for a newer build";
   readonly listing = listed("Program");
   /** An update always runs in this build: it is what moves the program on. */
-  override readonly handsOver = false;
 
   constructor(private readonly runtime: Runtime) {
     super();
@@ -19,7 +18,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
 
   usage(): string {
     return `  tmb update [--check]      Look for a newer build on this program's channel now and install
-                            it; a running session keeps its build until it moves. With
+                            it; a running session moves to it at its next tool call. With
                             --check, only report. tmb follows stable, tmb-rc rc and tmb-dev
                             dev; tmb-<version> never updates`;
   }
@@ -60,7 +59,6 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       out(`Updated ${name} from ${version} to ${applied.version}.`);
       const waiting = updater.waiting(applied.version!);
       for (const line of waitingLines(waiting)) out(line);
-      for (const line of heldLines(updater, waiting)) out(line);
       const unused = unusedBuildsLine(updater);
       if (unused !== null) out(unused);
       return 0;
@@ -137,15 +135,6 @@ function stageLine(progress: Exclude<UpdateProgress, { stage: "bytes" }>): strin
 function byteBar(received: number, total: number): string {
   const filled = Math.min(BAR_WIDTH, Math.floor((received / total) * BAR_WIDTH));
   return `[${"#".repeat(filled)}${"-".repeat(BAR_WIDTH - filled)}] ${(received / MEGABYTE).toFixed(1)} / ${(total / MEGABYTE).toFixed(1)} MB`;
-}
-
-/** For each project a waiting session keeps on its old build, what holds it there and how to free it (`Updater.holdOf`). */
-function heldLines(updater: Updater, waiting: Waiting[]): string[] {
-  const projects = [...new Set(waiting.map((entry) => entry.lease.project))];
-  return projects.flatMap((project) => {
-    const hold = updater.holdOf(project);
-    return hold === null ? [] : [`${project} stays on ${hold.build}:`, ...pinLines(hold)];
-  });
 }
 
 type Waiting = ReturnType<Updater["waiting"]>[number];

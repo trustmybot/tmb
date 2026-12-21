@@ -59,19 +59,6 @@ export function installedVersionOf(file: string): string | null {
   return askInstalled(installedVersions, file, ["--version"], (stdout) => stdout.trim().split(/\s+/)[1] ?? null);
 }
 
-/** The probe that prints a build's record schema version and opens no record (src/cli/commands/mcp.ts). */
-export const SCHEMA_PROBE = ["mcp", "--schema-version"];
-
-/**
- * The record schema version of the tmb installed at `file`, read without starting its engine or
- * opening a record; null when it cannot say, as a build older than the probe cannot. An answer is
- * asked again only when the file changes; a failure, at the next call.
- */
-const installedSchemas = new Map<string, { stamp: string; version: number }>();
-export function installedSchemaOf(file: string): number | null {
-  return askInstalled(installedSchemas, file, SCHEMA_PROBE, (stdout) => (/^\d+$/.test(stdout.trim()) ? Number(stdout.trim()) : null));
-}
-
 /**
  * Runs the installed tmb at `file` with `args` and reads its answer, kept in `cache` until the file
  * changes; null when it fails. A failure (an exit other than 0, a timeout, an answer `read` cannot

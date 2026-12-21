@@ -176,7 +176,6 @@ export class DoctorCommand implements Command {
   readonly name = "doctor";
   readonly summary = "Check this machine and project, and clean up";
   readonly listing = listed("Program");
-  readonly handsOver = true;
 
   constructor(private readonly runtime: Runtime) {}
 

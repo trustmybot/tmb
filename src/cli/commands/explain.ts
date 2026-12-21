@@ -36,7 +36,6 @@ export class ExplainCommand implements Command {
   readonly name = "explain";
   readonly summary = "Set how the planner explains technical work to you";
   readonly listing = listed("Program");
-  readonly handsOver = true;
 
   constructor(private readonly runtime: Runtime) {}
 

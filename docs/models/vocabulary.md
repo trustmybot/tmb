@@ -300,7 +300,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:parallel-sessions | parallel sessions, parallel session, splitting work into parallel sessions |  |
 | sit:design-check | checking the design docs, model checkers |  |
 | sit:freeze |  |  |
-| sit:upgrade | upgrade, upgrades, keeps its build, new build |  |
+| sit:upgrade | upgrade, upgrades, hot update, new build |  |
 | sit:install | three channels |  |
 | sit:release | release channels, release workflow |  |
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |

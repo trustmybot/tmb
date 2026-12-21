@@ -207,23 +207,31 @@ describe("refreshing a project's host files after an update", () => {
     expect(JSON.parse(readFileSync(path.join(dir, ".mcp.json"), "utf8")).mcpServers.mine).toEqual({ command: "my-server" });
   });
 
-  test("with a task open nothing is refreshed; after it closes, the next session start refreshes", () => {
+  test("a task in progress with a live run does not hold the refresh back: the next session start refreshes", () => {
     const dir = newProject("p");
     wire(dir, A);
     ageFiles(dir);
-    const taskId = withStore(dir, (store) => {
+    withStore(dir, (store) => {
       const issueId = store.createIssue(HUMAN, { title: "work" });
-      return store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
+      const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
+      const session = store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+      store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
     });
-    const before = wiredFiles(dir);
-
-    expect(refresh(dir)).toContain("at the first session start with no task open");
-    expect(wiredFiles(dir)).toEqual(before);
-    expect(refreshes(dir)).toHaveLength(0);
-
-    withStore(dir, (store) => store.updateTask(PLANNER, taskId, { state: "done", move: { cause: "folded", causeRef: null } }));
-    expect(refresh(dir)).toContain("tmb refreshed");
+    expect(refresh(dir, B)).toContain("tmb refreshed");
     expect(refreshes(dir)).toHaveLength(1);
+  });
+
+  test("a task in progress whose run's session is gone does not hold the refresh back", () => {
+    const dir = newProject("p");
+    wire(dir, A);
+    ageFiles(dir);
+    withStore(dir, (store) => {
+      const issueId = store.createIssue(HUMAN, { title: "work" });
+      const taskId = store.appendTask(PLANNER, { issueId, title: "a task", state: "in_progress" });
+      const session = store.openSession({ host: "claude-code", hostSessionId: "gone", role: "worker" });
+      store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
+    });
+    expect(refresh(dir)).toContain("tmb refreshed");
   });
 
   test("a dropped task holds nothing back: it counts as ended for the refresh", () => {

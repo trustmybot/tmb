@@ -1,6 +1,6 @@
 // Flow 1.2, Updates and channels (docs/flows/FLOWS.md): this file is its scenario test.
 // Each channel's install updates itself from a release repo laid out like trustmybot/tmb-releases,
-// served locally, and never in the middle of a session or a task.
+// served locally; a running session moves to it at its next tool call, whatever tasks are open.
 // This file is long because it is one scenario run end to end; ci.yml's update-scenario job runs
 // it by this path, so it stays one file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -102,12 +102,12 @@ function releaseEnv(): Record<string, string> {
 
 describe("an install updates itself", () => {
   for (const [channel, { old, next }] of Object.entries(CHANNELS)) {
-    test(`on the ${channel} channel, at once, while a running session keeps its build until it is free (trustmybot/tmb#159)`, async () => {
+    test(`on the ${channel} channel, at once, and a running session with a task in progress and a live run moves at its next tool call (trustmybot/tmb#159, #827)`, async () => {
       const scenario = install(old, releaseEnv());
       {
         const steps: string[] = [];
         await updatesItself(scenario, next, (line) => steps.push(line));
-        expect(steps).toHaveLength(8);
+        expect(steps).toHaveLength(7);
         expect(installedVersion(scenario)).toBe(next);
       }
     }, 120_000);

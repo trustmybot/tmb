@@ -5,11 +5,9 @@ export { buildsDir, formatBytes, isProcessRunning, keptBuilds, sessionEntries } 
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
-export { type HostSession, moveWait, type OpenTask, openTasksOf, projectTasks, type ProjectTasks } from "./move-rule.ts";
-export { type PinHold, pinLines } from "./pin-hold.ts";
 export { runFront } from "./tool-front.ts";
 export { isCompiledEntry, type OnUpdateProgress, type UpdateProgress } from "./release-channel.ts";
 export { unusedBuildsLine } from "./unused-builds.ts";
 export { Updater } from "./updater.ts";
 export { type WiredProgram, wiredProgram, wiredProgramAt } from "./wired-program.ts";
-export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedSchemaOf, installedVersionOf, type UpdaterOptions, updaterOptions } from "./updater-options.ts";
+export { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, type UpdaterOptions, updaterOptions } from "./updater-options.ts";
