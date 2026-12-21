@@ -41,8 +41,10 @@ describe("features and tasks in a workspace", () => {
 
     git(a, "commit", "-q", "--allow-empty", "-m", "latest on dev");
     const started = featureStart(store, PLANNER, { name: "feat/x", repo: "a" }, context());
-    expect(started).toMatchObject({ name: "feat/x", repo: "a", baseBranch: "dev", baseCommit: git(a, "rev-parse", "dev") });
-    expect(git(a, "rev-parse", "feat/x")).toBe(git(a, "rev-parse", "dev"));
+    // The branch is cut from origin's base; the commit only the local dev holds is left out and named.
+    expect(started).toMatchObject({ name: "feat/x", repo: "a", baseBranch: "dev", baseCommit: git(a, "rev-parse", "origin/dev") });
+    expect(started.warning).toContain("latest on dev");
+    expect(git(a, "rev-parse", "feat/x")).toBe(git(a, "rev-parse", "origin/dev"));
     expect(git(b, "branch", "--list", "feat/x")).toBe("");
     // The record keeps the repo by its repos row; the tools still name it by its workspace name.
     expect(featureList(store, PLANNER, {})).toMatchObject([{ name: "feat/x", repo: "a" }]);
