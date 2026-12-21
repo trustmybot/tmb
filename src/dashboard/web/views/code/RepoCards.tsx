@@ -5,7 +5,7 @@ import { useId, type ReactNode } from 'react';
 import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
 import { CountUp, RelativeTime, Spotlight } from '../../ui/index.ts';
-import { BUILD_ALL_LABEL, BUILD_LABEL, buildOf, BuildState, REBUILD_LABEL, RETRY_LABEL, BuildButton } from './GraphBuild.tsx';
+import { buildOf, BuildButton, BuildState, INDEX_ALL_LABEL, INDEX_LABEL, IndexMenu, REINDEX_LABEL, RETRY_LABEL } from './GraphBuild.tsx';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import type { LanguageCount, RepoCard } from './types.ts';
@@ -46,7 +46,7 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-fg-muted">This workspace has {plural(repos.length, 'repo')}, each with a graph of its own. Pick one.</p>
-              <BuildButton repo={null} all label={BUILD_ALL_LABEL} busy={builds?.some(buildActive) === true} size="medium" />
+              <BuildButton repo={null} all label={INDEX_ALL_LABEL} busy={builds?.some(buildActive) === true} size="medium" />
             </div>
             <ul aria-label="Repos" className="grid grid-cols-1 gap-4 min-[768px]:grid-cols-2 min-[1800px]:grid-cols-3">
               {repos.map((card) => (
@@ -62,13 +62,20 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
   );
 }
 
-/** A card's build button: Rebuild for a graph that is there, Build for one that is not or cannot be read, Retry after a failure; none with no commit. */
+/**
+ * A card's index buttons: Re-index for a graph that is there, with Rebuild from scratch in the menu
+ * beside it, Index for one that is not or cannot be read, Retry after a failure; none with no commit.
+ */
 function CardBuildButton({ card, build }: { card: RepoCard; build: GraphBuild | undefined }) {
   if (card.state === 'no_commit') return null;
   const busy = buildActive(build);
-  if (build?.state === 'failed') return <BuildButton repo={card.repo} rebuild={card.state === 'indexed'} label={RETRY_LABEL} busy={busy} />;
-  if (card.state === 'indexed') return <BuildButton repo={card.repo} rebuild label={REBUILD_LABEL} busy={busy} />;
-  return <BuildButton repo={card.repo} label={BUILD_LABEL} busy={busy} />;
+  const label = build?.state === 'failed' ? RETRY_LABEL : card.state === 'indexed' ? REINDEX_LABEL : INDEX_LABEL;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <BuildButton repo={card.repo} label={label} busy={busy} />
+      {card.state === 'indexed' && <IndexMenu repo={card.repo} busy={busy} />}
+    </span>
+  );
 }
 
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
@@ -108,9 +115,9 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
             <LanguageBar counts={card.languages} />
           </>
         ) : card.state === 'not_indexed' ? (
-          <span className="text-sm text-fg-muted">No graph yet: build it here, or open this repo to build it.</span>
+          <span className="text-sm text-fg-muted">No graph yet: index it here, or open this repo to index it.</span>
         ) : card.state === 'no_commit' ? (
-          <span className="text-sm text-fg-muted">No commit on its base branch yet, so there is no code to build a graph from.</span>
+          <span className="text-sm text-fg-muted">No commit on its base branch yet, so there is no code to index.</span>
         ) : (
           <span className="text-sm text-fg-muted" title={card.reason}>
             Its graph cannot be read, so there are no numbers to show.

@@ -53,18 +53,22 @@ describe("the Code Graph home page", () => {
   test("has one button that builds every repo's graph, above the cards", async () => {
     const html = await home();
     const all = buttonOf(html, "*");
-    expect(text(all)).toContain("Build all code graphs");
+    expect(text(all)).toContain("Index all repos");
     expect(all).not.toContain('disabled=""');
     expect(html.indexOf('data-build-button="*"')).toBeLessThan(html.indexOf('aria-label="Repos"'));
   });
 
   test("each card gets the button its graph needs, outside the card's link; a repo with no commit gets none and says why", async () => {
     const html = await home();
-    expect(text(buttonOf(cardOf(html, "docs"), "docs"))).toContain("Build code graph");
-    expect(text(buttonOf(cardOf(html, "broken"), "broken"))).toContain("Build code graph");
-    expect(text(buttonOf(cardOf(html, "shop"), "shop"))).toContain("Rebuild");
+    expect(text(buttonOf(cardOf(html, "docs"), "docs"))).toContain("Index");
+    expect(text(buttonOf(cardOf(html, "broken"), "broken"))).toContain("Index");
+    expect(text(buttonOf(cardOf(html, "shop"), "shop"))).toContain("Re-index");
+    // Rebuild from scratch is never the main button: only an item in the small menu beside Re-index.
+    expect(html.match(/Rebuild from scratch/g)).toHaveLength(1);
+    expect(cardOf(html, "shop")).toMatch(/data-index-menu="shop"[^]*?aria-label="More index options"[^]*?role="menu"[^]*?hidden=""[^]*?role="menuitem"[^]*?Rebuild from scratch/);
+    for (const repo of ["docs", "broken", "empty"]) expect(cardOf(html, repo)).not.toContain("data-index-menu");
     expect(cardOf(html, "empty")).not.toContain("data-build-button");
-    expect(text(cardOf(html, "empty"))).toContain("No commit on its base branch yet, so there is no code to build a graph from.");
+    expect(text(cardOf(html, "empty"))).toContain("No commit on its base branch yet, so there is no code to index.");
     for (const repo of ["docs", "broken", "shop"]) {
       const link = /<a [^]*?<\/a>/.exec(cardOf(html, repo))?.[0] ?? "";
       expect(link).not.toContain("<button");
@@ -96,7 +100,7 @@ describe("the Code Graph home page", () => {
     const broken = cardOf(html, "broken");
     expect(broken).toMatch(/data-build-state="failed"[^]*?data-status-tone="bad"[^]*?<svg[^]*?failed/);
     expect(text(broken)).toContain("tmb index: broken: file is not a database");
-    expect(text(buttonOf(broken, "broken"))).toContain("Retry build");
+    expect(text(buttonOf(broken, "broken"))).toContain("Retry");
   });
 });
 
@@ -110,7 +114,7 @@ describe("a repo's page with no graph to show", () => {
   test("a graph not built yet says so with a button that builds it", async () => {
     const html = await panel("not_indexed");
     expect(text(html)).toContain("This repo has no code graph yet.");
-    expect(text(buttonOf(html, "shop"))).toContain("Build code graph");
+    expect(text(buttonOf(html, "shop"))).toContain("Index");
   });
 
   test("a graph that cannot be read says so and why, with a button", async () => {
