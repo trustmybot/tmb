@@ -1,6 +1,6 @@
 // The Antigravity adapter as the command line sees it: detect, setup and remove of the tool server in
-// .agents/mcp_config.json, the agent files in .agents/agents, the skills in .agents/skills, the Human's
-// step, its limits and its place in the registry, registered but not yet supported.
+// .agents/mcp_config.json, tmb's hook set in .agents/hooks.json, the agent files in .agents/agents, the
+// skills in .agents/skills, the Human's step, its limits and its place in the registry as a supported host.
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -31,6 +31,16 @@ const configFile = () => path.join(dir, ".agents", "mcp_config.json");
 const agentFile = (name: string) => path.join(dir, ".agents", "agents", `${name}.md`);
 const skillFile = (name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
 const readConfig = () => JSON.parse(readFileSync(configFile(), "utf8")) as Record<string, unknown>;
+const hooksFile = () => path.join(dir, ".agents", "hooks.json");
+const readHooks = () => JSON.parse(readFileSync(hooksFile(), "utf8")) as Record<string, unknown>;
+const HUMAN_HOOKS = { mine: { SessionStart: [{ type: "command", command: "echo mine" }], Stop: [{ type: "command", command: "echo done" }] } };
+const hookLine = (name: string) => `"${COMMAND[0]}" hook --host antigravity ${name}`;
+const TMB_HOOKS = {
+  SessionStart: [{ type: "command", command: hookLine("session-start") }],
+  PreToolUse: [{ matcher: "invoke_subagent|edit_file|write_file|call_mcp_tool", hooks: [{ type: "command", command: hookLine("pre-tool-use") }] }],
+  PostToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: hookLine("post-tool-use") }] }],
+  Stop: [{ type: "command", command: hookLine("stop") }],
+};
 
 /** An agent file's frontmatter, parsed, and its body. */
 function agentParts(text: string): { frontmatter: Record<string, unknown>; body: string } {
@@ -128,6 +138,56 @@ describe("the tool server", () => {
   });
 });
 
+describe("the hooks", () => {
+  test("setup on an empty project writes .agents/hooks.json with tmb's set under tmb, and a second setup changes nothing", () => {
+    expect(adapter.setup(dir, COMMAND)).toContain("Created .agents/hooks.json with tmb's hooks.");
+    expect(readHooks()).toEqual({ tmb: TMB_HOOKS });
+    expect(adapter.ownFiles(dir)).toContain(".agents/hooks.json");
+    const after = snapshot(dir);
+    expect(adapter.setup(dir, COMMAND)).toContain(".agents/hooks.json already wires tmb's hooks; nothing to add.");
+    expect(snapshot(dir)).toEqual(after);
+  });
+
+  test("remove deletes the hooks file setup created", () => {
+    adapter.setup(dir, COMMAND);
+    expect(adapter.remove(dir)).toContain("Removed tmb's hooks and the now-empty .agents/hooks.json.");
+    expect(existsSync(hooksFile())).toBe(false);
+  });
+
+  test("setup adds tmb's set beside the Human's own, and remove takes out only tmb's, giving back their file", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(hooksFile(), JSON.stringify(HUMAN_HOOKS, null, 2) + "\n");
+    const before = readFileSync(hooksFile(), "utf8");
+
+    expect(adapter.setup(dir, COMMAND)).toContain("Wrote tmb's hooks to .agents/hooks.json.");
+    expect(readHooks()).toEqual({ ...HUMAN_HOOKS, tmb: TMB_HOOKS });
+
+    expect(adapter.remove(dir)).toContain("Removed tmb's hooks from .agents/hooks.json.");
+    expect(readFileSync(hooksFile(), "utf8")).toBe(before);
+    expect(adapter.ownFiles(dir)).not.toContain(".agents/hooks.json");
+  });
+
+  test("a set the Human added after setup stays, with the file tmb created", () => {
+    adapter.setup(dir, COMMAND);
+    writeFileSync(hooksFile(), JSON.stringify({ ...readHooks(), ...HUMAN_HOOKS }));
+    adapter.remove(dir);
+    expect(readHooks()).toEqual(HUMAN_HOOKS);
+  });
+
+  test("setup rewrites a tmb set that differs, as when the tmb command moved", () => {
+    adapter.setup(dir, ["/old/tmb"]);
+    expect(adapter.setup(dir, COMMAND)).toContain("Wrote tmb's hooks to .agents/hooks.json.");
+    expect(readHooks()).toEqual({ tmb: TMB_HOOKS });
+  });
+
+  test("a hooks file that is not a JSON object is refused, not overwritten", () => {
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(hooksFile(), "[1]\n");
+    expect(() => adapter.setup(dir, COMMAND)).toThrow(/hooks\.json is not a JSON object/);
+    expect(readFileSync(hooksFile(), "utf8")).toBe("[1]\n");
+  });
+});
+
 describe("role files", () => {
   test("setup writes .agents/agents/worker.md and reviewer.md with name, description, model and the prompt body", () => {
     const lines = adapter.setup(dir, COMMAND);
@@ -202,10 +262,11 @@ describe("skill files", () => {
 });
 
 describe.skipIf(process.platform === "win32")(".gitignore", () => {
-  test("setup keeps the config, each agent file and each skill folder of tmb's out of git, once", () => {
+  test("setup keeps the config, the hooks file, each agent file and each skill folder of tmb's out of git, once", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Added .agents/mcp_config.json to .gitignore.");
+    expect(lines).toContain("Added .agents/hooks.json to .gitignore.");
     expect(lines).toContain("Added .agents/agents/worker.md to .gitignore.");
     expect(lines).toContain("Added .agents/skills/tmb-planning/ to .gitignore.");
     const gitignore = readFileSync(path.join(dir, ".gitignore"), "utf8");
@@ -226,15 +287,20 @@ describe("what is left to the Human, and what agy can do", () => {
     expect(existsSync(path.join(dir, ".agents", "settings.json"))).toBe(false);
   });
 
-  test("limits: denies tool calls, a model per role, does not name the agent, raises no events yet", () => {
-    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: false, events: [] });
+  test("limits: denies tool calls, a model per role, does not name the agent, raises the events its hooks carry", () => {
+    expect(adapter.limits).toEqual({
+      canDenyToolCall: true,
+      modelPerRole: true,
+      namesAgentOnToolCall: false,
+      events: ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"],
+    });
     expect(adapter.reconnectToolServer).toBe("quit agy and start it again in this folder");
     expect(adapter.command).toBe("agy");
     expect(adapter.name).toBe("Antigravity");
   });
 
-  test("a hook is refused until the hooks are wired", () => {
-    expect(() => adapter.answerHook("session-start", "{}", { unattended: true })).toThrow(/not wired yet/);
+  test("the session listener starts on SessionStart, renews on PreToolUse and runs out after 30 minutes, as agy has no session end", () => {
+    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["pre-tool-use"], stop: [], leaseMs: 30 * 60_000 });
   });
 
   test("the parts are passed in, so a test can hand in its own", () => {
@@ -245,9 +311,9 @@ describe("what is left to the Human, and what agy can do", () => {
 });
 
 describe("the registry", () => {
-  test("adapterById('antigravity') returns the adapter while SUPPORTED_HOST_IDS still lists only claude-code and codex", () => {
+  test("adapterById('antigravity') returns the adapter and SUPPORTED_HOST_IDS lists antigravity", () => {
     expect(adapterById("antigravity")).toBe(adapter);
     expect(HOST_ADAPTERS).toContain(adapter);
-    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex"]);
+    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
   });
 });
