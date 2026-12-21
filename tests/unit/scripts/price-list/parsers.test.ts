@@ -1,0 +1,211 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { parseAnthropic } from "../../../../scripts/price-list/anthropic.ts";
+import { parseEcb } from "../../../../scripts/price-list/ecb.ts";
+import { parseCell, parseGoogle } from "../../../../scripts/price-list/google.ts";
+import { perMillion } from "../../../../scripts/price-list/amounts.ts";
+import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
+import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
+import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, openRouterModels } from "./fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+/** The steps listed for one key; the missing conditions are null. */
+function steps(parsed: ParsedVendor, key: Partial<Key> & Pick<Key, "model" | "kind" | "tier">): Step[] | undefined {
+  const want = { cache_ttl: null, prompt_over: null, prompt_up_to: null, region: null, ...key };
+  return parsed.listed.find((l) => (Object.keys(want) as (keyof Key)[]).every((k) => l.key[k] === want[k]))?.steps;
+}
+const amount = (parsed: ParsedVendor, key: Partial<Key> & Pick<Key, "model" | "kind" | "tier">): number | undefined => steps(parsed, key)?.[0]?.amount;
+
+describe("anthropic", () => {
+  const parsed = parseAnthropic(ANTHROPIC_PRICING, ANTHROPIC_DEPRECATIONS);
+
+  test("a model's id is the one the deprecations page lists, with or without a date", () => {
+    expect(amount(parsed, { model: "claude-opus-4-5-20251101", kind: "input", tier: "standard" })).toBe(5);
+    expect(amount(parsed, { model: "claude-opus-4-20250514", kind: "output", tier: "standard" })).toBe(75);
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "cache_read", tier: "standard" })).toBe(0.2);
+  });
+
+  test("links, notes and availability marks are stripped from names and cells", () => {
+    expect(amount(parsed, { model: "claude-mythos-5-2", kind: "input", tier: "standard" })).toBe(8);
+    expect(amount(parsed, { model: "claude-mythos-5-2", kind: "cache_read", tier: "standard" })).toBe(0.2);
+  });
+
+  test("a prompt-size note sets the limits", () => {
+    expect(amount(parsed, { model: "claude-haiku-5-5", kind: "input", tier: "standard", prompt_up_to: 100000 })).toBe(0.1);
+    expect(amount(parsed, { model: "claude-haiku-5-5", kind: "input", tier: "standard", prompt_over: 100000 })).toBe(0.5);
+  });
+
+  test("a cache price of a fast or batch tier is its input times standard cache over standard input", () => {
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "cache_write", cache_ttl: "5m", tier: "fast" })).toBe(10);
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "cache_read", tier: "fast" })).toBe(0.4);
+    expect(amount(parsed, { model: "claude-opus-4-5-20251101", kind: "cache_write", cache_ttl: "1h", tier: "batch" })).toBe(5);
+    expect(amount(parsed, { model: "claude-haiku-5-5", kind: "cache_read", tier: "batch", prompt_over: 100000 })).toBe(0.025);
+  });
+
+  test("the us region is x1.1 on every row of a model from 4.6 on, and only there", () => {
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "input", tier: "standard", region: "us" })).toBe(4.4);
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "cache_read", tier: "batch", region: "us" })).toBe(0.11);
+    expect(amount(parsed, { model: "claude-haiku-5-5", kind: "output", tier: "standard", prompt_over: 100000, region: "us" })).toBe(2.75);
+    expect(steps(parsed, { model: "claude-opus-4-5-20251101", kind: "input", tier: "standard", region: "us" })).toBeUndefined();
+  });
+
+  test("a model with no id on the deprecations page throws", () => {
+    expect(() => parseAnthropic(ANTHROPIC_PRICING, ANTHROPIC_DEPRECATIONS.replace("claude-opus-5-6", "claude-opus-9"))).toThrow(/Claude Opus 5.6.*0 ids/);
+  });
+
+  test("a missing table, an unknown column and a lost residency sentence throw", () => {
+    expect(() => parseAnthropic(ANTHROPIC_PRICING.replace("### Fast mode pricing", "### Quick mode"), ANTHROPIC_DEPRECATIONS)).toThrow(/Fast mode pricing/);
+    expect(() => parseAnthropic(ANTHROPIC_PRICING.replace("| Output tokens |", "| Output tokens | Surprise |"), ANTHROPIC_DEPRECATIONS)).toThrow(/cells|unknown table shape/);
+    expect(() => parseAnthropic(ANTHROPIC_PRICING.replace("Base input tokens", "Input"), ANTHROPIC_DEPRECATIONS)).toThrow(/unknown table shape/);
+    expect(() => parseAnthropic(ANTHROPIC_PRICING.replace("incurs a 1.1x multiplier", "is priced the same"), ANTHROPIC_DEPRECATIONS)).toThrow(/data residency/);
+    expect(() => parseAnthropic(ANTHROPIC_PRICING.replace("$5 / MTok | $6.25", "five dollars | $6.25"), ANTHROPIC_DEPRECATIONS)).toThrow(/cannot read a price/);
+  });
+});
+
+describe("openai", () => {
+  const parsed = parseOpenAI(OPENAI_PRICING);
+
+  test("short and long context columns set prompt_up_to and prompt_over from the sentence's limit", () => {
+    expect(amount(parsed, { model: "gpt-6.2-sol", kind: "input", tier: "standard", prompt_up_to: 272000 })).toBe(2);
+    expect(amount(parsed, { model: "gpt-6.2-sol", kind: "output", tier: "standard", prompt_over: 272000 })).toBe(15);
+    expect(amount(parsed, { model: "gpt-6.2-sol", kind: "cache_write", cache_ttl: "12h", tier: "standard", prompt_over: 272000 })).toBe(10);
+  });
+
+  test("the context suffix is stripped from the id and a dash is no row", () => {
+    expect(amount(parsed, { model: "gpt-5.5", kind: "cache_read", tier: "standard", prompt_up_to: 272000 })).toBe(0.5);
+    expect(steps(parsed, { model: "gpt-5.5", kind: "cache_write", cache_ttl: "30m", tier: "standard", prompt_up_to: 272000 })).toBeUndefined();
+    expect(steps(parsed, { model: "gpt-5.5-pro", kind: "input", tier: "standard", prompt_over: 272000 })).toBeUndefined();
+    expect(steps(parsed, { model: "gpt-5.2-pro", kind: "cache_read", tier: "standard" })).toBeUndefined();
+  });
+
+  test("the plain tables have no limits, in every tier", () => {
+    expect(amount(parsed, { model: "gpt-4.1", kind: "input", tier: "standard" })).toBe(2);
+    expect(amount(parsed, { model: "gpt-4.1", kind: "cache_read", tier: "fast" })).toBe(0.875);
+    expect(amount(parsed, { model: "gpt-4.1", kind: "output", tier: "batch" })).toBe(4);
+    expect(amount(parsed, { model: "gpt-5.4-mini", kind: "cache_read", tier: "flex" })).toBe(0.0375);
+    expect(amount(parsed, { model: "gpt-6.2-sol", kind: "input", tier: "ultrafast", prompt_up_to: 272000 })).toBe(6);
+  });
+
+  test("specialized models read the limits from their names, and embedding and moderation are skipped by name", () => {
+    expect(amount(parsed, { model: "gpt-6.2-cyber", kind: "input", tier: "standard", prompt_up_to: 272000 })).toBe(40);
+    expect(amount(parsed, { model: "gpt-6.2-cyber", kind: "input", tier: "standard", prompt_over: 272000 })).toBe(80);
+    expect(amount(parsed, { model: "gpt-5.3-codex", kind: "output", tier: "fast" })).toBe(28);
+    expect(parsed.skipped.map((s) => s.model)).toEqual(["text-embedding-3-small", "omni-moderation-latest"]);
+  });
+
+  test("tables after the specialized ones, and the multimodal table, are not read", () => {
+    expect(parsed.listed.some((l) => l.key.model === "gpt-image-2" || l.key.model === "Web")).toBe(false);
+  });
+
+  test("a missing tier table, an unknown column and the lost limit sentence throw", () => {
+    expect(() => parseOpenAI(OPENAI_PRICING.replace("\nFlex\n", "\nSomething\n").replace("#### Flex", "#### Else"))).toThrow(/no flex table/);
+    expect(() => parseOpenAI(OPENAI_PRICING.replace("| Model | Input | Output | Cached input |\n| --- | --- | --- | --- |\n| gpt-4.1 | $3.50", "| Model | Input | Output | Cached input | Extra |\n| --- | --- | --- | --- | --- |\n| gpt-4.1 | $3.50"))).toThrow();
+    expect(() => parseOpenAI(OPENAI_PRICING.replace("up to 272,000 input tokens", "for short requests"))).toThrow(/272|input tokens/);
+    expect(() => parseOpenAI(OPENAI_PRICING.replace("$2.00 | $8.00 | $0.50", "$2.00 | lots | $0.50"))).toThrow(/cannot read a price/);
+  });
+});
+
+describe("google", () => {
+  const parsed = parseGoogle(GOOGLE_PRICING);
+
+  test("the paid column of the standard table, and the tier from the label before a table", () => {
+    expect(amount(parsed, { model: "gemini-4-carbon", kind: "input", tier: "standard" })).toBe(4);
+    expect(amount(parsed, { model: "gemini-4-carbon", kind: "cache_read", tier: "standard" })).toBe(0.2);
+    expect(amount(parsed, { model: "gemini-4-carbon", kind: "input", tier: "batch" })).toBe(2);
+    expect(amount(parsed, { model: "gemini-3.1-pro-preview", kind: "input", tier: "flex", prompt_up_to: 200000 })).toBe(1);
+  });
+
+  test("several ids under a heading share its prices", () => {
+    expect(amount(parsed, { model: "gemini-3.8-flash-preview", kind: "output", tier: "standard" })).toBe(3.75);
+    expect(amount(parsed, { model: "gemini-3.8-flash", kind: "output", tier: "standard" })).toBe(3.75);
+  });
+
+  test("a price through a date and another starting on a date is a timeline, and storage prices are ignored", () => {
+    expect(steps(parsed, { model: "gemini-3.8-flash", kind: "input", tier: "standard" })).toEqual([{ from: null, amount: 0.75 }, { from: "2027-01-01", amount: 1.5 }]);
+    expect(steps(parsed, { model: "gemini-3.8-flash", kind: "cache_read", tier: "standard" })).toEqual([{ from: null, amount: 0.075 }, { from: "2027-01-01", amount: 0.15 }]);
+  });
+
+  test("prompts <= and > a size give prompt_up_to and prompt_over; a < in a cell is literal", () => {
+    expect(amount(parsed, { model: "gemini-3.1-pro-preview", kind: "input", tier: "standard", prompt_up_to: 200000 })).toBe(2);
+    expect(amount(parsed, { model: "gemini-3.1-pro-preview", kind: "output", tier: "standard", prompt_over: 200000 })).toBe(18);
+    expect(parseCell("$2.00, prompts &lt;= 200k tokens $4.00, prompts &gt; 200k")?.map((v) => [v.upTo, v.over])).toEqual([[200000, null], [null, 200000]]);
+  });
+
+  test("a cell with several kinds of token gives the text price", () => {
+    expect(amount(parsed, { model: "gemini-3.5-live", kind: "input", tier: "standard" })).toBe(0.5);
+    expect(amount(parsed, { model: "gemini-3.5-live", kind: "output", tier: "standard" })).toBe(2);
+    expect(parseCell("$0.25 (text / image / video) $0.50 (audio)")?.[0]?.steps).toEqual([{ from: null, amount: 0.25 }]);
+    expect(parseCell("*Same as Standard* $0.20")?.[0]?.steps).toEqual([{ from: null, amount: 0.2 }]);
+    expect(parseCell("$0.50 or $0.003/min (audio)")).toBeNull();
+    expect(parseCell("Not available")).toBeNull();
+  });
+
+  test("a model without a text input and a text output price is skipped and named", () => {
+    expect(steps(parsed, { model: "gemini-3.5-transcribe", kind: "output", tier: "standard" })).toBeUndefined();
+    expect(parsed.skipped).toEqual([{ model: "gemini-3.5-transcribe (standard)", reason: "no text input price and text output price" }]);
+  });
+
+  test("a gemini-4 id with a caching price gets a 5m cache write from the stated date, in every tier but batch", () => {
+    expect(steps(parsed, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toEqual([{ from: "2027-01-12", amount: 5 }]);
+    expect(steps(parsed, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "batch" })).toBeUndefined();
+    expect(steps(parsed, { model: "gemini-3.8-flash", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBeUndefined();
+  });
+
+  test("tables of prices per request, and a cell in an unknown form, do not become token prices", () => {
+    expect(parsed.listed.some((l) => l.key.model === "Search")).toBe(false);
+    expect(() => parseCell("$2.00, prompts <= 200k tokens")).toThrow(/prompt-size/);
+    expect(() => parseCell("$1.00 (text) $2.00 (text)")).toThrow(/which price/);
+  });
+});
+
+describe("openrouter", () => {
+  const parsed = parseOpenRouter(OPENROUTER_MODELS);
+
+  test("USD per token becomes per million, without float noise", () => {
+    expect(amount(parsed, { model: "anthropic/claude-opus-5", kind: "input", tier: "standard" })).toBe(5);
+    expect(amount(parsed, { model: "anthropic/claude-opus-5", kind: "cache_write", tier: "standard" })).toBe(6.25);
+    expect(amount(parsed, { model: "anthropic/claude-opus-5", kind: "cache_write", cache_ttl: "1h", tier: "standard" })).toBe(10);
+    expect(amount(parsed, { model: "openai/gpt-6.3-astra", kind: "cache_read", tier: "standard", prompt_up_to: 272000 })).toBe(0.4);
+    expect(perMillion("0.0000001", "x")).toBe(0.1);
+    expect(perMillion("2.5e-7", "x")).toBe(0.25);
+    expect(perMillion("0", "x")).toBe(0);
+  });
+
+  test("min_prompt_tokens in an override sets prompt_over, and prompt_up_to on the tier below", () => {
+    expect(amount(parsed, { model: "openai/gpt-6.3-astra", kind: "input", tier: "standard", prompt_up_to: 272000 })).toBe(8);
+    expect(amount(parsed, { model: "openai/gpt-6.3-astra", kind: "input", tier: "standard", prompt_over: 272000 })).toBe(16);
+    expect(amount(parsed, { model: "openai/gpt-6.3-astra", kind: "output", tier: "standard", prompt_over: 272000 })).toBe(60);
+  });
+
+  test(":batch gives tier batch and the id is kept exactly", () => {
+    expect(amount(parsed, { model: "google/gemini-helium:batch", kind: "input", tier: "batch" })).toBe(0.75);
+  });
+
+  test("a model with another override key or a negative price is skipped and named", () => {
+    expect(parsed.skipped).toEqual([
+      { model: "openrouter/auto", reason: "a negative price" },
+      { model: "vendor/timed", reason: "an override sets utc_start" },
+    ]);
+    expect(parsed.listed.some((l) => l.key.model === "vendor/timed")).toBe(false);
+  });
+
+  test("fewer than 100 models, a list that is not JSON and a price that is not a decimal throw", () => {
+    expect(() => parseOpenRouter(JSON.stringify({ data: [{ id: "a/b", pricing: { prompt: "1", completion: "1" } }] }))).toThrow(/fewer than the 100/);
+    expect(() => parseOpenRouter("<html>")).toThrow(/not JSON/);
+    expect(() => parseOpenRouter(openRouterModels([{ id: "a/b", pricing: { prompt: "cheap", completion: "1" } }]))).toThrow(/not a decimal/);
+  });
+});
+
+describe("ecb", () => {
+  test("the date and one rate per currency", () => {
+    expect(parseEcb(ECB_FEED("2026-12-19"))).toEqual({ date: "2026-12-19", rates: { USD: 1.05, JPY: 160.5, GBP: 0.84 } });
+  });
+
+  test("a feed without a date, without rates or with an unreadable rate throws", () => {
+    expect(() => parseEcb("<Cube></Cube>")).toThrow(/no dated/);
+    expect(() => parseEcb("<Cube><Cube time='2026-12-19'></Cube></Cube>")).toThrow(/no rates/);
+    expect(() => parseEcb(ECB_FEED("2026-12-19", "n/a"))).toThrow(/USD/);
+  });
+});

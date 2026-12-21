@@ -125,5 +125,7 @@ export function parseGoogle(text: string): ParsedVendor {
       }
     }
   }
-  return out.result();
+  const result = out.result();
+  if (result.listed.length === 0) throw new Error("no model with a text input and output price on the page");
+  return result;
 }
