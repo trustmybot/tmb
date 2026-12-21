@@ -14,6 +14,7 @@ const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
 const { BarList, ChartCard, ColumnChart, csvCell, Histogram, Legend, MAX_LEGEND_ENTRIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, StackedBar, toCsv } = await import(path.join(WEB, "ui", "index.ts"));
+const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Series = { key: string; label?: string; other?: boolean; kind?: "status" };
@@ -163,10 +164,46 @@ describe("each building block draws from its props alone, every value and label 
 });
 
 describe("series are told apart by pattern and word, not by colour alone", () => {
-  test("the patterns are solid, diagonal hatch, dots and outline, each a different look", () => {
-    expect([...SERIES_PATTERNS]).toEqual(["solid", "hatch", "dots", "outline"]);
-    const looks: { pattern: string }[] = MODELS.map(seriesLook);
-    expect(new Set(looks.map((l) => l.pattern)).size).toBe(looks.length);
+  test("the first four patterns are solid, diagonal hatch, dots and outline, and there is one for every legend entry", () => {
+    expect([...SERIES_PATTERNS].slice(0, 4)).toEqual(["solid", "hatch", "dots", "outline"]);
+    expect(new Set(SERIES_PATTERNS).size).toBe(SERIES_PATTERNS.length);
+    expect(SERIES_PATTERNS.length).toBeGreaterThanOrEqual(MAX_LEGEND_ENTRIES);
+  });
+
+  test("for every series count up to the legend's limit, no two series of one chart share a pattern, status series included", () => {
+    for (let count = 1; count <= MAX_LEGEND_ENTRIES; count++) {
+      const series = Array.from({ length: count }, (_, i) => (i % 3 === 1 ? status(i % 2 ? "failed" : "passed") : { key: `s${i}`, label: `series ${i}`, other: i === count - 1 }));
+      const looks: { pattern: string }[] = seriesLooks(series);
+      expect(new Set(looks.map((l) => l.pattern)).size).toBe(count);
+    }
+  });
+
+  test("past the legend's limit, the first series keep their place and the rest fold into one other series", () => {
+    const many: Series[] = Array.from({ length: MAX_LEGEND_ENTRIES + 3 }, (_, i) => ({ key: `s${i}`, label: `tool ${i}` }));
+    const folded = foldSeries(many);
+    expect(folded.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_LEGEND_ENTRIES - 1).map((s) => s.key), "other"]);
+    expect(folded.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
+    expect(folded.drawnKey("s0")).toBe("s0");
+    expect(folded.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
+    expect(foldSeries(many.slice(0, MAX_LEGEND_ENTRIES)).series).toHaveLength(MAX_LEGEND_ENTRIES);
+  });
+
+  test("a ColumnChart given more series than the legend's limit stacks the rest as one other series", () => {
+    const many: Series[] = Array.from({ length: MAX_LEGEND_ENTRIES + 3 }, (_, i) => ({ key: `s${i}`, label: `tool ${i}` }));
+    const values = Object.fromEntries(many.map((s) => [s.key, 1]));
+    const markup = html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values }] }));
+    expect(markup.match(/data-pattern=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
+    expect(new Set([...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).size).toBe(MAX_LEGEND_ENTRIES);
+    expect(markup).toContain('aria-label="Dec 1, other: 4"');
+    expect(markup).not.toContain(`tool ${MAX_LEGEND_ENTRIES - 1}`);
+  });
+
+  test("a StackedBar given more segments than the legend's limit draws the rest as one other segment", () => {
+    const segments = Array.from({ length: MAX_LEGEND_ENTRIES + 2 }, (_, i) => ({ series: { key: `s${i}`, label: `cause ${i}` }, value: 1 }));
+    const markup = html(createElement(StackedBar, { label: "x", segments }));
+    expect(markup.match(/data-segment=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
+    expect(new Set([...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).size).toBe(MAX_LEGEND_ENTRIES);
+    expect(markup).toMatch(/data-segment="other"[^]*?>other<[^]*?>3 \(30%\)</);
   });
 
   test("two series of one chart differ in the markup by their pattern and their legend word", () => {

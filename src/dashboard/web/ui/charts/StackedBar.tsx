@@ -2,7 +2,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, SeriesName, SeriesPatterns, Swatch, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type Series, seriesLooks, sharePercent, svgId } from './series.ts';
+import { defaultFormat, foldSeries, type Series, seriesLooks, sharePercent, svgId } from './series.ts';
 
 const HEIGHT = 18;
 const SEGMENT_GAP = 2;
@@ -14,11 +14,21 @@ export interface StackedSegment {
 
 export interface StackedBarProps {
   label: string;
+  /** Past the legend's limit, the rest are drawn as one "other" segment. */
   segments: readonly StackedSegment[];
   format?: (value: number) => string;
 }
 
-function Plot({ label, segments, format = defaultFormat, width }: StackedBarProps & { width: number }) {
+function foldSegments(given: readonly StackedSegment[]): StackedSegment[] {
+  const { series, drawnKey } = foldSeries(given.map((s) => s.series));
+  if (series.length === given.length) return [...given];
+  const values = new Map<string, number>();
+  for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);
+  return series.map((s) => ({ series: s, value: values.get(s.key) ?? 0 }));
+}
+
+function Plot({ label, segments: givenSegments, format = defaultFormat, width }: StackedBarProps & { width: number }) {
+  const segments = foldSegments(givenSegments);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();

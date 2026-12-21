@@ -4,7 +4,7 @@ import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, svgId, TOOLTIP_OFFSET } from './series.ts';
+import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
 const OUTLINE_WIDTH = 1.5;
@@ -14,23 +14,55 @@ export const LABEL_CLASS = 'fill-(--tmb-chart-label) text-[11px] tabular-nums';
 
 const washStyle = (colour: string): CSSProperties => ({ fill: colour, fillOpacity: 'var(--tmb-chart-wash)' });
 
+const LINE_WIDTH = 1.5;
+const FINE_SIZE = 4;
+const DENSE_SIZE = 3;
+
+/** The tile each pattern repeats: its size, its turn, and the marks drawn on the wash. */
+function patternTile(pattern: SeriesPattern, colour: string): { size: number; turn?: string; marks: ReactNode } {
+  const stroke = { stroke: colour, strokeWidth: LINE_WIDTH };
+  switch (pattern) {
+    case 'solid':
+      return { size: PATTERN_SIZE, marks: <rect width={PATTERN_SIZE} height={PATTERN_SIZE} style={{ fill: colour }} /> };
+    case 'hatch':
+      return { size: PATTERN_SIZE, turn: 'rotate(45)', marks: <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: colour, strokeWidth: 2 }} /> };
+    case 'dots':
+      return { size: PATTERN_SIZE, marks: <circle cx={PATTERN_SIZE / 2} cy={PATTERN_SIZE / 2} r={1.4} style={{ fill: colour }} /> };
+    case 'outline':
+      return { size: PATTERN_SIZE, marks: null };
+    case 'crosshatch':
+      return {
+        size: PATTERN_SIZE,
+        turn: 'rotate(45)',
+        marks: (
+          <>
+            <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={stroke} />
+            <line x1={0} x2={PATTERN_SIZE} y1={1} y2={1} style={stroke} />
+          </>
+        ),
+      };
+    case 'vertical':
+      return { size: FINE_SIZE, marks: <line x1={1} x2={1} y1={0} y2={FINE_SIZE} style={stroke} /> };
+    case 'horizontal':
+      return { size: FINE_SIZE, marks: <line x1={0} x2={FINE_SIZE} y1={1} y2={1} style={stroke} /> };
+    case 'dense-dots':
+      return { size: DENSE_SIZE, marks: <circle cx={DENSE_SIZE / 2} cy={DENSE_SIZE / 2} r={0.8} style={{ fill: colour }} /> };
+  }
+}
+
 /** One <pattern> per series look, under ids made from `prefix`. */
 export function SeriesPatterns({ prefix, looks }: { prefix: string; looks: readonly SeriesLook[] }) {
   return (
     <defs>
-      {looks.map((look, i) => (
-        <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} width={PATTERN_SIZE} height={PATTERN_SIZE} patternUnits="userSpaceOnUse" patternTransform={look.pattern === 'hatch' ? 'rotate(45)' : undefined}>
-          {look.pattern === 'solid' ? (
-            <rect width={PATTERN_SIZE} height={PATTERN_SIZE} style={{ fill: look.colour }} />
-          ) : (
-            <>
-              <rect width={PATTERN_SIZE} height={PATTERN_SIZE} style={washStyle(look.colour)} />
-              {look.pattern === 'hatch' && <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: look.colour, strokeWidth: 2 }} />}
-              {look.pattern === 'dots' && <circle cx={PATTERN_SIZE / 2} cy={PATTERN_SIZE / 2} r={1.4} style={{ fill: look.colour }} />}
-            </>
-          )}
-        </pattern>
-      ))}
+      {looks.map((look, i) => {
+        const { size, turn, marks } = patternTile(look.pattern, look.colour);
+        return (
+          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={turn}>
+            {look.pattern !== 'solid' && <rect width={size} height={size} style={washStyle(look.colour)} />}
+            {marks}
+          </pattern>
+        );
+      })}
     </defs>
   );
 }

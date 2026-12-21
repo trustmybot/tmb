@@ -18,7 +18,7 @@ const format = await import(path.join(INSIGHTS, "format.ts"));
 const map = await import(path.join(INSIGHTS, "mappings.ts"));
 const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
-const { BarList } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, StackedBar } = await import(path.join(WEB, "ui", "index.ts"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Column = { series: { key: string; label?: string; kind?: string; word?: string; icon?: unknown; tone?: string; other?: boolean }[]; categories: { key: string; label: string; values: Record<string, number> }[] };
@@ -271,6 +271,20 @@ describe("outcomes", () => {
     expect(m.segments[0]!.series.icon).toBe(STATUS.failed.icon);
     expect(m.table.rows).toEqual([["failed", 1], ["max turns", 1], ["canceled", 0], ["escalated", 0], ["stuck", 0], ["not started", 0]]);
     expect(m.note).toBe("2 not measured");
+  });
+
+  test("one run of each of the six causes draws six different patterns, failed keeping its status tone, icon and word", () => {
+    const each = { failed: 1, max_turns: 1, canceled: 1, escalated: 1, stuck: 1, not_started: 1 };
+    const m: Segments & Card = map.stopCauses({ ...outcomes, days: [{ day: "2026-12-20", finished: 0, stopped: 6, stopCauses: each }] });
+    expect(m.segments).toHaveLength(6);
+    const markup = renderToStaticMarkup(createElement(StackedBar, { label: m.label, segments: m.segments }));
+    const segmentPatterns = [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((p) => p[1]).slice(0, 6);
+    const swatches = [...markup.matchAll(/data-swatch="([^"]+)"/g)].map((p) => p[1]);
+    expect(new Set(segmentPatterns).size).toBe(6);
+    expect(swatches).toEqual(segmentPatterns);
+    const iconPath = /<path d="([^"]+)"/.exec(renderToStaticMarkup(createElement(STATUS.failed.icon, { size: 12 })))![1]!;
+    expect(markup).toMatch(new RegExp(`data-segment="failed"[^]*?tmb-tone-${STATUS.failed.tone}[^]*?${iconPath.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^]*?>${STATUS.failed.word}<`));
+    expect(m.segments[0]!.series.tone).toBe(STATUS.failed.tone);
   });
 });
 

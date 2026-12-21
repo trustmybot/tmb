@@ -4,7 +4,7 @@ import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type Series, seriesLooks, svgId } from './series.ts';
+import { defaultFormat, foldSeries, type Series, seriesLooks, svgId } from './series.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
@@ -23,7 +23,7 @@ export interface ColumnCategory {
 export interface ColumnChartProps {
   /** The chart's finding in words, read as the image's label. */
   label: string;
-  /** One series draws plain columns; several stack in this order, the first at the bottom. */
+  /** One series draws plain columns; several stack in this order, the first at the bottom. Past the legend's limit the rest stack as one "other" series. */
   series: readonly Series[];
   categories: readonly ColumnCategory[];
   format?: (value: number) => string;
@@ -34,7 +34,19 @@ export interface ColumnChartProps {
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
 export const labelStep = (count: number, innerWidth: number) => Math.max(1, Math.ceil(count / Math.max(1, Math.floor(innerWidth / MIN_TICK_SPACING))));
 
-function Plot({ label, series, categories, format = defaultFormat, tipFormat = format, width }: ColumnChartProps & { width: number }) {
+function foldCategories(given: readonly Series[], givenCategories: readonly ColumnCategory[]) {
+  const { series, drawnKey } = foldSeries(given);
+  if (series.length === given.length) return { series, categories: givenCategories };
+  const categories = givenCategories.map((c) => {
+    const values: Record<string, number> = {};
+    for (const s of given) values[drawnKey(s.key)] = (values[drawnKey(s.key)] ?? 0) + (c.values[s.key] ?? 0);
+    return { ...c, values };
+  });
+  return { series, categories };
+}
+
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, width }: ColumnChartProps & { width: number }) {
+  const { series, categories } = foldCategories(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
