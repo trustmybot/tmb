@@ -80,7 +80,7 @@ const COLUMNS: Column[] = [
       </a>
     ),
   },
-  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'xl' },
+  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
   { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },

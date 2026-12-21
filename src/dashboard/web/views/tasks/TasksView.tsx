@@ -60,7 +60,7 @@ export function taskFilters(rows: readonly Row[]): FilterField[] {
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
 const narrowLink = (href: string, text: string, mono = false) => (
-  <a href={href} className={`${ENTITY_LINK} block max-w-48 truncate text-fg-muted ${mono ? 'font-mono text-xs' : ''}`} title={text} onClick={(e) => e.stopPropagation()}>
+  <a href={href} className={`${ENTITY_LINK} block max-w-40 truncate text-fg-muted ${mono ? 'font-mono text-xs' : ''}`} title={text} onClick={(e) => e.stopPropagation()}>
     {text}
   </a>
 );
@@ -98,7 +98,7 @@ export const TASK_COLUMNS: Column[] = [
   {
     key: 'feature_name',
     header: 'Feature branch',
-    hideBelow: 'lg',
+    hideBelow: 'xl',
     cell: (r) => (r['feature_id'] ? narrowLink(hrefFor('feature', r['feature_id']), String(r['feature_name'] ?? r['feature_id']), true) : muted(null)),
   },
   {

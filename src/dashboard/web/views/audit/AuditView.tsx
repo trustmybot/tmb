@@ -78,7 +78,7 @@ const detailText = (r: Row) => [typeof r['value'] === 'string' ? r['value'] : r[
 export const AUDIT_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
   { key: 'author', header: 'By', cell: authorCell, hideBelow: 'sm' },
-  { key: 'what', header: 'What', cell: (r) => <Label variant="secondary">{String(r['what'] ?? '—')}</Label> },
+  { key: 'what', header: 'What', cell: (r) => <span className="block max-w-64 truncate" title={String(r['what'] ?? '')}><Label variant="secondary">{String(r['what'] ?? '—')}</Label></span> },
   { key: 'detail', header: 'Detail', main: true, sortValue: detailText, cell: detailCell },
 ];
 

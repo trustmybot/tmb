@@ -82,7 +82,7 @@ export function FilterMenu({ field, options, chosen, onChange }: FilterMenuProps
         onKeyDown={onTriggerKey}
       >
         <TriggerIcon size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-        <span className={summary ? 'text-fg-muted' : ''}>{field.label}</span>
+        <span className={`shrink-0 whitespace-nowrap ${summary ? 'text-fg-muted' : ''}`}>{field.label}</span>
         {summary && <span className="min-w-0 truncate font-semibold">{summary}</span>}
         <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
       </button>

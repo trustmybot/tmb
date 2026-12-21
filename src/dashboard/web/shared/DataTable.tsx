@@ -60,9 +60,9 @@ const features = tableFeatures({
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
 
 const cellWidth = (col?: Column) => {
-  if (col?.main) return cx('w-full min-w-72 max-w-0', col.truncate ? 'truncate' : 'whitespace-normal break-words');
-  if (col?.truncate === 'fill') return 'w-full min-w-32 max-w-0 truncate';
-  return col?.truncate && 'max-w-[32rem] truncate';
+  if (col?.main) return cx('w-full min-w-72 max-w-0', col.truncate ? 'truncate' : 'wrap-anywhere');
+  if (col?.truncate === 'fill') return 'w-full min-w-32 max-w-0 truncate whitespace-nowrap';
+  return cx('whitespace-nowrap', col?.truncate && 'max-w-[32rem] truncate');
 };
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
@@ -198,7 +198,7 @@ export function DataTable({
                     <td
                       key={cell.id}
                       className={cx(
-                        'tmb-row-cell whitespace-nowrap border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
+                        'tmb-row-cell border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
                         cellWidth(col),
                         hideClass(col),
                         divider?.(r.original) && 'border-t-(--tmb-line-strong)',
