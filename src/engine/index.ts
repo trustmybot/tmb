@@ -71,8 +71,8 @@ export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parsePromptFile, parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
-export { type CodeGraphToolName, OPERATIONS, runTool, toolsOutOfReach, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
-export { judgePush, parsePushRefs, type PushRef } from "./hooks/index.ts";
+export { type CodeGraphToolName, OPERATIONS, runTool, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
+export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
 export { installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./gates/index.ts";
 export {
   AWAITING_REVIEW_HEADING,
@@ -89,6 +89,8 @@ export {
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
+export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
+export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
@@ -116,7 +118,7 @@ export { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftText
 export { DEFAULT_EXPLANATION_STYLE, EXPLANATION_HEADING, EXPLANATION_STYLES, type ExplanationStyle, readExplanationStyle, setExplanationStyle } from "./explain/index.ts";
 export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, resolveCommit, rootCommit, runGit, withoutHandOverVariables } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
-export { type Area, areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, codeGraphUnavailableParts, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, layerNoteText, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadLines, type NotReadNote, notReadSummary, openGraphDb, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
+export { type Area, areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, codeGraphUnavailableParts, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadLines, type NotReadNote, notReadSummary, openGraphDb, openGraphDbReadOnly, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
 export { type AreaEdges, type CoveringTest, DEAD_CODE_CATEGORIES, type DeadCodeAnswer, type DuplicatesResult, type ImpactAnswer, type ImpactCaller, type ImpactNode, type NameMiss, type PathAnswer, type TestsForAnswer, type UnresolvedCalls, type UnresolvedCallSite } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseLayerState, indexProject, openView, resolveRepo } from "./workspace/index.ts";

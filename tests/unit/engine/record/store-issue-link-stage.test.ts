@@ -20,7 +20,7 @@ const stagesOf = (s: Store, issueId: string) => s.getIssue(issueId)!.links.filte
 
 describe("an upgrade from v37 to issue_links.stage", () => {
   test("a v37 record opens at v38 with every link kept and its stage NULL, reading uncertain; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(40);
+    expect(SCHEMA_VERSION).toBe(41);
     const current = openTestStore();
     const a = current.createIssue(HUMAN, { title: "A" });
     const b = current.createIssue(HUMAN, { title: "B" });
@@ -41,7 +41,7 @@ describe("an upgrade from v37 to issue_links.stage", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 40 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 41 });
       expect(snapshot(d)).toEqual(expected);
       expect(d.query("SELECT kind, stage FROM issue_links ORDER BY id").all()).toEqual([
         { kind: "blocked_by", stage: null },

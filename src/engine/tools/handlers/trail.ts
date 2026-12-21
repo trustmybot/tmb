@@ -54,6 +54,8 @@ export type RunView = {
   tools: Run["tools"];
   /** The model it ran on, from its start or its transcript; null when the host gave neither (trustmybot/tmb#411). */
   model: string | null;
+  /** The model its start asked for, often an alias; null when the start named none, and on older runs. */
+  requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
 };
@@ -82,6 +84,7 @@ function runView(run: Run): RunView {
     toolCalls: run.toolCalls,
     tools: run.tools,
     model: run.model,
+    requestedModel: run.requestedModel,
     runner: run.runner,
   };
 }

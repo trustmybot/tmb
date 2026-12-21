@@ -58,9 +58,9 @@ describe("the graph's status", () => {
     const plain = getter(new GraphReads(project, store, guard), guard);
     const first = git(project, "rev-parse", "HEAD");
     // Never built yet: the graph is at no commit, and no rebuild runs.
-    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: null, rebuilding: false, target: first, due: true });
+    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: null, rebuilding: false, since: null, target: first, due: true });
     expect((await plain("/api/graph/tree")).status).toBe(200);
-    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: false, target: first, due: false });
+    expect(await (await plain("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: false, since: null, target: first, due: false });
 
     // The base branch moves on: the next read rebuilds the graph, held open here until the test lets it go on.
     write(project, "src/b.ts", "export function b(): number {\n  return 2;\n}\n");
@@ -81,10 +81,10 @@ describe("the graph's status", () => {
     );
     const read = get("/api/graph/tree");
     await inRead;
-    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: true, target: second, due: true });
+    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: first, rebuilding: true, since: expect.any(String), target: second, due: true });
     release();
     expect((await read).status).toBe(200);
-    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: second, rebuilding: false, target: second, due: false });
+    expect(await (await get("/api/graph/status")).json()).toEqual({ commit: second, rebuilding: false, since: null, target: second, due: false });
   });
 
   test("a read of a graph already at the base branch is no rebuild", async () => {
@@ -111,11 +111,11 @@ describe("the graph's status", () => {
     guard.listenOn(PORT);
     const head = git(project, "rev-parse", "HEAD");
     expect((await getter(new GraphReads(project, store, guard), guard)("/api/graph/tree")).status).toBe(200);
-    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: false });
+    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: false });
 
     writeSetting(store, HUMAN, "graph_resolution", "type-based");
     try {
-      expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: true });
+      expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: true });
       let release = () => {};
       const held = new Promise<void>((resolve) => (release = resolve));
       let entered = () => {};
@@ -127,7 +127,7 @@ describe("the graph's status", () => {
       });
       const read = getter(reads, guard)("/api/graph/tree");
       await inRead;
-      expect(await statusOf(reads)).toEqual({ commit: head, rebuilding: true, target: head, due: true });
+      expect(await statusOf(reads)).toEqual({ commit: head, rebuilding: true, since: expect.any(String), target: head, due: true });
       // Back to the strategy the graph was built by before the read goes on, so the read builds nothing.
       writeSetting(store, HUMAN, "graph_resolution", "name-based");
       release();
@@ -135,7 +135,44 @@ describe("the graph's status", () => {
     } finally {
       writeSetting(store, HUMAN, "graph_resolution", "name-based");
     }
-    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, target: head, due: false });
+    expect(await statusOf(new GraphReads(project, store, guard))).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: false });
+  });
+
+  test("a running rebuild reports when its read began, so the page can tick its elapsed time, and none once it ends", async () => {
+    const guard = new RequestGuard();
+    guard.listenOn(PORT);
+    expect((await getter(new GraphReads(project, store, guard), guard)("/api/graph/tree")).status).toBe(200);
+    write(project, "src/d.ts", "export function d(): number {\n  return 4;\n}\n");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "fourth");
+    const began = Date.UTC(2026, 11, 21, 9, 30, 0);
+    let clock = began;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered = () => {};
+    const inRead = new Promise<void>((resolve) => (entered = resolve));
+    const reads = new GraphReads(
+      project,
+      store,
+      guard,
+      async (...args) => {
+        entered();
+        await held;
+        return openView(...args);
+      },
+      () => clock,
+    );
+    const read = getter(reads, guard)("/api/graph/tree");
+    await inRead;
+    clock += 42_000;
+    const running = await statusOf(reads);
+    expect(running.rebuilding).toBe(true);
+    expect(running.since).toBe(new Date(began).toISOString());
+    release();
+    expect((await read).status).toBe(200);
+    const ended = await statusOf(reads);
+    expect(ended.rebuilding).toBe(false);
+    expect(ended.since).toBeNull();
   });
 
   test("status requests within the cache window share one read of git and the graph file; a later one, or one after a read, reads them again", async () => {
@@ -145,7 +182,7 @@ describe("the graph's status", () => {
     const reads = new GraphReads(project, store, guard, openView, () => clock);
     expect((await getter(reads, guard)("/api/graph/tree")).status).toBe(200);
     const before = git(project, "rev-parse", "HEAD");
-    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: before, due: false });
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, since: null, target: before, due: false });
 
     write(project, "src/c.ts", "export function c(): number {\n  return 3;\n}\n");
     git(project, "add", "-A");
@@ -153,12 +190,12 @@ describe("the graph's status", () => {
     const after = git(project, "rev-parse", "HEAD");
     // Inside the window: the answer read before the base branch moved, so git ran once.
     clock += STATUS_CACHE_MS - 1;
-    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: before, due: false });
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, since: null, target: before, due: false });
     // The window over: git and the graph file are read again.
     clock += 1;
-    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, target: after, due: true });
+    expect(await statusOf(reads)).toEqual({ commit: before, rebuilding: false, since: null, target: after, due: true });
     // A read brings the graph forward and drops the cached answer, so the next status sees it at once.
     expect((await getter(reads, guard)("/api/graph/tree")).status).toBe(200);
-    expect(await statusOf(reads)).toEqual({ commit: after, rebuilding: false, target: after, due: false });
+    expect(await statusOf(reads)).toEqual({ commit: after, rebuilding: false, since: null, target: after, due: false });
   });
 });

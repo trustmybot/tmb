@@ -3,6 +3,7 @@ import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
 import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
+import { pageHref } from './route.ts';
 
 export const SHA_LENGTH = 7;
 
@@ -17,9 +18,9 @@ export type EntityKind = 'task' | 'issue' | 'feature';
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
   switch (kind) {
-    case 'task': return `#/tasks/${encodeURIComponent(value)}`;
-    case 'issue': return `#/issues/${encodeURIComponent(value)}`;
-    case 'feature': return `#/tasks?feature=${encodeURIComponent(value)}`;
+    case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
+    case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
+    case 'feature': return pageHref('tasks', { feature: value });
   }
 }
 
@@ -105,6 +106,13 @@ export const modelTokensCell = (key: string) => (r: Row) => {
 
 const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
 
+/** The resolved model, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)". */
+export const runModelCell = (r: Row) => {
+  const model = textCell('model')(r);
+  const asked = r['requested_model'];
+  return typeof asked === 'string' && asked !== '' && asked !== r['model'] ? `${model} (asked: ${asked})` : model;
+};
+
 const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));
   const ended = Date.parse(String(r['ended_at'] ?? ''));
@@ -115,13 +123,13 @@ export const TASK_TITLE_COLUMN: Column = { key: 'task_title', header: 'Task', ce
 
 export const RUN_COLUMNS: Column[] = [
   { key: 'role', header: 'Role', cell: (r) => <span className="inline-flex items-center gap-1.5"><Avatar author={String(r['role'])} size="small" />{String(r['role'])}</span> },
+  { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
   TASK_TITLE_COLUMN,
   { key: 'feature_name', header: 'Feature', cell: entityLink('feature', 'feature_id', 'feature_name'), truncate: true, hideBelow: 'sm' },
   { key: 'host', header: 'Host', cell: (r) => actorText(r['created_by']), hideBelow: 'md' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
   { key: 'ended_at', header: 'Ended', cell: time('ended_at'), hideBelow: 'sm' },
-  { key: 'outcome', header: 'Outcome', cell: endedBadge('outcome', 'ended') },
-  { key: 'model', header: 'Model', cell: textCell('model'), truncate: true, hideBelow: 'sm' },
+  { key: 'model', header: 'Model', cell: runModelCell, truncate: true, hideBelow: 'sm' },
   { key: 'runner', header: 'Runner', cell: textCell('runner'), truncate: true, hideBelow: 'md' },
   { key: 'tokens', header: 'Tokens', cell: runTokensCell },
   { key: 'duration', header: 'Duration', cell: runDurationCell, hideBelow: 'sm' },

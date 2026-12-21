@@ -1,4 +1,4 @@
-// Forked from Primer's clipboard-copy button (github.com/primer/view_components ClipboardCopy, MIT), rebuilt on Primer --button-invisible-* tokens without Primer.
+// Forked from Primer's clipboard-copy button (github.com/primer/view_components ClipboardCopy, MIT), rebuilt on tmb's invisible button without Primer.
 import { CheckIcon, CopyIcon } from '@primer/octicons-react';
 import { useEffect, useState } from 'react';
 import { buttonClass } from './Button.tsx';
@@ -22,7 +22,7 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
       }}
       className={`${buttonClass('invisible', 'small')} shrink-0 px-1`}
     >
-      <Glyph size={16} className={copied ? 'text-(--fgColor-success)' : 'text-(--button-invisible-iconColor-rest)'} aria-hidden="true" />
+      <Glyph size={16} className={copied ? 'tmb-tone-ok text-(--tone-text)' : 'text-fg-muted'} aria-hidden="true" />
     </button>
   );
 }

@@ -1,7 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
+/** The address's parameter that names the chosen repo, which every page keeps. */
+export const REPO_PARAM = 'repo';
+
+/** The link to a page, with `params`, keeping the repo the address has chosen. */
+export function pageHref(path: string, params: Record<string, string> = {}): string {
+  const repo = hashParams().get(REPO_PARAM);
+  const query = new URLSearchParams(repo === null ? params : { ...params, [REPO_PARAM]: repo }).toString();
+  return `#/${path}${query ? `?${query}` : ''}`;
+}
+
 export const go = (path: string) => {
-  window.location.hash = `/${path}`;
+  window.location.hash = pageHref(path);
 };
 
 export const currentHash = () => (typeof window === 'undefined' ? '' : window.location.hash);

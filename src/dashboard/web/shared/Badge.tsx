@@ -1,33 +1,24 @@
-import { Label, LABEL_COLORS, type LabelVariant } from '../ui/index.ts';
+import { TextShimmerWave } from '../ui/index.ts';
+import { statusLook, toneClass } from './status.ts';
 
-export const STATUS_VARIANT: Record<string, LabelVariant> = {
-  open: 'accent',
-  in_progress: 'accent',
-  running: 'attention',
-  closed: 'secondary',
-  done: 'secondary',
-  passed: 'success',
-  pushed: 'success',
-  allow: 'success',
-  failed: 'danger',
-  deny: 'danger',
-  not_run: 'severe',
-  skipped: 'secondary',
-  stopped: 'secondary',
-  finished: 'success',
-  pr_open: 'attention',
-  merged: 'done',
-  decision: 'done',
-  note: 'secondary',
-};
+const SIZE = {
+  small: 'h-5 gap-1 px-[7px] text-xs',
+  medium: 'h-8 gap-1.5 px-3 text-sm',
+} as const;
 
-export const statusVariant = (status: string): LabelVariant => STATUS_VARIANT[status] ?? 'default';
+const ICON = { small: 12, medium: 16 } as const;
 
-export const STATUS_COLORS: Record<string, string> = Object.fromEntries(
-  Object.entries(STATUS_VARIANT).map(([status, variant]) => [status, `border ${LABEL_COLORS[variant]}`]),
-);
-
-export function Badge({ value }: { value: unknown }) {
-  const s = String(value ?? '—');
-  return <Label variant={statusVariant(s)}>{s}</Label>;
+/** A status as a chip: its tone on the fill, border and icon, its icon and its word; a running status's word shimmers. */
+export function Badge({ value, size = 'small', children }: { value: unknown; size?: keyof typeof SIZE; children?: string }) {
+  const { tone, icon: StatusIcon, word } = statusLook(value);
+  const text = children ?? word;
+  return (
+    <span
+      data-status-tone={tone}
+      className={`tmb-tinted inline-flex items-center whitespace-nowrap rounded-chip font-medium leading-none text-fg ${SIZE[size]} ${toneClass(tone)}`}
+    >
+      <StatusIcon size={ICON[size]} aria-hidden="true" className="shrink-0 text-(--tone-text)" />
+      {tone === 'run' ? <TextShimmerWave>{text}</TextShimmerWave> : text}
+    </span>
+  );
 }

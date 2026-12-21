@@ -1,17 +1,46 @@
 // Reads of the code graph at the base branch, brought forward first as every graph read is. The page
-// never sees a task's own changes. In a workspace, `repo` names whose graph; the page shows the list
-// of repos first, so it always names one when there are several.
-import { baseBranchOf, baseCommit, baseLayerState, openView, type Repo, resolveRepo, type Store } from "../../engine/index.ts";
+// never sees a task's own changes. In a workspace, `repo` names whose graph; the page shows the repos'
+// cards first, read from each graph as last indexed without bringing it forward, so it always names
+// one when there are several.
+import { existsSync } from "node:fs";
+import {
+  BASE_LAYER,
+  baseBranchOf,
+  baseCommit,
+  baseLayerState,
+  graphDbPath,
+  type LanguageCount,
+  languageCounts,
+  layerRow,
+  openGraphDbReadOnly,
+  openView,
+  type Repo,
+  resolveRepo,
+  type Store,
+  workingRepos,
+  workspaceRepos,
+} from "../../engine/index.ts";
 import { CodeGraphView } from "./code-graph.ts";
 import { fail, failure, type Json, json, param, type RouteRequest, type RequestGuard } from "../http/index.ts";
 
 /**
  * What GET /api/graph/status answers: the base branch commit the graph is at (null before its first
- * build), whether a read is rebuilding it now, the commit the next or running build is headed to, and
- * whether the next read rebuilds it: the base branch moved, or the graph was built by another reader,
- * resolution strategy, checker or packages.
+ * build), whether a read is rebuilding it now and since when (null when none runs), the commit the
+ * next or running build is headed to, and whether the next read rebuilds it: the base branch moved,
+ * or the graph was built by another reader, resolution strategy, checker or packages.
  */
-export type GraphStatus = { commit: string | null; rebuilding: boolean; target: string | null; due: boolean };
+export type GraphStatus = { commit: string | null; rebuilding: boolean; since: string | null; target: string | null; due: boolean };
+
+/**
+ * One working repo of a workspace as its graph was last indexed, for its card on the Code Graph's
+ * first screen: `indexed` with the base layer's commit, build time, counts and files per language;
+ * `not_indexed` before its graph's first build; `unreadable` with the reason when its graph file
+ * cannot be read.
+ */
+export type RepoGraphCard =
+  | { repo: string; state: "indexed"; commit: string; indexedAt: string; files: number; symbols: number; languages: LanguageCount[] }
+  | { repo: string; state: "not_indexed" }
+  | { repo: string; state: "unreadable"; reason: string };
 
 /** How long one status answer serves every Code tab that polls it, so they share one run of git and one open of the graph file. */
 export const STATUS_CACHE_MS = 1500;
@@ -21,10 +50,10 @@ const keyOf = (repo: Repo) => repo.name ?? ".";
 
 export class GraphReads {
   private queue: Promise<void> = Promise.resolve();
-  /** The commit each repo's graph is being rebuilt to by a read running now, by `keyOf` the repo. */
-  private readonly rebuilds = new Map<string, string>();
+  /** The commit each repo's graph is being rebuilt to by a read running now, and when that read began, by `keyOf` the repo. */
+  private readonly rebuilds = new Map<string, { target: string; since: string }>();
   /** Each repo's last status read from git and the graph file, by `keyOf` the repo, with when it was read. */
-  private readonly statuses = new Map<string, { at: number; status: Omit<GraphStatus, "rebuilding"> }>();
+  private readonly statuses = new Map<string, { at: number; status: Omit<GraphStatus, "rebuilding" | "since"> }>();
 
   constructor(
     private readonly projectDir: string,
@@ -51,7 +80,7 @@ export class GraphReads {
         const repo = param(req, "repo") || undefined;
         named = repo;
         rebuilding = this.rebuildOf(repo);
-        if (rebuilding !== null) this.rebuilds.set(rebuilding.key, rebuilding.target);
+        if (rebuilding !== null) this.rebuilds.set(rebuilding.key, { target: rebuilding.target, since: new Date(this.now()).toISOString() });
         const view = await this.open(this.projectDir, this.store, { repo });
         try {
           const body = view.db.transaction(() => handler(new CodeGraphView(view.db, view.layer), req)).deferred();
@@ -92,7 +121,40 @@ export class GraphReads {
       kept = { at, status: { commit: held?.commit ?? null, target, due: target !== null && held?.current !== true } };
       this.statuses.set(key, kept);
     }
-    return { ...kept.status, rebuilding: running !== undefined, target: running ?? kept.status.target };
+    return { ...kept.status, rebuilding: running !== undefined, since: running?.since ?? null, target: running?.target ?? kept.status.target };
+  }
+
+  /**
+   * GET /api/graph/repo-cards: every working repo of the workspace with its graph as last indexed,
+   * none in a project of one repo. It opens each graph file read-only and never brings one forward,
+   * so drawing the cards starts no rebuild; a graph that cannot be read gives its card no numbers.
+   */
+  repoCards(req: RouteRequest): Response {
+    try {
+      this.guard.checkHost(req);
+      const repos = workspaceRepos(this.store);
+      return json({ repos: repos === null ? [] : workingRepos(repos).map((name) => this.repoCard(name)) });
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  private repoCard(repo: string): RepoGraphCard {
+    if (!existsSync(graphDbPath(this.projectDir, repo))) return { repo, state: "not_indexed" };
+    try {
+      const db = openGraphDbReadOnly(this.projectDir, repo);
+      try {
+        return db.transaction((): RepoGraphCard => {
+          const layer = layerRow(db, BASE_LAYER);
+          if (layer === null) return { repo, state: "not_indexed" };
+          return { repo, state: "indexed", commit: layer.commit_sha, indexedAt: layer.built_at, files: layer.files, symbols: layer.symbols, languages: languageCounts(db, BASE_LAYER) };
+        }).deferred();
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      return { repo, state: "unreadable", reason: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   /** Drops the cached status of the repo `named`, or of the only one; a repo that cannot be read has none. */

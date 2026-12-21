@@ -11,27 +11,27 @@ const COMPONENTS: Components = {
   p: ({ node: _, ...p }) => <p className="mt-0 mb-4 last:mb-0" {...p} />,
   ul: ({ node: _, ...p }) => <ul className="mt-0 mb-4 list-disc space-y-1 pl-8 last:mb-0 [&_ol]:mb-0 [&_ul]:mb-0" {...p} />,
   ol: ({ node: _, ...p }) => <ol className="mt-0 mb-4 list-decimal space-y-1 pl-8 last:mb-0 [&_ol]:mb-0 [&_ul]:mb-0" {...p} />,
-  a: ({ node: _, ...p }) => <a className="text-(--fgColor-accent) hover:underline" target="_blank" rel="noreferrer noopener" {...p} />,
+  a: ({ node: _, ...p }) => <a className="tmb-link" target="_blank" rel="noreferrer noopener" {...p} />,
   blockquote: ({ node: _, ...p }) => (
-    <blockquote className="mt-0 mb-4 border-l-4 border-(--borderColor-default) px-4 text-fg-muted last:mb-0" {...p} />
+    <blockquote className="mt-0 mb-4 border-l-4 border-(--tmb-teal)/40 px-4 text-fg-muted last:mb-0" {...p} />
   ),
   pre: ({ node: _, ...p }) => (
     <pre
-      className="mt-0 mb-4 overflow-x-auto rounded-md bg-(--bgColor-muted) p-4 font-mono text-[85%] leading-[1.45] last:mb-0 [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[100%]"
+      className="mt-0 mb-4 overflow-x-auto rounded-inner border border-(--tmb-line) bg-(--tmb-field) p-4 font-mono text-[85%] leading-[1.45] last:mb-0 [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[100%]"
       {...p}
     />
   ),
   code: ({ node: _, className, ...p }) => (
-    <code className={`rounded-md bg-(--bgColor-muted) px-[.4em] py-[.2em] font-mono text-[85%] ${className ?? ''}`} {...p} />
+    <code className={`rounded-chip bg-(--tmb-field) px-[.4em] py-[.2em] font-mono text-[85%] ${className ?? ''}`} {...p} />
   ),
   table: ({ node: _, ...p }) => (
     <div className="mt-0 mb-4 overflow-x-auto last:mb-0">
       <table className="border-collapse text-left" {...p} />
     </div>
   ),
-  th: ({ node: _, ...p }) => <th className="border border-(--borderColor-default) bg-canvas-muted px-3 py-1.5 font-semibold" {...p} />,
+  th: ({ node: _, ...p }) => <th className="border border-(--borderColor-default) bg-(--tmb-surface-muted) px-3 py-1.5 font-semibold" {...p} />,
   td: ({ node: _, ...p }) => <td className="border border-(--borderColor-default) px-3 py-1.5 align-top" {...p} />,
-  hr: ({ node: _, ...p }) => <hr className="my-6 h-1 border-0 bg-(--borderColor-default)" {...p} />,
+  hr: ({ node: _, ...p }) => <hr className="my-6 h-px border-0 bg-(--tmb-line-strong)" {...p} />,
 };
 
 const INLINE_ELEMENTS = ['strong', 'em', 'del', 'code'];

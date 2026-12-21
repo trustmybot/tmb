@@ -3,31 +3,59 @@
 // the geometry of a column of nodes grouped by file.
 import type { NodeRef } from './types.ts';
 
+/**
+ * The graph's palette: each entry a skin token from skin.css with a day and a night value. Anything
+ * the graph tells apart by colour is told apart another way too: an edge's kind by its dash and the
+ * legend, a file's language by its name in the chip, a folder from a file by its dashed outline.
+ */
+export const GRAPH_PALETTE = {
+  node: 'var(--tmb-graph-node)',
+  group: 'var(--tmb-graph-group)',
+  focus: 'var(--tmb-graph-focus)',
+  folder: 'var(--tmb-graph-folder)',
+  file: 'var(--tmb-graph-file)',
+  line: 'var(--tmb-line-strong)',
+  edge: 'var(--tmb-graph-edge)',
+  edgeHi: 'var(--tmb-graph-edge-hi)',
+  text: 'var(--fgColor-default)',
+  muted: 'var(--fgColor-muted)',
+} as const;
+
+/** The swatch classes of the languages, in the order a graph lists them; past the last, the last. */
+export const LANGUAGE_SWATCHES = ['tmb-lang-0', 'tmb-lang-1', 'tmb-lang-2', 'tmb-lang-3', 'tmb-lang-4'] as const;
+export const languageSwatch = (index: number) => LANGUAGE_SWATCHES[Math.min(index, LANGUAGE_SWATCHES.length - 1)]!;
+
+/** The chip radius, for an SVG shape, which takes no CSS radius. */
+export const CHIP_RADIUS = 7;
+
 export const MUTED = 'text-fg-muted';
 export const FAINT = 'text-(--fgColor-disabled)';
-export const SURFACE = 'bg-canvas';
-export const SURFACE2 = 'bg-(--bgColor-neutral-muted)';
-export const BORDER = 'border-(--borderColor-muted)';
-export const BORDER2 = 'border-(--borderColor-default)';
+export const SURFACE = 'bg-(--tmb-graph-node)';
+export const SURFACE2 = 'bg-(--tmb-surface-muted)';
+export const BORDER = 'border-(--tmb-line)';
+export const BORDER2 = 'border-(--tmb-line-strong)';
 export const HOVER = 'hover:bg-(--control-transparent-bgColor-hover) hover:text-fg';
-export const HOVER_BORDER = 'hover:border-(--borderColor-emphasis)';
-export const ACCENT_BORDER = 'border-(--borderColor-accent-emphasis)';
-export const EDGE = 'stroke-(--borderColor-default)';
-export const EDGE_HI = 'stroke-(--borderColor-accent-emphasis)';
-export const SEG = `inline-flex overflow-hidden rounded-md border ${BORDER2}`;
-export const SEG_BTN = `cursor-pointer border-0 bg-transparent ${MUTED} aria-pressed:bg-(--control-transparent-bgColor-selected) aria-pressed:font-semibold aria-pressed:text-fg`;
+export const HOVER_BORDER = 'hover:border-(--tmb-teal)/60';
+export const ACCENT_BORDER = 'border-(--tmb-teal)';
+export const EDGE = 'stroke-(--tmb-graph-edge)';
+export const EDGE_HI = 'stroke-(--tmb-graph-edge-hi)';
+export const SEG = `tmb-control inline-flex overflow-hidden p-0.5 gap-0.5`;
+export const SEG_BTN = `cursor-pointer rounded-inner border border-transparent bg-transparent ${MUTED} hover:text-fg aria-pressed:tmb-selected aria-pressed:font-semibold aria-pressed:text-fg`;
+/** A graph's frame: a glass card, its header a band on the card, not a grey bar. */
+export const GRAPH_CARD = 'tmb-card min-w-0 overflow-hidden text-[13px] leading-[1.45]';
+export const GRAPH_HEADER = `border-b ${BORDER}`;
 
 /** A node box: its shell, and the box of a node one can open. */
-export const NODE_SHELL = 'absolute flex rounded-md transition-[opacity,border-color,background-color] duration-150';
+export const NODE_SHELL = 'absolute flex rounded-inner transition-[opacity,border-color,background-color] duration-150';
 export const NODE_BOX = `${NODE_SHELL} cursor-pointer items-center gap-1.5 whitespace-nowrap border px-2 ${SURFACE} ${BORDER2} ${HOVER_BORDER}`;
 /** The focused node's card. */
-export const FOCUS_CARD = `${NODE_SHELL} flex-col items-stretch gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--bgColor-accent-muted) px-3 py-2.5`;
+export const FOCUS_CARD = `${NODE_SHELL} flex-col items-stretch gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--tmb-graph-focus) shadow-(--tmb-hl) px-3 py-2.5`;
 /** A folder or file group around its nodes, its label and count on top. */
-export const GROUP_BOX = `pointer-events-none absolute rounded-lg border border-dashed ${BORDER2}`;
+export const GROUP_BOX = `pointer-events-none absolute rounded-control border border-dashed ${BORDER2} bg-(--tmb-graph-group)`;
 export const GROUP_LABEL = `pointer-events-auto absolute left-2 right-2 top-1 truncate font-mono text-[11px] ${MUTED}`;
 /** The side panel beside the graph, and one stat tile in it. */
-export const PANEL = `min-w-0 border-t px-[18px] pb-[30px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} ${SURFACE}`;
-export const STAT_TILE = 'rounded-md bg-canvas-muted px-2.5 py-2';
+export const PANEL = `min-w-0 border-t px-[18px] pb-[30px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} bg-(--tmb-surface-muted)`;
+export const STAT_TILE = 'tmb-control px-2.5 py-2';
 
 /** The curve from the right side of one box at (x1, y1) to the left side of another at (x2, y2). */
 export function curve(x1: number, y1: number, x2: number, y2: number): string {

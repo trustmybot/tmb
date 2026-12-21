@@ -2,15 +2,17 @@
 // from"; 2_ONBOARD.md): init asks nothing and reads no input, on a terminal or not
 // (trustmybot/tmb#414). It names the tools the repo's languages miss and `tmb tools install`, whose
 // run is the yes; it downloads nothing. A language's own toolchain is never offered. init takes only
-// the places to look in (code-graph's Rust core downloads a tool itself, and only on an install), so
-// each test shows nothing was downloaded by the state folder's tools folder staying absent.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+// the places to look in. Its build installs a language's missing tool itself (code-graph's `installTools`),
+// so each test runs with installs turned off in the state folder's tools.json, or with the tool found,
+// and shows nothing was downloaded by the state folder's tools folder staying absent.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import * as graph from "../../../src/engine/graph/index.ts";
 import type { InstallOptions } from "../../../src/engine/graph/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
@@ -71,6 +73,8 @@ beforeEach(() => {
   setEnv("PATH", `${userBin}${path.delimiter}${gitOnly}`);
   setEnv("TMB_STATE_DIR", state);
   setEnv("CARGO_HOME", path.join(scratch, "cargo"));
+  // Installs off: init's build asks to install, and must download nothing in a test.
+  writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
 });
 
 afterEach(() => {
@@ -86,18 +90,36 @@ const init = (tools: InstallOptions = places()) => runInit({ projectDir: project
 const downloaded = () => existsSync(path.join(state, "tools"));
 
 describe("tmb init and the tools a repo misses", () => {
-  test("nothing is downloaded, and the missing tool and the command are named", async () => {
+  test("nothing is downloaded, and the missing tool is named", async () => {
     repoWith(RUST);
     await init();
     expect(downloaded()).toBe(false);
-    const said = output.join("\n");
-    expect(said).toContain("rust-analyzer");
-    expect(said).toContain("`tmb tools install`");
+    expect(output.join("\n")).toContain("rust-analyzer");
+  });
+
+  test("init's build asks to install the tools its languages miss", async () => {
+    repoWith(RUST);
+    const spy = spyOn(graph, "buildLayer");
+    try {
+      await init();
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+      for (const call of spy.mock.calls) expect(call[4]?.installTools).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a tool the machine has is not offered: no line names it or `tools install`", async () => {
+    repoWith(RUST);
+    // A copy on the user's PATH that answers a version code-graph supports; the find order keeps it, so no build installs one.
+    writeFileSync(path.join(userBin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 });
+    await init();
+    expect(output.join("\n")).not.toContain("tools install");
+    expect(output.filter((line) => line.startsWith("rust: "))).toEqual([]);
   });
 
   test("with installs turned off, nothing is downloaded, and init says installs are off", async () => {
     repoWith(RUST);
-    writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
     await init();
     expect(downloaded()).toBe(false);
     expect(output.join("\n")).toContain("installs are off");
@@ -120,7 +142,7 @@ describe("tmb init and the tools a repo misses", () => {
       expect(output.indexOf(lines(language)[0]!)).toBeLessThan(next);
       expect(lines(language)[0]).toContain("resolved name-based");
     }
-    expect(lines("rust")[0]).toContain("`tmb tools install`");
+    expect(lines("rust")[0]).toContain("installs are off");
     expect(lines("go")[0]).toContain("Install go's own toolchain");
   });
 

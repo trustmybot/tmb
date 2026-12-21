@@ -1,37 +1,32 @@
-import { useCallback, useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { createSetting } from './settings.ts';
 
 export type ColorMode = 'auto' | 'light' | 'dark';
 
-const STORAGE_KEY = 'tmb-color-mode';
-const MODES: readonly ColorMode[] = ['auto', 'light', 'dark'];
-
-const isColorMode = (value: unknown): value is ColorMode => MODES.includes(value as ColorMode);
-
-export function storedColorMode(): ColorMode {
-  try {
-    const value = window.localStorage.getItem(STORAGE_KEY);
-    return isColorMode(value) ? value : 'auto';
-  } catch {
-    return 'auto';
-  }
-}
-
-export function applyColorMode(mode: ColorMode) {
-  document.documentElement.dataset['colorMode'] = mode;
-}
-
-export const nextColorMode = (mode: ColorMode): ColorMode => MODES[(MODES.indexOf(mode) + 1) % MODES.length]!;
+export const COLOR_MODE = createSetting<ColorMode>('tmb-color-mode', 'color-mode', ['auto', 'light', 'dark'], 'auto');
 
 export function useColorMode(): [ColorMode, (mode: ColorMode) => void] {
-  const [mode, setState] = useState(storedColorMode);
-  const setMode = useCallback((next: ColorMode) => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Storage can be unavailable (private mode, quota); the mode still applies for this page.
-    }
-    applyColorMode(next);
-    setState(next);
-  }, []);
-  return [mode, setMode];
+  return [COLOR_MODE.use(), COLOR_MODE.set];
 }
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+/** Whether `mode` shows night, `auto` following the system's colour scheme. */
+export function isNight(mode: ColorMode = COLOR_MODE.parse(document.documentElement.dataset['colorMode'])): boolean {
+  if (mode !== 'auto') return mode === 'dark';
+  return typeof window.matchMedia === 'function' && window.matchMedia(DARK_QUERY).matches;
+}
+
+export function subscribeNight(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] });
+  const query = typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : null;
+  query?.addEventListener('change', onChange);
+  return () => {
+    observer.disconnect();
+    query?.removeEventListener('change', onChange);
+  };
+}
+
+/** Whether the page shows night now, following the colour mode and, under auto, the system. */
+export const useNight = (): boolean => useSyncExternalStore(subscribeNight, () => isNight(), () => false);

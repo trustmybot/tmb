@@ -1,5 +1,5 @@
-import { useApi, type Row } from '../../api/index.ts';
-import { DataTable, type Column, authorCell, time, Loading, Subhead } from '../../shared/index.ts';
+import type { Row } from '../../api/index.ts';
+import { DataTable, type Column, authorCell, time, Loading, Subhead, useRepoRead } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ValueFields } from './fields.tsx';
 
@@ -23,7 +23,7 @@ export const AUDIT_COLUMNS: Column[] = [
 ];
 
 export function AuditView() {
-  const q = useApi<Row[]>('audit?limit=300');
+  const q = useRepoRead<Row[]>('audit?limit=300');
   return (
     <section>
       <Subhead>Audit Feed</Subhead>

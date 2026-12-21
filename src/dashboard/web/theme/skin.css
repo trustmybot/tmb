@@ -1,0 +1,778 @@
+/* tmb's skin over the Primer tokens: the radius family, the teal-to-green accent, glass surfaces,
+   the status tones and the fluid size, each colour as light-dark(day, night),
+   so it follows the colour mode's color-scheme, auto following the system. */
+
+@theme {
+  --radius-card: 16px;
+  --radius-control: 11px;
+  --radius-inner: 8px;
+  --radius-chip: 7px;
+  --radius: var(--radius-chip);
+  --radius-xs: var(--radius-chip);
+  --radius-sm: var(--radius-chip);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-card);
+  --radius-2xl: var(--radius-card);
+  --radius-3xl: var(--radius-card);
+  --radius-4xl: var(--radius-card);
+}
+
+@theme inline {
+  --color-canvas: var(--tmb-surface);
+  --color-canvas-muted: var(--tmb-surface-muted);
+  --color-canvas-inset: var(--tmb-field);
+  --color-border: var(--tmb-line-strong);
+  --color-border-muted: var(--tmb-line);
+}
+
+:root {
+  font-size: clamp(15px, 0.55vw + 8px, 19px);
+  --tmb-column: max(1680px, 80vw);
+  --tmb-gutter: clamp(12px, 2.5vw, 48px);
+  --tmb-ctl-h: 2.25rem;
+
+  --tmb-teal: light-dark(#0d9488, #2dd4bf);
+  --tmb-green: light-dark(#1a7f37, #3fb950);
+  --tmb-bg: light-dark(#edf6f3, #070b10);
+  --tmb-surface: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.05));
+  --tmb-surface-hover: light-dark(rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.075));
+  --tmb-surface-muted: light-dark(rgb(12 60 54 / 0.04), rgb(255 255 255 / 0.035));
+  --tmb-chrome: light-dark(rgb(255 255 255 / 0.55), rgb(16 24 30 / 0.55));
+  --tmb-field: light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.045));
+  --tmb-popover: light-dark(#f7fbfa, #0e161c);
+  --tmb-line: light-dark(rgb(12 60 54 / 0.14), rgb(255 255 255 / 0.11));
+  --tmb-line-strong: light-dark(rgb(12 60 54 / 0.26), rgb(255 255 255 / 0.2));
+  --tmb-gloss: light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.1));
+  --tmb-hl: inset 0 1px 0 var(--tmb-gloss);
+  --tmb-shadow: 0 14px 35px -22px light-dark(rgb(13 60 55 / 0.45), rgb(0 0 0 / 0.9));
+  --tmb-bar-shadow:
+    inset 0 1px 0 light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.22)),
+    inset 0 -1px 0 light-dark(rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.04)),
+    0 18px 44px -19px light-dark(rgb(13 60 55 / 0.4), rgb(0 0 0 / 0.55));
+  --tmb-scroll-thumb: light-dark(rgb(77 97 102 / 0.4), rgb(148 163 179 / 0.35));
+  --tmb-wash:
+    radial-gradient(50% 44% at 10% 0%, light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24)), transparent 70%),
+    radial-gradient(44% 46% at 94% 6%, light-dark(rgb(63 185 80 / 0.2), rgb(63 185 80 / 0.15)), transparent 70%),
+    radial-gradient(60% 48% at 50% 108%, light-dark(rgb(20 184 166 / 0.28), rgb(20 184 166 / 0.18)), transparent 70%);
+
+  --tone-ok: light-dark(#2ea043, #3fb950);
+  --tone-ok-text: light-dark(#1a7f37, #7ee787);
+  --tone-run: light-dark(#5b5fe9, #6e79f6);
+  --tone-run-text: light-dark(#3730a3, #a5b4fc);
+  --tone-run-shine: light-dark(#4338ca, #f5f7ff);
+  --tone-bad: light-dark(#e5484d, #f85149);
+  --tone-bad-text: light-dark(#8e1519, #ff6a60);
+  --tone-warn: light-dark(#c98a12, #d29922);
+  --tone-warn-text: light-dark(#7d4e00, #e3b341);
+  --tone-neutral: light-dark(#6e7781, #8b949e);
+  --tone-neutral-text: var(--fgColor-muted);
+  --tone-accent: var(--tmb-teal);
+  --tone-accent-text: var(--fgColor-default);
+
+  --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
+  --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
+  --tmb-rain-opacity: 0.2;
+  --tmb-aurora-opacity: 0.85;
+  --tmb-stars-opacity: 0.8;
+}
+
+:root[data-font="geist"] {
+  --tmb-font: "Geist Variable", var(--fontStack-sansSerif);
+}
+:root[data-font="system"] {
+  --tmb-font: var(--fontStack-sansSerif);
+}
+
+[data-color-mode="auto"] {
+  color-scheme: light dark;
+}
+
+/* Primer's own surface, border, control, overlay, focus and status-fill tokens, read by the forked
+   components and the pages, take the skin's values here, so no view keeps Primer's flat look.
+   The selector outranks every Primer theme selector. Text stays the plain and muted pair: Primer's
+   accent text reads as plain text, and links carry an underline instead (.tmb-link). */
+:root[data-color-mode][data-light-theme][data-dark-theme] {
+  --bgColor-default: var(--tmb-surface);
+  --bgColor-muted: var(--tmb-surface-muted);
+  --bgColor-inset: var(--tmb-field);
+  --bgColor-neutral-muted: rgb(from var(--tone-neutral) r g b / 16%);
+  --bgColor-neutral-emphasis: var(--tone-neutral);
+  --bgColor-accent-muted: rgb(from var(--tmb-teal) r g b / 12%);
+  --bgColor-accent-emphasis: var(--tmb-teal);
+  --bgColor-success-emphasis: var(--tone-ok);
+  --bgColor-open-emphasis: var(--tone-ok);
+  --bgColor-attention-emphasis: var(--tone-warn);
+  --bgColor-severe-emphasis: var(--tone-warn);
+  --bgColor-danger-emphasis: var(--tone-bad);
+  --bgColor-done-emphasis: var(--tone-run);
+  --borderColor-default: var(--tmb-line-strong);
+  --borderColor-muted: var(--tmb-line);
+  --borderColor-emphasis: rgb(from var(--tmb-teal) r g b / 60%);
+  --borderColor-accent-muted: rgb(from var(--tmb-teal) r g b / 40%);
+  --borderColor-accent-emphasis: var(--tmb-teal);
+  --borderColor-danger-muted: rgb(from var(--tone-bad) r g b / 50%);
+  --control-transparent-bgColor-hover: rgb(from var(--fgColor-default) r g b / 7%);
+  --control-transparent-bgColor-active: rgb(from var(--fgColor-default) r g b / 10%);
+  --control-transparent-bgColor-selected: rgb(from var(--tmb-teal) r g b / 14%);
+  --overlay-bgColor: var(--tmb-popover);
+  --shadow-floating-small: 0 0 0 1px var(--tmb-line-strong), 0 14px 35px -18px light-dark(rgb(13 60 55 / 0.45), rgb(0 0 0 / 0.9));
+  --focus-outline-color: var(--tmb-teal);
+  --fgColor-accent: var(--fgColor-default);
+  --fgColor-success: var(--tone-ok);
+  --fgColor-open: var(--tone-ok);
+  --fgColor-danger: var(--tone-bad);
+  --fgColor-attention: var(--tone-warn);
+  --fgColor-done: var(--tmb-teal);
+  --fgColor-disabled: rgb(from var(--fgColor-muted) r g b / 75%);
+  --treeViewItem-leadingVisual-iconColor-rest: var(--tmb-teal);
+
+  /* The code graph's palette (graphStyle.ts names it): node and group surfaces, edges, and the
+     language swatches, which step down the teal as the repo cards' language bar does. */
+  --tmb-graph-node: var(--tmb-surface);
+  --tmb-graph-group: rgb(from var(--tmb-teal) r g b / 4%);
+  --tmb-graph-focus: rgb(from var(--tmb-teal) r g b / 14%);
+  --tmb-graph-folder: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-graph-file: var(--tmb-surface-muted);
+  --tmb-graph-edge: light-dark(rgb(12 60 54 / 0.38), rgb(255 255 255 / 0.3));
+  --tmb-graph-edge-hi: var(--tmb-teal);
+}
+
+/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
+[data-color-mode="dark"] {
+  --tmb-rain-opacity: 0.3;
+  --tmb-aurora-opacity: 0.55;
+  --tmb-stars-opacity: 0.9;
+}
+[data-color-mode="dark"]:is([data-background="aurora"], [data-background="stars"]) {
+  --tmb-backdrop-fill: var(--tmb-bg);
+}
+@media (prefers-color-scheme: dark) {
+  [data-color-mode="auto"] {
+    --tmb-rain-opacity: 0.3;
+    --tmb-aurora-opacity: 0.55;
+    --tmb-stars-opacity: 0.9;
+  }
+  [data-color-mode="auto"]:is([data-background="aurora"], [data-background="stars"]) {
+    --tmb-backdrop-fill: var(--tmb-bg);
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-tmb-reveal]::view-transition-new(root) {
+  clip-path: var(--tmb-reveal-from);
+}
+
+.tmb-tone-ok {
+  --tone: var(--tone-ok);
+  --tone-text: var(--tone-ok-text);
+}
+.tmb-tone-run {
+  --tone: var(--tone-run);
+  --tone-text: var(--tone-run-text);
+}
+.tmb-tone-bad {
+  --tone: var(--tone-bad);
+  --tone-text: var(--tone-bad-text);
+}
+.tmb-tone-warn {
+  --tone: var(--tone-warn);
+  --tone-text: var(--tone-warn-text);
+}
+.tmb-tone-neutral {
+  --tone: var(--tone-neutral);
+  --tone-text: var(--tone-neutral-text);
+}
+.tmb-tone-accent {
+  --tone: var(--tone-accent);
+  --tone-text: var(--tone-accent-text);
+}
+
+@layer base {
+  html {
+    scrollbar-color: var(--tmb-scroll-thumb) transparent;
+    scrollbar-width: thin;
+  }
+  body {
+    background: var(--tmb-backdrop-fill);
+    background-attachment: fixed;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: var(--radius-chip);
+    background: var(--tmb-scroll-thumb) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--tmb-teal) padding-box;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer components {
+  .tmb-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--tmb-backdrop-fill);
+  }
+  .tmb-backdrop[data-bg="static"] {
+    background: var(--tmb-wash), var(--tmb-bg);
+  }
+  .tmb-rain,
+  .tmb-sky,
+  .tmb-sky canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .tmb-rain {
+    opacity: var(--tmb-rain-opacity);
+  }
+  .tmb-sky[data-scene="aurora"] {
+    opacity: var(--tmb-aurora-opacity);
+  }
+  .tmb-sky[data-scene="stars"] {
+    opacity: var(--tmb-stars-opacity);
+  }
+
+  .tmb-column {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: var(--tmb-column);
+    margin-inline: auto;
+    padding: 0.875rem var(--tmb-gutter) calc(7.5rem + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .tmb-glass-bar {
+    border: 1px solid var(--tmb-line-strong);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02)), var(--tmb-chrome);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    backdrop-filter: blur(26px) saturate(180%);
+    box-shadow: var(--tmb-bar-shadow);
+  }
+
+  .tmb-card {
+    border-radius: var(--radius-card);
+    background: var(--tmb-surface);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
+  }
+
+  .tmb-lang-bar {
+    display: flex;
+    gap: 2px;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: var(--radius-chip);
+  }
+  .tmb-lang-bar > * {
+    flex-basis: 0;
+    min-width: 3px;
+  }
+  .tmb-lang-swatch {
+    width: 0.625rem;
+    height: 0.625rem;
+    flex: none;
+    border-radius: calc(var(--radius-chip) * 0.4);
+  }
+  .tmb-lang-0 {
+    --lang: var(--tmb-teal);
+  }
+  .tmb-lang-1 {
+    --lang: rgb(from var(--tmb-teal) r g b / 68%);
+  }
+  .tmb-lang-2 {
+    --lang: rgb(from var(--tmb-teal) r g b / 44%);
+  }
+  .tmb-lang-3 {
+    --lang: rgb(from var(--tmb-teal) r g b / 26%);
+  }
+  .tmb-lang-4 {
+    --lang: rgb(from var(--fgColor-muted) r g b / 30%);
+  }
+  :is(.tmb-lang-bar > *, .tmb-lang-swatch, .tmb-lang-fill):where(.tmb-lang-0, .tmb-lang-1, .tmb-lang-2, .tmb-lang-3, .tmb-lang-4) {
+    background: var(--lang);
+  }
+  .tmb-lang-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--lang);
+    border-radius: var(--radius-chip);
+    background: rgb(from var(--lang) r g b / calc(alpha * 0.2));
+    color: var(--fgColor-default);
+  }
+
+  .tmb-control {
+    border: 1px solid var(--tmb-line);
+    border-radius: var(--radius-control);
+    background: var(--tmb-field);
+    box-shadow: var(--tmb-hl);
+  }
+
+  .tmb-tinted {
+    border: 1px solid rgb(from var(--tone) r g b / 58%);
+    background-color: rgb(from var(--tone) r g b / 21%);
+  }
+  .tmb-tinted:where(.tmb-tone-neutral, .tmb-tone-accent) {
+    border-color: rgb(from var(--tone) r g b / 38%);
+    background-color: rgb(from var(--tone) r g b / 11%);
+  }
+
+  .tmb-button-primary {
+    --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 30%);
+    --tmb-primary-to: rgb(from var(--tmb-green) r g b / 26%);
+    border-color: rgb(from var(--tmb-teal) r g b / 45%);
+    background: linear-gradient(135deg, var(--tmb-primary-from), var(--tmb-primary-to)), var(--tmb-field);
+  }
+  .tmb-button-primary:not(:disabled):hover {
+    --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 40%);
+    --tmb-primary-to: rgb(from var(--tmb-green) r g b / 34%);
+    border-color: rgb(from var(--tmb-teal) r g b / 65%);
+  }
+
+  .tmb-row-hover:hover,
+  .group\/row:hover > .tmb-row-cell {
+    background-color: rgb(from var(--tmb-teal) r g b / 7%);
+  }
+
+  .tmb-nav {
+    position: fixed;
+    inset-inline: 0;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    padding-inline: 8px;
+    pointer-events: none;
+  }
+  .tmb-nav > * {
+    pointer-events: auto;
+  }
+  .tmb-nav-bar {
+    border-radius: var(--radius-card);
+    max-width: 100%;
+  }
+
+  .tmb-dock {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.375rem;
+    padding: 0.375rem;
+  }
+  .tmb-dock-item {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2em;
+    aspect-ratio: 1.6;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    color: var(--fgColor-muted);
+    font-weight: 500;
+    transition: color 0.2s, background 0.2s, border-color 0.2s;
+  }
+  .tmb-dock-item:hover {
+    color: var(--fgColor-default);
+    background-color: rgb(from var(--fgColor-default) r g b / 7%);
+    border-color: var(--tmb-line);
+  }
+  .tmb-dock-item[aria-current="page"] {
+    color: var(--fgColor-default);
+  }
+  .tmb-selected,
+  .tmb-dock-item[aria-current="page"] {
+    --tmb-selected-from: rgb(from var(--tmb-teal) r g b / 20%);
+    --tmb-selected-to: rgb(from var(--tmb-green) r g b / 14%);
+    border-color: rgb(from var(--tmb-teal) r g b / 42%);
+    background: linear-gradient(135deg, var(--tmb-selected-from), var(--tmb-selected-to));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
+  }
+  .tmb-dock-icon svg {
+    width: 44%;
+    height: auto;
+  }
+  .tmb-dock-name {
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .tmb-tabbar {
+    display: flex;
+    width: 100%;
+    max-width: 34rem;
+    padding: 4px;
+  }
+  .tmb-tab {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 0.45rem 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    color: var(--fgColor-muted);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .tmb-tab[aria-current="page"] {
+    color: var(--fgColor-default);
+  }
+  .tmb-tab > span:last-child {
+    max-width: 100%;
+    min-height: 2.3em;
+    line-height: 1.15;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  .tmb-glass {
+    background: var(--tmb-chrome);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+  }
+
+  .tmb-theme-button,
+  .tmb-theme-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: var(--tmb-ctl-h);
+    height: var(--tmb-ctl-h);
+    flex: none;
+    padding: 0;
+    color: var(--fgColor-muted);
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .tmb-theme-button:hover,
+  .tmb-theme-button[aria-expanded="true"],
+  .tmb-theme-tile:hover,
+  .tmb-theme-tile[aria-expanded="true"] {
+    color: var(--fgColor-default);
+    border-color: var(--tmb-line-strong);
+  }
+  .tmb-theme-button > span {
+    grid-area: 1 / 1;
+    display: grid;
+  }
+  .tmb-theme-button:focus-visible,
+  .tmb-theme-panel :focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 2px;
+  }
+
+  .tmb-theme-layer {
+    position: absolute;
+    z-index: 45;
+    pointer-events: none;
+  }
+  .tmb-theme-panel {
+    position: absolute;
+    inset: 0;
+    outline: none;
+  }
+
+  .tmb-page-help {
+    transition: opacity 0.2s, visibility 0.2s;
+  }
+  :root[data-theme-menu-open] .tmb-page-help {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .tmb-theme-panel:not([inert]) .tmb-theme-row {
+    pointer-events: auto;
+  }
+  .tmb-theme-row {
+    position: absolute;
+    left: 0;
+    width: var(--tmb-ctl-h);
+    height: var(--tmb-ctl-h);
+  }
+  .tmb-theme-tile {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    background: var(--tmb-popover);
+  }
+  .tmb-theme-face {
+    position: absolute;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    width: max-content;
+    min-height: var(--tmb-ctl-h);
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+    box-shadow: var(--tmb-bar-shadow);
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+  }
+  .tmb-theme-face[data-side="left"] {
+    right: 0;
+    padding-right: calc(var(--tmb-ctl-h) + 0.6rem);
+  }
+  .tmb-theme-face[data-side="right"] {
+    left: 0;
+    padding-left: calc(var(--tmb-ctl-h) + 0.6rem);
+  }
+  .tmb-theme-label {
+    display: flex;
+    flex-direction: column;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .tmb-theme-label small {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--fgColor-muted);
+  }
+  .tmb-theme-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .tmb-theme-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: calc(var(--tmb-ctl-h) - 0.5rem);
+    padding: 0 0.6rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-muted);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s, border-color 0.2s;
+  }
+  .tmb-theme-choice:hover {
+    color: var(--fgColor-default);
+    background-color: rgb(from var(--fgColor-default) r g b / 7%);
+  }
+  .tmb-theme-choice[aria-pressed="true"] {
+    color: var(--fgColor-default);
+    font-weight: 600;
+    border-color: rgb(from var(--fgColor-default) r g b / 45%);
+    background-color: rgb(from var(--fgColor-default) r g b / 8%);
+  }
+  @media (max-width: 560px) {
+    .tmb-theme-choice-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  .tmb-goo {
+    position: absolute;
+    pointer-events: none;
+  }
+  .tmb-goo i {
+    position: absolute;
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+  }
+
+  [data-spot-host] {
+    position: relative;
+    isolation: isolate;
+  }
+  .tmb-spot {
+    position: absolute;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .tmb-spot[hidden] {
+    display: none;
+  }
+  .tmb-spot-clip {
+    position: absolute;
+    inset: 0;
+  }
+  .tmb-spot-glow {
+    --tmb-spot-color: rgb(from var(--tone) r g b / 30%);
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle closest-side,
+      var(--tmb-spot-color),
+      rgb(from var(--tmb-spot-color) r g b / calc(alpha * 0.55)) 38%,
+      rgb(from var(--tmb-spot-color) r g b / calc(alpha * 0.18)) 70%,
+      transparent 100%
+    );
+    animation: tmb-spot-in 0.2s ease-out;
+  }
+
+  .tmb-shimmer {
+    --tmb-shimmer-base: var(--tone-text);
+    --tmb-shimmer-peak: var(--tone-run-shine);
+  }
+  .tmb-shimmer-char {
+    display: inline-block;
+    white-space: pre;
+    color: var(--tmb-shimmer-base);
+    animation: tmb-shimmer-wave 2s ease-in-out infinite both;
+  }
+
+  .tmb-search-slot {
+    display: flex;
+    max-width: 100%;
+  }
+  .tmb-search {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    max-width: 100%;
+    height: var(--tmb-ctl-h);
+    padding: 2px;
+    overflow: hidden;
+    border: 1px solid var(--tmb-line);
+    border-radius: var(--radius-control);
+    background: var(--tmb-field);
+    box-shadow: var(--tmb-hl);
+    color: var(--fgColor-muted);
+    font-size: 0.8125rem;
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .tmb-search:hover {
+    border-color: var(--tmb-line-strong);
+  }
+  .tmb-search-slot[data-open="true"] .tmb-search {
+    border-color: var(--tmb-teal);
+    box-shadow: 0 0 0 3px rgb(from var(--tmb-teal) r g b / 22%);
+  }
+  .tmb-search button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-inner);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+  }
+  .tmb-search button:hover {
+    color: var(--fgColor-default);
+    background-color: rgb(from var(--fgColor-default) r g b / 7%);
+  }
+  .tmb-search button:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-search-trigger {
+    padding: 0 0.7rem;
+  }
+  .tmb-search-back {
+    aspect-ratio: 1;
+  }
+  .tmb-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.5rem;
+    border: 0;
+    background: none;
+    color: var(--fgColor-default);
+    outline: none;
+  }
+  .tmb-search input::placeholder {
+    color: var(--fgColor-muted);
+  }
+
+  .tmb-link {
+    color: var(--fgColor-default);
+    text-decoration-line: underline;
+    text-decoration-color: rgb(from var(--tmb-teal) r g b / 55%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color 0.2s;
+  }
+  .tmb-link:hover,
+  .tmb-link:focus-visible {
+    text-decoration-color: var(--tmb-teal);
+    text-decoration-thickness: 2px;
+  }
+
+  .tmb-live-pulse {
+    color: var(--tmb-green);
+    animation: tmb-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes tmb-spot-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tmb-shimmer-wave {
+  0%,
+  60%,
+  100% {
+    color: var(--tmb-shimmer-base);
+    transform: none;
+  }
+  30% {
+    color: var(--tmb-shimmer-peak);
+    transform: translateY(-1px) scale(1.06);
+  }
+}
+
+@keyframes tmb-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

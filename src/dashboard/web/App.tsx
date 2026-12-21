@@ -1,20 +1,20 @@
 import { useEffect, useState } from 'react';
 import { CodeIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
-import { DETAIL_PAGE, HELP, helpKey, type HelpKey, HelpToggletip } from './shared/index.ts';
-import { AppHeader, UnderlineNav, type NavTab } from './ui/index.ts';
+import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
+import { AppHeader, Backdrop, PageNav, type NavTab } from './ui/index.ts';
 import { AuditView, CodeView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
-  ['overview', 'Overview', HomeIcon],
-  ['issues', 'Issues', IssueOpenedIcon],
-  ['tasks', 'Tasks', TasklistIcon],
-  ['runs', 'Runs & Gates', PlayIcon],
-  ['audit', 'Audit', LogIcon],
-  ['code', 'Code', CodeIcon],
+  ['overview', PAGE_NAME.overview, HomeIcon],
+  ['issues', PAGE_NAME.issues, IssueOpenedIcon],
+  ['tasks', PAGE_NAME.tasks, TasklistIcon],
+  ['runs', PAGE_NAME.runs, PlayIcon],
+  ['audit', PAGE_NAME.audit, LogIcon],
+  ['code', PAGE_NAME.code, CodeIcon],
 ];
 
-const pageName = (key: HelpKey) => (key === 'issue' || key === 'task' ? DETAIL_PAGE[key] : TABS.find(([k]) => k === key)![1]);
+const APP_NAME = 'TMB Dashboard';
 
 /** A hash segment decoded, or left as it is when it is not valid percent-encoding. */
 function decodeSegment(segment: string): string {
@@ -42,22 +42,29 @@ export function App() {
   useLiveRefresh();
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
+  const page = PAGE_NAME[help];
+  // Read so that the dock's links follow the chosen repo.
+  useHashParam(REPO_PARAM);
+  useEffect(() => {
+    document.title = `${page} · ${APP_NAME}`;
+  }, [page]);
   return (
     <>
-      <AppHeader />
-      <UnderlineNav tabs={TABS} active={tab} />
-      <main className="mx-auto w-full max-w-[120rem] space-y-4 px-4 py-4 sm:px-6 2xl:px-10">
-        <div className="flex justify-end">
-          <HelpToggletip key={help} page={pageName(help)} help={HELP[help]} />
-        </div>
-        {tab === 'issues' && id ? (
-          <IssueView id={id} />
-        ) : tab === 'tasks' && id ? (
-          <TaskView id={id} />
-        ) : (
-          <TabView tab={tab} id={id} />
-        )}
-      </main>
+      <Backdrop />
+      <div className="tmb-column">
+        <AppHeader filter={<RepoFilter />} />
+        <main className="min-w-0 space-y-4">
+          <PageHelp key={help} page={page} help={HELP[help]} />
+          {tab === 'issues' && id ? (
+            <IssueView id={id} />
+          ) : tab === 'tasks' && id ? (
+            <TaskView id={id} />
+          ) : (
+            <TabView tab={tab} id={id} />
+          )}
+        </main>
+      </div>
+      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tab) ? tab : 'overview'} hrefOf={(key) => pageHref(key)} />
     </>
   );
 }

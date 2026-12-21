@@ -50,19 +50,19 @@ export function DiagramCanvas({ diagram, label }: { diagram: Diagram; label: str
         tabIndex={0}
         role="region"
         aria-label={`${label}, drawn; scroll to move around it`}
-        className="max-h-[75vh] min-h-[200px] overflow-auto rounded-md border border-border-default bg-(--bgColor-muted) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color)"
+        className="max-h-[75vh] min-h-[200px] overflow-auto rounded-control border border-(--tmb-line) bg-(--tmb-graph-group) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color)"
       >
         <div style={{ width: layout.width * scale, height: layout.height * scale, position: 'relative' }}>
           <div style={{ width: layout.width, height: layout.height, transform: `scale(${scale})`, transformOrigin: '0 0', position: 'absolute', left: 0, top: 0 }}>
             <svg width={layout.width} height={layout.height} aria-hidden="true" className="absolute top-0 left-0">
               <defs>
                 <marker id={ARROW} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: 'var(--fgColor-muted)' }} />
+                  <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: 'var(--tmb-graph-edge)' }} />
                 </marker>
               </defs>
               {layout.links.map((l, i) => (
                 <g key={i}>
-                  <path d={l.path} fill="none" markerEnd={`url(#${ARROW})`} style={{ stroke: 'var(--fgColor-muted)', strokeWidth: 1.5 }} />
+                  <path d={l.path} fill="none" markerEnd={`url(#${ARROW})`} style={{ stroke: 'var(--tmb-graph-edge)', strokeWidth: 1.5 }} />
                   <text
                     x={l.labelX}
                     y={l.labelY}
@@ -70,7 +70,7 @@ export function DiagramCanvas({ diagram, label }: { diagram: Diagram; label: str
                     dominantBaseline="middle"
                     fontSize={11}
                     className="font-mono"
-                    style={{ fill: 'var(--fgColor-default)', stroke: 'var(--bgColor-muted)', strokeWidth: 4, paintOrder: 'stroke', strokeLinejoin: 'round' }}
+                    style={{ fill: 'var(--fgColor-default)', stroke: 'var(--tmb-surface)', strokeWidth: 4, paintOrder: 'stroke', strokeLinejoin: 'round' }}
                   >
                     {l.label}
                   </text>
@@ -95,11 +95,11 @@ function EntityBox({ entity: e, table, foreign }: { entity: Entity; table: Diagr
   return (
     <div
       data-entity={table.name}
-      className={`absolute overflow-hidden rounded-md border bg-canvas font-mono text-xs text-fg shadow-sm ${notDefined ? 'border-dashed border-(--borderColor-default)' : 'border-(--borderColor-emphasis)'}`}
+      className={`absolute overflow-hidden rounded-inner border bg-(--tmb-graph-node) font-mono text-xs text-fg shadow-(--tmb-hl) ${notDefined ? 'border-dashed border-(--tmb-line-strong)' : 'border-(--tmb-teal)/60'}`}
       style={{ left: e.x, top: e.y, width: e.w, height: e.h }}
     >
       <h3
-        className="truncate border-b border-(--borderColor-muted) bg-(--bgColor-muted) px-3 font-semibold"
+        className="truncate border-b border-(--tmb-line) bg-(--tmb-graph-focus) px-3 font-semibold"
         style={{ height: HEADER_H, lineHeight: `${HEADER_H - 1}px` }}
         title={table.name}
       >
@@ -135,7 +135,7 @@ function EntityBox({ entity: e, table, foreign }: { entity: Entity; table: Diagr
               const isForeign = foreign?.has(c.name) ?? false;
               return (
                 <tr key={`${c.name}-${i}`} style={{ height: ROW_H }}>
-                  <td className={`${CELL} font-semibold text-(--fgColor-accent)`}>
+                  <td className={`${CELL} font-semibold text-fg`}>
                     {c.primaryKey && <abbr title="primary key">PK</abbr>}
                     {c.primaryKey && isForeign && ' '}
                     {isForeign && <abbr title="foreign key">FK</abbr>}

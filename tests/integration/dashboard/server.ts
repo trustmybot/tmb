@@ -32,25 +32,37 @@ function pick(dark: boolean): string {
 }
 `;
 
-/** Starts `tmb dashboard` from outside the repository, so the page's build settings must come from --config. */
-function startDashboard(projectDir: string): Promise<string> {
-  child = spawn(process.execPath, [`--config=${path.join(ROOT, "bunfig.toml")}`, CLI, "dashboard", "--port", "0", "--project", projectDir], {
-    cwd: scratch,
+/** A running `tmb dashboard`: the address it serves, and its process to stop. */
+export type RunningDashboard = { url: string; process: ChildProcess };
+
+/**
+ * Starts `tmb dashboard` over `projectDir` from outside the repository, so the page's build settings
+ * must come from --config.
+ */
+export function spawnDashboard(projectDir: string): Promise<RunningDashboard> {
+  const server = spawn(process.execPath, [`--config=${path.join(ROOT, "bunfig.toml")}`, CLI, "dashboard", "--port", "0", "--project", projectDir], {
+    cwd: projectDir,
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";
-  child.stderr!.on("data", (chunk) => (stderr += String(chunk)));
+  server.stderr!.on("data", (chunk) => (stderr += String(chunk)));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`tmb dashboard did not start: ${stderr}`)), 30_000);
-    child.once("exit", (code) => reject(new Error(`tmb dashboard exited ${code}: ${stderr}`)));
-    createInterface({ input: child.stdout! }).on("line", (line) => {
+    server.once("exit", (code) => reject(new Error(`tmb dashboard exited ${code}: ${stderr}`)));
+    createInterface({ input: server.stdout! }).on("line", (line) => {
       const match = /: (http:\/\/127\.0\.0\.1:\d+\/)$/.exec(line);
       if (match) {
         clearTimeout(timer);
-        resolve(match[1]!);
+        resolve({ url: match[1]!, process: server });
       }
     });
   });
+}
+
+async function startDashboard(projectDir: string): Promise<string> {
+  const running = await spawnDashboard(projectDir);
+  child = running.process;
+  return running.url;
 }
 
 export async function startServer(): Promise<void> {

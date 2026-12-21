@@ -54,18 +54,20 @@ export class DashboardRoutes {
       // The open page asks this again and again: it starts a poll that is due and never waits for
       // it, and the page reads its data again once the poll has changed the record.
       "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
-      "/api/summary": this.read(() => q.summary()),
-      "/api/issues": this.read(() => q.issues()),
+      "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
+      "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       "/api/issues/:id": this.read((req) => q.issueDetail(req.params.id!)),
-      "/api/tasks": this.read(() => refreshed(() => q.tasks())),
+      "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
-      "/api/features": this.read(() => refreshed(() => q.features())),
-      "/api/runs": this.read((req) => q.runs(limit(req))),
-      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req))),
-      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req))),
-      "/api/checks": this.read((req) => q.checkRuns(limit(req))),
-      "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req))),
-      "/api/audit": this.read((req) => q.audit(limit(req))),
+      "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
+      "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req))),
+      "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
+      "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
+      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req))),
+      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
+      "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
+      "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
+      "/api/audit": this.read((req) => q.audit(limit(req), this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
       "/api/graph/repos": this.read(() => {
@@ -75,6 +77,8 @@ export class DashboardRoutes {
       // The commit the graph is at and whether a read is rebuilding it: answered at once, never
       // behind that read, so the page can say what it waits for.
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
+      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
+      "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
@@ -95,6 +99,20 @@ export class DashboardRoutes {
       "/api/issues/:id/close": { POST: this.write((id) => update(id, { state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id) => update(id, { state: "open" }), { fresh: true }) },
     };
+  }
+
+  /**
+   * The repo a page's read narrows to, by its name in the workspace, from the `repo` parameter; none
+   * reads every repo. A name that is no working repo of the workspace is refused, never ignored.
+   */
+  private repoOf(req: Request): string | undefined {
+    const named = param(req, "repo");
+    if (named === null || named === "") return undefined;
+    const repos = workspaceRepos(this.store);
+    if (repos === null) throw new HttpError(404, "not_found", `no repo ${JSON.stringify(named)}: this project is one repo, so its reads name none`);
+    const working = workingRepos(repos);
+    if (!working.includes(named)) throw new HttpError(404, "not_found", `no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`);
+    return named;
   }
 
   /** A read of the record, after the remote's changes when its poll ends within the wait; null is a 404. */

@@ -5,6 +5,8 @@
     "": {
       "name": "tmb",
       "dependencies": {
+        "@fontsource-variable/geist": "5.3.1",
+        "@fontsource-variable/jetbrains-mono": "5.3.1",
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@modelcontextprotocol/server": "^2.6.0",
         "@primer/octicons-react": "19.44.0",
@@ -12,14 +14,15 @@
         "@tanstack/react-table": "9.3.1",
         "@tree-sitter-grammars/tree-sitter-toml": "0.7.0",
         "@tree-sitter-grammars/tree-sitter-yaml": "0.7.1",
-        "@trustmybot/code-graph": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-arm64-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-x64-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-linux-arm64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.20.gh64.tgz",
-        "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.20.gh64.tgz",
+        "@trustmybot/code-graph": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-arm64-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-x64-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-linux-arm64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.24.gh75.tgz",
+        "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.24.gh75.tgz",
         "bun-plugin-tailwind": "0.1.2",
+        "motion": "15.0.3",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "react-markdown": "10.1.0",
@@ -50,6 +53,10 @@
     },
   },
   "packages": {
+    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.1", "", {}, "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w=="],
+
+    "@fontsource-variable/jetbrains-mono": ["@fontsource-variable/jetbrains-mono@5.3.1", "", {}, "sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg=="],
+
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 
     "@hono/node-server": ["@hono/node-server@2.1.9", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-Sk4NQd3GFY0WZWCzndwFMPwJhtD0y9qjsQ+pjID0/03nK9pxyBCUoUHCho8QYBLBVhi0ssL8UkNPHqbgSOFPIQ=="],
@@ -110,19 +117,19 @@
 
     "@tree-sitter-grammars/tree-sitter-yaml": ["@tree-sitter-grammars/tree-sitter-yaml@0.7.1", "", { "dependencies": { "node-addon-api": "^8.3.1", "node-gyp-build": "^4.8.4" }, "peerDependencies": { "tree-sitter": "^0.22.4" }, "optionalPeers": ["tree-sitter"] }, "sha512-AynBwkIoQCTgjDR33bDUp9Mqq+YTco0is3n5hRApMqG9of/6A4eQsfC1/uSEeHSUyMQSYawcAWamsexnVpIP4Q=="],
 
-    "@trustmybot/code-graph": ["@trustmybot/code-graph@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-0.1.0-dev.20.gh64.tgz", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "typescript5": "npm:typescript@5.9.3", "web-tree-sitter": "^0.27.2" }, "optionalDependencies": { "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-arm64-0.1.0-dev.20.gh64.tgz", "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-x64-0.1.0-dev.20.gh64.tgz", "@trustmybot/code-graph-linux-arm64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.20.gh64.tgz", "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.20.gh64.tgz", "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.20.gh64.tgz", "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.20.gh64.tgz" }, "bin": { "code-graph": "bin/code-graph.js" } }, "sha512-2kP6iotQWfDBGm4EsJoen1L4BP4tWkznrE/slvY1rDxkXfXR/iq/C16TNjuEG4e/d+ryjYXItNqWul5k4V2oRQ=="],
+    "@trustmybot/code-graph": ["@trustmybot/code-graph@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-0.1.0-dev.24.gh75.tgz", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "typescript5": "npm:typescript@5.9.3", "web-tree-sitter": "^0.27.2" }, "optionalDependencies": { "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-arm64-0.1.0-dev.24.gh75.tgz", "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-x64-0.1.0-dev.24.gh75.tgz", "@trustmybot/code-graph-linux-arm64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.24.gh75.tgz", "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.24.gh75.tgz", "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.24.gh75.tgz", "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.24.gh75.tgz" }, "bin": { "code-graph": "bin/code-graph.js" } }, "sha512-JB/iYDEH9klXqTckAXwWx3qGZl5LbQuFEZ/K9f2ztFlFX4Z+0YsH848xIrkc57NRKhY6+j2Mo0Wh15EjzQEiHw=="],
 
-    "@trustmybot/code-graph-darwin-arm64": ["@trustmybot/code-graph-darwin-arm64@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-arm64-0.1.0-dev.20.gh64.tgz", {}, "sha512-B7ixx5spVVd67dBHgx+UTYBUtHxGFsPhRH1wG7WdHo2bskM+3megS2NeD32eWGYYqDXVc8YMk0VjDJvNRwKEgg=="],
+    "@trustmybot/code-graph-darwin-arm64": ["@trustmybot/code-graph-darwin-arm64@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-arm64-0.1.0-dev.24.gh75.tgz", {}, "sha512-bN2WVC5LPIRcxOPS0KLGo6TX2WZ1n2Nmq8O8MrUFepxKkslAhQ2AaUGP/Kmu9dpYN8l3lvnXF0wPlLz+oJ6LUw=="],
 
-    "@trustmybot/code-graph-darwin-x64": ["@trustmybot/code-graph-darwin-x64@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-darwin-x64-0.1.0-dev.20.gh64.tgz", {}, "sha512-/Cd5wE/7e6erzTHMIrc1TSC6jBACiY4NqiEle8o5DTOg5nl/bT364hTql27D0GSqbZ/fjAvkBWEFsvTzlX/I8g=="],
+    "@trustmybot/code-graph-darwin-x64": ["@trustmybot/code-graph-darwin-x64@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-darwin-x64-0.1.0-dev.24.gh75.tgz", {}, "sha512-mrhgxlzMFRkoWjifGcanbSGx3QBpa8vECZIQMzWSXbP4B+DKXztEo0pf/8Ewt4ai+uirKuRij/egVE+taTYa6w=="],
 
-    "@trustmybot/code-graph-linux-arm64-gnu": ["@trustmybot/code-graph-linux-arm64-gnu@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.20.gh64.tgz", {}, "sha512-MGvuViVk71SrY0Bof54lk6GG6xBjGkfRsAH6uOfCt88ae2SBY5tLvhG2nIwD8rnSMAZK1uIs5zc6sN1g8CKnbw=="],
+    "@trustmybot/code-graph-linux-arm64-gnu": ["@trustmybot/code-graph-linux-arm64-gnu@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.24.gh75.tgz", {}, "sha512-eas0J2o8o09DTNH1PQqbO0cyI8caeHEy99JfsJJEYZcSqQavKYkTtdvgRf8Rd7wLeOd3bze2aBiO9nLql41MbA=="],
 
-    "@trustmybot/code-graph-linux-x64-gnu": ["@trustmybot/code-graph-linux-x64-gnu@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.20.gh64.tgz", {}, "sha512-QIS9Fs0loviH/GDr7KydyEERovwWbwe28S2BDoGqRUa+T7fHyR/zKQL7ldAr3mQpERozGnjCPKVD2Z6oKrD8ww=="],
+    "@trustmybot/code-graph-linux-x64-gnu": ["@trustmybot/code-graph-linux-x64-gnu@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.24.gh75.tgz", {}, "sha512-mtUAAZVTsSbyXeam8k5SjyPqGeC8q8t4K2Z9rEh4G8ci+urUqKWhp4wOkiAitN1cnjJdbVMpzsuTyO0dGerTOQ=="],
 
-    "@trustmybot/code-graph-linux-x64-musl": ["@trustmybot/code-graph-linux-x64-musl@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.20.gh64.tgz", {}, "sha512-QlvogVsfxBPXBAP2cPyhhr6gmpK+KWPUks5bbWB9YXlA25Z9il1o2Q/q9ZobTQdmOSlRoUNwCXjTRXQFuSnqKA=="],
+    "@trustmybot/code-graph-linux-x64-musl": ["@trustmybot/code-graph-linux-x64-musl@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.24.gh75.tgz", {}, "sha512-aqwGM3oCU3Z0z2OmORZMPhIVTBYHX/9SVCupiIHUEDSm7VsyubwjM2vgWOZl2zpfAzLvFiFaV2BBmJrv697qRg=="],
 
-    "@trustmybot/code-graph-win32-x64-msvc": ["@trustmybot/code-graph-win32-x64-msvc@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.20.gh64/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.20.gh64.tgz", {}, "sha512-YYitZNbXJqa5zdqqj+zG5S72ZIqm9r7ZCWLU9a4nmjY5qm5wSlnpnDzgVdnphn2caRL86vL83js2QvoN9y9t/Q=="],
+    "@trustmybot/code-graph-win32-x64-msvc": ["@trustmybot/code-graph-win32-x64-msvc@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.24.gh75/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.24.gh75.tgz", {}, "sha512-0LXdnA9Odai+VNJwfWdngPUULpkzwdF7fJFvW4GaxC+mpBsKykDGbSgaEWNXBz1lue/dQHnEaOwP9O7zhILDkQ=="],
 
     "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 
@@ -316,6 +323,8 @@
 
     "forwarded": ["forwarded@0.2.0", "", {}, "sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow=="],
 
+    "framer-motion": ["framer-motion@15.0.3", "", { "dependencies": { "motion-dom": "15.0.3", "motion-utils": "15.0.0" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "remix": "^3.1.0" }, "optionalPeers": ["react", "react-dom", "remix"] }, "sha512-JTZdDOaGU8bSoBSuZfgd6ChDjS69q3ikNblzl0BCzYAT54thl14AO3/l8vzJDZljazP1/Kf7AviquG89TkpJVA=="],
+
     "fresh": ["fresh@2.0.0", "", {}, "sha512-Rx/WycZ60HOaqLKAi6cHRKKI7zxWbJ31MhntmtwMoaTeF7XFH9hhBp8vITaMidfljRQ6eYWCKkaTK+ykVJHP2A=="],
 
     "function-bind": ["function-bind@1.1.2", "", {}, "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA=="],
@@ -497,6 +506,12 @@
     "mime-types": ["mime-types@3.0.2", "", { "dependencies": { "mime-db": "^1.54.0" } }, "sha512-Lbgzdk0h4juoQ9fCKXW4by0UJqj+nOOrI9MJ1sSj4nI8aI2eo1qmvQEie4VD1glsS250n15LsWsYtCugiStS5A=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
+
+    "motion": ["motion@15.0.3", "", { "dependencies": { "framer-motion": "15.0.3" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "remix": "^3.1.0" }, "optionalPeers": ["react", "react-dom", "remix"] }, "sha512-TNEN/ALprlMM/uhPSZyTnf3volbuE383YZ2U54Vs46KMahPt6nUu6uE5/d/S3IkGgkFiF4Eo/x4bbgjP/8JBgQ=="],
+
+    "motion-dom": ["motion-dom@15.0.3", "", { "dependencies": { "motion-utils": "15.0.0" } }, "sha512-eqM+FHP/Xs49ZkeDbb6FTUeq/XETWiUgKESk5eMRhPYU2F0rg9plGEjMDw9q6+5GNSHjtl8VeOVJdCfHF5qsRQ=="],
+
+    "motion-utils": ["motion-utils@15.0.0", "", {}, "sha512-n1UOgSR8ec3XouH9/QG9JCPYgnzzETEAYtbb1CzMHgm2n2hz+udAY30PzyecDOsSBd8Mh7ZdOq3VwyqQieAnFg=="],
 
     "ms": ["ms@2.1.3", "", {}, "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="],
 

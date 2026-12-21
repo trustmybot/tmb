@@ -58,7 +58,7 @@ export function DatabasesView({ repo }: { repo: string | null }) {
 
 function DatabaseList({ data, chosen, inNone }: { data: DatabasesData; chosen: string | null; inNone: boolean }) {
   return (
-    <ul aria-label="Databases" className="divide-y divide-(--borderColor-muted) rounded-md border border-border-default text-sm">
+    <ul aria-label="Databases" className="tmb-card divide-y divide-(--tmb-line) overflow-hidden text-sm">
       {data.databases.map((d) => (
         <DatabaseRow key={d.id} database={d} current={d.name === chosen} />
       ))}

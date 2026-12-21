@@ -2,4 +2,4 @@ import { buttonClass } from '../ui/index.ts';
 
 export const BUTTON = buttonClass('default', 'small');
 export const FIELD =
-  'w-full rounded-md border border-(--control-borderColor-rest) bg-(--control-bgColor-rest) px-2 py-1 text-sm text-(--control-fgColor-rest) placeholder:text-(--control-fgColor-placeholder) hover:bg-(--control-bgColor-hover) focus-visible:border-(--borderColor-accent-emphasis) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-1 disabled:border-(--control-borderColor-disabled) disabled:bg-(--control-bgColor-disabled) disabled:text-(--control-fgColor-disabled)';
+  'w-full rounded-control border border-(--tmb-line) bg-(--tmb-field) px-2 py-1 text-sm text-fg shadow-(--tmb-hl) backdrop-blur-md transition-[border-color,box-shadow] placeholder:text-fg-muted hover:border-(--tmb-line-strong) focus-visible:border-(--tmb-teal) focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-(--tmb-teal)/20 disabled:cursor-not-allowed disabled:opacity-50';

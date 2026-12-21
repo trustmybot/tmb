@@ -4,7 +4,7 @@ import { hrefWith } from '../../shared/index.ts';
 import { buttonClass } from '../../ui/index.ts';
 
 const MENU_ITEM =
-  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-fg hover:bg-(--control-transparent-bgColor-hover) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
+  'flex w-full items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg hover:bg-(--control-transparent-bgColor-hover) focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2';
 
 export interface FilterOption {
   value: string;
@@ -79,7 +79,7 @@ export function FilterMenu({ param, icon: TriggerIcon, title, allLabel, options,
         role="menu"
         aria-label={`Filter by ${title.toLowerCase()}`}
         hidden={!open}
-        className="absolute right-0 z-10 mt-1 max-h-80 w-64 overflow-y-auto rounded-md border border-(--borderColor-default) bg-(--overlay-bgColor) p-1 shadow-(--shadow-floating-small)"
+        className="absolute right-0 z-10 mt-1 max-h-80 w-64 overflow-y-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) p-1 shadow-(--shadow-floating-small)"
       >
         {all.map((o) => {
           const checked = o.value === value || (o.value === null && !value);

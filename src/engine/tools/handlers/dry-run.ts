@@ -42,6 +42,8 @@ export type CheckDryRunResult = {
   results: CheckCommandView[];
   /** Why the throwaway worktree could not be removed, naming it; absent when it was. */
   cleanupProblem?: string;
+  /** One line naming the shared folders left unlinked because a lockfile differs from the main folder's; absent when none. */
+  notLinkedStale?: string;
 };
 
 /** Where a dry run's worktree goes: beside the tasks' worktrees, under a name no task takes. */
@@ -100,5 +102,5 @@ export async function checkDryRun(store: Store, _actor: Actor, input: unknown, c
     cleanupProblem = removeDetachedWorktree(repoDir, worktree, shared);
   }
   const passed = results.every((result) => result.status === "passed");
-  return { tip, passed, results, ...(cleanupProblem === null ? {} : { cleanupProblem }) };
+  return { tip, passed, results, ...(cleanupProblem === null ? {} : { cleanupProblem }), ...(added.notLinkedStale === undefined ? {} : { notLinkedStale: added.notLinkedStale }) };
 }

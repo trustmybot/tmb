@@ -38,7 +38,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Trace what happened, step by step.', 'Check what an agent did while you were away.'],
   },
   code: {
-    intro: "The project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
+    intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
     uses: [
       'See how the parts of the project call each other.',
       'Find a function by name and see who calls it and what it calls.',
@@ -49,6 +49,16 @@ export const HELP: Record<HelpKey, HelpEntry> = {
 };
 
 export const DETAIL_PAGE: Record<'issue' | 'task', string> = { issue: 'Issue Detail', task: 'Task Detail' };
+
+export const PAGE_NAME: Record<HelpKey, string> = {
+  overview: 'Overview',
+  issues: 'Issues',
+  tasks: 'Tasks',
+  runs: 'Runs & Gates',
+  audit: 'Audit',
+  code: 'Code Graph',
+  ...DETAIL_PAGE,
+};
 
 export function helpKey(tab: string, id: string | undefined): HelpKey {
   if (id && tab === 'issues') return 'issue';

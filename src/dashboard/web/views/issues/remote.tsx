@@ -16,7 +16,7 @@ export function MirroredFrom({ row }: { row: Row }) {
   return (
     <span data-mirrored>
       mirrored from{' '}
-      <a href={url} target="_blank" rel="noreferrer noopener" className="text-(--fgColor-accent) hover:underline">
+      <a href={url} target="_blank" rel="noreferrer noopener" className="tmb-link">
         {remoteName(url)}
       </a>
     </span>

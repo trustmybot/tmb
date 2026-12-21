@@ -1,4 +1,4 @@
-// Forked from Primer React ProgressBar (github.com/primer/react, MIT), rebuilt on Primer bgColor tokens without @primer/react.
+// Forked from Primer React ProgressBar (github.com/primer/react, MIT), rebuilt as a tmb glass track without @primer/react.
 export function ProgressBar({
   value,
   max,
@@ -20,7 +20,7 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value}
-      className={`flex h-2 overflow-hidden rounded-md bg-(--bgColor-neutral-muted) ${className ?? ''}`}
+      className={`flex h-4 overflow-hidden rounded-chip border border-(--tmb-line) bg-(--tmb-field) ${className ?? ''}`}
     >
       <span className={`h-full ${fill}`} style={{ width: `${pct}%` }} />
     </span>
@@ -36,7 +36,7 @@ export interface ProgressSegment {
 export function StackedProgressBar({ segments, label, className }: { segments: ProgressSegment[]; label: string; className?: string }) {
   const total = segments.reduce((s, seg) => s + seg.value, 0);
   return (
-    <span role="img" aria-label={label} className={`flex h-2 gap-px overflow-hidden rounded-md bg-(--bgColor-neutral-muted) ${className ?? ''}`}>
+    <span role="img" aria-label={label} className={`flex h-4 gap-px overflow-hidden rounded-chip border border-(--tmb-line) bg-(--tmb-field) ${className ?? ''}`}>
       {total > 0 &&
         segments.map((seg) => (
           <span key={seg.label} className={`h-full ${seg.fill}`} style={{ width: `${(seg.value / total) * 100}%` }} title={`${seg.label}: ${seg.value}`} />
