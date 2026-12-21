@@ -34,14 +34,22 @@ describe("choosing the host", () => {
     expect(settings().host).toBe("a");
   });
 
-  test("with several installed, never asks: takes the stored host, else the first, and names --host", async () => {
+  test("with several installed, never asks: sets up each, the stored host first, and names --host", async () => {
     await init({ adapters: [A, B] });
-    expect(output[0]).toBe("Several hosts are installed (Host A and Host B); taking Host A. Pass --host to choose.");
+    expect(output[0]).toBe("Several hosts are installed (Host A and Host B); setting tmb up for each. Pass --host to set up one.");
     expect(settings().host).toBe("a");
+    expect(settings().host_roles).toEqual({ a: "planner", b: "planner" });
+    expect(output.filter((line) => line.startsWith("tmb is set up for "))).toEqual(["tmb is set up for Host A. Next:", "tmb is set up for Host B. Next:"]);
     await init({ adapters: [A, B], flags: { host: "b" } });
     await init({ adapters: [A, B] });
-    expect(setUpWith).toEqual(["a", "b", "b"]);
+    expect(setUpWith).toEqual(["a", "b", "b", "b", "a"]);
     expect(settings().host).toBe("b");
+  });
+
+  test("with several installed, the --role names the role of each, and the workspace steps run once", async () => {
+    await init({ adapters: [A, B], flags: { role: "reviewer" } });
+    expect(settings().host_roles).toEqual({ a: "reviewer", b: "reviewer" });
+    expect(output.filter((line) => line.startsWith("This project runs "))).toHaveLength(1);
   });
 
   test("--host picks the host and refuses one unknown or not installed, before writing anything", async () => {
@@ -119,15 +127,24 @@ describe("this release's supported hosts", () => {
     expect(output).toEqual(before);
   });
 
-  test("with both installed, init never asks: it takes the stored host, else Claude Code, and names --host", async () => {
+  test("with both installed, init never asks: it sets up each, the stored host first, and names --host", async () => {
     await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
-    expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); taking Host CLAUDE-CODE. Pass --host to choose.");
-    expect(setUpWith).toEqual(["claude-code"]);
+    expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); setting tmb up for each. Pass --host to set up one.");
+    expect(setUpWith).toEqual(["claude-code", "codex"]);
+    expect(settings().host_roles).toEqual({ "claude-code": "planner", codex: "planner" });
     await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
     output.length = 0;
     await init({ adapters: [CLAUDE_CODE, CODEX], supportedHostIds: release() });
-    expect(output[0]).toBe("Several hosts are installed (Host CLAUDE-CODE and Host CODEX); taking Host CODEX. Pass --host to choose.");
-    expect(setUpWith).toEqual(["claude-code", "codex", "codex"]);
+    expect(output[0]).toBe("Several hosts are installed (Host CODEX and Host CLAUDE-CODE); setting tmb up for each. Pass --host to set up one.");
+    expect(setUpWith).toEqual(["claude-code", "codex", "codex", "codex", "claude-code"]);
+    expect(settings().host).toBe("codex");
+  });
+
+  test("an installed host that is not supported is neither set up nor named", async () => {
+    await init({ adapters: [CLAUDE_CODE, CODEX, fakeHost("ollama", true)], supportedHostIds: release() });
+    expect(setUpWith).toEqual(["claude-code", "codex"]);
+    expect(output.join("\n")).not.toContain("OLLAMA");
+    expect(settings().host_roles).toEqual({ "claude-code": "planner", codex: "planner" });
   });
 });
 
