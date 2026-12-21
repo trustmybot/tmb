@@ -23,7 +23,7 @@ export class CodeGraphUnavailableError extends Error {
  */
 export const UNAVAILABLE_CONSTANTS: Readonly<Record<string, unknown>> = {
   BASE_LAYER: "base",
-  CALL_EDGES: ["calls", "instantiates", "runs", "sources"],
+  CALL_EDGES: ["calls", "instantiates", "runs", "sources", "references"],
   CONCEPT_KINDS: ["flow", "rule"],
   DEAD_CODE_CATEGORIES: ["unused", "test-only", "file-local", "unwritten-table"],
   DEFAULT_RESOLUTION_STRATEGY: "type-based",
