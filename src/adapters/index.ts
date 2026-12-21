@@ -7,12 +7,11 @@ import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
 /**
- * The hosts this release supports: Claude Code and Codex, each alone in a project. Mixing them in one
- * project is the milestone's later step (trustmybot/tmb#18). A hook that names no host comes from
- * Claude Code, the first host tmb wired. Antigravity is registered, so its setup can be tried, but not
- * supported until its hooks are wired (trustmybot/tmb#784).
+ * The hosts this release supports: Claude Code, Codex and Antigravity, each alone in a project. Mixing
+ * them in one project is the milestone's later step (trustmybot/tmb#18). A hook that names no host comes
+ * from Claude Code, the first host tmb wired.
  */
-const registry = new HostRegistry([claudeCode, codex, antigravity], [claudeCode.id, codex.id], claudeCode.id);
+const registry = new HostRegistry([claudeCode, codex, antigravity], [claudeCode.id, codex.id, antigravity.id], claudeCode.id);
 
 export const HOST_ADAPTERS: readonly HostAdapter[] = registry.all;
 export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;

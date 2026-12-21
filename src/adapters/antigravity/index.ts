@@ -1,13 +1,29 @@
 // The Antigravity adapter: one class over small collaborators, each owning one of the host's files or
-// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server in .agents/mcp_config.json,
-// and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills. The hooks come next.
+// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server in .agents/mcp_config.json
+// and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, ignoreInGit, keptRecordLine, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits } from "../host-adapter.ts";
+import type { HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { recordCreated } from "./created-marker.ts";
-import { ALLOW_KEY_PATH, ALLOW_RULE, CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, MARKERS, RECONNECT_TOOL_SERVER, USER_SETTINGS } from "./host.ts";
+import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, sessionIdOfMeta } from "./hook.ts";
+import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
+import {
+  ALLOW_KEY_PATH,
+  ALLOW_RULE,
+  CHECKSUM_LINE_PREFIX,
+  FILES,
+  gitignoreEntry,
+  HOST_COMMAND,
+  HOST_ID,
+  HOST_NAME,
+  LISTENER_LEASE_MS,
+  MARKERS,
+  RECONNECT_TOOL_SERVER,
+  USER_SETTINGS,
+} from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles } from "./role-files.ts";
 
@@ -17,6 +33,8 @@ export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type AntigravityParts = {
   readonly toolServer: AntigravityMcpConfig;
+  readonly hooksFile: AntigravityHooksFile;
+  readonly hooks: AntigravityHookTranslator;
   readonly roleFiles: AntigravityRoleFiles;
   readonly skillFiles: SkillFiles;
 };
@@ -25,10 +43,22 @@ export type AntigravityParts = {
 export function defaultParts(): AntigravityParts {
   return {
     toolServer: new AntigravityMcpConfig(),
+    hooksFile: new AntigravityHooksFile(),
+    hooks: new AntigravityHookTranslator(new AntigravityAgentRoles()),
     roleFiles: new AntigravityRoleFiles(),
     skillFiles: new SkillFiles({ skillsDir: FILES.skillsDir, skillFile: FILES.skillFile, mark: SKILL_FILE_MARK }),
   };
 }
+
+/** The session listener's hooks, typed against tmb's agy hook names. */
+const SESSION_LISTENER = {
+  start: ["session-start"],
+  // A tool call shows the session is still in use.
+  renew: ["pre-tool-use"],
+  // agy has no session end event, and its Stop ends a turn, so the lease runs out instead.
+  stop: [],
+  leaseMs: LISTENER_LEASE_MS,
+} as const satisfies { start: readonly HookName[]; renew: readonly HookName[]; stop: readonly HookName[]; leaseMs: number };
 
 /** Adds each entry to .gitignore when git does not ignore its probe, a path the entry covers, yet; one line each. */
 function ignored(projectDir: string, entries: readonly { entry: string; probe: string }[]): string[] {
@@ -44,7 +74,7 @@ export class AntigravityAdapter implements HostAdapter {
     canDenyToolCall: true,
     modelPerRole: true,
     namesAgentOnToolCall: false,
-    events: [],
+    events: ANTIGRAVITY_EVENTS,
   };
 
   /** A project skill sits where agy reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
@@ -74,6 +104,12 @@ export class AntigravityAdapter implements HostAdapter {
     if (server.gitignoreChanged) lines.push(`Added ${configFile} to .gitignore.`);
     if (!rootExisted && existsSync(path.join(projectDir, FILES.agentsRoot))) recordCreated(projectDir, { folder: true });
 
+    const hooks = this.parts.hooksFile.install(projectDir, tmbCommand);
+    const hooksFile = shown(projectDir, hooks.file);
+    if (!hooks.changed) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
+    else lines.push(hooks.created ? `Created ${hooksFile} with tmb's hooks.` : `Wrote tmb's hooks to ${hooksFile}.`);
+    if (hooks.gitignoreChanged) lines.push(`Added ${hooksFile} to .gitignore.`);
+
     lines.push(...this.writeRoles(projectDir, roles), ...this.writeSkills(projectDir));
     return lines;
   }
@@ -102,11 +138,12 @@ export class AntigravityAdapter implements HostAdapter {
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
-  /** tmb's agent and skill files, and the config file when it holds tmb's tool server. */
+  /** tmb's agent and skill files, the config file when it holds tmb's tool server, and the hooks file when it holds tmb's hooks. */
   ownFiles(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
     const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => gitignoreEntry(path.relative(projectDir, file)));
     if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configGitignoreEntry);
+    if (this.parts.hooksFile.wiresTmb(projectDir)) files.push(FILES.hooksGitignoreEntry);
     return files;
   }
 
@@ -120,6 +157,10 @@ export class AntigravityAdapter implements HostAdapter {
     const { roleFiles, skillFiles } = this.parts;
     // Agent and skill files go first, so the config's removal can drop the .agents folder they leave empty.
     const lines = [...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir)];
+    // The hooks go before the config too: its removal settles the folder and the marker.
+    const hooks = this.parts.hooksFile.remove(projectDir);
+    const hooksFile = shown(projectDir, hooks.file);
+    if (hooks.removed) lines.push(hooks.fileDeleted ? `Removed tmb's hooks and the now-empty ${hooksFile}.` : `Removed tmb's hooks from ${hooksFile}.`);
     const server = this.parts.toolServer.unregister(projectDir);
     const configFile = shown(projectDir, server.file);
     if (!server.removed) lines.push(`No tmb tool server found in ${configFile}; nothing to remove.`);
@@ -141,9 +182,25 @@ export class AntigravityAdapter implements HostAdapter {
     return this.parts.toolServer.wiredCommand(projectDir);
   }
 
-  answerHook(event: string, _stdinText: string, _run: HookRun): string | HookReply {
-    throw new Error(`tmb's ${HOST_NAME} hooks are not wired yet, so tmb cannot answer the ${event} hook`);
+  /** agy names the main agent's conversation in each tool call's `_meta`, the same id its hooks give as rootConversationId. */
+  toolCallSessionId(meta: unknown): string | null {
+    return sessionIdOfMeta(meta);
   }
+
+  answerHook(event: string, stdinText: string, run: HookRun): string {
+    return this.parts.hooks.answer(event, stdinText, run);
+  }
+
+  sessionProject(stdinText: string): string | null {
+    return this.parts.hooks.projectOf(stdinText);
+  }
+
+  sessionId(stdinText: string): string | null {
+    return this.parts.hooks.sessionIdOf(stdinText);
+  }
+
+  /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
+  readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 }
 
 export const adapter = new AntigravityAdapter();

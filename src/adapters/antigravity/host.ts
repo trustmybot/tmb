@@ -32,8 +32,14 @@ export const FILES = {
   config: path.join(".agents", "mcp_config.json"),
   /** The config as .gitignore names it. */
   configGitignoreEntry: ".agents/mcp_config.json",
-  /** Records what setup created, the config and the .agents folder, so remove deletes only what was tmb's. */
+  /** The project's hooks: named hook sets, tmb's under HOOK_SET_KEY beside the Human's. */
+  hooks: path.join(".agents", "hooks.json"),
+  /** The hooks file as .gitignore names it. */
+  hooksGitignoreEntry: ".agents/hooks.json",
+  /** Records what setup created, the config, the hooks file and the .agents folder, so remove deletes only what was tmb's. */
   createdMarker: path.join(PROJECT_DIR_NAME, "antigravity-created.json"),
+  /** Which tmb role each subagent conversation runs, as its start named it: agy's later hooks of that conversation name no role. */
+  agentRoles: path.join(PROJECT_DIR_NAME, "antigravity-agents.json"),
   /** Subagent definitions, one `<name>.md` each: YAML frontmatter, then the prompt as the body. */
   agentsDir: path.join(".agents", "agents"),
   agentFileExtension: ".md",
@@ -67,3 +73,38 @@ export const AGENT_KEYS = { name: "name", description: "description", model: "mo
 
 /** agy's built-in tools that edit or write a file, which a role with no edit right is denied. */
 export const EDIT_TOOLS: readonly string[] = ["edit_file", "write_file"];
+
+/** tmb's key among the named hook sets of .agents/hooks.json. */
+export const HOOK_SET_KEY = "tmb";
+
+/** The tool the main agent starts a subagent with, and its arguments: the agent file's `name` it starts, and its first message in plain text. */
+export const SPAWN_TOOL = "invoke_subagent";
+export const SPAWN_FIELDS = { role: "TypeName", prompt: "Prompt" } as const;
+
+/** What opens the JSON object naming the new subagent in the result of a start, which agy gives PostToolUse. */
+export const SPAWN_RESULT_PREFIX = "Created the following subagent:";
+
+/** The tool a tool server's tool is called through, and its arguments: the server's key, the tool's name and the tool's own arguments. */
+export const MCP_TOOL = "call_mcp_tool";
+export const MCP_FIELDS = { server: "ServerName", tool: "ToolName", args: "Arguments" } as const;
+
+/** The tools tmb's PreToolUse hook judges; agy runs it for no other. */
+export const PRE_TOOL_MATCHER = [SPAWN_TOOL, ...EDIT_TOOLS, MCP_TOOL].join("|");
+
+/** The key of a tool call's `_meta` that names the main agent's conversation, the same id hooks give as rootConversationId. */
+export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_id";
+
+/**
+ * How long a hook's start or renew holds the session listener's lease. agy has no session end event, and
+ * no session timeout a hook can read, so the lease is tmb's own guess, kept here in the adapter.
+ */
+export const LISTENER_LEASE_MS = 30 * 60_000;
+
+/** The planner's line on starting a subagent in Antigravity, for its session start. */
+export const START_SUBAGENT_NOTE =
+  "To start a subagent in Antigravity, call the invoke_subagent tool with `TypeName` set to the role's name, such as `worker` or `reviewer`, " +
+  "and put the brief's `task_id=<id>` or `feature=<name>` line at the head of `Prompt`. " +
+  "The subagent runs in the background and messages you when it is done; wait for that message before you go on.";
+
+/** The line a denied start's reason ends with, so the planner can start the subagent again. */
+export const SPAWN_DENY_NOTE = "In Antigravity, call invoke_subagent with `TypeName` set to the role's name and the brief's start line at the head of `Prompt`.";
