@@ -4,7 +4,7 @@
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type PullRequestRefresher, clampLimit, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type PullRequestRefresher, clampLimit, DEFAULT_INSIGHT_RANGE, INSIGHT_RANGES, type InsightRange, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 
 /** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
 function tzOffsetOf(req: Request): number {
@@ -15,6 +15,15 @@ function tzOffsetOf(req: Request): number {
     throw new HttpError(400, "invalid_input", `tz_offset must be whole minutes east of UTC, from -${TZ_OFFSET_MAX} to ${TZ_OFFSET_MAX}, got ${JSON.stringify(raw)}`);
   }
   return offset;
+}
+
+/** The Insights range in days from the `days` parameter: one of INSIGHT_RANGES, DEFAULT_INSIGHT_RANGE when it sends none. */
+function insightRangeOf(req: Request): InsightRange {
+  const raw = param(req, "days");
+  if (raw === null || raw === "") return DEFAULT_INSIGHT_RANGE;
+  const range = INSIGHT_RANGES.find((days) => String(days) === raw);
+  if (range === undefined) throw new HttpError(400, "invalid_input", `days must be one of ${INSIGHT_RANGES.join(", ")}, got ${JSON.stringify(raw)}`);
+  return range;
 }
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
@@ -65,6 +74,13 @@ export class DashboardRoutes {
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
+      "/api/insights/tokens": this.read((req) => q.insightTokens(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/time": this.read((req) => q.insightTime(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/quality": this.read((req) => q.insightQuality(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/throughput": this.read((req) => q.insightThroughput(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/tools": this.read((req) => q.insightTools(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/outcomes": this.read((req) => q.insightOutcomes(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
+      "/api/insights/checks": this.read((req) => q.insightChecks(insightRangeOf(req), tzOffsetOf(req), this.repoOf(req))),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
       "/api/audit": this.read((req) => q.audit(limit(req), this.repoOf(req))),

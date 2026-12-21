@@ -59,6 +59,101 @@ export interface TaskDetail {
   runs: Row[];
 }
 
+/** The ranges, in days ending today, the /api/insights reads take as `days`. */
+export type InsightRange = 7 | 30 | 90;
+
+/** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
+export interface HistogramBucket {
+  from: number;
+  to: number;
+  count: number;
+}
+
+/** A measure's spread over the rows that have it, with nearest-rank p50 and p95; notMeasured rows lack it and are in no bucket. */
+export interface Spread {
+  count: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  buckets: HistogramBucket[];
+  notMeasured: number;
+}
+
+/** One model's tokens on a day. */
+export interface ModelTokens {
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** GET /api/insights/tokens: each day of the range, oldest first, with its tokens per model; runs with no cost are notMeasured. */
+export interface InsightTokens {
+  days: Array<{ day: string; models: ModelTokens[] }>;
+  notMeasured: number;
+}
+
+/** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */
+export interface InsightTime {
+  roles: Array<{ role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
+  notMeasured: number;
+}
+
+/** A feature branch or task the range's reviews judged: reviews until its first pass, all of them when none passed. */
+export interface ReviewedThing {
+  kind: 'feature' | 'task';
+  id: string;
+  name: string;
+  attempts: number;
+  passed: boolean;
+}
+
+/** GET /api/insights/quality. A rate is null when there was nothing to rate. */
+export interface InsightQuality {
+  firstPassRate: number | null;
+  reviewed: number;
+  passedFirst: number;
+  checkPassRate: number | null;
+  checkRuns: number;
+  checksPassed: number;
+  verdicts: { pass: number; fail: number };
+  attempts: ReviewedThing[];
+  notMeasured: number;
+}
+
+/** GET /api/insights/throughput: tasks closed on each day of the range, oldest first, 0 on a day with none. */
+export interface InsightThroughput {
+  days: Array<{ day: string; closed: number }>;
+  notMeasured: number;
+}
+
+/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row. */
+export interface InsightTools {
+  tools: Array<{ tool: string; calls: number }>;
+  other: { tools: number; calls: number };
+  notMeasured: number;
+}
+
+/** Why a stopped run stopped, as the record names it. */
+export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
+
+/** GET /api/insights/outcomes: runs per day by outcome, the stopped ones by cause. */
+export interface InsightOutcomes {
+  causes: StopCause[];
+  days: Array<{ day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
+  /** Runs with neither outcome: still running, or an older outcome. */
+  notMeasured: number;
+  /** Stopped runs that name no cause. */
+  stopCauseNotMeasured: number;
+}
+
+/** GET /api/insights/checks: per check command, slowest p95 first. */
+export interface InsightChecks {
+  commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>;
+  notMeasured: number;
+}
+
 export const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
 const POLL_MS = 2000;
