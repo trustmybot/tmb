@@ -1,0 +1,161 @@
+// The Code Graph page's builds: the home page's "Build all code graphs" button, each card's own
+// button outside its link, a repo's page saying in words why it has no graph with a button in place
+// of a bare HTTP error, and every build state told by an icon and a word, never colour alone.
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+// Loaded by a non-literal path, as repo-cards.test.ts loads the pages, which keeps them, checked by
+// the dashboard's own tsconfig, out of the root typecheck.
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const CODE = path.join(WEB, "views", "code");
+
+const global = globalThis as { window?: unknown };
+
+const SHOP = { repo: "shop", state: "indexed", commit: "abcdef0123456789", indexedAt: "2026-12-21T08:00:00.000Z", files: 3, symbols: 9, languages: [{ language: "TypeScript", files: 3 }] };
+const CARDS = [
+  { repo: "broken", state: "unreadable", reason: "file is not a database" },
+  { repo: "docs", state: "not_indexed" },
+  { repo: "empty", state: "no_commit" },
+  SHOP,
+];
+const IDLE_STATUS = { commit: null, rebuilding: false, since: null, target: "1", due: true };
+
+function client(builds: unknown[]): QueryClient {
+  const c = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+  c.setQueryData(["graph/repos"], { repos: CARDS.map((card) => card.repo) });
+  c.setQueryData(["graph/repo-cards"], { repos: CARDS });
+  c.setQueryData(["graph/builds"], { builds });
+  for (const card of CARDS) c.setQueryData([`graph/status?repo=${card.repo}`], IDLE_STATUS);
+  return c;
+}
+
+async function home(builds: unknown[] = CARDS.map((card) => ({ repo: card.repo, state: "idle" }))): Promise<string> {
+  global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
+  const { CodeView } = await import(path.join(CODE, "CodeView.tsx"));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: client(builds) }, createElement(CodeView, {})));
+}
+
+const cardOf = (html: string, repo: string) => html.split('data-repo-card="').find((part) => part.startsWith(`${repo}"`)) ?? "";
+const buttonOf = (html: string, key: string) => new RegExp(`<button[^>]*data-build-button="${key.replace(/[.*]/g, "\\$&")}"[^>]*>[^]*?</button>`).exec(html)?.[0] ?? "";
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+afterEach(() => {
+  delete global.window;
+});
+
+describe("the Code Graph home page", () => {
+  test("has one button that builds every repo's graph, above the cards", async () => {
+    const html = await home();
+    const all = buttonOf(html, "*");
+    expect(text(all)).toContain("Build all code graphs");
+    expect(all).not.toContain('disabled=""');
+    expect(html.indexOf('data-build-button="*"')).toBeLessThan(html.indexOf('aria-label="Repos"'));
+  });
+
+  test("each card gets the button its graph needs, outside the card's link; a repo with no commit gets none and says why", async () => {
+    const html = await home();
+    expect(text(buttonOf(cardOf(html, "docs"), "docs"))).toContain("Build code graph");
+    expect(text(buttonOf(cardOf(html, "broken"), "broken"))).toContain("Build code graph");
+    expect(text(buttonOf(cardOf(html, "shop"), "shop"))).toContain("Rebuild");
+    expect(cardOf(html, "empty")).not.toContain("data-build-button");
+    expect(text(cardOf(html, "empty"))).toContain("No commit on its base branch yet, so there is no code to build a graph from.");
+    for (const repo of ["docs", "broken", "shop"]) {
+      const link = /<a [^]*?<\/a>/.exec(cardOf(html, repo))?.[0] ?? "";
+      expect(link).not.toContain("<button");
+      // The button sits above the link's overlay, so it takes its own click and the card stays one link.
+      expect(cardOf(html, repo)).toMatch(/class="relative z-10[^"]*"><button/);
+    }
+  });
+
+  test("while a build runs, its buttons are disabled and the card shows the running badge's icon and word", async () => {
+    const since = new Date(Date.now() - 65_000).toISOString();
+    const html = await home([{ repo: "docs", state: "running", since, rebuild: false }, { repo: "shop", state: "queued", since, rebuild: true }]);
+    expect(buttonOf(html, "*")).toContain('disabled=""');
+    expect(buttonOf(cardOf(html, "docs"), "docs")).toContain('disabled=""');
+    expect(buttonOf(cardOf(html, "shop"), "shop")).toContain('disabled=""');
+    expect(buttonOf(cardOf(html, "broken"), "broken")).not.toContain('disabled=""');
+    const shop = cardOf(html, "shop");
+    expect(shop).toContain('data-build-state="queued"');
+    expect(text(shop)).toContain("queued");
+    expect(shop).toMatch(/data-status-tone="warn"[^]*?<svg/);
+  });
+
+  test("done and failed each show an icon and a word; a failure shows its reason and a retry", async () => {
+    const html = await home([
+      { repo: "docs", state: "succeeded", endedAt: "2026-12-21T09:00:00.000Z" },
+      { repo: "broken", state: "failed", endedAt: "2026-12-21T09:00:00.000Z", reason: "tmb index: broken: file is not a database" },
+    ]);
+    const docs = cardOf(html, "docs");
+    expect(docs).toMatch(/data-build-state="done"[^]*?data-status-tone="ok"[^]*?<svg[^]*?done/);
+    const broken = cardOf(html, "broken");
+    expect(broken).toMatch(/data-build-state="failed"[^]*?data-status-tone="bad"[^]*?<svg[^]*?failed/);
+    expect(text(broken)).toContain("tmb index: broken: file is not a database");
+    expect(text(buttonOf(broken, "broken"))).toContain("Retry build");
+  });
+});
+
+describe("a repo's page with no graph to show", () => {
+  async function panel(problem: string, build?: unknown): Promise<string> {
+    global.window = { location: { hash: "#/code?repo=shop" }, addEventListener() {}, removeEventListener() {} };
+    const { GraphProblemPanel } = await import(path.join(CODE, "GraphBuild.tsx"));
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client: client([]) }, createElement(GraphProblemPanel, { problem, detail: "the code graph of shop cannot be read: file is not a database", repo: "shop", build })));
+  }
+
+  test("a graph not built yet says so with a button that builds it", async () => {
+    const html = await panel("not_indexed");
+    expect(text(html)).toContain("This repo has no code graph yet.");
+    expect(text(buttonOf(html, "shop"))).toContain("Build code graph");
+  });
+
+  test("a graph that cannot be read says so and why, with a button", async () => {
+    const html = await panel("unreadable");
+    expect(text(html)).toContain("The code graph file of this repo cannot be read.");
+    expect(text(html)).toContain("file is not a database");
+    expect(html).toContain('data-build-button="shop"');
+  });
+
+  test("a repo with no commit says there is nothing to build, and offers no button", async () => {
+    const html = await panel("no_commit");
+    expect(text(html)).toContain("no commit on its base branch yet");
+    expect(html).not.toContain("data-build-button");
+  });
+
+  test("while its build runs, the page shows the running badge, not a button", async () => {
+    const html = await panel("building", { repo: "shop", state: "running", since: new Date().toISOString(), rebuild: false });
+    expect(html).toContain("data-rebuild-badge");
+    expect(html).not.toContain("data-build-button");
+  });
+
+  test("the problem is read from the failed answer's error code; any other failure is none", async () => {
+    const { problemOf } = await import(path.join(CODE, "GraphBuild.tsx"));
+    const { ApiError } = await import(path.join(WEB, "api", "index.ts"));
+    for (const code of ["not_indexed", "no_commit", "unreadable", "building"]) expect(problemOf(new ApiError(409, { error: code, message: "m" }))).toBe(code);
+    expect(problemOf(new ApiError(409, { error: "refused", message: "m" }))).toBeNull();
+    expect(problemOf(new Error("x"))).toBeNull();
+    expect(problemOf(null)).toBeNull();
+  });
+});
+
+describe("the page's reads", () => {
+  test("a refused read keeps the server's words and is not tried again; a server error is", async () => {
+    const { ApiError, retryRead } = await import(path.join(WEB, "api", "index.ts"));
+    expect(new ApiError(409, { error: "no_commit", message: "shop has no commit" }).message).toBe("shop has no commit");
+    expect(retryRead(0, new ApiError(409, { error: "no_commit", message: "m" }))).toBe(false);
+    expect(retryRead(0, new ApiError(500, { error: "internal_error", message: "m" }))).toBe(true);
+    expect(retryRead(3, new ApiError(500, { error: "internal_error", message: "m" }))).toBe(false);
+  });
+
+  test("a build that ends is told apart from one still under way, so the page reads the graph again", async () => {
+    const { endedBuilds } = await import(path.join(WEB, "api", "index.ts"));
+    const running = [{ repo: "shop", state: "running", since: "t", rebuild: false }, { repo: "api", state: "queued", since: "t", rebuild: false }];
+    expect(endedBuilds(null, running)).toEqual([]);
+    expect(endedBuilds(running, [{ repo: "shop", state: "succeeded", endedAt: "t" }, { repo: "api", state: "running", since: "t", rebuild: false }])).toEqual(["shop"]);
+    expect(endedBuilds(running, [{ repo: "shop", state: "failed", endedAt: "t", reason: "r" }, { repo: "api", state: "succeeded", endedAt: "t" }])).toEqual(["shop", "api"]);
+  });
+});
