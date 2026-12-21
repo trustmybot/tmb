@@ -89,6 +89,67 @@ describe("the machine", () => {
     expect(existsSync(old)).toBe(true);
   });
 
+  function oldBuild(version: string, bytes = 1024): string {
+    const dir = path.join(stateDir, "builds", version);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "tmb"), "x".repeat(bytes));
+    return dir;
+  }
+
+  function sessionOn(pid: number, build: string): void {
+    mkdirSync(path.join(stateDir, "sessions"), { recursive: true });
+    writeFileSync(path.join(stateDir, "sessions", `${pid}.json`), JSON.stringify({ pid, project, startedAt: "2026-11-20T09:00:00Z", build }));
+  }
+
+  test("several unused old builds are asked about once and a yes deletes them all", async () => {
+    const dirs = [oldBuild("1.0.0"), oldBuild("1.1.0"), oldBuild("1.1.5", 2048)];
+    const found = of(runChecks(env()), "old builds");
+    expect(found).toHaveLength(1);
+    expect(found[0]!.summary).toContain("3 old builds (4.0 KB)");
+    const yes = answering("y", "y", "y");
+    await runDoctorCommand(["--fix"], env(), io(yes.ask).io);
+    expect(yes.asked.filter((question) => question.includes("old build"))).toEqual(["Delete 3 old builds no session uses (4.0 KB): tmb 1.0.0, 1.1.0, 1.1.5? [y/N] "]);
+    expect(dirs.some((dir) => existsSync(dir))).toBe(false);
+  });
+
+  test("a no to the one question deletes none of the old builds", async () => {
+    const dirs = [oldBuild("1.0.0"), oldBuild("1.1.0")];
+    const no = answering("n");
+    await runDoctorCommand(["--fix"], env(), io(no.ask).io);
+    expect(no.asked.filter((question) => question.includes("old build"))).toHaveLength(1);
+    expect(dirs.every((dir) => existsSync(dir))).toBe(true);
+  });
+
+  test("a build a session uses is not in the question, and one a session starts on meanwhile is kept", async () => {
+    const used = oldBuild("1.0.0");
+    const late = oldBuild("1.1.0");
+    const gone = oldBuild("1.1.5");
+    const idle = oldBuild("1.1.6");
+    sessionOn(4242, "1.0.0");
+    const running = env({ isRunning: (pid) => pid === 4242 || pid === 4343 });
+    const build = of(runChecks(running), "old builds").find((found) => found.status === "warn");
+    const question = build!.fix!.ask!;
+    sessionOn(4343, "1.1.0");
+    const result = build!.fix!.apply!();
+    expect(question).toContain("Delete 3 old builds");
+    expect(question).not.toContain("1.0.0");
+    expect(existsSync(used)).toBe(true);
+    expect(existsSync(late)).toBe(true);
+    expect(existsSync(gone)).toBe(false);
+    expect(existsSync(idle)).toBe(false);
+    expect(result).toMatch(/Deleted 2 old builds: 1\.1\.5, 1\.1\.6\. Kept 1\.1\.0 \(a session in .* started on it meanwhile\)/);
+  });
+
+  test("a single unused old build keeps its own question", async () => {
+    const old = oldBuild("1.1.0");
+    oldBuild("1.0.0");
+    sessionOn(4242, "1.0.0");
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env({ isRunning: (pid) => pid === 4242 }), io(asked.ask).io);
+    expect(asked.asked.some((question) => question.includes("Delete the old build tmb 1.1.0"))).toBe(true);
+    expect(existsSync(old)).toBe(false);
+  });
+
   test("a downloaded update that has not applied names why, and `tmb update`", () => {
     const installed = path.join(binDir, "tmb");
     writeFileSync(installed, "#!/bin/sh\n");
