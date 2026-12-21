@@ -59,7 +59,7 @@ describe("a sortable header cell", () => {
     expect(thClass.split(" ")).toContain("p-0");
     expect(thClass).not.toMatch(/(^| )(p[xy]-|border-b)/);
     expect(button.tag).toBe("button");
-    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["group", "flex", "w-full", "border-b", "px-4", "py-2"]));
+    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["group", "flex", "w-full", "border-b", "px-4", "h-(--tmb-table-head-h)"]));
     expect(button.className).not.toMatch(/-m[xy]-/);
   });
 
