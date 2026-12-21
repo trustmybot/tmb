@@ -90,6 +90,7 @@ export {
   clip,
 } from "./store.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
+export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
 export { runCostOf } from "./runs.ts";
 export { issueWorkDone } from "./issue-work.ts";

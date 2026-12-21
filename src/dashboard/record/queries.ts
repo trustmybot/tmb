@@ -12,6 +12,11 @@ import {
   memoisedTipOf,
   type ModelUsage,
   pendingExceptions,
+  type PinKind,
+  type PinList,
+  pinsByRepo,
+  pinsIn,
+  PINS_PER_LIST,
   RENAMED_STATES,
   runCostOf,
   STOP_CAUSES,
@@ -375,6 +380,39 @@ const AUDIT_SOURCES: Array<[select: string, inRepo: RepoCondition | null]> = [
   ["SELECT b.id, b.created_by, b.created_at, 'feedback', b.route || coalesce(' ' || b.url, ''), NULL FROM feedback_reports b", `b.issue_id IN (SELECT i.id FROM issues i WHERE ${ISSUE_IN_REPO})`],
   ["SELECT im.id, im.created_by, im.created_at, 'import', im.source || coalesce(' ' || r.path, ''), NULL FROM imports im LEFT JOIN repos r ON r.id = im.repo_id", `im.repo_id = ${CHOSEN_ID}`],
 ];
+
+/** The `repos.path` of the project folder itself, which tools name as no repo. */
+const PROJECT_FOLDER = ".";
+
+/** Each kind of pinned row's repo_id, by the row's id; no row when the record holds none. */
+const PIN_REPO_SQL: Record<PinKind, string> = {
+  issue: "SELECT repo_id FROM issues WHERE id = ?",
+  task: "SELECT repo_id FROM tasks WHERE id = ?",
+  check: "SELECT t.repo_id FROM check_runs c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?",
+  run: `SELECT COALESCE(t.repo_id, vt.repo_id, f.repo_id) AS repo_id${RUN_FROM} WHERE r.id = ?`,
+  audit: `SELECT repo_id FROM (
+    SELECT id, repo_id FROM setting_changes
+    UNION ALL SELECT w.id, COALESCE((SELECT repo_id FROM tasks WHERE id = w.task_id), (SELECT repo_id FROM features WHERE id = w.feature_id)) FROM waivers w
+    UNION ALL SELECT m.id, COALESCE((SELECT repo_id FROM tasks WHERE id = m.task_id), (SELECT repo_id FROM features WHERE id = m.feature_id)) FROM review_marks m
+    UNION ALL SELECT id, NULL FROM freezes
+    UNION ALL SELECT b.id, (SELECT repo_id FROM issues WHERE id = b.issue_id) FROM feedback_reports b
+    UNION ALL SELECT id, repo_id FROM imports) WHERE id = ?`,
+};
+
+/** Each kind of pinned row as its list's own read gives it, by the row's id. */
+const PINNED_ROW: Record<PinKind, { sql: string; row: (r: Row) => Row }> = {
+  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
+  task: { sql: `${TASK_SQL} WHERE t.id = ?`, row: taskRow },
+  run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
+  check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
+  audit: { sql: `SELECT * FROM (${AUDIT_SOURCES.map(([select]) => select).join(" UNION ALL ")}) WHERE id = ?`, row: (r) => ({ ...shape(r), value: parseJson(r.value, r.value) }) },
+};
+
+/** One pinned row of a list: what it names, the repo it belongs to, when it was pinned and the row itself. */
+export type PinnedRow = { kind: PinKind; id: string; repo: string | null; at: string; row: Row };
+
+/** GET /api/pins/:list: the list's pinned rows, newest pin first, and how many one repo keeps. */
+export type ListPins = { cap: number; pins: PinnedRow[] };
 
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
@@ -915,6 +953,29 @@ export class RecordQueries {
       open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
       open_runs: this.countIn(repo, RUN_FROM, RUN_IN_REPO, ["r.ended_at IS NULL"]),
       recent_runs: this.runs(RECENT_RUNS, repo),
+    };
+  }
+
+  /** The repo a row belongs to as tools name it, null for none or the project folder; undefined when the record holds no such row. */
+  pinRepo(kind: PinKind, id: string): string | null | undefined {
+    const found = this.db.query(PIN_REPO_SQL[kind]).get(id) as { repo_id: string | null } | null;
+    if (found === null) return undefined;
+    if (found.repo_id === null) return null;
+    const repo = this.db.query("SELECT nullif(path, ?) AS path FROM repos WHERE id = ?").get(PROJECT_FOLDER, found.repo_id) as { path: string | null } | null;
+    return repo?.path ?? null;
+  }
+
+  /** A list's pinned rows, newest pin first: `repo`'s, or every repo's when it names none; a pin whose row is gone is left out. */
+  pins(list: PinList, repo?: string): ListPins {
+    const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
+    const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      cap: PINS_PER_LIST,
+      pins: pins.flatMap((pin) => {
+        const read = PINNED_ROW[pin.kind];
+        const found = this.db.query(read.sql).get(pin.id) as Row | null;
+        return found === null ? [] : [{ ...pin, row: read.row(found) }];
+      }),
     };
   }
 }

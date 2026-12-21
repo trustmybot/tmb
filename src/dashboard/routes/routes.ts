@@ -1,7 +1,7 @@
 // The dashboard's API, path by path. Pages are read from the read-only connection; the Human's
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
-import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, PIN_LISTS, type PinList, pinListRow, type RecordReadListener, type Store, unpinListRow, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
@@ -19,8 +19,11 @@ function tzOffsetOf(req: Request): number {
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
-/** What a change to an issue needs: with `fresh`, the request must carry the `updated_at` it read. */
-type WriteOptions = { readonly fresh: boolean };
+/**
+ * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
+ * the list in its path, not an issue.
+ */
+type WriteOptions = { readonly fresh: boolean } | { readonly pin: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -48,6 +51,7 @@ export class DashboardRoutes {
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
     const update = (id: string, input: Record<string, unknown>) => OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context);
+    const pinRepo = q.pinRepo.bind(q);
     return {
       "/": page,
       "/api/token": this.read(() => ({ token: this.guard.token }), "none"),
@@ -110,6 +114,9 @@ export class DashboardRoutes {
       },
       "/api/issues/:id/close": { POST: this.write((id) => update(id, { state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id) => update(id, { state: "open" }), { fresh: true }) },
+      "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
+      "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
+      "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
     };
   }
 
@@ -158,6 +165,13 @@ export class DashboardRoutes {
     return named;
   }
 
+  /** The list a pin read names in its path; one that is no list with pins is refused. */
+  private pinListOf(named: string): PinList {
+    const list = PIN_LISTS.find((candidate) => candidate === named);
+    if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PIN_LISTS.join(", ")}`);
+    return list;
+  }
+
   /** A read of the record, after the remote's changes when its poll ends within the wait; null is a 404. */
   private read(handler: (req: RouteRequest) => unknown, pull: Pull = "wait"): Handler {
     return async (req) => {
@@ -183,13 +197,17 @@ export class DashboardRoutes {
     }
   }
 
-  /** A change to an issue, run through the engine's operation; refused when the issue moved on since the page read it. */
+  /**
+   * A change to an issue or a pin, run through the engine's operation; a change to an issue is
+   * refused when the issue moved on since the page read it.
+   */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
       try {
         this.guard.checkHost(req);
         this.guard.checkToken(req);
         const body = await readJson(req);
+        if ("pin" in options) return json(await change(req.params.list!, body));
         const id = req.params.id!;
         const issue = this.store.getIssue(id);
         if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);

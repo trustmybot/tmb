@@ -16,6 +16,8 @@ export {
   type InsightTokens,
   type InsightTools,
   LIVE_ACTIVITY_ROWS,
+  type ListPins,
+  type PinnedRow,
   RecordQueries,
   type ReviewedThing,
   type RoleSpreads,
