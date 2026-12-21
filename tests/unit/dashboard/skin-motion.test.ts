@@ -124,7 +124,7 @@ describe("the spotlight", () => {
     expect(rule(".tmb-spot")).toContain("z-index: -1");
     expect(rule(".tmb-spot-glow")).toContain("border-radius: 50%");
     expect(rule(".tmb-spot-glow")).toContain("rgb(from var(--tone) r g b");
-    expect(rule(".tmb-spot-glow")).toMatch(/radial-gradient\(circle at center, var\(--tmb-spot-color\), transparent/);
+    expect(rule(".tmb-spot-glow")).toMatch(/radial-gradient\(\s*circle closest-side,\s*var\(--tmb-spot-color\),[^]*transparent 100%/);
     expect(rule(".tmb-spot-glow")).not.toContain("color-mix");
   });
 });

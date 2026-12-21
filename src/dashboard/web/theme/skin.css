@@ -60,7 +60,7 @@
   --tone-ok-text: light-dark(#1a7f37, #7ee787);
   --tone-run: light-dark(#5b5fe9, #6e79f6);
   --tone-run-text: light-dark(#3730a3, #a5b4fc);
-  --tone-run-shine: light-dark(#818cf8, #f5f7ff);
+  --tone-run-shine: light-dark(#4338ca, #f5f7ff);
   --tone-bad: light-dark(#e5484d, #f85149);
   --tone-bad-text: light-dark(#8e1519, #ff6a60);
   --tone-warn: light-dark(#c98a12, #d29922);
@@ -447,9 +447,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-tab > span:last-child {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-height: 2.3em;
+    line-height: 1.15;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   .tmb-glass {
@@ -625,8 +627,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
     top: 0;
     left: 0;
     border-radius: 50%;
-    background: radial-gradient(circle at center, var(--tmb-spot-color), transparent 72%);
-    filter: blur(24px);
+    background: radial-gradient(
+      circle closest-side,
+      var(--tmb-spot-color),
+      rgb(from var(--tmb-spot-color) r g b / calc(alpha * 0.55)) 38%,
+      rgb(from var(--tmb-spot-color) r g b / calc(alpha * 0.18)) 70%,
+      transparent 100%
+    );
     animation: tmb-spot-in 0.2s ease-out;
   }
 

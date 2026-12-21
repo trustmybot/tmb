@@ -1,0 +1,219 @@
+// Every dashboard view takes its colours and radii from the skin: no hard-coded colour and no radius
+// outside the family in the views, shared pieces and ui; the graph's colours come from one named
+// palette with a day and a night value, each told apart in words or by shape too; and the skin's
+// running shimmer, spotlight glow and tab bar labels keep their reported defects fixed.
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const CODE = path.join(WEB, "views", "code");
+const SKIN = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+/** The one file allowed to name the graph's colours; it names them as skin tokens. */
+const PALETTE_FILE = path.join(CODE, "graphStyle.ts");
+
+const global = globalThis as { window?: unknown };
+afterEach(() => {
+  delete global.window;
+});
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) return sources(full);
+    return /\.(tsx?|css)$/.test(name) ? [full] : [];
+  });
+}
+
+/** The code without its comments, so a comment naming an issue such as `owner/repo#133` is not read as a colour. */
+const code = (text: string) => text.replace(/\/\*[^]*?\*\//g, "").replace(/(^|[\s;])\/\/.*$/gm, "$1");
+
+const HEX = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g;
+const FUNCTION_COLOUR = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*[\d.]/g;
+const NAMED_COLOUR = /(?:fill|stroke|color|background)(?:=|:\s*)["'](?:white|black|red|green|blue|gray|grey|orange|yellow|purple)["']/g;
+/** Tailwind's radius utilities that are in the family (theme/skin.css maps each to card, control, inner or chip), or none. */
+const RADIUS_OK = /^rounded(?:-(?:[trbl]|tl|tr|bl|br|s|e|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|4xl|card|control|inner|chip))?$/;
+const RADIUS_CLASS = /(?<![\w-])(?:[\w-]+:)*(rounded(?:-[\w[\]().%-]+)?)/g;
+const RADIUS_STYLE = /\b(?:borderRadius|border-radius)\s*[:=]/g;
+const SVG_RADIUS = /\b(?:rx|ry)=(?:\{(?!CHIP_RADIUS\})[^}]*\}|["'][^"']*["'])/g;
+
+const SCANNED = ["views", "shared", "ui"].flatMap((dir) => sources(path.join(WEB, dir)));
+
+describe("the views, shared pieces and ui take every colour and radius from the skin", () => {
+  test("the scan reads the code graph's views, the issue and task pages, and the shared pieces", () => {
+    const names = SCANNED.map((f) => path.relative(WEB, f));
+    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Timeline.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
+      expect(names).toContain(name);
+    }
+  });
+
+  test("no hard-coded colour, outside the named palette file", () => {
+    const found = SCANNED.filter((f) => f !== PALETTE_FILE).flatMap((f) => {
+      const text = code(readFileSync(f, "utf8"));
+      return [...text.matchAll(HEX), ...text.matchAll(FUNCTION_COLOUR), ...text.matchAll(NAMED_COLOUR)].map((m) => `${path.relative(WEB, f)}: ${m[0]}`);
+    });
+    expect(found).toEqual([]);
+  });
+
+  test("no radius outside the card, control, inner and chip family", () => {
+    const found = SCANNED.flatMap((f) => {
+      const text = code(readFileSync(f, "utf8"));
+      const classes = [...text.matchAll(RADIUS_CLASS)].map((m) => m[1]!).filter((c) => !RADIUS_OK.test(c));
+      const styles = [...text.matchAll(RADIUS_STYLE), ...text.matchAll(SVG_RADIUS)].map((m) => m[0]);
+      return [...classes, ...styles].map((c) => `${path.relative(WEB, f)}: ${c}`);
+    });
+    expect(found).toEqual([]);
+  });
+
+  test("the scan itself catches what it forbids", () => {
+    const sample = code(`const a = '#0d9488'; const b = 'rgb(1 2 3)'; <rect rx={3} />; className="rounded-full rounded-[5px]"; // tmb#133`);
+    expect(sample.match(HEX)).toEqual(["#0d9488"]);
+    expect(sample.match(FUNCTION_COLOUR)).toHaveLength(1);
+    expect(sample.match(SVG_RADIUS)).toEqual(["rx={3}"]);
+    expect([...sample.matchAll(RADIUS_CLASS)].map((m) => m[1]).filter((c) => !RADIUS_OK.test(c!))).toEqual(["rounded-full", "rounded-[5px]"]);
+    expect(code("href='#/code' // see owner/repo#133").match(HEX)).toBeNull();
+  });
+
+  test("the radius utilities the views use all map to the family in the skin", () => {
+    for (const size of ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl"]) {
+      expect(SKIN).toMatch(new RegExp(`--radius-${size}: var\\(--radius-(?:card|control|inner|chip)\\);`));
+    }
+  });
+});
+
+/** Each light-dark() token's day and night values, by name. */
+function tokens(): Map<string, { day: string; night: string }> {
+  const out = new Map<string, { day: string; night: string }>();
+  for (const m of SKIN.matchAll(/(--[\w-]+):\s*light-dark\(\s*(#[0-9a-fA-F]{6}|rgb\([^)]*\)),\s*(#[0-9a-fA-F]{6}|rgb\([^)]*\))\s*\);/g)) {
+    out.set(m[1]!, { day: m[2]!, night: m[3]! });
+  }
+  return out;
+}
+
+describe("the code graph's colours come from one named palette with a day and a night value", () => {
+  test("each palette entry is a skin token, and each graph token the skin defines takes its value from the skin", async () => {
+    const { GRAPH_PALETTE } = await import(PALETTE_FILE);
+    for (const value of Object.values(GRAPH_PALETTE) as string[]) {
+      const name = /^var\((--(?:tmb|fgColor)-[\w-]+)\)$/.exec(value)?.[1] ?? value;
+      expect({ name, defined: name.startsWith("--fgColor-") || SKIN.includes(`${name}:`) }).toEqual({ name, defined: true });
+    }
+    for (const m of SKIN.matchAll(/(--tmb-graph-[\w-]+):\s*([^;]+);/g)) {
+      expect(m[2]).toMatch(/var\(--(?:tmb|tone|fgColor)-|light-dark\(/);
+    }
+    const hard = tokens().get("--tmb-graph-edge");
+    expect(hard?.day).not.toEqual(hard?.night);
+  });
+
+  test("the language swatches step down one teal, so the language's name, not a hue, tells two apart", async () => {
+    const { LANGUAGE_SWATCHES, languageSwatch } = await import(PALETTE_FILE);
+    for (const swatch of LANGUAGE_SWATCHES) expect(SKIN).toContain(`.${swatch} {`);
+    expect(languageSwatch(0)).toBe("tmb-lang-0");
+    expect(languageSwatch(99)).toBe(LANGUAGE_SWATCHES.at(-1));
+  });
+
+  test("the dependency graph names each language beside its swatch and each edge kind beside its line style", async () => {
+    global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
+    const { DepGraph } = await import(path.join(CODE, "DepGraph.tsx"));
+    const { graphQuery } = await import(path.join(CODE, "navigation.tsx"));
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+    client.setQueryData([`graph/files?${graphQuery({}, null)}`], {
+      commit: "abc",
+      files: [
+        { path: "src/a.ts", purpose: "" },
+        { path: "src/b.ts", purpose: "" },
+        { path: "jobs/send.py", purpose: "" },
+      ],
+      edges: [
+        { src: 0, dst: 1, kind: "imports", weight: 1 },
+        { src: 2, dst: 0, kind: "calls", weight: 1 },
+      ],
+    });
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(DepGraph, { focus: "src/a.ts", repo: null })));
+    const languages = /<ul[^>]*aria-label="Languages"[^]*?<\/ul>/.exec(html)?.[0] ?? "";
+    expect(languages).toMatch(/data-lang="ts"[^]*?tmb-lang-swatch tmb-lang-0[^]*?>ts</);
+    expect(languages).toMatch(/data-lang="py"[^]*?tmb-lang-swatch tmb-lang-1[^]*?>py</);
+    const kinds = /aria-label="Edge kinds"[^]*?<\/div>/.exec(html)?.[0] ?? "";
+    for (const kind of ["Calls", "Imports", "Runs, Sources", "Instantiates"]) expect(kinds).toContain(kind);
+    expect(kinds.match(/stroke-dasharray="[^"]+"/g)).toHaveLength(3);
+    expect(html).not.toContain("rounded-full");
+  });
+
+  test("the treemap tells a folder from a file by its outline and its legend, not by fill alone", async () => {
+    global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
+    const { FolderTreemap, CELL_LOOK } = await import(path.join(CODE, "FolderTreemap.tsx"));
+    expect(CELL_LOOK.dir.dash).toBeTruthy();
+    expect(CELL_LOOK.file.dash).toBeUndefined();
+    const data = {
+      path: "",
+      children: [
+        { kind: "dir", path: "src", name: "src", files: 3, functions: 10, area: null },
+        { kind: "file", path: "main.ts", name: "main.ts", lang: "TypeScript", lane: "code", functions: 4, notParsed: null, area: null },
+      ],
+    };
+    const html = renderToStaticMarkup(createElement(FolderTreemap, { data, repo: null }));
+    const legend = /<ul[^>]*aria-label="Cell kinds"[^]*?<\/ul>/.exec(html)?.[0] ?? "";
+    expect(legend).toContain("Folder: tinted, dashed outline, name ends in /");
+    expect(legend).toContain("File: plain, solid outline");
+    expect(html).toMatch(/data-path="src"[^]*?stroke-dasharray="4 3"/);
+    expect(html).toContain(">src/<");
+  });
+});
+
+const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const rgba = (v: string): [number[], number] => {
+  if (v.startsWith("#")) return [hex(v), 1];
+  const [r, g, b, a] = v.replace(/rgb\(|\)/g, "").split(/[\s/]+/).filter(Boolean).map(Number);
+  return [[r!, g!, b!], a ?? 1];
+};
+const over = (top: number[], alpha: number, under: number[]) => top.map((c, i) => c * alpha + under[i]! * (1 - alpha));
+const luminance = (c: number[]) => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+const contrast = (a: number[], b: number[]) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+};
+
+describe("the skin's reported defects stay fixed", () => {
+  test("the running badge's word keeps 4.5:1 against the badge's fill at the shimmer's trough and peak, by day and by night", () => {
+    const t = tokens();
+    const fillAlpha = Number(/\.tmb-tinted \{[^}]*background-color: rgb\(from var\(--tone\) r g b \/ (\d+)%\)/.exec(SKIN)?.[1]) / 100;
+    expect(fillAlpha).toBeGreaterThan(0);
+    expect(SKIN).toMatch(/--tmb-shimmer-base: var\(--tone-text\)/);
+    expect(SKIN).toMatch(/--tmb-shimmer-peak: var\(--tone-run-shine\)/);
+    for (const mode of ["day", "night"] as const) {
+      const [bg] = rgba(t.get("--tmb-bg")![mode]);
+      const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")![mode]);
+      const card = over(surface, surfaceAlpha, bg);
+      const fill = over(rgba(t.get("--tone-run")![mode])[0], fillAlpha, card);
+      const trough = contrast(rgba(t.get("--tone-run-text")![mode])[0], fill);
+      const peak = contrast(rgba(t.get("--tone-run-shine")![mode])[0], fill);
+      expect({ mode, trough: trough >= 4.5, peak: peak >= 4.5 }).toEqual({ mode, trough: true, peak: true });
+    }
+  });
+
+  test("the spotlight's glow fades to nothing inside its own box, with no blur to cut at the box's edge", () => {
+    const glow = /\.tmb-spot-glow \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(glow).toMatch(/radial-gradient\(\s*circle closest-side,/);
+    expect(glow).toMatch(/transparent 100%\s*\)/);
+    expect(glow).not.toContain("filter");
+  });
+
+  test("a tab bar label wraps onto a second line rather than being cut", () => {
+    const label = /\.tmb-tab > span:last-child \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(label).not.toMatch(/text-overflow|white-space:\s*nowrap/);
+    expect(label).toMatch(/text-wrap:\s*balance/);
+  });
+
+  test("the language swatch takes its radius from the chip", () => {
+    const swatch = /\.tmb-lang-swatch \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(swatch).toMatch(/border-radius: [^;]*var\(--radius-chip\)/);
+  });
+});
