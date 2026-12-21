@@ -24,6 +24,21 @@ export interface FilterField {
   defaults?: readonly string[];
 }
 
+/** A field's values from a row's own text column: none when it is empty. */
+export const textValues = (key: string) => (row: Row) => (row[key] === null || row[key] === undefined || row[key] === '' ? [] : [String(row[key])]);
+
+/** A field's values from a row's list column, such as its labels. */
+export const listValues = (key: string) => (row: Row) => (Array.isArray(row[key]) ? (row[key] as unknown[]).map(String) : []);
+
+/** Whether a search's lowercased needle is in any of a row's texts; an empty needle matches every row. */
+export const matchesSearch = (needle: string, texts: readonly unknown[]) =>
+  !needle ||
+  texts
+    .map((v) => (v === null || v === undefined ? '' : String(v)))
+    .join(' ')
+    .toLowerCase()
+    .includes(needle);
+
 export type FilterChoice = Record<string, string[]>;
 
 export interface FacetOption {

@@ -20,6 +20,7 @@ import {
 import type { Row } from '../api/index.ts';
 import { Blankslate, Box, ExpandingSearch } from '../ui/index.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
+import type { Tone } from './status.ts';
 
 export interface TableSort {
   key: string;
@@ -32,12 +33,15 @@ export interface Column {
   title?: string;
   cell?: (row: Row) => ReactNode;
   truncate?: boolean | 'fill';
-  hideBelow?: 'sm' | 'md';
+  /** The table's main text column: it takes the room left and keeps a readable width, so the table scrolls inside its card before it squeezes. */
+  main?: boolean;
+  /** Shows the column only from this viewport width up, so a narrow window drops it before squeezing the main column. */
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
 }
 
-const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden' } as const;
+const HIDE_BELOW = { sm: 'max-sm:hidden', md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden', '2xl': 'max-2xl:hidden' } as const;
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
@@ -54,6 +58,13 @@ const features = tableFeatures({
 });
 
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
+
+const cellWidth = (col?: Column) => {
+  if (col?.main) return cx('w-full min-w-72 max-w-0', col.truncate ? 'truncate' : 'whitespace-normal break-words');
+  if (col?.truncate === 'fill') return 'w-full min-w-32 max-w-0 truncate';
+  return col?.truncate && 'max-w-[32rem] truncate';
+};
+
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 
 function SortIcon({ dir }: { dir: false | 'asc' | 'desc' }) {
@@ -71,6 +82,7 @@ export function DataTable({
   sort,
   onSort,
   empty,
+  rowTone,
 }: {
   rows: Row[];
   columns: Column[];
@@ -82,6 +94,8 @@ export function DataTable({
   onSort?: (next: TableSort | null) => void;
   /** Shown in place of the table's own empty state when no row shows. */
   empty?: ReactNode;
+  /** A row's own tone for its spotlight, which wins over the tones of the status badges in it. */
+  rowTone?: (row: Row) => Tone | undefined;
 }) {
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
   const controlled = onSort !== undefined;
@@ -171,6 +185,7 @@ export function DataTable({
               <tr
                 key={r.id}
                 data-spot-row=""
+                data-spot-tone={rowTone?.(r.original)}
                 className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
                 tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(r.original) : undefined}
@@ -184,7 +199,7 @@ export function DataTable({
                       key={cell.id}
                       className={cx(
                         'tmb-row-cell whitespace-nowrap border-t border-(--tmb-line) px-4 py-2 align-top transition-colors group-first/row:border-t-0 max-sm:px-2',
-                        col?.truncate === 'fill' ? 'w-full min-w-32 max-w-0 truncate' : col?.truncate && 'max-w-[32rem] truncate',
+                        cellWidth(col),
                         hideClass(col),
                         divider?.(r.original) && 'border-t-(--tmb-line-strong)',
                       )}

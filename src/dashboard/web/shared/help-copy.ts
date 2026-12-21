@@ -23,15 +23,15 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
-    uses: ['Find open tasks on a feature branch.', 'Check the last check run of each task.', 'Compare progress across issues.'],
+    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.'],
   },
   task: {
     intro: "One task's spec, its check runs with each command's output, and the agent runs that worked on it.",
     uses: ['Check that the work matches the spec.', 'Read why a check failed.', 'Find the branch, worktree or commit for this task.'],
   },
   runs: {
-    intro: 'Each agent run, each check run, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
-    uses: ['Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
+    intro: 'Each agent run and check run in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
+    uses: ['Filter runs by kind (agent run or check), role, outcome, model or host, and sort by any column header.', 'Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
   },
   insights: {
     intro: "Charts of the record over the last 7, 30 or 90 days: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero.",
@@ -39,7 +39,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   audit: {
     intro: 'A time-ordered log of what the engine recorded beyond the projections, newest first. Nothing here can be edited.',
-    uses: ['Trace what happened, step by step.', 'Check what an agent did while you were away.'],
+    uses: ['Filter entries by kind, actor or host, and sort by any column header.', 'Trace what happened, step by step.', 'Check what an agent did while you were away.'],
   },
   code: {
     intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",

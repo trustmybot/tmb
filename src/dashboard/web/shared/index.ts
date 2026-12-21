@@ -2,12 +2,12 @@
 export { Avatar } from './Avatar.tsx';
 export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
-export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, hrefFor, modelTokensCell, RUN_COLUMNS, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
+export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, RUN_COLUMNS, runDurationCell, runModelCell, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { type Column, DataTable, type TableSort } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, type FilterField, FilterBar, FilteredEmpty, type ListQuery, NO_VALUE, queryHref, useListQuery } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, type FilterField, FilterBar, FilteredEmpty, listValues, type ListQuery, matchesSearch, NO_VALUE, queryHref, textValues, useListQuery } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip, PageHelp } from './HelpToggletip.tsx';
-export { EntityList, type ListChip, ListRow, type ListSort, type ListTab, useListParams } from './list/index.ts';
+export { useListParams } from './list/index.ts';
 export { Loading } from './Loading.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';

@@ -89,7 +89,7 @@ export function durationText(ms: number): string {
 }
 
 /** A run's input and output tokens, with its cache counts in the title; a dash when it was not measured. */
-const runTokensCell = (r: Row) => {
+export const runTokensCell = (r: Row) => {
   const t = r['tokens'];
   if (!isTokens(t)) return MUTED_DASH;
   return <span title={`input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`}>{count(t.input + t.output)}</span>;
@@ -113,7 +113,7 @@ export const runModelCell = (r: Row) => {
   return typeof asked === 'string' && asked !== '' && asked !== r['model'] ? `${model} (asked: ${asked})` : model;
 };
 
-const runDurationCell = (r: Row) => {
+export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));
   const ended = Date.parse(String(r['ended_at'] ?? ''));
   return Number.isNaN(started) || Number.isNaN(ended) ? MUTED_DASH : durationText(ended - started);

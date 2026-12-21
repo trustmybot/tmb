@@ -1,134 +1,150 @@
-import { CheckIcon, GitBranchIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
+import { GitBranchIcon, IssueOpenedIcon, PackageIcon, TasklistIcon } from '@primer/octicons-react';
+import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
-import { Badge, FIELD, ENTITY_LINK, hrefFor, EntityList, type ListChip, type ListSort, type ListTab, ListRow, useListParams, Loading, hrefWith, statusText, taskState, useRepoRead } from '../../shared/index.ts';
-import { RelativeTime } from '../../ui/index.ts';
+import {
+  applyFilters,
+  Badge,
+  type Column,
+  DataTable,
+  ENTITY_LINK,
+  FilterBar,
+  FilteredEmpty,
+  type FilterField,
+  hrefFor,
+  Loading,
+  matchesSearch,
+  statusLook,
+  statusText,
+  type TableSort,
+  taskState,
+  textValues,
+  time,
+  useListQuery,
+  useRepoRead,
+} from '../../shared/index.ts';
 
-const SORTS: Record<string, ListSort> = {
-  updated: { label: 'Recently Updated', key: 'updated_at', dir: -1 },
-  newest: { label: 'Newest', key: 'created_at', dir: -1 },
-  oldest: { label: 'Oldest', key: 'created_at', dir: 1 },
+export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
+
+export const TASK_DEFAULT_SORT: TableSort = { key: 'updated_at', desc: true };
+
+const stateRank = (r: Row) => {
+  const at = TASK_STATES.indexOf(String(r['state'] ?? '') as (typeof TASK_STATES)[number]);
+  return at === -1 ? TASK_STATES.length : at;
 };
 
-const TABS: ListTab[] = [
-  { key: 'open', label: 'Open', icon: TasklistIcon, filter: (r) => r['state'] !== 'done' },
-  { key: 'done', label: 'Done', icon: CheckIcon, filter: (r) => r['state'] === 'done' },
+const capitalized = (v: string) => {
+  const words = statusText(v);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** The name each id in `idKey` goes by in `nameKey`, read from the rows. */
+const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
+  const names = new Map<string, string>();
+  for (const r of rows) if (r[idKey] !== null && r[idKey] !== undefined && r[nameKey]) names.set(String(r[idKey]), String(r[nameKey]));
+  return (id: string) => names.get(id) ?? id;
+};
+
+/**
+ * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under
+ * `feature` and `issue`, so a link from a feature branch or an issue still shows its tasks.
+ */
+export function taskFilters(rows: readonly Row[]): FilterField[] {
+  return [
+    { key: 'state', label: 'State', icon: TasklistIcon, values: textValues('state'), name: capitalized, order: TASK_STATES },
+    { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
+    { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
+    { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+  ];
+}
+
+const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
+
+const narrowLink = (href: string, text: string, mono = false) => (
+  <a href={href} className={`${ENTITY_LINK} block max-w-48 truncate text-fg-muted ${mono ? 'font-mono text-xs' : ''}`} title={text} onClick={(e) => e.stopPropagation()}>
+    {text}
+  </a>
+);
+
+function StateCell({ task }: { task: Row }) {
+  const { icon: StateIcon, className } = taskState(task['state']);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <StateIcon size={16} aria-hidden="true" className={className} />
+      {capitalized(String(task['state'] ?? ''))}
+    </span>
+  );
+}
+
+export const TASK_COLUMNS: Column[] = [
+  { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
+  {
+    key: 'title',
+    header: 'Title',
+    main: true,
+    truncate: true,
+    cell: (r) => (
+      <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
+        {String(r['title'] || `Task ${String(r['id'])}`)}
+      </a>
+    ),
+  },
+  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: 'xl' },
+  {
+    key: 'issue_title',
+    header: 'Issue',
+    hideBelow: 'lg',
+    cell: (r) => (r['issue_id'] ? narrowLink(hrefFor('issue', r['issue_id']), String(r['issue_title'] ?? r['issue_id'])) : muted(null)),
+  },
+  {
+    key: 'feature_name',
+    header: 'Feature branch',
+    hideBelow: 'lg',
+    cell: (r) => (r['feature_id'] ? narrowLink(hrefFor('feature', r['feature_id']), String(r['feature_name'] ?? r['feature_id']), true) : muted(null)),
+  },
+  {
+    key: 'branch',
+    header: 'Branch',
+    hideBelow: '2xl',
+    cell: (r) => (r['branch'] ? <span className="block max-w-48 truncate font-mono text-xs text-fg-muted" title={String(r['branch'])}>{String(r['branch'])}</span> : muted(null)),
+  },
+  {
+    key: 'last_check',
+    header: 'Last check',
+    hideBelow: 'md',
+    cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
+  },
+  { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
 
 const matches = (task: Row, needle: string) =>
-  !needle ||
-  `${String(task['id'])} ${String(task['title'] ?? '')} ${String(task['branch'] ?? '')} ${String(task['feature_name'] ?? '')} ${String(task['issue_title'] ?? '')}`
-    .toLowerCase()
-    .includes(needle);
+  matchesSearch(needle, [task['id'], task['title'], task['branch'], task['feature_name'], task['issue_title']]);
 
-const Sep = () => <span aria-hidden="true">·</span>;
-
-export function TaskRow({ task }: { task: Row }) {
-  const { icon: StateIcon, className, tone } = taskState(task['state']);
-  const id = String(task['id']);
-  const branch = task['branch'] ? String(task['branch']) : '';
+export function TaskList({ rows }: { rows: Row[] }) {
+  const fields = useMemo(() => taskFilters(rows), [rows]);
+  const query = useListQuery(fields, TASK_DEFAULT_SORT);
+  const searched = rows.filter((r) => matches(r, query.needle));
+  const shown = applyFilters(searched, fields, query.choice);
   return (
-    <ListRow
-      icon={<StateIcon size={16} className={className} aria-hidden="true" />}
-      tone={tone}
-      href={hrefFor('task', id)}
-      title={String(task['title'] || `Task ${id}`)}
-      meta={
-        <>
-          <span>
-            {statusText(task['kind'])} task {statusText(task['state'])}
-          </span>
-          {branch && (
-            <>
-              <Sep />
-              <span title={branch} className="inline-flex min-w-0 max-w-full items-center gap-1">
-                <GitBranchIcon size={12} aria-hidden="true" />
-                <span className="max-w-60 truncate font-mono">{branch}</span>
-              </span>
-            </>
-          )}
-          <Sep />
-          <a href={hrefFor('issue', task['issue_id'])} className={`${ENTITY_LINK} inline-flex min-w-0 max-w-full items-center gap-1`}>
-            <IssueOpenedIcon size={12} aria-hidden="true" />
-            <span className="truncate">{String(task['issue_title'] ?? task['issue_id'])}</span>
-          </a>
-          <Sep />
-          <span>
-            updated <RelativeTime value={task['updated_at']} />
-          </span>
-        </>
-      }
-      aside={
-        <>
-          {task['feature_name'] ? (
-            <a href={hrefFor('feature', task['feature_id'])} className={`${ENTITY_LINK} hidden font-mono sm:inline`}>{String(task['feature_name'])}</a>
-          ) : null}
-          {task['last_check'] ? (
-            <span title="Last check run">
-              <Badge value={task['last_check']} />
-            </span>
-          ) : null}
-        </>
-      }
-    />
-  );
-}
-
-function KindSelect({ value, kinds }: { value: string; kinds: string[] }) {
-  return (
-    <label className="flex shrink-0 items-center gap-2 text-sm text-fg-muted">
-      Kind
-      <select
-        className={`${FIELD} w-auto py-1.5`}
-        value={value}
-        onChange={(e) => {
-          window.location.hash = hrefWith({ kind: e.target.value || null }, 'tasks');
-        }}
-      >
-        <option value="">All</option>
-        {kinds.map((k) => (
-          <option key={k} value={k}>{statusText(k)}</option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-export function TaskList({ rows, params }: { rows: Row[]; params: URLSearchParams }) {
-  const kind = params.get('kind') ?? '';
-  const feature = params.get('feature') ?? '';
-  const issue = params.get('issue') ?? '';
-  const filtered = rows.filter(
-    (r) =>
-      (!kind || r['kind'] === kind) &&
-      (!feature || String(r['feature_id'] ?? '') === feature) &&
-      (!issue || String(r['issue_id'] ?? '') === issue),
-  );
-  const kinds = [...new Set(rows.map((r) => String(r['kind'] ?? '')).filter(Boolean))].sort();
-  const featureName = rows.find((r) => String(r['feature_id'] ?? '') === feature)?.['feature_name'];
-  const issueTitle = rows.find((r) => String(r['issue_id'] ?? '') === issue)?.['issue_title'];
-  const chips: ListChip[] = [];
-  if (feature) chips.push({ key: 'feature', label: `Feature: ${String(featureName ?? feature)}`, clearLabel: 'Remove feature filter' });
-  if (issue) chips.push({ key: 'issue', label: `Issue: ${String(issueTitle ?? issue)}`, clearLabel: 'Remove issue filter' });
-  return (
-    <EntityList
-      rows={filtered}
-      tabs={TABS}
-      sorts={SORTS}
-      matches={matches}
-      renderRow={(r) => <TaskRow task={r} />}
-      chips={chips}
-      tab={params.get('state') === 'done' ? 'done' : 'open'}
-      path="tasks"
-      noun={['task', 'tasks', 'Tasks']}
-      emptyIcon={TasklistIcon}
-      searchPlaceholder="Search by title, branch, feature or issue"
-      controls={<KindSelect value={kind} kinds={kinds} />}
-    />
+    <div className="space-y-4">
+      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
+      <p className="sr-only" aria-live="polite">
+        {shown.length} {shown.length === 1 ? 'task' : 'tasks'}
+      </p>
+      <DataTable
+        rows={shown}
+        columns={TASK_COLUMNS}
+        filter={false}
+        sort={query.sort}
+        onSort={query.setSort}
+        rowTone={(r) => statusLook(r['state']).tone}
+        onRowClick={(r) => (window.location.hash = hrefFor('task', r['id']))}
+        empty={<FilteredEmpty list={query} noun="tasks" />}
+      />
+    </div>
   );
 }
 
 export function TasksView() {
   const q = useRepoRead<Row[]>('tasks');
-  const params = useListParams();
-  return <Loading q={q}>{(rows) => <TaskList rows={rows} params={params} />}</Loading>;
+  return <Loading q={q}>{(rows) => <TaskList rows={rows} />}</Loading>;
 }

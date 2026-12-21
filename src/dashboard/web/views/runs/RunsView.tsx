@@ -1,21 +1,33 @@
-import type { Row } from '../../api/index.ts';
-import { DataTable, type Column, authorCell, badge, durationText, endedBadge, modelTokensCell, RUN_COLUMNS, shaCell, TASK_TITLE_COLUMN, time, Loading, Subhead, useRepoRead } from '../../shared/index.ts';
-
-export const CHECK_RUN_COLUMNS: Column[] = [
-  TASK_TITLE_COLUMN,
-  { key: 'commit_sha', header: 'Commit', cell: shaCell('commit_sha'), hideBelow: 'sm' },
-  { key: 'result', header: 'Result', cell: endedBadge('result', 'ended') },
-  {
-    key: 'failed',
-    header: 'Failed',
-    cell: (r) => {
-      const commands = Array.isArray(r['commands']) ? (r['commands'] as Row[]) : [];
-      return `${commands.filter((c) => c['status'] === 'failed').length}/${commands.length}`;
-    },
-    hideBelow: 'sm',
-  },
-  { key: 'started_at', header: 'Started', cell: time('started_at') },
-];
+import { ChecklistIcon, CpuIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
+import { useMemo } from 'react';
+import type { Actor, Row } from '../../api/index.ts';
+import {
+  applyFilters,
+  Avatar,
+  Badge,
+  type Column,
+  DataTable,
+  authorCell,
+  badge,
+  durationText,
+  entityLink,
+  FilterBar,
+  FilteredEmpty,
+  type FilterField,
+  matchesSearch,
+  modelTokensCell,
+  runDurationCell,
+  runModelCell,
+  runTokensCell,
+  statusText,
+  type TableSort,
+  textValues,
+  time,
+  Loading,
+  Subhead,
+  useListQuery,
+  useRepoRead,
+} from '../../shared/index.ts';
 
 export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
@@ -44,6 +56,124 @@ export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'duration_ms', header: 'Duration', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
+export type RunKind = 'run' | 'check';
+
+const KIND_NAME: Record<RunKind, string> = { run: 'Agent run', check: 'Check' };
+
+const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
+const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
+const hostOf = (actor: Actor | null) => (actor?.kind === 'agent' ? actor.host : null);
+const statusOf = (r: Row, resultKey: string) => (r['ended_at'] ? (r[resultKey] ?? 'ended') : 'running');
+const failedCommands = (r: Row) => (Array.isArray(r['commands']) ? (r['commands'] as Row[]) : []).filter((c) => c['status'] === 'failed').length;
+const commandCount = (r: Row) => (Array.isArray(r['commands']) ? r['commands'].length : 0);
+
+/** Agent runs and check runs as one list, each with its kind, role, host and status in the same columns. */
+export function runsAndChecks(runs: readonly Row[], checks: readonly Row[]): Row[] {
+  return [
+    ...runs.map((r) => ({ ...r, id: `run:${String(r['id'])}`, kind: 'run', role: r['role'] ?? roleOf(actorOf(r)), host: r['host'] ?? hostOf(actorOf(r)), status: statusOf(r, 'outcome') })),
+    ...checks.map((c) => ({ ...c, id: `check:${String(c['id'])}`, kind: 'check', role: roleOf(actorOf(c)), host: hostOf(actorOf(c)), model: null, status: statusOf(c, 'result') })),
+  ];
+}
+
+const capitalized = (v: string) => {
+  const words = statusText(v);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+export const RUN_FILTERS: readonly FilterField[] = [
+  { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check'] },
+  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role' },
+  { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized },
+  { key: 'model', label: 'Model', icon: CpuIcon, values: textValues('model'), noneLabel: 'No model' },
+  { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host' },
+];
+
+export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
+
+const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
+
+function KindCell({ kind }: { kind: unknown }) {
+  const KindIcon = kind === 'check' ? ChecklistIcon : PlayIcon;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-fg-muted">
+      <KindIcon size={14} aria-hidden="true" />
+      {KIND_NAME[kind as RunKind] ?? String(kind)}
+    </span>
+  );
+}
+
+/** The run's status, with why it stopped or, for a check, how many commands failed. */
+function OutcomeCell({ row }: { row: Row }) {
+  const note =
+    row['kind'] === 'check'
+      ? failedCommands(row) > 0
+        ? `${failedCommands(row)} of ${commandCount(row)} failed`
+        : null
+      : row['stop_cause']
+        ? statusText(row['stop_cause'])
+        : null;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Badge value={row['status']} />
+      {note && <span className="text-xs text-fg-muted">{note}</span>}
+    </span>
+  );
+}
+
+const tokenTotal = (r: Row) => {
+  const t = r['tokens'] as { input?: number; output?: number } | null | undefined;
+  return typeof t?.input === 'number' && typeof t.output === 'number' ? t.input + t.output : undefined;
+};
+
+const durationMs = (r: Row) => {
+  const ms = Date.parse(String(r['ended_at'] ?? '')) - Date.parse(String(r['started_at'] ?? ''));
+  return Number.isNaN(ms) ? undefined : ms;
+};
+
+export const RUN_LIST_COLUMNS: Column[] = [
+  { key: 'kind', header: 'Kind', cell: (r) => <KindCell kind={r['kind']} /> },
+  {
+    key: 'role',
+    header: 'Role',
+    cell: (r) =>
+      r['role'] ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Avatar author={String(r['role'])} size="small" />
+          {String(r['role'])}
+        </span>
+      ) : (
+        muted(null)
+      ),
+  },
+  { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
+  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: entityLink('task', 'task_id', 'task_title') },
+  { key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: 'xl' },
+  { key: 'model', header: 'Model', cell: (r) => (r['model'] ? <span className="block max-w-48 truncate text-fg-muted" title={String(runModelCell(r))}>{runModelCell(r)}</span> : muted(null)), hideBelow: 'lg' },
+  { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: 'xl' },
+  { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: runTokensCell, hideBelow: 'lg' },
+  { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'md' },
+  { key: 'started_at', header: 'Started', cell: time('started_at') },
+];
+
+const matches = (r: Row, needle: string) =>
+  matchesSearch(needle, [r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha']]);
+
+export function RunList({ runs, checks }: { runs: Row[]; checks: Row[] }) {
+  const rows = useMemo(() => runsAndChecks(runs, checks), [runs, checks]);
+  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
+  const searched = rows.filter((r) => matches(r, query.needle));
+  const shown = applyFilters(searched, RUN_FILTERS, query.choice);
+  return (
+    <div className="space-y-4">
+      <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, model, role or host" />
+      <p className="sr-only" aria-live="polite">
+        {shown.length} {shown.length === 1 ? 'run' : 'runs'}
+      </p>
+      <DataTable rows={shown} columns={RUN_LIST_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} empty={<FilteredEmpty list={query} noun="runs" />} />
+    </div>
+  );
+}
+
 export function RunsView() {
   const runs = useRepoRead<Row[]>('runs?limit=300');
   const sessions = useRepoRead<Row[]>('run-measures/sessions?limit=300');
@@ -54,8 +184,8 @@ export function RunsView() {
   return (
     <div className="space-y-8">
       <section>
-        <Subhead>Agent Runs</Subhead>
-        <Loading q={runs}>{(rows) => <DataTable rows={rows} columns={RUN_COLUMNS} />}</Loading>
+        <Subhead>Agent Runs and Check Runs</Subhead>
+        <Loading q={runs}>{(runRows) => <Loading q={checks}>{(checkRows) => <RunList runs={runRows} checks={checkRows} />}</Loading>}</Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>
@@ -64,10 +194,6 @@ export function RunsView() {
       <section>
         <Subhead>Per Day</Subhead>
         <Loading q={days}>{(rows) => <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} />}</Loading>
-      </section>
-      <section>
-        <Subhead>Check Runs</Subhead>
-        <Loading q={checks}>{(rows) => <DataTable rows={rows} columns={CHECK_RUN_COLUMNS} />}</Loading>
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>
