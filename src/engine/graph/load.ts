@@ -119,7 +119,7 @@ function reasonOf(error: unknown, fix: string): CodeGraphLoad {
  * Bun.semver follows npm's ranges: a prerelease satisfies the range only when the range names one with
  * the same major, minor and patch (0.1.0-dev.18 does, 0.1.1-dev.1 does not).
  */
-export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback?: CodeGraphFallback | null; range?: string} = {}): Promise<CodeGraphLoad> {
+export async function loadCodeGraph(options: { env?: NodeJS.ProcessEnv; fallback?: CodeGraphFallback | null; range?: string } = {}): Promise<CodeGraphLoad> {
   const env = options.env ?? process.env;
   const range = options.range ?? CODE_GRAPH_RANGE;
   const fallback = options.fallback === undefined ? builtInCodeGraph : options.fallback;
