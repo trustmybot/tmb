@@ -1,0 +1,348 @@
+// The Insights reads (dashboard-charts-design, "Server"), run as `tmb dashboard` over a record this
+// file prepares, its times counted back from today so they fall in the 7, 30 and 90 day ranges.
+// Each route answers numbers a test works out by hand from the runs, reviews, check runs and task
+// events below; a row without a measure is not measured, never zero.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
+import { newId } from "../../../src/engine/platform/index.ts";
+import type { InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const DAY_MS = 86_400_000;
+
+/** The UTC day `daysAgo` days before today, as YYYY-MM-DD. */
+const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
+/** An instant on that day at `time` UTC. */
+const at = (daysAgo: number, time: string) => `${dayBack(daysAgo)}T${time}:00.000Z`;
+/** The day an instant falls on at `tzOffset` minutes east of UTC. */
+const dayOf = (instant: string, tzOffset = 0) => new Date(Date.parse(instant) + tzOffset * 60_000).toISOString().slice(0, 10);
+
+const opus = (input: number, output: number, cacheRead: number, cacheWrite: number) => ({ model: "opus", inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite });
+const tool = (calls: number) => ({ calls, resultChars: 10 * calls });
+const NINE_TOOLS = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${i + 1}`, tool(1)]));
+
+/** The prepared runs: when each started, for the tests that read them by day. */
+const RUN = {
+  finished: at(1, "10:00"),
+  lateStopped: at(1, "23:30"),
+  running: at(0, "00:05"),
+  reviewer: at(0, "00:10"),
+  planner: at(2, "10:00"),
+  old: at(40, "10:00"),
+};
+const OLD_CLOSE = at(3, "12:00");
+
+let scratch: string;
+let dashboard: RunningDashboard;
+const made = {} as { feature: string; firstPassTask: string; failedTask: string; oldClose: string };
+
+beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-")));
+  gitRepo(scratch, { "README.md": "insights\n" });
+  const opened = openProjectStore(scratch, { create: true });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    const issueId = store.createIssue(PLANNER, { title: "Charts" });
+    made.feature = store.createFeature(PLANNER, { name: "charts", baseBranch: "main", baseCommit: COMMIT });
+    made.firstPassTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: made.feature });
+    made.failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: made.feature });
+    const oldClose = store.appendTask(PLANNER, { issueId, title: "Closed under the old name", state: "done", kind: "code" });
+
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished });
+    store.endRun(WORKER, finished, {
+      endedAt: at(1, "10:05"),
+      outcome: "finished",
+      cost: [opus(100, 50, 300, 100)],
+      usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } },
+    });
+    const lateStopped = store.appendRun(WORKER, { role: "worker", startedAt: RUN.lateStopped });
+    store.endRun(WORKER, lateStopped, {
+      endedAt: at(1, "23:45"),
+      outcome: "stopped",
+      stopCause: "max_turns",
+      cost: [opus(200, 100, 0, 0), { model: "haiku", inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+      usage: { usageSource: "transcript", toolCalls: 10, tools: { Bash: tool(6), Edit: tool(4) } },
+    });
+    store.appendRun(WORKER, { role: "worker", startedAt: RUN.running });
+    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: RUN.reviewer });
+    store.endRun(REVIEWER, reviewer, { endedAt: at(0, "00:11"), outcome: "finished", cost: null, usage: { usageSource: "transcript", toolCalls: 2 } });
+    const planner = store.appendRun(PLANNER, { role: "planner", startedAt: RUN.planner });
+    store.endRun(PLANNER, planner, { endedAt: at(2, "10:10"), outcome: "stopped", cost: [opus(0, 0, 0, 0)] });
+    const old = store.appendRun(WORKER, { role: "worker", startedAt: RUN.old });
+    store.endRun(WORKER, old, { endedAt: at(40, "10:01"), outcome: "finished", cost: [opus(1000, 10, 0, 0)], usage: { usageSource: "transcript", toolCalls: 9, tools: NINE_TOOLS } });
+
+    const review = (target: { featureId?: string; taskId?: string }, verdict: string, carriedFrom?: string) =>
+      store.backdated(at(1, "12:00"), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict, carriedFrom: carriedFrom ?? null }));
+    for (const verdict of ["fail", "fail", "pass", "fail"]) review({ featureId: made.feature }, verdict);
+    review({ taskId: made.firstPassTask }, "pass");
+    const failed = review({ taskId: made.failedTask }, "fail");
+    review({ taskId: made.failedTask }, "pass", failed);
+
+    const check = (startedAt: string, end: { result: string; commands: unknown[] } | null) => {
+      const id = store.appendCheckRun(WORKER, { taskId: made.failedTask, commitSha: COMMIT, startedAt });
+      if (end !== null) store.endCheckRun(WORKER, id, end);
+    };
+    const command = (name: string, startedAt: string | null, endedAt: string | null, status = "passed") => ({ command: name, status, exitCode: 0, startedAt, endedAt, outputTail: "" });
+    check(at(1, "10:04"), { result: "passed", commands: [command("bun test", at(1, "10:04"), `${dayBack(1)}T10:04:20.000Z`), command("bun run lint", `${dayBack(1)}T10:04:20.000Z`, `${dayBack(1)}T10:04:30.000Z`)] });
+    check(at(0, "00:20"), { result: "failed", commands: [command("bun test", at(0, "00:20"), `${dayBack(0)}T00:20:30.000Z`, "failed"), command("bun run lint", null, null, "not_run")] });
+    check(at(0, "00:30"), null);
+    check(at(40, "10:00"), { result: "passed", commands: [command("bun test", at(40, "10:00"), `${dayBack(40)}T10:05:00.000Z`)] });
+
+    made.oldClose = oldClose;
+  } finally {
+    store.close();
+  }
+  // An event from before schema version 31 closed a task under the old name `closed`.
+  const db = new Database(projectDbPath(scratch));
+  try {
+    const newest = (db.query("SELECT max(id) AS id FROM events").get() as { id: string }).id;
+    db.query("INSERT INTO events (id, record_kind, record_id, type, data, actor_kind, at) VALUES (?, 'task', ?, 'updated', ?, 'human', ?)").run(newId(newest), made.oldClose, JSON.stringify({ state: "closed" }), OLD_CLOSE);
+  } finally {
+    db.close();
+  }
+  dashboard = await spawnDashboard(scratch);
+}, 60_000);
+
+afterAll(() => {
+  dashboard?.process.kill("SIGTERM");
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function read<T>(route: string): Promise<T> {
+  const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
+  expect(res.status).toBe(200);
+  return (await res.json()) as T;
+}
+
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number) => ({ model: "opus", input, output, cacheRead, cacheWrite });
+
+describe("tokens per day, by model", () => {
+  test("30 days, oldest first, a day with no runs present with no models, a run with no cost not measured", async () => {
+    const tokens = await read<InsightTokens>("tokens");
+    expect(tokens).toEqual(await read<InsightTokens>("tokens?days=30&tz_offset=0"));
+    expect(tokens.days).toHaveLength(30);
+    expect(tokens.days.at(-1)!.day).toBe(dayBack(0));
+    expect(tokens.days[0]!.day).toBe(dayBack(29));
+    const on = (daysAgo: number) => tokens.days.find((d) => d.day === dayBack(daysAgo))!.models;
+    expect(on(1)).toEqual([{ model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0 }, opusTokens(300, 150, 300, 100)]);
+    expect(on(2)).toEqual([opusTokens(0, 0, 0, 0)]);
+    expect(on(0)).toEqual([]);
+    expect(on(5)).toEqual([]);
+    // The running worker and the reviewer have no cost.
+    expect(tokens.notMeasured).toBe(2);
+  });
+
+  test("90 days reach the run of 40 days ago; an hour east, the 23:30 run moves to its next day", async () => {
+    const wide = await read<InsightTokens>("tokens?days=90");
+    expect(wide.days).toHaveLength(90);
+    expect(wide.days.find((d) => d.day === dayBack(40))!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
+    const east = await read<InsightTokens>("tokens?tz_offset=60");
+    const models = (instant: string) => east.days.find((d) => d.day === dayOf(instant, 60))!.models;
+    expect(models(RUN.finished)).toEqual([opusTokens(100, 50, 300, 100)]);
+    expect(models(RUN.lateStopped)).toEqual([{ model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0 }, opusTokens(200, 100, 0, 0)]);
+  });
+});
+
+describe("time per role", () => {
+  test("duration, tool calls, output tokens and cache-hit share, each over the runs that have it", async () => {
+    const time = await read<InsightTime>("time");
+    expect(time.roles.map((r) => [r.role, r.runs])).toEqual([
+      ["planner", 1],
+      ["reviewer", 1],
+      ["worker", 3],
+    ]);
+    const worker = time.roles.find((r) => r.role === "worker")!;
+    // Ended runs only: 5 and 15 minutes; the running one is not measured.
+    expect(worker.durationMs).toMatchObject({ count: 2, p50: 300_000, p95: 900_000, max: 900_000, notMeasured: 1 });
+    expect(worker.durationMs.buckets.reduce((n, b) => n + b.count, 0)).toBe(2);
+    expect(worker.toolCalls).toMatchObject({ count: 2, p50: 4, p95: 10, max: 10, notMeasured: 1 });
+    expect(worker.outputTokens).toMatchObject({ count: 2, p50: 50, p95: 101, max: 101, notMeasured: 1 });
+    // 300 / (100 + 300 + 100) and 0 / (210 + 0 + 0).
+    expect(worker.cacheHitShare).toMatchObject({ count: 2, p50: 0, p95: 0.6, max: 0.6, notMeasured: 1 });
+    const reviewer = time.roles.find((r) => r.role === "reviewer")!;
+    expect(reviewer.durationMs).toMatchObject({ count: 1, p50: 60_000, p95: 60_000, max: 60_000, buckets: [{ from: 60_000, to: 60_000, count: 1 }], notMeasured: 0 });
+    expect(reviewer.toolCalls).toMatchObject({ count: 1, p50: 2, notMeasured: 0 });
+    expect(reviewer.outputTokens).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 1 });
+    const planner = time.roles.find((r) => r.role === "planner")!;
+    expect(planner.toolCalls).toMatchObject({ count: 0, notMeasured: 1 });
+    expect(planner.outputTokens).toMatchObject({ count: 1, p50: 0, notMeasured: 0 });
+    // A prompt of no tokens has no cache-hit share: not measured, never 0.
+    expect(planner.cacheHitShare).toMatchObject({ count: 0, notMeasured: 1 });
+    // The running worker, the reviewer with no cost and the planner with no tool calls.
+    expect(time.notMeasured).toBe(3);
+  });
+});
+
+describe("quality", () => {
+  test("first-pass rate, check pass rate, verdict mix and attempts until the first pass", async () => {
+    const quality = await read<InsightQuality>("quality");
+    expect(quality).toMatchObject({
+      reviewed: 3,
+      passedFirst: 1,
+      firstPassRate: 1 / 3,
+      // The check run of 40 days ago is out of range; the one with no result is not measured.
+      checkRuns: 2,
+      checksPassed: 1,
+      checkPassRate: 0.5,
+      // The carried review is no new attempt and no verdict of its own.
+      verdicts: { pass: 2, fail: 4 },
+      notMeasured: 1,
+    });
+    expect(quality.attempts).toEqual([
+      { kind: "feature", id: made.feature, name: "charts", attempts: 3, passed: true },
+      { kind: "task", id: made.firstPassTask, name: "Passes first", attempts: 1, passed: true },
+      { kind: "task", id: made.failedTask, name: "Fails once", attempts: 1, passed: false },
+    ]);
+  });
+});
+
+describe("throughput", () => {
+  test("closed tasks per day, the old name closed counted, days with none 0", async () => {
+    const throughput = await read<InsightThroughput>("throughput?days=7");
+    expect(throughput.days.map((d) => d.day)).toEqual([6, 5, 4, 3, 2, 1, 0].map(dayBack));
+    const closed = Object.fromEntries(throughput.days.map((d) => [d.day, d.closed]));
+    expect(closed).toEqual({ [dayBack(6)]: 0, [dayBack(5)]: 0, [dayBack(4)]: 0, [dayBack(3)]: 1, [dayBack(2)]: 0, [dayBack(1)]: 0, [dayBack(0)]: 1 });
+    expect(throughput.notMeasured).toBe(0);
+  });
+});
+
+describe("tools", () => {
+  test("calls per tool, most first; runs with no tools not measured", async () => {
+    expect(await read<InsightTools>("tools")).toEqual({
+      tools: [
+        { tool: "Bash", calls: 7 },
+        { tool: "Edit", calls: 4 },
+        { tool: "Read", calls: 3 },
+      ],
+      other: { tools: 0, calls: 0 },
+      notMeasured: 3,
+    });
+  });
+
+  test("past the top tools, the rest is one other row", async () => {
+    const tools = await read<InsightTools>("tools?days=90");
+    expect(tools.tools).toHaveLength(8);
+    expect(tools.tools.slice(0, 3).map((t) => t.tool)).toEqual(["Bash", "Edit", "Read"]);
+    expect(tools.tools.slice(3).map((t) => t.tool)).toEqual(["t1", "t2", "t3", "t4", "t5"]);
+    expect(tools.other).toEqual({ tools: 4, calls: 4 });
+  });
+});
+
+describe("outcomes", () => {
+  test("runs per day by outcome and stop cause; a run with neither outcome and a stop with no cause not measured", async () => {
+    const outcomes = await read<InsightOutcomes>("outcomes?days=7");
+    expect(outcomes.causes).toEqual(["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"]);
+    expect(outcomes.days).toHaveLength(7);
+    const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0 };
+    const on = (daysAgo: number) => outcomes.days.find((d) => d.day === dayBack(daysAgo));
+    expect(on(1)).toEqual({ day: dayBack(1), finished: 1, stopped: 1, stopCauses: { ...none, max_turns: 1 } });
+    expect(on(2)).toEqual({ day: dayBack(2), finished: 0, stopped: 1, stopCauses: none });
+    expect(on(0)).toEqual({ day: dayBack(0), finished: 1, stopped: 0, stopCauses: none });
+    expect(on(4)).toEqual({ day: dayBack(4), finished: 0, stopped: 0, stopCauses: none });
+    expect(outcomes.notMeasured).toBe(1);
+    expect(outcomes.stopCauseNotMeasured).toBe(1);
+  });
+});
+
+describe("checks", () => {
+  test("per command p50 and p95, slowest first; a command with no times not measured", async () => {
+    expect(await read<InsightChecks>("checks")).toEqual({
+      commands: [
+        { command: "bun test", runs: 2, p50Ms: 20_000, p95Ms: 30_000 },
+        { command: "bun run lint", runs: 1, p50Ms: 10_000, p95Ms: 10_000 },
+      ],
+      notMeasured: 1,
+    });
+    const wide = await read<InsightChecks>("checks?days=90");
+    expect(wide.commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p95Ms: 300_000 });
+  });
+});
+
+describe("the range and the time zone", () => {
+  const routes = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
+
+  test("days other than 7, 30 or 90 is refused", async () => {
+    for (const route of routes) {
+      for (const days of ["1", "14", "abc", "30.0", "-7"]) {
+        const res = await fetch(new URL(`api/insights/${route}?days=${days}`, dashboard.url));
+        expect(res.status).toBe(400);
+        expect(((await res.json()) as { error: string }).error).toBe("invalid_input");
+      }
+    }
+  });
+
+  test("a tz_offset out of range is refused as the run measures refuse it", async () => {
+    for (const route of routes) {
+      const res = await fetch(new URL(`api/insights/${route}?tz_offset=901`, dashboard.url));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_input");
+    }
+  });
+
+  test("this project is one repo, so any repo named is not found", async () => {
+    for (const route of routes) {
+      expect((await fetch(new URL(`api/insights/${route}?repo=nope`, dashboard.url))).status).toBe(404);
+    }
+  });
+});
+
+describe("an empty record", () => {
+  let empty: string;
+  let emptyDashboard: RunningDashboard;
+
+  beforeAll(async () => {
+    empty = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-empty-")));
+    gitRepo(empty, { "README.md": "empty\n" });
+    const opened = openProjectStore(empty, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    emptyDashboard = await spawnDashboard(empty);
+  }, 60_000);
+
+  afterAll(() => {
+    emptyDashboard?.process.kill("SIGTERM");
+    rmSync(empty, { recursive: true, force: true });
+  });
+
+  const readEmpty = async <T>(route: string): Promise<T> => {
+    const res = await fetch(new URL(`api/insights/${route}?days=7`, emptyDashboard.url));
+    expect(res.status).toBe(200);
+    return (await res.json()) as T;
+  };
+
+  test("answers every day with zeros, no buckets and no rates", async () => {
+    const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ days: days.map((day) => ({ day, models: [] })), notMeasured: 0 });
+    expect(await readEmpty<InsightTime>("time")).toEqual({ roles: [], notMeasured: 0 });
+    expect(await readEmpty<InsightQuality>("quality")).toEqual({
+      firstPassRate: null,
+      reviewed: 0,
+      passedFirst: 0,
+      checkPassRate: null,
+      checkRuns: 0,
+      checksPassed: 0,
+      verdicts: { pass: 0, fail: 0 },
+      attempts: [],
+      notMeasured: 0,
+    });
+    expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ days: days.map((day) => ({ day, closed: 0 })), notMeasured: 0 });
+    expect(await readEmpty<InsightTools>("tools")).toEqual({ tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 });
+    const outcomes = await readEmpty<InsightOutcomes>("outcomes");
+    expect(outcomes.days.map((d) => [d.day, d.finished, d.stopped, Object.values(d.stopCauses).every((n) => n === 0)])).toEqual(days.map((day) => [day, 0, 0, true]));
+    expect([outcomes.notMeasured, outcomes.stopCauseNotMeasured]).toEqual([0, 0]);
+    expect(await readEmpty<InsightChecks>("checks")).toEqual({ commands: [], notMeasured: 0 });
+  });
+});
