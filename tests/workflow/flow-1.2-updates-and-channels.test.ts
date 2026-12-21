@@ -51,13 +51,13 @@ function releaseFile(version: string, name: string): Response {
   return new Response("not found", { status: 404 });
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   // .native expands Windows 8.3 short names (RUNNER~1), so expected paths match the long form tmb prints.
   scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "tmb-update-builds-")));
   for (const { old, next } of Object.values(CHANNELS)) {
     for (const version of [old, next]) {
       const file = path.join(scratch, version, process.platform === "win32" ? "tmb.exe" : "tmb");
-      buildTmb(version, file);
+      await buildTmb(version, file);
       builds.set(version, file);
     }
   }
