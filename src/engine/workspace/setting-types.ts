@@ -8,6 +8,13 @@ export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy",
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
+ * The settings a repo follows when it sets none of its own: the config file holds them under
+ * `[repo_defaults]` (CONFIG.md, "Repo defaults"). The Settings type keeps their plain names.
+ */
+export const REPO_DEFAULTS_KEY = "repo_defaults";
+export const REPO_DEFAULT_NAMES = ["branching_strategy", "graph_resolution", "issue_remote", "pr_tests"] as const satisfies readonly SettingName[];
+
+/**
  * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
  * none. Unset is open, the cheap choice for a big repo. Records written when the setting was on or
  * off read on as all, which is what on did.
@@ -90,16 +97,20 @@ const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY
 void REPO_POLICY_FIELDS_COMPLETE;
 
 /**
- * The model, and the effort when one is named, a role's subagents run on. The names are the host's,
- * stored as given and never checked against a list: the host's adapter offers them, and a name the
- * Human types is kept as typed.
+ * The model, and the effort when one is named, a role's subagents run on. A model is a full model
+ * ID, such as `claude-sonnet-5-5`; the host's adapter offers them, and a host that lists the models
+ * it knows has a pair checked against that list (host-models.ts). A name the Human types for a
+ * host that lists none is kept as typed.
  */
 export type RoleModel = { model: string; effort?: string };
 /**
- * Each subagent role's own model by the role's name, the session word for the session's model and
- * effort; a role left out runs on its header's pair, or on the session's when its header names none.
+ * One host's subagent roles' own models by the role's name, the session word for the session's
+ * model and effort; a role left out runs on its header's pair, or on the session's when its header
+ * names none.
  */
 export type RoleModels = Record<string, RoleModel>;
+/** The role models of every host, by the host's id: one table per host in the config file. */
+export type HostRoleModels = Record<string, RoleModels>;
 /**
  * The model a role stores to run on the session's model and effort, whatever the role's header names.
  * Stored in this case alone, whatever case it was typed in.
@@ -126,7 +137,7 @@ export type SettingValues = {
   graph_resolution: ResolutionStrategy;
   repos: RepoPolicies;
   issue_sync: IssueSync;
-  role_models: RoleModels;
+  role_models: HostRoleModels;
   labels: LabelList;
   /** The user's login on the remote; unset, every issue is the user's. */
   account: string;

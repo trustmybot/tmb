@@ -71,21 +71,38 @@ describe("each role's own model", () => {
   const HUMAN: Actor = { kind: "human" };
 
   test("the project's model and effort win over the role header's, the session's too, and a role left out keeps its header's", () => {
-    const roles = withRoleModels(SUBAGENT_ROLES, { worker: { model: "model-a", effort: "mid" } });
+    const roles = withRoleModels(SUBAGENT_ROLES, { "host-a": { worker: { model: "model-a", effort: "mid" } } }, "host-a");
     expect(roles.map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
       ["worker", "model-a", "mid"],
       ["reviewer", role("reviewer").model, role("reviewer").effort],
     ]);
     expect(roles[0]!.prompt).toBe(role("worker").prompt);
     expect(roles[0]!.maxTurns).toBe(role("worker").maxTurns);
-    const modelOnly = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "model-b" } })[1]!;
+    const modelOnly = withRoleModels(SUBAGENT_ROLES, { "host-a": { reviewer: { model: "model-b" } } }, "host-a")[1]!;
     // A model with no effort takes no effort, not the header's, which may not suit that model.
     expect([modelOnly.model, modelOnly.effort]).toEqual(["model-b", undefined]);
-    const onSession = withRoleModels(SUBAGENT_ROLES, { reviewer: { model: "session" } })[1]!;
+    const onSession = withRoleModels(SUBAGENT_ROLES, { "host-a": { reviewer: { model: "session" } } }, "host-a")[1]!;
     expect([onSession.model, onSession.effort]).toEqual(["session", undefined]);
-    expect(withRoleModels(SUBAGENT_ROLES, null).map((entry) => [entry.model, entry.effort])).toEqual(SUBAGENT_ROLES.map((entry) => [entry.model, entry.effort]));
+    expect(withRoleModels(SUBAGENT_ROLES, null, "host-a").map((entry) => [entry.model, entry.effort])).toEqual(SUBAGENT_ROLES.map((entry) => [entry.model, entry.effort]));
     const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
-    expect(withRoleModels([created], null)[0]).not.toHaveProperty("model");
+    expect(withRoleModels([created], null, "host-a")[0]).not.toHaveProperty("model");
+  });
+
+  test("each host's roles take that host's own pairs alone", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    const opened = openStore(path.join(dir, "tmb.db"), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      writeSetting(opened.store, HUMAN, "role_models", { "host-a": { worker: { model: "model-a", effort: "low" } }, "host-b": { worker: { model: "model-b" }, reviewer: { model: "model-c" } } });
+      const pairs = (host: string) => subagentRolesOf(opened.store, host).map((entry) => [entry.name, entry.model, entry.effort]);
+      expect(pairs("host-a")).toEqual([["worker", "model-a", "low"], ["reviewer", role("reviewer").model, role("reviewer").effort]]);
+      expect(pairs("host-b")).toEqual([["worker", "model-b", undefined], ["reviewer", "model-c", undefined]]);
+      // A host the setting does not name keeps every role's header pair.
+      expect(pairs("host-c")).toEqual(SUBAGENT_ROLES.map((entry) => [entry.name, entry.model, entry.effort]));
+    } finally {
+      opened.store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("the project's roles carry the stored setting, a created role's too", () => {
@@ -94,9 +111,9 @@ describe("each role's own model", () => {
     if (!opened.ok) throw opened.error;
     try {
       opened.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-      expect(subagentRolesOf(opened.store).map((entry) => entry.model)).toEqual([role("worker").model, role("reviewer").model, undefined]);
-      writeSetting(opened.store, HUMAN, "role_models", { reviewer: { model: "model-b", effort: "low" }, designer: { model: "model-c" } });
-      expect(subagentRolesOf(opened.store).map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
+      expect(subagentRolesOf(opened.store, "host-a").map((entry) => entry.model)).toEqual([role("worker").model, role("reviewer").model, undefined]);
+      writeSetting(opened.store, HUMAN, "role_models", { "host-a": { reviewer: { model: "model-b", effort: "low" }, designer: { model: "model-c" } } });
+      expect(subagentRolesOf(opened.store, "host-a").map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
         ["worker", role("worker").model, role("worker").effort],
         ["reviewer", "model-b", "low"],
         ["designer", "model-c", undefined],
@@ -116,7 +133,7 @@ describe("each role's own model", () => {
       opened.store.recordRoleChange(HUMAN, { role: "worker", permission: "task.start", change: "grant" });
       opened.store.recordRoleChange(HUMAN, { role: "reviewer", permission: "review.record", change: "revoke" });
       const changes = opened.store.listRoleChanges();
-      const permissionsOf = (name: string) => [...(subagentRolesOf(opened.store).find((entry) => entry.name === name)!.permissions ?? [])].sort();
+      const permissionsOf = (name: string) => [...(subagentRolesOf(opened.store, "host-a").find((entry) => entry.name === name)!.permissions ?? [])].sort();
       for (const name of ["worker", "reviewer", "designer"]) expect(permissionsOf(name)).toEqual([...effectivePermissions(name, changes)].sort());
       expect(permissionsOf("worker")).toContain("task.start");
       expect(permissionsOf("reviewer")).not.toContain("review.record");
@@ -134,12 +151,13 @@ describe("each role's own model", () => {
     if (!opened.ok) throw opened.error;
     try {
       roleCreate(opened.store, HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs.", permissions: [] });
-      writeSetting(opened.store, HUMAN, "role_models", { "docs-writer": { model: "m1" }, reviewer: { model: "m3", effort: "low" } });
+      writeSetting(opened.store, HUMAN, "role_models", { "host-a": { "docs-writer": { model: "m1" }, reviewer: { model: "m3", effort: "low" } }, "host-b": { "docs-writer": { model: "m4" } } });
       roleDelete(opened.store, HUMAN, { name: "docs-writer" });
-      expect(readSettings(opened.store).role_models).toEqual({ reviewer: { model: "m3", effort: "low" } });
+      // The pair goes from every host's map, and the other roles' pairs stay.
+      expect(readSettings(opened.store).role_models).toEqual({ "host-a": { reviewer: { model: "m3", effort: "low" } }, "host-b": {} });
       // The setting names no deleted role, so the next write of another role's pair stores.
-      expect(writeSetting(opened.store, HUMAN, "role_models", { worker: { model: "m2" } })).toBe(true);
-      expect(readSettings(opened.store).role_models).toEqual({ worker: { model: "m2" } });
+      expect(writeSetting(opened.store, HUMAN, "role_models", { "host-a": { worker: { model: "m2" } } })).toBe(true);
+      expect(readSettings(opened.store).role_models).toEqual({ "host-a": { worker: { model: "m2" } } });
       // A role with no pair is deleted without a setting change.
       roleCreate(opened.store, HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
       const changes = opened.store.listSettingChanges().length;

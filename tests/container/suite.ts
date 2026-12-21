@@ -8,10 +8,10 @@
 // `bun install --frozen-lockfile`, and runs `bun test` with a JUnit report. The report lands at
 // <path> in the checkout (.tmb-pr-tests.xml by default); nothing else in the checkout changes.
 // The exit code is `bun test`'s, or 2 when the run cannot start: no engine, or one that does not
-// answer. The suite never runs on the host instead. TMB_CONTAINER_ENGINE picks docker or podman;
+// answer, or the image does not build. The suite never runs on the host instead. TMB_CONTAINER_ENGINE picks docker or podman;
 // the first found is used otherwise.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -32,7 +32,8 @@ export const USAGE = `Runs tmb's whole \`bun test\` suite in one Linux container
   --report <path>  where the JUnit XML report lands, relative to the checkout (default ${DEFAULT_REPORT})
   --help           print this
 
-Exits with bun test's exit code, or ${CANNOT_RUN} when Docker or Podman is not running.`;
+Exits with bun test's exit code, or ${CANNOT_RUN} when the run cannot start: Docker or Podman is not
+running, the image does not build, or the report path is refused.`;
 
 /**
  * The message for an engine that is missing or does not answer, or null when it answers. The run
@@ -55,10 +56,38 @@ export function reportPath(root: string, report: string): { path: string } | { e
   return { path: resolved };
 }
 
+/**
+ * Why the report may not be written at `resolved`, or null when it may: the file is tracked by git
+ * (a run would overwrite it), or its real path, after resolving links, is outside the checkout.
+ */
+export function reportRefusal(root: string, resolved: string): string | null {
+  const real = (target: string): string => {
+    // A report that does not exist yet is judged by its nearest existing folder.
+    let existing = target;
+    while (!existsSync(existing)) existing = path.dirname(existing);
+    return path.join(realpathSync(existing), path.relative(existing, target));
+  };
+  const realRoot = realpathSync(root);
+  const realReport = real(resolved);
+  const inside = path.relative(realRoot, realReport);
+  if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) {
+    return `--report resolves to ${realReport}, outside the checkout ${realRoot}; name a file path inside the checkout`;
+  }
+  for (const candidate of new Set([path.relative(root, resolved), inside])) {
+    const tracked = spawnSync("git", ["-C", root, "ls-files", "--error-unmatch", "--", candidate], { stdio: "ignore" });
+    if (tracked.status === 0) return `--report ${candidate} is tracked by git, and the run would overwrite it; name an untracked file`;
+    // git answers 1 for a path it does not track; anything else (no git, no repo) leaves it unknown, so the path is refused.
+    if (tracked.status !== 1) return `--report ${candidate}: cannot tell whether git tracks it (\`git ls-files\` ${tracked.error?.message ?? `exited ${tracked.status}`}); run from a git checkout with git on the PATH`;
+  }
+  return null;
+}
+
 /** The shell script the container runs: copy, check the install, run the suite. */
 export function containerScript(): string {
   return [
     "set -e",
+    // A checkout outside the folders the engine's VM shares (Colima shares only the home folder) mounts empty.
+    `[ -f /src/package.json ] || { echo "/src has no package.json: the checkout is empty or not shared with the container (Colima and Podman machines share only the home folder); run from a checkout inside it" >&2; exit ${CANNOT_RUN}; }`,
     // The copy names the checkout's entries, not ".": /work belongs to root in the image, so its
     // own mode cannot be set.
     "cd /src && ls -A | tar --exclude=node_modules --exclude=.git --warning=no-file-changed -cf - -T - | tar -C /work -xf -",
@@ -81,6 +110,14 @@ export function suiteRunArgs(options: { engine: string; root: string; out: strin
     ...(options.engine.endsWith("podman") ? ["--userns=keep-id"] : []),
     "--env",
     "HOME=/tmp",
+    // /work belongs to root in the image and the suite runs as the caller's uid, so git calls it
+    // dubious; the setting rides in git's environment, so it holds whatever HOME a test sets.
+    "--env",
+    "GIT_CONFIG_COUNT=1",
+    "--env",
+    "GIT_CONFIG_KEY_0=safe.directory",
+    "--env",
+    "GIT_CONFIG_VALUE_0=/work",
     "--volume",
     `${options.root}:/src:ro`,
     "--volume",
@@ -90,12 +127,6 @@ export function suiteRunArgs(options: { engine: string; root: string; out: strin
     "-c",
     containerScript(),
   ];
-}
-
-function must(command: string, args: string[]): void {
-  console.log(`$ ${command} ${args.join(" ")}`);
-  const result = spawnSync(command, args, { stdio: "inherit" });
-  if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
 function main(): number {
@@ -111,6 +142,13 @@ function main(): number {
     console.error(report.error);
     return CANNOT_RUN;
   }
+  const refusal = reportRefusal(REPO_ROOT, report.path);
+  if (refusal !== null) {
+    console.error(refusal);
+    return CANNOT_RUN;
+  }
+  // A run that writes no report leaves none, so an old one cannot pass for this run's.
+  rmSync(report.path, { force: true });
   const engine = findContainerEngine(process.env.TMB_CONTAINER_ENGINE);
   const problem = engineProblem(engine, engine !== undefined && containerEngineAnswers(engine));
   if (problem !== null || engine === undefined) {
@@ -123,7 +161,13 @@ function main(): number {
   const context = path.join(cache, "image");
   mkdirSync(context, { recursive: true });
   for (const file of ["package.json", "bun.lock"]) copyFileSync(path.join(REPO_ROOT, file), path.join(context, file));
-  must(engine, ["build", "--tag", IMAGE, "--file", path.join(import.meta.dir, "Dockerfile"), context]);
+  const build = ["build", "--tag", IMAGE, "--file", path.join(import.meta.dir, "Dockerfile"), context];
+  console.log(`$ ${engine} ${build.join(" ")}`);
+  // A failed build is no failing test: it exits CANNOT_RUN, not the build's own code.
+  if (spawnSync(engine, build, { stdio: "inherit" }).status !== 0) {
+    console.error(`The image build failed (\`${engine} build\`); nothing ran.`);
+    return CANNOT_RUN;
+  }
 
   const out = mkdtempSync(path.join(cache, "run-"));
   try {

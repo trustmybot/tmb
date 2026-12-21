@@ -1,5 +1,6 @@
 // The entry point to the project on disk: its folder, repos and settings. Other engine folders import this folder only through this file.
-export { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, readProjectSettings } from "./config-file.ts";
+export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText, defaultSettings, readProjectSettings, restoreConfigFile } from "./config-file.ts";
+export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";
@@ -9,8 +10,9 @@ export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyCh
 export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf, withGraphAreas } from "./label-list.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
+export { type HostModelRules, registerHostModels } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";
-export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, DEFAULT_PR_MERGER, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
+export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, DEFAULT_PR_MERGER, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, prMergerOf, prTestsOf, readSettings, reviewModeOf, sharedFoldersOf, writeSetting } from "./settings.ts";
 export { SharedFolders } from "./shared-folders.ts";

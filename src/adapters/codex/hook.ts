@@ -63,7 +63,7 @@ function eventOf(input: JsonObject, type: TmbEventType, action: string, role: st
  * Throws when the record cannot be read.
  */
 function editRefusal(projectDir: string, role: string): string | null {
-  const subagent = projectSubagentRoles(projectDir).find((each) => each.name === role);
+  const subagent = projectSubagentRoles(projectDir, HOST_ID).find((each) => each.name === role);
   if (subagent === undefined || subagent.capabilities.includes("edit-files")) return null;
   return `The ${role} role may not edit files: its tools are ${subagent.capabilities.join(", ") || "none"}, with no edit-files. Report the change instead of making it.`;
 }

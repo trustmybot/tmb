@@ -10,7 +10,7 @@ describe("a role's model as typed", () => {
     expect(parseRoleModel(" Session ")).toEqual({ model: SESSION_MODEL });
     expect(isSessionModel(parseRoleModel("session"))).toBe(true);
     expect(isSessionModel(parseRoleModel("opus"))).toBe(false);
-    expect(mergedRoleModels({ worker: { model: "opus", effort: "high" } }, { worker: parseRoleModel("session") })).toEqual({ worker: { model: SESSION_MODEL } });
+    expect(mergedRoleModels({ "host-a": { worker: { model: "opus", effort: "high" } }, "host-b": { worker: { model: "m" } } }, "host-a", { worker: parseRoleModel("session") })).toEqual({ "host-a": { worker: { model: SESSION_MODEL } }, "host-b": { worker: { model: "m" } } });
   });
 
   test("a model alone has no effort, and a model with one keeps it", () => {

@@ -3,16 +3,19 @@
 // tmb's subagent roles to .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, ignoreInGit, keptRecordLine, listed, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER } from "./host.ts";
 import { CodexRoleFiles } from "./role-files.ts";
 import { sandboxWritableRootsToml } from "./sandbox.ts";
+
+// A role's model on this host is one Codex knows: a pair naming another is refused where it is read or written.
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS });
 
 /** tmb's mark on Codex's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -83,7 +86,7 @@ export class CodexAdapter implements HostAdapter {
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const lines = setUpRecord(projectDir);
     // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir);
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
     const server = this.parts.toolServer.register(projectDir, tmbCommand);
     const configFile = shown(projectDir, server.file);
     if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
@@ -123,7 +126,7 @@ export class CodexAdapter implements HostAdapter {
   /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
   /** tmb's agent and skill files, the config file, when it holds tmb's tool server, and the hooks file, when it wires tmb's hooks. */
@@ -138,7 +141,7 @@ export class CodexAdapter implements HostAdapter {
   /** What `tmb doctor` finds missing or stale among tmb's agent and skill files, one line each. Reads only. */
   wiringGaps(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.gaps(projectDir, SKILLS)];
+    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.gaps(projectDir, SKILLS)];
   }
 
   remove(projectDir: string): string[] {

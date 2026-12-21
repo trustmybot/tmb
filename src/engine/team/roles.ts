@@ -3,7 +3,7 @@
 import { type Permission, effectivePermissions } from "../gates/index.ts";
 import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { readSettings, type RoleModels } from "../workspace/index.ts";
+import { type HostRoleModels, readSettings } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
 import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
@@ -80,16 +80,16 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
 }
 
 /**
- * Each role with the model and effort `models` sets for it, which win over the pair in the role's
+ * Each role with the model and effort `host`'s map in `models` sets for it, which win over the pair in the role's
  * header: the session's pair runs it on the session's model and effort; a model with no effort takes
  * no effort, the host's default for that model, so the header's effort never meets a model that may
  * not take it. A role `models` leaves out keeps its header's pair.
  */
-export function withRoleModels(roles: readonly SubagentRole[], models: RoleModels | null): SubagentRole[] {
+export function withRoleModels(roles: readonly SubagentRole[], models: HostRoleModels | null, host: string): SubagentRole[] {
   return roles.map((role) => {
     // Spread reads each getter once, so the prompt names the program running now.
     const own = { ...role, prompt: role.prompt };
-    const pair = models?.[role.name];
+    const pair = models?.[host]?.[role.name];
     if (pair === undefined) return own;
     const { effort: _header, ...withoutEffort } = own;
     if (isSessionModel(pair)) return { ...withoutEffort, model: SESSION_MODEL };
@@ -106,27 +106,27 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
   return skills.length === 0 ? {} : { skills };
 }
 
-/** Every subagent role in a project, each on the model the project set for it and with its permissions there: the ones tmb ships, then the ones the project created. */
-export function subagentRolesOf(store: Store): SubagentRole[] {
+/** Every subagent role in a project, each on the model the project set for it on `host` and with its permissions there: the ones tmb ships, then the ones the project created. */
+export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
   const changes = store.listRoleChanges();
   const roles = [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
   // Spread reads the prompt getter, so the prompt names the program running now.
   const withPermissions = roles.map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
-  return withRoleModels(withPermissions, readSettings(store).role_models);
+  return withRoleModels(withPermissions, readSettings(store).role_models, host);
 }
 
 /**
  * The project's subagent roles, read from its record; only the ones tmb ships before it has one.
  * Throws when the record cannot be read, so no created role's file is taken for one tmb no longer has.
  */
-export function projectSubagentRoles(projectDir: string): SubagentRole[] {
+export function projectSubagentRoles(projectDir: string, host: string): SubagentRole[] {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {
     if (opened.error.failure === "missing") return [...SUBAGENT_ROLES];
     throw new Error(`tmb cannot read the record for its roles: ${opened.error.message}`);
   }
   try {
-    return subagentRolesOf(opened.store);
+    return subagentRolesOf(opened.store, host);
   } finally {
     opened.store.close();
   }

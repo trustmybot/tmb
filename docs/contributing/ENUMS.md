@@ -403,7 +403,7 @@ Schema enforces via `CHECK`.
 | `files.language_type` | `programming`, `data`, `markup`, `prose`: Linguist's types, null for a file with no language |
 | `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`: the node labels ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#node-labels)) |
 | `edges.kind` | `calls`, `imports`, `instantiates`, `sources`, `runs`, `reads_data`, `writes_data`, `triggers_on`, `bundles`, `reads_config`, `covers` |
-| `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope` |
+| `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_duplicates`, `code_graph_dead`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_edges`, `code_graph_diff`: every read lookup tmb serves |
 
 Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in the @trustmybot/code-graph package's `src/languages/contract.ts`).
 

@@ -214,7 +214,7 @@ export class ToolSession {
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
-      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models) : null;
+      const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
       const result = await runTool(name, store, actor, input, {
         projectDir: this.projectDir,
         unattended: this.unattended,
@@ -222,6 +222,7 @@ export class ToolSession {
         remoteIssues: this.remoteIssues,
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
+        host: this.host,
         skillEvaluator: this.skillEvaluator,
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
@@ -235,9 +236,9 @@ export class ToolSession {
       }
       // A grant or revoke that changed nothing leaves the agent files as they are.
       const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
-      if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models))) {
+      if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models?.[this.host]))) {
         try {
-          this.onRoles?.(this.projectDir, subagentRolesOf(store));
+          this.onRoles?.(this.projectDir, subagentRolesOf(store, this.host));
         } catch (error) {
           // The role is recorded either way; its agent row turns broken, which the next session start
           // names, and tmb doctor's host-files check names an agent file left behind.

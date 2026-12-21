@@ -11,12 +11,12 @@ setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("the questions on each role's model", () => {
-  const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: ADVICE }).questions;
+  const withAdvice = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: ADVICE, host: "host-a" }).questions;
   const modelQuestion = (role: string, settings?: Settings) => withAdvice(settings).find((question) => question.id === `role_model:${role}`)!;
 
   test("follow issue sync, one per role the host offers models for, the recommended pair first, then the others, then the session's", () => {
     expect(withAdvice().map((question) => question.id)).toEqual(["base_branch", "checks", "shared_folders", "issue_sync", "role_model:worker", "role_model:reviewer"]);
-    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE })).questions.map((question) => question.id)).toEqual([
+    expect(sessionQuestions(onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host: "host-a" })).questions.map((question) => question.id)).toEqual([
       "issue_sync",
       "role_model:worker",
       "role_model:reviewer",
@@ -43,7 +43,7 @@ describe("the questions on each role's model", () => {
   });
 
   test("on a second run put the stored pair first, a typed pair too, and the session's when it is stored; a role with none stores nothing", () => {
-    writeSetting(store, HUMAN, "role_models", { worker: { model: "model-b" } });
+    writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "model-b" } }, "host-b": { worker: { model: "model-z" } } });
     expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([
       ["model-b", true],
       ["model-a:mid", false],
@@ -53,10 +53,10 @@ describe("the questions on each role's model", () => {
     // The reviewer has nothing stored, so it runs on its header's pair and no option is the stored one.
     expect(modelQuestion("reviewer").options.some((option) => option.stored)).toBe(false);
     expect(defaultAnswer(modelQuestion("reviewer"))).toBe("model-a:mid");
-    writeSetting(store, HUMAN, "role_models", { reviewer: { model: "session" } });
+    writeSetting(store, HUMAN, "role_models", { "host-a": { reviewer: { model: "session" } } });
     expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", label: "Same as this session", stored: true });
     expect(modelQuestion("reviewer").options.filter((option) => option.stored)).toHaveLength(1);
-    writeSetting(store, HUMAN, "role_models", { worker: { model: "own-model", effort: "deep" } });
+    writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "own-model", effort: "deep" } } });
     expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", stored: true });
     expect(defaultAnswer(modelQuestion("worker"))).toBe("own-model:deep");
   });
@@ -65,21 +65,36 @@ describe("the questions on each role's model", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "own-model:deep" } }, ui);
     expect(result).toEqual({ stored: ["Worker model", "Review model"], unchanged: [] });
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "own-model", effort: "deep" } });
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" }, reviewer: { model: "own-model", effort: "deep" } } });
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid", "role_model:reviewer": "session" } }, ui)).toEqual({ stored: ["Review model"], unchanged: ["Worker model"] });
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "session" } });
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" }, reviewer: { model: "session" } } });
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "session" } }, ui)).toEqual({ stored: [], unchanged: ["Review model"] });
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": "model-b" } }, ui).stored).toEqual(["Review model"]);
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } });
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } } });
   });
 
   test("settings_answer stores the pairs when the setting holds a pair of a role deleted since", () => {
     store.createRole(HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs." });
-    writeSetting(store, HUMAN, "role_models", { "docs-writer": { model: "m1" } });
+    writeSetting(store, HUMAN, "role_models", { "host-a": { "docs-writer": { model: "m1" } } });
     store.deleteRole(HUMAN, store.listRoles().find((role) => role.name === "docs-writer")!.id);
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui)).toEqual({ stored: ["Worker model"], unchanged: [] });
-    expect(readSettings(store).role_models).toEqual({ worker: { model: "model-a", effort: "mid" } });
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" } } });
+  });
+
+  test("settings_answer records the pair under the host that offered it and leaves another host's models, which the question does not show", () => {
+    writeSetting(store, HUMAN, "role_models", { "host-b": { worker: { model: "model-z" } } });
+    expect(modelQuestion("worker").options.some((option) => option.stored)).toBe(false);
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+    onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui);
+    expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" } }, "host-b": { worker: { model: "model-z" } } });
+  });
+
+  test("settings_answer refuses a model answer when the call names no host, storing nothing", () => {
+    const ui = { ...context({ ui: false }), modelAdvice: ADVICE, host: undefined };
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui));
+    expect(refused.message).toContain("names no host");
+    expect(readSettings(store).role_models).toBeNull();
   });
 
   test("settings_answer with one bad answer stores none of them", () => {
@@ -94,10 +109,10 @@ describe("the questions on each role's model", () => {
     const told: SubagentRole[][] = [];
     const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push([...roles]), undefined, undefined, undefined, ADVICE);
     try {
-      await session.call("settings_set", { role_models: { worker: { model: "model-b" } } });
+      await session.call("settings_set", { role_models: { "host-a": { worker: { model: "model-b" } } } });
       expect(told).toHaveLength(1);
       expect(told[0]!.find((role) => role.name === "worker")).toMatchObject({ model: "model-b" });
-      await session.call("settings_set", { role_models: { worker: { model: "model-b" } } });
+      await session.call("settings_set", { role_models: { "host-a": { worker: { model: "model-b" } } } });
       await session.call("settings_answer", { answers: { issue_sync: "all" } });
       expect(told).toHaveLength(1);
       await session.call("settings_answer", { answers: { "role_model:reviewer": "model-a:mid" } });

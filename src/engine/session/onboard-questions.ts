@@ -17,6 +17,8 @@ import { baseBranchQuestion, checksQuestion, pushGateQuestion, sharedFoldersQues
 export type OnboardInputs = {
   /** The host's advice on its models, from its adapter; without it no role's model is asked. */
   models?: ModelAdvice;
+  /** The id of the host that gave `models`: the stored pairs its questions show are that host's. */
+  host?: string;
 };
 
 /**
@@ -41,7 +43,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
       );
     }
   }
-  questions.push(issueSyncQuestion(settings.issue_sync), ...roleModelQuestions(inputs.models, settings.role_models));
+  questions.push(issueSyncQuestion(settings.issue_sync), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

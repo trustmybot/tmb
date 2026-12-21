@@ -165,7 +165,8 @@ describe("the project", () => {
       writeSetting(store, HUMAN, "checks", ["bun test"]);
     });
     const config = path.join(other, ".tmb", "config.toml");
-    writeFileSync(config, `${readFileSync(config, "utf8")}labels.groups.theme.labels."theme/regression" = ""\n`);
+    // Before the file's tables: a key at its end would sit under the last table.
+    writeFileSync(config, `labels.groups.theme.labels."theme/regression" = ""\n${readFileSync(config, "utf8")}`);
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
     expect(settings!.summary).toBe("the labels in the config file fail the rules, so tmb uses its default list: the label theme/regression has no description: every label has a description of what it means, got \"\"");
     expect(settings!.fix!.say).toBe(`fix labels in ${config}, or ask the Human to`);

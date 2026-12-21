@@ -32,7 +32,7 @@ describe("writeSettings", () => {
       shared_folders: ["node_modules"],
       issue_sync: "off",
       repos: { app: { base_branch: "trunk", checks: ["make"], branching_strategy: "feature-branch" }, docs: { exempt: true } },
-      role_models: { worker: { model: "sonnet", effort: "high" } },
+      role_models: { "host-a": { worker: { model: "claude-sonnet-5-5", effort: "high" } } },
     });
     const settings = readConfigFile(tmbDir);
     expect(settings.base_branch).toBe("main");
@@ -41,7 +41,7 @@ describe("writeSettings", () => {
     expect(settings.shared_folders).toEqual(["node_modules"]);
     expect(settings.issue_sync).toBe("off");
     expect(settings.repos).toEqual({ app: { base_branch: "trunk", checks: ["make"], branching_strategy: "feature-branch" }, docs: { exempt: true } });
-    expect(settings.role_models).toEqual({ worker: { model: "sonnet", effort: "high" } });
+    expect(settings.role_models).toEqual({ "host-a": { worker: { model: "claude-sonnet-5-5", effort: "high" } } });
     expect(settings.host_roles).toBeNull();
   });
 

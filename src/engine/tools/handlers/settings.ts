@@ -19,6 +19,7 @@ import {
   presetOf,
   readSettings,
   renamedHint,
+  type HostRoleModels,
   type RepoPolicies,
   branchingStrategyChanges,
   type Settings,
@@ -121,12 +122,15 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the Human's answer: the model and effort per subagent role, replacing the stored ones.",
+      description: "Only the Human's answer: per host id, the full model ID and effort per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
-        properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
-        required: ["model"],
-        additionalProperties: false,
+        additionalProperties: {
+          type: "object",
+          properties: { model: { type: "string", pattern: NOT_BLANK }, effort: { type: "string", pattern: NOT_BLANK } },
+          required: ["model"],
+          additionalProperties: false,
+        },
       },
     },
     labels: {
@@ -192,6 +196,12 @@ type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" 
 const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
+
+/** The role models with the named hosts' maps replaced; a host not named keeps its own. A value that is no map is left for the setting's check to refuse. */
+function mergedHostModels(current: HostRoleModels | null, value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  return { ...(current ?? {}), ...value };
+}
 
 /** The workspace's repos with the named ones' policies replaced; a repo must already be registered. */
 function mergedRepos(current: RepoPolicies, value: unknown): RepoPolicies {
@@ -303,7 +313,9 @@ export class SettingsService {
               ? chooseBranchingStrategy(this.store, this.actor, values[name], "planner")
               : name === "repos"
                 ? writeRepos(this.store, this.actor, nextRepos, "planner")
-                : writeSetting(this.store, this.actor, name, values[name]);
+                : name === "role_models"
+                  ? writeSetting(this.store, this.actor, name, mergedHostModels(current.role_models, values.role_models))
+                  : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }
       });

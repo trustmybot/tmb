@@ -202,3 +202,20 @@ describe("settings_set: per-repo pr_tests", () => {
     expect(readSettings(store).repos).toEqual({ tmb: { base_branch: "main" } });
   });
 });
+
+describe("settings_set role_models", () => {
+  test("replaces the maps of the hosts it names and leaves the others' models", () => {
+    settingsSet(store, PLANNER, { role_models: { "host-a": { worker: { model: "m1", effort: "low" } }, "host-b": { worker: { model: "m2" } } } }, context());
+    const result = settingsSet(store, PLANNER, { role_models: { "host-a": { reviewer: { model: "m3" } } } }, context());
+    expect(result.changed).toEqual(["role_models"]);
+    expect(readSettings(store).role_models).toEqual({ "host-a": { reviewer: { model: "m3" } }, "host-b": { worker: { model: "m2" } } });
+    const file = readFileSync(path.join(project, ".tmb", "config.toml"), "utf8");
+    expect(file).toContain('[role_models.host-a]\nreviewer = { model = "m3" }\n\n[role_models.host-b]\nworker = { model = "m2" }\n');
+  });
+
+  test("a map of roles straight to pairs is refused, writing nothing", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { role_models: { worker: { model: "m1" } } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(readSettings(store).role_models).toBeNull();
+  });
+});

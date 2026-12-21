@@ -68,11 +68,11 @@ ${JSON_NOTE}`;
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
     let ids: Set<string>;
-    let roles: SubagentRole[];
+    // Each host's roles carry that host's own models.
+    const roles = new Map<string, SubagentRole[]>();
     try {
-      const settings = readSettings(store);
-      ids = new Set(hostsSetUp(settings));
-      roles = subagentRolesOf(store);
+      ids = new Set(hostsSetUp(readSettings(store)));
+      for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) roles.set(adapter.id, subagentRolesOf(store, adapter.id));
     } catch (error) {
       // The change is recorded and printed already, so a failed read must not fail the command.
       const message = error instanceof Error ? error.message : String(error);
@@ -81,7 +81,7 @@ ${JSON_NOTE}`;
     }
     for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
       try {
-        const lines = adapter.writeRoles?.(projectDir, roles) ?? [];
+        const lines = adapter.writeRoles?.(projectDir, roles.get(adapter.id)!) ?? [];
         // Only the files the change rewrote are named; the rest already matched.
         if (!request.json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
       } catch (error) {

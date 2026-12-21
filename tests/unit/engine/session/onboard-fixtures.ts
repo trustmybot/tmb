@@ -16,7 +16,7 @@ export const HUMAN: Actor = { kind: "human" };
 export let project: string;
 export let store: Store;
 
-export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : askUserQuestion });
+export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : askUserQuestion, host: "host-a" });
 export const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
 export const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
 

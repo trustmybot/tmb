@@ -61,7 +61,7 @@ async function skill(args: string[]) {
 
 const agentFile = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8");
 const skillsLine = (role: string) => agentFile(role).match(/^skills: (.*)$/m)?.[1] ?? null;
-const skillsOf = (role: string) => withStore((store) => subagentRolesOf(store).find((each) => each.name === role)!.skills ?? []);
+const skillsOf = (role: string) => withStore((store) => subagentRolesOf(store, "host-a").find((each) => each.name === role)!.skills ?? []);
 
 describe("subagentRolesOf lists a role's project skills", () => {
   test("a skill attached to worker and to a created role is in both, after the shipped role's own", () => {
@@ -88,7 +88,7 @@ describe("subagentRolesOf lists a role's project skills", () => {
   test("the written agent files carry the skills line", () => {
     withStore((store) => {
       recordSkill(store, "tidy-css", ["worker", "designer"]);
-      adapter.writeRoles(project, subagentRolesOf(store));
+      adapter.writeRoles(project, subagentRolesOf(store, "host-a"));
     });
     expect(skillsLine("worker")).toBe(JSON.stringify([...WORKER_OWN, "tidy-css"]));
     expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));

@@ -1,0 +1,28 @@
+// What the engine is told about each host's models, by the host's adapter when it loads: the models
+// a host knows, and whether it is the host an old `role_models` of roles straight to pairs belonged
+// to. The engine names no host and no model: an adapter registers its own.
+
+export type HostModelRules = {
+  /** The full model IDs the host knows; a pair naming another is refused. Left out, any name is kept as typed. */
+  knownModels?: readonly string[];
+  /** Whether a `role_models` that maps roles straight to pairs, as files did before one table per host, reads as this host's. */
+  readsOldRoleModels?: boolean;
+};
+
+const hosts = new Map<string, HostModelRules>();
+
+/** Records the rules of host `id`; a later call for the same id replaces them. */
+export function registerHostModels(id: string, rules: HostModelRules): void {
+  hosts.set(id, rules);
+}
+
+/** The full model IDs host `id` knows, or null while it lists none. */
+export function knownModelsOf(id: string): readonly string[] | null {
+  return hosts.get(id)?.knownModels ?? null;
+}
+
+/** The id of the host an old role-to-pair `role_models` reads as, or null while no host claims it. */
+export function oldRoleModelsHost(): string | null {
+  for (const [id, rules] of hosts) if (rules.readsOldRoleModels === true) return id;
+  return null;
+}
