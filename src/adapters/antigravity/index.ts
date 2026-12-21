@@ -1,0 +1,149 @@
+// The Antigravity adapter: one class over small collaborators, each owning one of the host's files or
+// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server in .agents/mcp_config.json,
+// and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills. The hooks come next.
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { detectProgram, ignoreInGit, keptRecordLine, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import type { HookReply, HostAdapter, HostDetection, HostFileConflict, HostLimits } from "../host-adapter.ts";
+import { recordCreated } from "./created-marker.ts";
+import { ALLOW_KEY_PATH, ALLOW_RULE, CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, MARKERS, RECONNECT_TOOL_SERVER, USER_SETTINGS } from "./host.ts";
+import { AntigravityMcpConfig } from "./mcp-config.ts";
+import { AntigravityRoleFiles } from "./role-files.ts";
+
+/** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
+export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
+
+/** What the adapter is made of; each part is passed in, so a test can hand in its own. */
+export type AntigravityParts = {
+  readonly toolServer: AntigravityMcpConfig;
+  readonly roleFiles: AntigravityRoleFiles;
+  readonly skillFiles: SkillFiles;
+};
+
+/** The parts as tmb ships them. */
+export function defaultParts(): AntigravityParts {
+  return {
+    toolServer: new AntigravityMcpConfig(),
+    roleFiles: new AntigravityRoleFiles(),
+    skillFiles: new SkillFiles({ skillsDir: FILES.skillsDir, skillFile: FILES.skillFile, mark: SKILL_FILE_MARK }),
+  };
+}
+
+/** Adds each entry to .gitignore when git does not ignore its probe, a path the entry covers, yet; one line each. */
+function ignored(projectDir: string, entries: readonly { entry: string; probe: string }[]): string[] {
+  return entries.flatMap(({ entry, probe }) => (ignoreInGit(projectDir, entry, probe) ? [`Added ${entry} to .gitignore.`] : []));
+}
+
+export class AntigravityAdapter implements HostAdapter {
+  readonly id = HOST_ID;
+  readonly name = HOST_NAME;
+  readonly command = HOST_COMMAND;
+  readonly reconnectToolServer = RECONNECT_TOOL_SERVER;
+  readonly limits: HostLimits = {
+    canDenyToolCall: true,
+    modelPerRole: true,
+    namesAgentOnToolCall: false,
+    events: [],
+  };
+
+  /** A project skill sits where agy reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
+  readonly projectSkills: ProjectSkillHost;
+  /** The folders under .agents/skills and the agent files in .agents/agents, each agent file with whether tmb's mark opens it. */
+  readonly teamFiles: TeamFilesHost;
+
+  constructor(readonly parts: AntigravityParts = defaultParts()) {
+    this.projectSkills = { skillFile: (projectDir, name) => parts.skillFiles.filePath(projectDir, name), isTmbSkill: (file) => parts.skillFiles.isTmbFile(file) };
+    this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
+  }
+
+  /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
+  detect(searchPath?: string): HostDetection {
+    return detectProgram(HOST_COMMAND, searchPath);
+  }
+
+  setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
+    const lines = setUpRecord(projectDir);
+    // Read once the record is set up, so a record tmb cannot read is refused as one.
+    const roles = given ?? projectSubagentRoles(projectDir);
+    const rootExisted = existsSync(path.join(projectDir, FILES.agentsRoot));
+    const server = this.parts.toolServer.register(projectDir, tmbCommand);
+    const configFile = shown(projectDir, server.file);
+    if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
+    else lines.push(server.created ? `Created ${configFile} with the tmb tool server.` : `Registered the tmb tool server in ${configFile}.`);
+    if (server.gitignoreChanged) lines.push(`Added ${configFile} to .gitignore.`);
+    if (!rootExisted && existsSync(path.join(projectDir, FILES.agentsRoot))) recordCreated(projectDir, { folder: true });
+
+    lines.push(...this.writeRoles(projectDir, roles), ...this.writeSkills(projectDir));
+    return lines;
+  }
+
+  /** Writes the roles to .agents/agents as setup does, and keeps each agent file of tmb's out of git. */
+  writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
+    const { roleFiles } = this.parts;
+    const lines = roleFiles.setUp(projectDir, roles);
+    const files = roleFiles.owned(projectDir).map((file) => gitignoreEntry(path.relative(projectDir, file)));
+    return [...lines, ...ignored(projectDir, files.map((file) => ({ entry: file, probe: file })))];
+  }
+
+  /** Writes tmb's skills to .agents/skills, and keeps each skill folder of tmb's out of git. */
+  private writeSkills(projectDir: string): string[] {
+    const { skillFiles } = this.parts;
+    const lines = skillFiles.setUp(projectDir, SKILLS);
+    const mains = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile);
+    // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
+    const folders = mains.map((main) => ({ entry: `${gitignoreEntry(path.relative(projectDir, path.dirname(main)))}/`, probe: gitignoreEntry(path.relative(projectDir, main)) }));
+    return [...lines, ...ignored(projectDir, folders)];
+  }
+
+  /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
+  conflicts(projectDir: string): HostFileConflict[] {
+    const { roleFiles, skillFiles } = this.parts;
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  /** tmb's agent and skill files, and the config file when it holds tmb's tool server. */
+  ownFiles(projectDir: string): string[] {
+    const { roleFiles, skillFiles } = this.parts;
+    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => gitignoreEntry(path.relative(projectDir, file)));
+    if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configGitignoreEntry);
+    return files;
+  }
+
+  /** What `tmb doctor` finds missing or stale among tmb's agent and skill files, one line each. Reads only. */
+  wiringGaps(projectDir: string): string[] {
+    const { roleFiles, skillFiles } = this.parts;
+    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.gaps(projectDir, SKILLS)];
+  }
+
+  remove(projectDir: string): string[] {
+    const { roleFiles, skillFiles } = this.parts;
+    // Agent and skill files go first, so the config's removal can drop the .agents folder they leave empty.
+    const lines = [...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir)];
+    const server = this.parts.toolServer.unregister(projectDir);
+    const configFile = shown(projectDir, server.file);
+    if (!server.removed) lines.push(`No tmb tool server found in ${configFile}; nothing to remove.`);
+    else lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${configFile}.` : `Removed the tmb tool server from ${configFile}.`);
+    if (server.folderDeleted) lines.push(`Removed the now-empty ${FILES.agentsRoot}/ tmb created.`);
+    lines.push(...keptRecordLine(projectDir));
+    return lines;
+  }
+
+  /** agy reads permissions only from the user's settings or a run's `--settings`, so the Human allows tmb's tools there; tmb never writes them. */
+  pendingSteps(_projectDir: string): string[] {
+    return [
+      `Allow tmb's tools in agy: add the rule \`${ALLOW_RULE}\` under \`${ALLOW_KEY_PATH}\` in ${USER_SETTINGS}, or in the settings file a run passes with \`--settings\`. ` +
+        "agy reads no project file for permissions; without the rule an interactive session asks at each tmb call and a headless run denies it. tmb does not write your settings.",
+    ];
+  }
+
+  wiredCommand(projectDir: string): string[] | null {
+    return this.parts.toolServer.wiredCommand(projectDir);
+  }
+
+  answerHook(event: string): string | HookReply {
+    throw new Error(`tmb's ${HOST_NAME} hooks are not wired yet, so tmb cannot answer the ${event} hook`);
+  }
+}
+
+export const adapter = new AntigravityAdapter();
