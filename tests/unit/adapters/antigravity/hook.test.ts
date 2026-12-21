@@ -1,0 +1,266 @@
+// agy's hooks through the adapter: the main agent's session start as an injected system message, the
+// start of a subagent gated, bound by its PostToolUse and ended by its Stop, a subagent's edits and tmb
+// tool calls under the role its start named, and the session a tool call's _meta names. The inputs are
+// real agy 1.6.1 payloads (fixtures/agy-1.6.1-hooks.json), trimmed and with their paths made generic.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
+import { adapter } from "../../../../src/adapters/antigravity/index.ts";
+import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import { useParentClimb } from "../../../lib/test-flag.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const FIXTURES = JSON.parse(readFileSync(path.join(import.meta.dir, "fixtures", "agy-1.6.1-hooks.json"), "utf8")) as Record<string, Record<string, unknown>>;
+const FIXTURE_PROJECT = "/workspace/project";
+const ROOT = "07f3ccfe-cc3b-4716-9723-a1f35232b80e";
+const SUBAGENT = "03a43331-c922-4d29-a1fb-68fbcec0c83b";
+const RUN = { unattended: false };
+
+let project: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-antigravity-hook-")));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  opened.store.close();
+});
+
+afterEach(() => {
+  rmSync(project, { recursive: true, force: true });
+});
+
+function withStore<T>(read: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return read(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+function breakRecord(): void {
+  const dbFile = projectDbPath(project);
+  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
+  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
+}
+
+/** The fixture's payload, in this test's project, with `fields` over its own. */
+function payload(name: string, fields: Record<string, unknown> = {}): string {
+  const text = JSON.stringify(FIXTURES[name]).replaceAll(FIXTURE_PROJECT, project);
+  return JSON.stringify({ ...(JSON.parse(text) as Record<string, unknown>), ...fields });
+}
+
+const spawnCall = (role: string, prompt: string) => ({ toolCall: { args: { Prompt: prompt, Role: role, TypeName: role }, id: "call_15652249895036747809", name: "invoke_subagent" } });
+const spawn = (role: string, prompt: string) => payload("preToolUseInvokeSubagent", spawnCall(role, prompt));
+const started = (role: string, extra: Record<string, unknown> = {}) => payload("postToolUseInvokeSubagent", { ...spawnCall(role, "Go."), ...extra });
+const subagentStop = () => payload("stopSubagent");
+const mcpCall = (tool: string, args: Record<string, unknown>, fixture = "preToolUseCallMcpToolSubagent", extra: Record<string, unknown> = {}) =>
+  payload(fixture, { toolCall: { args: { Arguments: args, ServerName: "tmb", ToolName: tool }, id: "call_12945239569233692921", name: "call_mcp_tool" }, ...extra });
+const editCall = (tool: string, fixture = "preToolUseCallMcpToolSubagent") => payload(fixture, { toolCall: { args: { TargetFile: path.join(project, "a.txt") }, id: "call_1", name: tool } });
+
+const PLANNER = { kind: "agent", role: "planner", host: "antigravity" } as const;
+
+/** A task in progress whose worktree folder exists. */
+function openTask(): { id: string; worktree: string } {
+  const worktree = path.join(project, ".tmb", "worktrees", "a");
+  mkdirSync(worktree, { recursive: true });
+  const id = withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+  return { id, worktree };
+}
+
+const decisions = () => withStore((store) => store.listGateDecisions());
+const lastEvent = () => JSON.parse(decisions().at(-1)!.event) as Record<string, unknown>;
+
+describe("the session start", () => {
+  test("of the main agent injects bro's role and the open work as a system message and opens the session under its conversation", () => {
+    const answer = JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain"), RUN)) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
+    expect(Object.keys(answer)).toEqual(["injectSteps"]);
+    expect(answer.injectSteps).toHaveLength(1);
+    const text = answer.injectSteps[0]!.systemMessage.systemMessage;
+    expect(text).toContain("bro");
+    expect(text).toContain(OPEN_WORK_HEADING);
+    expect(text).toContain("call the invoke_subagent tool with `TypeName`");
+    expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toMatchObject({ host: "antigravity", hostSessionId: ROOT, endedAt: null });
+  });
+
+  test("of a subagent answers {} and opens no session of its own", () => {
+    expect(adapter.answerHook("session-start", payload("sessionStartSubagent"), RUN)).toBe("{}");
+    expect(withStore((store) => store.sessionOf("antigravity", SUBAGENT))).toBeNull();
+    expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toBeNull();
+  });
+});
+
+describe("a subagent's start", () => {
+  test("of a worker with no task_id line is denied with decision deny, the engine's reason and how to start one in agy", () => {
+    const answer = JSON.parse(adapter.answerHook("pre-tool-use", spawn("worker", "Do the task."), RUN)) as Record<string, string>;
+    expect(Object.keys(answer).sort()).toEqual(["decision", "reason"]);
+    expect(answer.decision).toBe("deny");
+    expect(answer.reason).toContain("task_id=<id>");
+    expect(answer.reason).toContain("In Antigravity, call invoke_subagent");
+    expect(lastEvent()).toMatchObject({ type: "before-agent-start", role: "worker", action: "Do the task." });
+  });
+
+  test("of a worker with a started task's line is allowed, PostToolUse binds the run to its conversation and its Stop ends it", () => {
+    const task = openTask();
+    expect(adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}\nGo.`), RUN)).toBe("{}");
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task.id]);
+    expect(decisions().at(-1)!.sessionId).toBe(withStore((store) => store.sessionOf("antigravity", ROOT)!.id));
+
+    expect(adapter.answerHook("post-tool-use", started("worker"), RUN)).toBe("{}");
+    expect(withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, endedAt: null });
+
+    expect(adapter.answerHook("session-start", payload("sessionStartSubagent"), RUN)).toBe("{}");
+    expect(adapter.answerHook("stop", subagentStop(), RUN)).toBe("{}");
+    expect(withStore((store) => store.openRuns("worker"))).toEqual([]);
+    expect(withStore((store) => store.agentStoppedRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, cost: null });
+  });
+
+  test("the main agent's Stop ends no run and records nothing", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
+    const before = decisions().length;
+    expect(adapter.answerHook("stop", payload("stopMain"), RUN)).toBe("{}");
+    expect(withStore((store) => store.openRuns("worker"))).toHaveLength(1);
+    expect(decisions()).toHaveLength(before);
+  });
+
+  test("a stop of a subagent tmb saw no start of ends nothing", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
+    expect(adapter.answerHook("stop", subagentStop(), RUN)).toBe("{}");
+    expect(withStore((store) => store.openRuns("worker"))).toHaveLength(1);
+  });
+
+  test("a failed start, or a result that names no subagent, binds nothing and records no role", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
+    expect(adapter.answerHook("post-tool-use", started("worker", { error: "subagent not found", result: "" }), RUN)).toBe("{}");
+    expect(adapter.answerHook("post-tool-use", started("worker", { result: "Something else happened." }), RUN)).toBe("{}");
+    expect(withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT))).toBeNull();
+    adapter.answerHook("stop", subagentStop(), RUN);
+    expect(withStore((store) => store.openRuns("worker"))).toHaveLength(1);
+  });
+
+  test("a start from inside a subagent raises nothing", () => {
+    expect(adapter.answerHook("pre-tool-use", payload("preToolUseCallMcpToolSubagent", spawnCall("worker", "Do it.")), RUN)).toBe("{}");
+    expect(decisions()).toEqual([]);
+  });
+
+  test("is denied when the record cannot be read, as the gates fail closed", () => {
+    breakRecord();
+    const answer = JSON.parse(adapter.answerHook("pre-tool-use", spawn("reviewer", "Review it."), RUN)) as Record<string, string>;
+    expect(answer).toMatchObject({ decision: "deny", reason: expect.stringContaining("cannot read the project's record") });
+  });
+});
+
+describe("a subagent's edit", () => {
+  test("by a reviewer, edit_file or write_file, is denied, naming the role", () => {
+    adapter.answerHook("post-tool-use", started("reviewer"), RUN);
+    for (const tool of ["edit_file", "write_file"]) {
+      const answer = JSON.parse(adapter.answerHook("pre-tool-use", editCall(tool), RUN)) as Record<string, string>;
+      expect(answer).toEqual({ decision: "deny", reason: expect.stringContaining("The reviewer role may not edit files") });
+    }
+  });
+
+  test("by a worker, the main agent or a subagent tmb saw no start of is allowed", () => {
+    expect(adapter.answerHook("pre-tool-use", editCall("edit_file"), RUN)).toBe("{}");
+    expect(adapter.answerHook("pre-tool-use", editCall("write_file", "preToolUseCallMcpToolMain"), RUN)).toBe("{}");
+    adapter.answerHook("post-tool-use", started("worker"), RUN);
+    expect(adapter.answerHook("pre-tool-use", editCall("edit_file"), RUN)).toBe("{}");
+  });
+
+  test("another tool, such as read_file, is not judged", () => {
+    adapter.answerHook("post-tool-use", started("reviewer"), RUN);
+    expect(adapter.answerHook("pre-tool-use", editCall("read_file"), RUN)).toBe("{}");
+  });
+});
+
+describe("a tmb tool call", () => {
+  test("from a bound reviewer raises agent-tool-call under its role and conversation, reopening the run its stop ended", () => {
+    withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
+    expect(adapter.answerHook("pre-tool-use", spawn("reviewer", "feature=feat/x\nReview it."), RUN)).toBe("{}");
+    adapter.answerHook("post-tool-use", started("reviewer"), RUN);
+    adapter.answerHook("stop", subagentStop(), RUN);
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
+
+    expect(adapter.answerHook("pre-tool-use", mcpCall("feature_brief", { name: "feat/x" }), RUN)).toBe("{}");
+    expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer", action: "feature_brief" });
+    expect(decisions().at(-1)!.createdBy).toMatchObject({ kind: "agent", role: "reviewer", host: "antigravity" });
+    expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
+  });
+
+  test("from the main agent, from a subagent tmb saw no start of, to another server or of another tool raises nothing", () => {
+    adapter.answerHook("post-tool-use", started("reviewer"), RUN);
+    const quiet = [
+      mcpCall("feature_brief", { name: "x" }, "preToolUseCallMcpToolMain"),
+      mcpCall("feature_brief", { name: "x" }, "preToolUseCallMcpToolSubagent", { conversationId: "11111111-2222-3333-4444-555555555555" }),
+      payload("preToolUseCallMcpToolSubagent"),
+      mcpCall("issue_list", {}),
+    ];
+    for (const input of quiet) expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("{}");
+    expect(decisions()).toEqual([]);
+    breakRecord();
+    for (const input of quiet) expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("{}");
+  });
+});
+
+describe("a worker's tmb tool call naming its task", () => {
+  // A worker's folder is its worktree, inside the project; tmb climbs from it to the record, which a test run turns off.
+  useParentClimb();
+
+  test("from a worker in the project folder agy gives it is no folder gate; from a worktree it is", () => {
+    const task = openTask();
+    adapter.answerHook("post-tool-use", started("worker"), RUN);
+    expect(adapter.answerHook("pre-tool-use", mcpCall("task_brief", { id: task.id, role: "worker" }), RUN)).toBe("{}");
+    expect(decisions().map((row) => JSON.parse(row.event).type)).not.toContain("worker-in-folder");
+
+    expect(adapter.answerHook("pre-tool-use", mcpCall("task_close", { id: task.id.toLowerCase() }, "preToolUseCallMcpToolSubagent", { cwd: task.worktree }), RUN)).toBe("{}");
+    expect(lastEvent()).toMatchObject({ type: "worker-in-folder", role: "worker", task: task.id, action: task.worktree, closing: true });
+  });
+
+  test("whose arguments come as JSON text is read the same", () => {
+    const task = openTask();
+    adapter.answerHook("post-tool-use", started("worker"), RUN);
+    adapter.answerHook("pre-tool-use", payload("preToolUseCallMcpToolSubagent", { cwd: task.worktree, toolCall: { args: { Arguments: JSON.stringify({ id: task.id }), ServerName: "tmb", ToolName: "task_brief" }, id: "c", name: "call_mcp_tool" } }), RUN);
+    expect(lastEvent()).toMatchObject({ type: "worker-in-folder", task: task.id });
+  });
+});
+
+describe("what the command line reads from agy's input", () => {
+  test("the project is the input's cwd, else its first workspace path, and the session is the root conversation", () => {
+    expect(adapter.sessionProject(payload("preToolUseCallMcpToolSubagent"))).toBe(project);
+    expect(adapter.sessionProject(JSON.stringify({ workspacePaths: [project] }))).toBe(project);
+    expect(adapter.sessionId(payload("stopSubagent"))).toBe(ROOT);
+    expect(adapter.sessionId(JSON.stringify({ cwd: project }))).toBeNull();
+    expect(adapter.sessionProject("{not json")).toBeNull();
+    expect(adapter.sessionId("{not json")).toBeNull();
+  });
+
+  test("a tool call's session is its _meta's root conversation, none when the call names none", () => {
+    const meta = {
+      "antigravity.google/conversation_id": SUBAGENT,
+      "antigravity.google/parent_conversation_id": ROOT,
+      "antigravity.google/root_conversation_id": ROOT,
+      progressToken: "2cfa7ff2-2f70-43b6-8934-0ef91737ad1b:4",
+    };
+    expect(adapter.toolCallSessionId(meta)).toBe(ROOT);
+    for (const other of [undefined, null, "x", { "antigravity.google/root_conversation_id": " " }, { sessionId: ROOT }]) expect(adapter.toolCallSessionId(other)).toBeNull();
+  });
+
+  test("the new subagent's conversation is read from the JSON object in a start's result", () => {
+    const result = (JSON.parse(payload("postToolUseInvokeSubagent")) as { result: string }).result;
+    expect(startedConversationId(result)).toBe(SUBAGENT);
+    expect(startedConversationId("Created the following subagent:\nnot json")).toBeUndefined();
+    expect(startedConversationId('{"conversationId":"x"}')).toBeUndefined();
+  });
+
+  test("an unknown hook or input that is no JSON throws, for `tmb hook` to report", () => {
+    expect(() => adapter.answerHook("session-end", payload("stopMain"), RUN)).toThrow("unknown hook event 'session-end'");
+    expect(() => adapter.answerHook("pre-tool-use", "{not json", RUN)).toThrow();
+  });
+});

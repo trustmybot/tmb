@@ -11,6 +11,7 @@ import path from "node:path";
 import { HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
 import { AWAITING_REVIEW_HEADING, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
+import { antigravityHarness } from "./antigravity.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
 import { codexHarness } from "./codex.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
@@ -21,7 +22,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HARNESSES: readonly HostHarness[] = [claudeCodeHarness, codexHarness];
+const HARNESSES: readonly HostHarness[] = [claudeCodeHarness, codexHarness, antigravityHarness];
 
 const ROOT = REPO_ROOT;
 const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -51,7 +52,7 @@ afterAll(() => {
 });
 
 /** Registered hosts whose hooks are not wired yet, so the shared tests, which run hooks, cannot run on them. None may be supported. */
-const AWAITING_HOOKS: readonly string[] = ["antigravity"];
+const AWAITING_HOOKS: readonly string[] = [];
 
 test("every host adapter but one awaiting its hooks has a harness, so none skips the shared tests", () => {
   expect(HARNESSES.map((harness) => harness.adapter.id).sort()).toEqual(HOST_ADAPTERS.map((adapter) => adapter.id).filter((id) => !AWAITING_HOOKS.includes(id)).sort());
@@ -301,6 +302,8 @@ for (const harness of HARNESSES) {
       const open = () => withStore(project, (store) => store.openRuns("reviewer"));
       expect(open().map((run) => run.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: adapter.id, session: expect.any(String) }]);
 
+      // A host with no session end event, such as agy, leaves the run to the lease.
+      if (harness.hookCall(project, { type: "session-end" }) === null) return;
       expect(raise(project, { type: "session-end" }).deny).toBeNull();
       expect(open()).toHaveLength(0);
     });
