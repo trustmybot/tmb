@@ -88,6 +88,56 @@
   color-scheme: light dark;
 }
 
+/* Primer's own surface, border, control, overlay, focus and status-fill tokens, read by the forked
+   components and the pages, take the skin's values here, so no view keeps Primer's flat look.
+   The selector outranks every Primer theme selector. Text stays the plain and muted pair: Primer's
+   accent text reads as plain text, and links carry an underline instead (.tmb-link). */
+:root[data-color-mode][data-light-theme][data-dark-theme] {
+  --bgColor-default: var(--tmb-surface);
+  --bgColor-muted: var(--tmb-surface-muted);
+  --bgColor-inset: var(--tmb-field);
+  --bgColor-neutral-muted: rgb(from var(--tone-neutral) r g b / 16%);
+  --bgColor-neutral-emphasis: var(--tone-neutral);
+  --bgColor-accent-muted: rgb(from var(--tmb-teal) r g b / 12%);
+  --bgColor-accent-emphasis: var(--tmb-teal);
+  --bgColor-success-emphasis: var(--tone-ok);
+  --bgColor-open-emphasis: var(--tone-ok);
+  --bgColor-attention-emphasis: var(--tone-warn);
+  --bgColor-severe-emphasis: var(--tone-warn);
+  --bgColor-danger-emphasis: var(--tone-bad);
+  --bgColor-done-emphasis: var(--tone-run);
+  --borderColor-default: var(--tmb-line-strong);
+  --borderColor-muted: var(--tmb-line);
+  --borderColor-emphasis: rgb(from var(--tmb-teal) r g b / 60%);
+  --borderColor-accent-muted: rgb(from var(--tmb-teal) r g b / 40%);
+  --borderColor-accent-emphasis: var(--tmb-teal);
+  --borderColor-danger-muted: rgb(from var(--tone-bad) r g b / 50%);
+  --control-transparent-bgColor-hover: rgb(from var(--fgColor-default) r g b / 7%);
+  --control-transparent-bgColor-active: rgb(from var(--fgColor-default) r g b / 10%);
+  --control-transparent-bgColor-selected: rgb(from var(--tmb-teal) r g b / 14%);
+  --overlay-bgColor: var(--tmb-popover);
+  --shadow-floating-small: 0 0 0 1px var(--tmb-line-strong), 0 14px 35px -18px light-dark(rgb(13 60 55 / 0.45), rgb(0 0 0 / 0.9));
+  --focus-outline-color: var(--tmb-teal);
+  --fgColor-accent: var(--fgColor-default);
+  --fgColor-success: var(--tone-ok);
+  --fgColor-open: var(--tone-ok);
+  --fgColor-danger: var(--tone-bad);
+  --fgColor-attention: var(--tone-warn);
+  --fgColor-done: var(--tmb-teal);
+  --fgColor-disabled: rgb(from var(--fgColor-muted) r g b / 75%);
+  --treeViewItem-leadingVisual-iconColor-rest: var(--tmb-teal);
+
+  /* The code graph's palette (graphStyle.ts names it): node and group surfaces, edges, and the
+     language swatches, which step down the teal as the repo cards' language bar does. */
+  --tmb-graph-node: var(--tmb-surface);
+  --tmb-graph-group: rgb(from var(--tmb-teal) r g b / 4%);
+  --tmb-graph-focus: rgb(from var(--tmb-teal) r g b / 14%);
+  --tmb-graph-folder: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-graph-file: var(--tmb-surface-muted);
+  --tmb-graph-edge: light-dark(rgb(12 60 54 / 0.38), rgb(255 255 255 / 0.3));
+  --tmb-graph-edge-hi: var(--tmb-teal);
+}
+
 /* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
 [data-color-mode="dark"] {
   --tmb-rain-opacity: 0.3;
@@ -244,22 +294,33 @@ html[data-tmb-reveal]::view-transition-new(root) {
     width: 0.625rem;
     height: 0.625rem;
     flex: none;
-    border-radius: 3px;
+    border-radius: calc(var(--radius-chip) * 0.4);
   }
   .tmb-lang-0 {
-    background: var(--tmb-teal);
+    --lang: var(--tmb-teal);
   }
   .tmb-lang-1 {
-    background: rgb(from var(--tmb-teal) r g b / 68%);
+    --lang: rgb(from var(--tmb-teal) r g b / 68%);
   }
   .tmb-lang-2 {
-    background: rgb(from var(--tmb-teal) r g b / 44%);
+    --lang: rgb(from var(--tmb-teal) r g b / 44%);
   }
   .tmb-lang-3 {
-    background: rgb(from var(--tmb-teal) r g b / 26%);
+    --lang: rgb(from var(--tmb-teal) r g b / 26%);
   }
   .tmb-lang-4 {
-    background: rgb(from var(--fgColor-muted) r g b / 30%);
+    --lang: rgb(from var(--fgColor-muted) r g b / 30%);
+  }
+  :is(.tmb-lang-bar > *, .tmb-lang-swatch, .tmb-lang-fill):where(.tmb-lang-0, .tmb-lang-1, .tmb-lang-2, .tmb-lang-3, .tmb-lang-4) {
+    background: var(--lang);
+  }
+  .tmb-lang-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--lang);
+    border-radius: var(--radius-chip);
+    background: rgb(from var(--lang) r g b / calc(alpha * 0.2));
+    color: var(--fgColor-default);
   }
 
   .tmb-control {
@@ -645,6 +706,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-search input::placeholder {
     color: var(--fgColor-muted);
+  }
+
+  .tmb-link {
+    color: var(--fgColor-default);
+    text-decoration-line: underline;
+    text-decoration-color: rgb(from var(--tmb-teal) r g b / 55%);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    transition: text-decoration-color 0.2s;
+  }
+  .tmb-link:hover,
+  .tmb-link:focus-visible {
+    text-decoration-color: var(--tmb-teal);
+    text-decoration-thickness: 2px;
   }
 
   .tmb-live-pulse {

@@ -2,13 +2,9 @@
 // column's state, so every glyph's brightness is a function of its age alone and no region can glow
 // brighter than the rest.
 import { useEffect, useRef } from 'react';
-import { isNight } from '../theme/index.ts';
+import { isNight, RAIN_PALETTE } from '../theme/index.ts';
 
 const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾜﾝ0123456789{}<>=/*+;:';
-const PALETTE = {
-  night: { teal: '#2dd4bf', green: '#3fb950' },
-  day: { teal: '#0d9488', green: '#1a7f37' },
-};
 const CELL = 20;
 const STEP_MS = 70;
 const TRAIL = 26;
@@ -40,7 +36,7 @@ export function DigitalRain({ still }: { still: boolean }) {
     let last = 0;
 
     const draw = () => {
-      const palette = isNight() ? PALETTE.night : PALETTE.day;
+      const palette = isNight() ? RAIN_PALETTE.night : RAIN_PALETTE.day;
       const ratio = canvas.width / window.innerWidth;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);

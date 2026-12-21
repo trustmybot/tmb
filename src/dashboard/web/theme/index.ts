@@ -2,3 +2,4 @@
 export { COLOR_MODE, type ColorMode, isNight, subscribeNight, useColorMode, useNight } from './colorMode.ts';
 export { BACKGROUND, type Background, createSetting, FONT, type Font, type Setting } from './settings.ts';
 export { revealColorMode, REVEAL_MS } from './reveal.ts';
+export { RAIN_PALETTE } from './palette.ts';
