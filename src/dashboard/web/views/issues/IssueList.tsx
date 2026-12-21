@@ -1,4 +1,4 @@
-import { CommentIcon, IssueOpenedIcon, MilestoneIcon, PeopleIcon, TagIcon, TasklistIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, TagIcon, TasklistIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
@@ -41,14 +41,17 @@ const priorityRank = (r: Row) => {
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
+const narrow = (v: string) => (v === '' ? muted(null) : <span className="block max-w-28 truncate text-fg-muted" title={v}>{v}</span>);
+
 const chips = (values: string[]) =>
   values.length === 0 ? (
     muted(null)
   ) : (
-    <span className="flex flex-wrap gap-1">
-      {values.map((v) => (
-        <Label key={v}>{v}</Label>
-      ))}
+    <span className="flex max-w-40 items-center gap-1" title={values.join(', ')}>
+      <span className="min-w-0 truncate">
+        <Label>{values[0]}</Label>
+      </span>
+      {values.length > 1 && <span className="text-xs text-fg-muted">+{values.length - 1}</span>}
     </span>
   );
 
@@ -70,7 +73,7 @@ const COLUMNS: Column[] = [
     header: 'Title',
     truncate: 'fill',
     cell: (r) => (
-      <a href={hrefFor('issue', r['id'])} className={`${ENTITY_LINK} font-semibold text-fg`} onClick={(e) => e.stopPropagation()}>
+      <a href={hrefFor('issue', r['id'])} className={`${ENTITY_LINK} block min-w-64 truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
         {String(r['title'] ?? '')}
       </a>
     ),
@@ -78,11 +81,9 @@ const COLUMNS: Column[] = [
   { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'md' },
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
   { key: 'labels', header: 'Labels', sortValue: (r) => list('labels')(r).join(', ') || undefined, cell: (r) => chips(list('labels')(r)), hideBelow: 'md' },
-  { key: 'milestone', header: 'Milestone', cell: (r) => muted(r['milestone']), hideBelow: 'md' },
-  { key: 'assignees', header: 'Assignees', sortValue: (r) => list('assignees')(r).join(', ') || undefined, cell: (r) => muted(list('assignees')(r).join(', ')), hideBelow: 'md' },
-  { key: 'author', header: 'Author', cell: (r) => muted(r['author']), hideBelow: 'md' },
+  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'md' },
+  { key: 'assignees', header: 'Assignees', sortValue: (r) => list('assignees')(r).join(', ') || undefined, cell: (r) => narrow(list('assignees')(r).join(', ')), hideBelow: 'md' },
   { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
-  { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: 'sm' },
   {
     key: 'task_count',
     header: 'Tasks',
@@ -92,18 +93,6 @@ const COLUMNS: Column[] = [
       <span className="inline-flex items-center gap-1 text-fg-muted tabular-nums">
         <TasklistIcon size={14} aria-hidden="true" />
         {String(r['tasks_done'] ?? 0)}/{String(r['task_count'] ?? 0)}
-      </span>
-    ),
-  },
-  {
-    key: 'comment_count',
-    header: 'Notes',
-    title: 'Notes and decisions',
-    hideBelow: 'sm',
-    cell: (r) => (
-      <span className="inline-flex items-center gap-1 text-fg-muted tabular-nums">
-        <CommentIcon size={14} aria-hidden="true" />
-        {String(r['comment_count'] ?? 0)}
       </span>
     ),
   },

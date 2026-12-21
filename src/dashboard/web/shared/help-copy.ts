@@ -14,8 +14,8 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Check what is open before you start a session.', 'See which agents are running now.'],
   },
   issues: {
-    intro: 'Every issue in the record, with its milestone and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
-    uses: ['Find an issue by title or milestone.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.'],
+    intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
+    uses: ['Filter issues by state, type, label, milestone, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.'],
   },
   issue: {
     intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
