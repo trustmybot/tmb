@@ -30,7 +30,7 @@ flowchart LR
 | `draft` | open | The Human or the planner, by hand |
 | `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
 | `todo` | open | The Human or the planner, by hand |
-| `in_progress` | open | tmb, when a task starts on the issue |
+| `in_progress` | open | tmb, when a task on the issue starts or reopens |
 | `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge; GitHub, when a pull request is linked to it |
 | `done` | closed | The close, as completed |
 | `not_planned` | closed | The Human or the planner, by hand |
