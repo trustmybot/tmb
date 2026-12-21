@@ -1,9 +1,9 @@
 // The Code Graph's first screen in a workspace of several repos: one card per working repo, read from
-// its graph as last indexed, each card one link into that repo's graph.
+// its graph as last indexed, each card one link into that repo's graph, its whole face the link's target.
 import { ArrowRightIcon, GitCommitIcon } from '@primer/octicons-react';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useApi, useGraphStatus } from '../../api/index.ts';
-import { Loading, Subhead } from '../../shared/index.ts';
+import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
 import { CountUp, RelativeTime, Spotlight } from '../../ui/index.ts';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
@@ -54,33 +54,39 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
   );
 }
 
+/** What the graph's symbol count counts, for the card's Symbols toggletip. */
+export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.", uses: [] };
+
 export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
   const running = status?.rebuilding === true;
   const nameId = useId();
   const detailId = useId();
   return (
-    <a
-      href={href}
-      aria-labelledby={nameId}
-      aria-describedby={detailId}
+    <div
       data-repo-card={card.repo}
       data-spot-host=""
       data-spot-tone={running ? 'run' : undefined}
-      className="tmb-card group flex w-full min-w-0 flex-col gap-4 p-5 text-fg focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-offset-2 focus-visible:outline-(--focus-outline-color)"
+      className="tmb-card group relative flex w-full min-w-0 flex-col gap-4 p-5 text-fg has-[a:focus-visible]:outline-(length:--focus-outline-width) has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-(--focus-outline-color)"
     >
-      <div className="flex items-center justify-between gap-2">
+      <a
+        href={href}
+        aria-labelledby={nameId}
+        aria-describedby={detailId}
+        data-repo-link={card.repo}
+        className="flex items-center justify-between gap-2 outline-none after:absolute after:inset-0 after:rounded-card after:content-['']"
+      >
         <span id={nameId} className="min-w-0 truncate text-lg font-semibold">
           {card.repo}
         </span>
         <ArrowRightIcon size={16} aria-hidden="true" className="shrink-0 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
-      </div>
+      </a>
       <div id={detailId} className="flex flex-1 flex-col gap-4">
         {card.state === 'indexed' ? (
           <>
             <div className="flex gap-8">
-              <Count value={card.files} label="files" />
-              <Count value={card.symbols} label="symbols" />
+              <Count value={card.files} label="Files" />
+              <Count value={card.symbols} label="Symbols" help={<HelpToggletip term page="Symbols" help={SYMBOLS_HELP} />} />
             </div>
             <LanguageBar counts={card.languages} />
           </>
@@ -117,18 +123,21 @@ export function RepoCardLink({ card, href }: { card: RepoCard; href: string }) {
         </div>
       </div>
       <Spotlight />
-    </a>
+    </div>
   );
 }
 
-function Count({ value, label }: { value: number; label: string }) {
+function Count({ value, label, help }: { value: number; label: string; help?: ReactNode }) {
   return (
-    <span className="flex flex-col">
+    <div className="flex flex-col">
       <span className="text-2xl font-semibold leading-tight">
         <CountUp value={value} />
       </span>
-      <span className="text-xs text-fg-muted">{label}</span>
-    </span>
+      <div className="flex items-center gap-1 text-xs text-fg-muted">
+        {label}
+        {help}
+      </div>
+    </div>
   );
 }
 

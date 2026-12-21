@@ -1,6 +1,7 @@
 // The Code page's files per language (CODE_GRAPH.md, "What is not read, and a file's language"):
 // the whole repo's, so the top folder shows them and no other.
 import { Box, BoxHeader, BoxRow, ProgressBar } from '../../ui/index.ts';
+import { languageSwatch } from './graphStyle.ts';
 import type { LanguageCount } from './types.ts';
 
 /** What `tmb index` calls the files Linguist names no language for. */
@@ -15,12 +16,12 @@ export function LanguageCounts({ counts }: { counts: LanguageCount[] }) {
       <BoxHeader>
         <h2 className="text-sm font-semibold text-fg">Files per Language</h2>
       </BoxHeader>
-      {counts.map((c) => {
+      {counts.map((c, i) => {
         const name = c.language ?? NO_LANGUAGE;
         return (
           <BoxRow key={name} data-language={name} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto] items-center gap-3">
-            <span className={`min-w-0 truncate ${c.language === null ? 'text-fg-muted' : 'text-fg'}`}>{name}</span>
-            <ProgressBar value={c.files} max={total} label={`${name}: ${c.files} of ${total} files`} fill="bg-(--bgColor-neutral-emphasis)" />
+            <span className={`flex min-w-0 items-center gap-2 truncate ${c.language === null ? 'text-fg-muted' : 'text-fg'}`}><span aria-hidden="true" className={`tmb-lang-swatch ${languageSwatch(i)}`} />{name}</span>
+            <ProgressBar value={c.files} max={total} label={`${name}: ${c.files} of ${total} files`} fill={`tmb-lang-fill ${languageSwatch(i)}`} />
             <span className="text-right text-fg-muted tabular-nums">{c.files}</span>
           </BoxRow>
         );

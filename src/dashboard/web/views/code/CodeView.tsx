@@ -80,8 +80,8 @@ function PartNav({ databases, repo }: { databases: boolean; repo: string | null 
           key={label}
           href={href}
           aria-current={current ? 'page' : undefined}
-          className={`flex items-center gap-1.5 rounded-md border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
-            current ? 'border-border-default bg-(--bgColor-muted) font-semibold text-fg' : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover)'
+          className={`flex items-center gap-1.5 rounded-control border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
+            current ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover)'
           }`}
         >
           <PartIcon size={16} aria-hidden="true" />

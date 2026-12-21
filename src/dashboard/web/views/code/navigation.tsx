@@ -66,11 +66,11 @@ export function Search({ repo }: { repo: string | null }) {
   return (
     <ExpandingSearch label="Find a function by name" placeholder="Find a function by name" value={text} onValueChange={setText} openWidth="28rem" className="relative">
       {text.trim().length > 1 && hits.data && (
-        <ul aria-label="Functions found" className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-md border border-border-default bg-canvas text-sm shadow-lg">
+        <ul aria-label="Functions found" className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) text-sm shadow-(--shadow-floating-small)">
           {hits.data.hits.length === 0 && <li className="px-3 py-2 text-fg-muted">No function by that name.</li>}
           {hits.data.hits.map((h) => (
             <li key={h.id}>
-              <a className="block px-3 py-1.5 hover:bg-(--bgColor-muted)" href={placeHref(functionPlace(h))} onClick={() => setText('')}>
+              <a className="block px-3 py-1.5 tmb-row-hover" href={placeHref(functionPlace(h))} onClick={() => setText('')}>
                 <span className={h.unnamed ? 'italic' : 'font-semibold'}>{h.name}</span>
                 <span className="block truncate text-xs text-fg-muted">
                   {h.path}

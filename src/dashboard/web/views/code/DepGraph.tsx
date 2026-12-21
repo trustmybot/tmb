@@ -28,18 +28,7 @@ const DASH: Record<FileEdgeKind, string> = {
 };
 const LANG: Record<string, string> = { tsx: 'ts', mjs: 'js', cjs: 'js' };
 
-const HUES = [
-  '--bgColor-accent-emphasis',
-  '--bgColor-success-emphasis',
-  '--bgColor-attention-emphasis',
-  '--bgColor-done-emphasis',
-  '--bgColor-severe-emphasis',
-  '--bgColor-sponsors-emphasis',
-  '--bgColor-danger-emphasis',
-  '--bgColor-neutral-emphasis',
-];
-
-import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_HI, FAINT, HOVER, HOVER_BORDER, MUTED, SEG, SEG_BTN, SURFACE, SURFACE2 } from './graphStyle.ts';
+import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_HI, FAINT, GRAPH_CARD, GRAPH_HEADER, HOVER, HOVER_BORDER, languageSwatch, MUTED, SEG, SEG_BTN, STAT_TILE, SURFACE } from './graphStyle.ts';
 
 interface FileNode {
   i: number;
@@ -141,7 +130,7 @@ function buildModel(g: FileGraph): Model {
   const perLang = new Map<string, number>();
   for (const f of files) perLang.set(f.lang, (perLang.get(f.lang) ?? 0) + 1);
   const langs = [...perLang].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const hue = new Map(langs.map(([l], i) => [l, HUES[i % HUES.length]!]));
+  const hue = new Map(langs.map(([l], i) => [l, languageSwatch(i)]));
   return { files, out, inc, byPath: new Map(files.map((f) => [f.path, f.i])), top, hue };
 }
 
@@ -530,8 +519,8 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   const tipNode = tip ? m.files[tip.id] : undefined;
 
   return (
-    <section className={`min-w-0 overflow-hidden rounded-md border ${BORDER2} text-[13px] leading-[1.45]`}>
-      <header className={`flex flex-wrap items-center gap-x-5 gap-y-3 border-b bg-canvas-muted px-4 py-3 sm:px-6 ${BORDER2}`}>
+    <section className={GRAPH_CARD}>
+      <header className={`flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
         <h2 className="m-0 text-[15px] font-semibold">Dependency graph</h2>
         <ExpandingSearch
           label="Focus a file"
@@ -598,6 +587,14 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
             </span>
           ))}
         </div>
+        <ul className={`m-0 flex basis-full list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs ${MUTED}`} aria-label="Languages">
+          {[...m.hue].map(([lang, swatch]) => (
+            <li key={lang} data-lang={lang} className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className={`tmb-lang-swatch ${swatch}`} />
+              <span className="font-mono">{lang}</span>
+            </li>
+          ))}
+        </ul>
       </header>
       <nav className={`flex min-h-[38px] flex-wrap items-center gap-1.5 px-4 py-2.5 text-xs sm:px-6 ${MUTED}`} aria-label="Focus history">
         {hist.map((p, ix) => {
@@ -609,7 +606,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
                 type="button"
                 title={p}
                 onClick={() => backTo(ix)}
-                className={`cursor-pointer rounded px-1 py-0.5 font-mono text-xs ${MUTED} ${HOVER}`}
+                className={`cursor-pointer rounded-chip px-1 py-0.5 font-mono text-xs ${MUTED} ${HOVER}`}
               >
                 {m.files[i]!.name}
               </button>
@@ -692,7 +689,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
           </div>
           {tip && tipNode && (
             <div
-              className={`pointer-events-none absolute z-10 max-w-[320px] rounded-lg border px-2.5 py-2 text-xs shadow-(--shadow-floating-small) transition-opacity duration-100 ${BORDER2} ${SURFACE}`}
+              className={`pointer-events-none absolute z-10 max-w-[320px] rounded-inner border px-2.5 py-2 text-xs shadow-(--shadow-floating-small) transition-opacity duration-100 ${BORDER2} ${SURFACE}`}
               style={{ left: tip.x, top: tip.y, opacity: tip.on ? 1 : 0 }}
             >
               <div className={`mb-1 break-all font-mono text-[11px] ${MUTED}`}>{tipNode.path}</div>
@@ -723,7 +720,7 @@ function bindEl(map: Map<string, HTMLDivElement>, key: string, el: HTMLDivElemen
 function Cluster({ item, bind }: { item: Item; bind: (el: HTMLDivElement | null) => void }) {
   if (item.kind !== 'cl') return null;
   return (
-    <div ref={bind} className={`pointer-events-none absolute left-0 top-0 rounded-lg border border-dashed ${BORDER2}`}>
+    <div ref={bind} className={`pointer-events-none absolute left-0 top-0 rounded-control border border-dashed bg-(--tmb-graph-group) ${BORDER2}`}>
       <span title={item.label} className={`pointer-events-auto absolute left-2 right-2 top-1 flex gap-1 font-mono text-[11px] ${MUTED}`}>
         <span data-name className="min-w-0 truncate">{short(item.label)}</span>
         <b data-weight className={`shrink-0 font-normal ${FAINT}`}>{item.count}</b>
@@ -753,7 +750,7 @@ function GraphNode({
   onFocusFile: (id: number) => void;
   onExpand: (ck: string) => void;
 }) {
-  const shell = 'absolute left-0 top-0 flex rounded-md transition-[opacity,border-color,background-color] duration-150';
+  const shell = 'absolute left-0 top-0 flex rounded-inner transition-[opacity,border-color,background-color] duration-150';
   const base = `${shell} cursor-pointer items-center gap-1.5 whitespace-nowrap border px-2`;
   const state = `${dim ? 'opacity-30!' : ''} ${hi ? ACCENT_BORDER : ''}`;
   const activate = (fn: () => void) => ({
@@ -784,8 +781,8 @@ function GraphNode({
   }
   const n = m.files[item.id]!;
   const lang = (
-    <span className={`inline-flex items-center gap-1 rounded-chip px-1 font-mono text-[10px] leading-4 ${MUTED} ${SURFACE2}`}>
-      <span aria-hidden="true" className="size-2 rounded-full" style={{ background: `var(${m.hue.get(n.lang)})` }} />
+    <span data-lang={n.lang} className={`tmb-lang-chip ${m.hue.get(n.lang)} gap-1 px-1 font-mono text-[10px] leading-4`}>
+      <span aria-hidden="true" className={`tmb-lang-swatch ${m.hue.get(n.lang)} size-2`} />
       {n.lang}
     </span>
   );
@@ -795,11 +792,11 @@ function GraphNode({
         ref={bind}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
-        className={`${shell} cursor-default flex-col items-stretch justify-center gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--bgColor-accent-muted) px-3 py-2.5 ${dim ? 'opacity-30!' : ''}`}
+        className={`${shell} cursor-default flex-col items-stretch justify-center gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--tmb-graph-focus) shadow-(--tmb-hl) px-3 py-2.5 ${dim ? 'opacity-30!' : ''}`}
       >
         <div className="flex items-center gap-1.5">
           {lang}
-          <span className="flex-1 truncate font-mono text-[13px] font-semibold text-(--fgColor-accent)">{n.name}</span>
+          <span className="flex-1 truncate font-mono text-[13px] font-semibold text-fg">{n.name}</span>
         </div>
         <div className={`truncate font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
         {n.summary && <div className="line-clamp-3 text-xs">Area: {n.summary}</div>}
@@ -886,7 +883,7 @@ function Panel({
           [ub.length, 'Direct dependents'],
           [us.length, 'Direct dependencies'],
         ].map(([v, k]) => (
-          <div key={k} className="rounded-md bg-canvas-muted px-2.5 py-2">
+          <div key={k} className={STAT_TILE}>
             <div className="text-lg font-semibold tabular-nums">{v}</div>
             <div className={`text-[11px] ${MUTED}`}>{k}</div>
           </div>

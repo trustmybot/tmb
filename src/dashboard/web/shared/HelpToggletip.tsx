@@ -51,12 +51,27 @@ export function helpTransition(state: HelpState, event: HelpEvent): HelpState {
 const TRIGGER =
   'tmb-control flex size-(--tmb-ctl-h) cursor-pointer items-center justify-center text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:bg-(--tmb-surface-hover) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
+/** A toggletip beside a word in a card, not a page's: a chip-sized trigger whose panel opens below it. */
+const TERM_TRIGGER =
+  'tmb-control relative z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-chip text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+
 const PANEL =
-  'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:right-0 sm:mt-1 sm:w-max sm:max-w-[22rem]';
+  'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
 const now = () => performance.now();
 
-export function HelpToggletip({ page, help, defaultOpen = false }: { page: string; help: HelpEntry; defaultOpen?: boolean }) {
+export function HelpToggletip({
+  page,
+  help,
+  defaultOpen = false,
+  term = false,
+}: {
+  page: string;
+  help: HelpEntry;
+  defaultOpen?: boolean;
+  /** Explains one word on a card rather than a page: a small trigger, named "About" the word. */
+  term?: boolean;
+}) {
   const id = useId();
   const panelId = `${id}-panel`;
   const headingId = `${id}-heading`;
@@ -109,12 +124,12 @@ export function HelpToggletip({ page, help, defaultOpen = false }: { page: strin
   };
 
   return (
-    <div ref={root} className="relative" onPointerEnter={hover('pointerenter')} onPointerLeave={hover('pointerleave')} onBlur={onBlur}>
+    <div ref={root} className={term ? 'relative inline-flex' : 'relative'} onPointerEnter={hover('pointerenter')} onPointerLeave={hover('pointerleave')} onBlur={onBlur}>
       <button
         ref={trigger}
         type="button"
-        className={TRIGGER}
-        aria-label={`About this page: ${page}`}
+        className={term ? TERM_TRIGGER : TRIGGER}
+        aria-label={term ? `About ${page}` : `About this page: ${page}`}
         aria-expanded={state.open}
         aria-controls={panelId}
         onFocus={() => {
@@ -122,9 +137,9 @@ export function HelpToggletip({ page, help, defaultOpen = false }: { page: strin
         }}
         onClick={() => dispatch({ type: 'click' })}
       >
-        <QuestionIcon size={16} aria-hidden="true" />
+        <QuestionIcon size={term ? 12 : 16} aria-hidden="true" />
       </button>
-      <div id={panelId} role="region" aria-labelledby={headingId} className={`${PANEL} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}>
+      <div id={panelId} role="region" aria-labelledby={headingId} className={`${PANEL} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}>
         <h2 id={headingId} className="text-sm font-semibold">{page}</h2>
         <p className="text-fg-muted">{help.intro}</p>
         {help.layers && (
@@ -136,10 +151,14 @@ export function HelpToggletip({ page, help, defaultOpen = false }: { page: strin
             ))}
           </dl>
         )}
-        <h3 className="text-sm font-semibold">{HELP_USES_HEADING}</h3>
-        <ul className="list-disc space-y-0.5 pl-5">
-          {help.uses.map((use) => <li key={use}>{use}</li>)}
-        </ul>
+        {help.uses.length > 0 && (
+          <>
+            <h3 className="text-sm font-semibold">{HELP_USES_HEADING}</h3>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {help.uses.map((use) => <li key={use}>{use}</li>)}
+            </ul>
+          </>
+        )}
       </div>
     </div>
   );

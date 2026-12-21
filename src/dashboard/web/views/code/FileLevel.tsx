@@ -87,7 +87,7 @@ export function FileLevel({ data }: { data: FileData }) {
         {plural(data.functions, 'function')} in this file{data.lang ? ` (${data.lang})` : ''}
         {data.areas.length > 0 ? `, in the area${data.areas.length > 1 ? 's' : ''} ${data.areas.join(', ')}` : ''}.
       </p>
-      {data.notParsed !== null && <p className="text-sm text-fg-danger">This file was not parsed: {data.notParsed}.</p>}
+      {data.notParsed !== null && <p className="tmb-tinted tmb-tone-bad rounded-inner px-3 py-2 text-sm text-fg">This file was not parsed: {data.notParsed}.</p>}
       <DepGraph focus={data.path} repo={repo} />
       <section aria-label="Functions in this file" className="space-y-2">
         <h2 className="text-base font-semibold">Functions and types</h2>

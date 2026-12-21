@@ -3,6 +3,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { Box, BoxHeader, BoxRow } from '../../ui/index.ts';
 import { rootName, TOP } from './folders.ts';
+import { CHIP_RADIUS, GRAPH_PALETTE } from './graphStyle.ts';
 import { open, plural } from './navigation.tsx';
 import { squarify } from './treemap.ts';
 import type { TreeChild, TreeData } from './types.ts';
@@ -14,6 +15,12 @@ const LINE = 16;
 const MIN_LABEL_W = 48;
 
 const nameOf = (c: TreeChild) => (c.kind === 'dir' ? `${c.name}/` : c.name);
+
+/** A folder's cell and a file's: told apart by fill, by outline (dashed for a folder) and by the folder's trailing slash. */
+export const CELL_LOOK = {
+  dir: { fill: GRAPH_PALETTE.folder, dash: '4 3', legend: 'Folder: tinted, dashed outline, name ends in /' },
+  file: { fill: GRAPH_PALETTE.file, dash: undefined, legend: 'File: plain, solid outline' },
+} as const;
 
 export const cellDetail = (c: TreeChild) => [c.path, plural(c.functions, 'function'), ...(c.kind === 'dir' ? [plural(c.files, 'file')] : [])].join('\n');
 
@@ -31,6 +38,18 @@ export function FolderTreemap({ data, repo }: { data: TreeData; repo: string | n
         <>
           <BoxRow>
             <TreemapChart items={data.children} title={title} clip={clip} onHover={setHovered} />
+          </BoxRow>
+          <BoxRow className="flex flex-wrap gap-x-5 gap-y-1 py-2 text-xs text-fg-muted">
+            <ul aria-label="Cell kinds" className="m-0 contents list-none p-0">
+              {Object.entries(CELL_LOOK).map(([kind, look]) => (
+                <li key={kind} data-cell-kind={kind} className="inline-flex items-center gap-1.5">
+                  <svg aria-hidden="true" viewBox="0 0 25 17" className="h-4 w-[25px]">
+                    <rect x="0.5" y="0.5" width="24" height="16" rx={CHIP_RADIUS} fill={look.fill} stroke={GRAPH_PALETTE.line} strokeDasharray={look.dash} />
+                  </svg>
+                  {look.legend}
+                </li>
+              ))}
+            </ul>
           </BoxRow>
           <BoxRow aria-live="polite" className="min-h-10 py-2 text-xs whitespace-pre-line text-fg-muted">
             {shown ? cellDetail(shown) : 'Hover or focus a cell for details; click to open it.'}
@@ -57,7 +76,7 @@ function TreemapChart({ items, title, clip, onHover }: { items: TreeChild[]; tit
         };
         const room = Math.floor((h - PAD) / LINE);
         const labels = w >= MIN_LABEL_W ? [nameOf(child), plural(child.functions, 'function')].slice(0, room) : [];
-        const dir = child.kind === 'dir';
+        const look = CELL_LOOK[child.kind];
         return (
           <g
             key={child.path}
@@ -80,15 +99,16 @@ function TreemapChart({ items, title, clip, onHover }: { items: TreeChild[]; tit
               y={y + 1}
               width={Math.max(w - 2, 0)}
               height={Math.max(h - 2, 0)}
-              rx={3}
-              fill={dir ? 'var(--bgColor-accent-muted)' : 'var(--bgColor-muted)'}
-              stroke="var(--borderColor-default)"
+              rx={CHIP_RADIUS}
+              fill={look.fill}
+              stroke={GRAPH_PALETTE.line}
+              strokeDasharray={look.dash}
               className="hover:opacity-80"
             />
             {labels.length > 0 && (
-              <text x={x + PAD + 2} y={y + PAD} fontSize={12} fill="var(--fgColor-default)" clipPath={`url(#${clip}-${i})`} className="pointer-events-none">
+              <text x={x + PAD + 2} y={y + PAD} fontSize={12} fill={GRAPH_PALETTE.text} clipPath={`url(#${clip}-${i})`} className="pointer-events-none">
                 {labels.map((line, j) => (
-                  <tspan key={j} x={x + PAD + 2} dy={LINE} fontWeight={j === 0 ? 600 : undefined} fill={j === 1 ? 'var(--fgColor-muted)' : undefined}>
+                  <tspan key={j} x={x + PAD + 2} dy={LINE} fontWeight={j === 0 ? 600 : undefined} fill={j === 1 ? GRAPH_PALETTE.muted : undefined}>
                     {line}
                   </tspan>
                 ))}

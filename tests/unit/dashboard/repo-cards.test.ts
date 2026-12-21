@@ -50,8 +50,8 @@ async function codePage(hash: string, status: Status = IDLE): Promise<string> {
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CodeView, {})));
 }
 
-/** The markup of the card that links into `repo`. */
-const cardOf = (html: string, repo: string) => new RegExp(`<a [^>]*data-repo-card="${repo}"[^]*?</a>`).exec(html)?.[0] ?? "";
+/** The markup of `repo`'s card: from its own mark to the next card's, or to the end of the page. */
+const cardOf = (html: string, repo: string) => html.split('data-repo-card="').find((part) => part.startsWith(`${repo}"`)) ?? "";
 
 afterEach(() => {
   delete global.window;
@@ -88,7 +88,10 @@ describe("the Code Graph's repo cards", () => {
   test("a workspace opens on a card per repo, each one link into its graph that sets the Repo filter", async () => {
     const html = await codePage("#/code");
     expect(html).toContain('aria-label="Repos"');
-    const links = Array.from(html.matchAll(/<a [^>]*data-repo-card="([^"]+)"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*data-repo-card="([^"]+)"/g), (m) => [m[1] ?? m[4], m[2] ?? m[3]]);
+    const links = Array.from(html.matchAll(/<a [^>]*data-repo-link="([^"]+)"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*data-repo-link="([^"]+)"/g), (m) => [m[1] ?? m[4], m[2] ?? m[3]]);
+    // One link per card, whose overlay makes the whole card its target.
+    expect(cardOf(html, "shop").match(/<a /g)).toHaveLength(1);
+    expect(cardOf(html, "shop")).toContain("after:inset-0");
     expect(links).toEqual([
       ["broken", "#/code?repo=broken"],
       ["docs", "#/code?repo=docs"],
@@ -102,8 +105,8 @@ describe("the Code Graph's repo cards", () => {
     const card = cardOf(await codePage("#/code"), "shop");
     expect(card).toContain(">1,234<");
     expect(card).toContain(">56,789<");
-    expect(card).toContain("files");
-    expect(card).toContain("symbols");
+    expect(card).toContain(">Files<");
+    expect(card).toContain(">Symbols<");
     expect(card).toContain('aria-label="Languages by share of files"');
     for (const [name, percent] of [["TypeScript", "73%"], ["Python", "27%"], ["no language", "&lt;1%"]]) {
       expect(card).toMatch(new RegExp(`data-language="${name}"[^]*?>${name}<[^]*?>${percent}<`));
@@ -118,12 +121,20 @@ describe("the Code Graph's repo cards", () => {
     expect(card).toMatch(/class="tmb-spot" hidden=""/);
   });
 
+  test("the symbol count is labelled Symbols, with a toggletip that says what it counts, outside the card's link", async () => {
+    const card = cardOf(await codePage("#/code"), "shop");
+    expect(card).toContain('aria-label="About Symbols"');
+    expect(card).toContain("it counts functions, classes, methods, modules and globals");
+    const link = /<a [^]*?<\/a>/.exec(card)?.[0] ?? "";
+    expect(link).not.toContain("<button");
+  });
+
   test("a repo with no graph says so in words and still links in; one whose graph cannot be read shows no numbers", async () => {
     const html = await codePage("#/code");
     expect(cardOf(html, "docs")).toContain("No graph yet");
-    expect(cardOf(html, "docs")).not.toContain("symbols");
+    expect(cardOf(html, "docs")).not.toContain("Symbols");
     expect(cardOf(html, "broken")).toContain("cannot be read");
-    expect(cardOf(html, "broken")).not.toContain("symbols");
+    expect(cardOf(html, "broken")).not.toContain("Symbols");
   });
 
   test("while its graph rebuilds, the card shows the running badge with the time since the rebuild began, in the running tone", async () => {

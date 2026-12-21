@@ -14,7 +14,7 @@ type TreeState = {
   onToggle: (path: string) => void;
 };
 
-const ICON = 'text-(--treeViewItem-leadingVisual-iconColor-rest,var(--fgColor-accent))';
+const ICON = 'text-(--treeViewItem-leadingVisual-iconColor-rest)';
 
 export function FolderTree(state: TreeState) {
   return (
