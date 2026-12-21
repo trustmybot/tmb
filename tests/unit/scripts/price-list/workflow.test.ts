@@ -44,6 +44,11 @@ describe("the price-list workflow", () => {
     expect(clone.match(/git init/g)).toHaveLength(1);
   });
 
+  test("clones only the prices branch, one commit deep", () => {
+    const clone = steps.find((s) => s.name === "Get the prices branch")!.run!;
+    expect(clone).toMatch(/git clone --branch prices --single-branch --depth 1 /);
+  });
+
   test("runs the script with continue-on-error and a last step turns its failure into a red job", () => {
     const run = steps.find((s) => s.id === "update")!;
     expect(run["continue-on-error"]).toBe(true);

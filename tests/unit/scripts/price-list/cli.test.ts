@@ -165,6 +165,22 @@ describe("a source that fails", () => {
     t.done();
   });
 
+  test("a Google model still on the page whose cell turns unreadable refuses Google; --accept google ends its price", async () => {
+    const t = setup();
+    await main([t.file], t.io());
+    const before = rowsOf(t.file).prices.length;
+    const reworded = { "https://ai.google.dev/gemini-api/docs/pricing.md.txt": GOOGLE_PRICING.replace(/\$2\.00 \(text\) \$12\.00 \(audio\)/, "Contact sales") };
+    expect(await main([t.file], t.io(reworded, "2026-12-22T17:17:00.000Z"))).toBe(1);
+    expect(t.err.join("\n")).toMatch(/google: refused: gemini-3\.5-live \(standard\) .*could not be read.*--accept google/);
+    expect(rowsOf(t.file).prices.length).toBe(before);
+    t.err.length = 0;
+    expect(await main([t.file, "--accept", "google"], t.io(reworded, "2026-12-22T17:17:00.000Z"))).toBe(0);
+    const ended = rowsOf(t.file).prices.slice(before).filter((r) => r.vendor === "google" && r.model === "gemini-3.5-live");
+    expect(ended.length).toBeGreaterThan(0);
+    expect(ended.every((r) => r.amount === null)).toBe(true);
+    t.done();
+  });
+
   test("--accept does not let an unreadable page through", async () => {
     const t = setup();
     const moved = { "https://ai.google.dev/gemini-api/docs/pricing.md.txt": "<html>moved</html>" };

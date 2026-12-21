@@ -6,7 +6,7 @@ import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, openRouterModels } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -151,6 +151,24 @@ describe("google", () => {
     expect(steps(parsed, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toEqual([{ from: "2027-01-12", amount: 5 }]);
     expect(steps(parsed, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "batch" })).toBeUndefined();
     expect(steps(parsed, { model: "gemini-3.8-flash", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBeUndefined();
+  });
+
+  test("a model skipped for no text input and output price is marked unread with its id and tier", () => {
+    expect(parsed.unread).toEqual([{ model: "gemini-3.5-transcribe", tier: "standard" }]);
+  });
+
+  test("a reworded cache-write sentence throws, and a page with no cache-write mention keeps today's behaviour", () => {
+    expect(() => parseGoogle(GOOGLE_PRICING.replace("cache writes on all Gemini 4 models cost 1.25x", "writing to the cache on Gemini 4 costs 1.25x, cache writes are priced above"))).toThrow(/cache writes/);
+    expect(() => parseGoogle(GOOGLE_PRICING.replace("cost 1.25x your service tier's base input rate", "cost more"))).toThrow(/cache writes/);
+    const none = parseGoogle(GOOGLE_PRICING.replace(/^> Starting January 12.*$/m, ""));
+    expect(steps(none, { model: "gemini-4-carbon", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBeUndefined();
+  });
+
+  test("a section with a paid text price but no model id throws; one with no paid price stays a named skip", () => {
+    const noId = (price: string) => GOOGLE_PRICING.replace("## Pricing for tools", `## Gemini Mystery {#mystery}\n\n${googleTable([["Input price", price], ["Output price", price]])}\n\n## Pricing for tools`);
+    expect(() => parseGoogle(noId("$1.00"))).toThrow(/Gemini Mystery.*no model id/);
+    const gemma = parseGoogle(noId("Not available"));
+    expect(gemma.skipped).toContainEqual({ model: "Gemini Mystery", reason: "no model id under its heading" });
   });
 
   test("tables of prices per request, and a cell in an unknown form, do not become token prices", () => {

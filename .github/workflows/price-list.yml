@@ -43,7 +43,7 @@ jobs:
         run: |
           set -eu
           url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          if git clone --branch prices "$url" "$RUNNER_TEMP/prices"; then
+          if git clone --branch prices --single-branch --depth 1 "$url" "$RUNNER_TEMP/prices"; then
             git -C "$RUNNER_TEMP/prices" remote set-url origin "https://github.com/${REPO}.git"
           else
             # A failed clone is not a missing branch: history starts over only when the remote answers and has no such branch.

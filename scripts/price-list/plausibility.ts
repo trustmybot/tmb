@@ -12,6 +12,10 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
   const existing = rowsByKey(prices, vendor, "USD");
   if (existing.size === 0) return null;
   const listed = new Map(parsed.listed.map((l) => [keyId(l.key), l]));
+  for (const u of parsed.unread ?? []) {
+    const priced = [...existing.values()].some((rows) => rows[0]!.model === u.model && rows[0]!.tier === u.tier && fileAmountAt(rows, now) != null);
+    if (priced) return `${u.model} (${u.tier}) is on the page but its price could not be read; it has a price in the file`;
+  }
   let before = 0;
   let gone = 0;
   let changed = 0;

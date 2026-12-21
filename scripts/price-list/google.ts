@@ -83,6 +83,7 @@ const ROW_KINDS: [RegExp, Key["kind"]][] = [
 export function parseGoogle(text: string): ParsedVendor {
   const out = new Collector();
   const cacheWrite = /Starting ([A-Za-z]+ \d{1,2}, \d{4}), cache writes on all Gemini 4 models cost ([\d.]+)x your service tier's base input rate/.exec(text);
+  if (!cacheWrite && /cache[- ]writ/i.test(text)) throw new Error("the page mentions cache writes but not in the sentence about Gemini 4 cache writes we know");
   const sections = text.split(/^## /m).slice(1);
   for (const section of sections) {
     const heading = section.slice(0, section.indexOf("\n")).trim();
@@ -96,7 +97,9 @@ export function parseGoogle(text: string): ParsedVendor {
     const found = tables(section);
     if (found.length === 0) continue;
     if (ids.length === 0) {
-      if (!found.some((t) => [...t.rows.keys()].some((label) => /^Input price/.test(label)))) continue;
+      const inputCells = found.flatMap((t) => [...t.rows].filter(([label]) => /^Input price/.test(label)).map(([, cell]) => cell));
+      if (inputCells.length === 0) continue;
+      if (inputCells.some((cell) => parseCell(cell))) throw new Error(`the section "${heading.replace(/ \{#.*$/, "")}" has a paid text price but no model id under its heading`);
       out.skip(heading.replace(/ \{#.*$/, ""), "no model id under its heading");
       continue;
     }
@@ -109,7 +112,7 @@ export function parseGoogle(text: string): ParsedVendor {
       }
       for (const id of ids) {
         if (!prices.has("input") || !prices.has("output")) {
-          out.skip(`${id} (${table.tier})`, "no text input price and text output price");
+          out.skipUnread(id, table.tier, "no text input price and text output price");
           continue;
         }
         for (const [kind, variants] of prices) {
