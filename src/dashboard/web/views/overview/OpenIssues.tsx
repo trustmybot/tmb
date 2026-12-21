@@ -20,7 +20,7 @@ function IssueRows({ issues }: { issues: Row[] }) {
   return (
     <div>
       {rows.map((i) => (
-        <BoxRow key={String(i['id'])} data-issue={String(i['id'])} className="flex gap-2 hover:bg-canvas-muted">
+        <BoxRow key={String(i['id'])} data-issue={String(i['id'])} className="flex gap-2 tmb-row-hover">
           <OPEN.icon size={16} className={`mt-0.5 shrink-0 ${toneClass(OPEN.tone)} text-(--tone-text)`} aria-label="Open issue" />
           <span className="min-w-0">
             <a href={hrefFor('issue', i['id'])} className="block break-words font-semibold text-fg hover:text-accent hover:underline">
@@ -51,7 +51,7 @@ export function OpenIssues({ q }: { q: { data?: Row[]; error: Error | null } }) 
         <IssueRows issues={q.data} />
       )}
       <div className="border-t border-(--borderColor-muted) px-4 py-2 text-center text-sm">
-        <a href={pageHref('issues')} className="text-accent hover:underline">
+        <a href={pageHref('issues')} className="tmb-link">
           View All Issues
         </a>
       </div>

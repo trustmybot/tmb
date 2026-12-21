@@ -72,7 +72,7 @@ export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | 
             Live Activity
           </h2>
         </span>
-        <a href={pageHref('runs')} className="text-xs text-accent hover:underline">
+        <a href={pageHref('runs')} className="text-xs tmb-link">
           View All Runs
         </a>
       </BoxHeader>

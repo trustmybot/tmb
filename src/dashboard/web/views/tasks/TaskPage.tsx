@@ -19,7 +19,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
               {String(task['branch'])}
             </span>
           ) : null}
-          <a href={hrefFor('issue', issueId)} className="inline-flex min-w-0 items-center gap-1 text-(--fgColor-accent) hover:underline">
+          <a href={hrefFor('issue', issueId)} className="inline-flex min-w-0 items-center gap-1 tmb-link">
             <IssueOpenedIcon size={16} aria-hidden="true" />
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>

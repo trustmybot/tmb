@@ -23,7 +23,7 @@ export function Overview({ summary, issues, attention, activity }: { summary: Su
       <section className="min-w-0 space-y-3">
         <div className="flex items-center justify-between gap-2 border-b border-(--borderColor-muted) pb-2">
           <h2 className="text-xl font-normal text-fg">Recent Agent Runs</h2>
-          <a href={pageHref('runs')} className="text-sm text-accent hover:underline">
+          <a href={pageHref('runs')} className="text-sm tmb-link">
             View All Runs
           </a>
         </div>

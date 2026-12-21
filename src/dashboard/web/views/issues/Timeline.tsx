@@ -18,8 +18,8 @@ export function CommentCard({ author, verb, at, badge, body }: { author: string;
       <span className="hidden shrink-0 sm:block">
         <Avatar author={author} />
       </span>
-      <div className="min-w-0 flex-1 rounded-md border border-(--borderColor-default) bg-canvas">
-        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-md border-b border-(--borderColor-default) bg-canvas-muted px-4 py-2 text-sm text-fg-muted">
+      <div className="tmb-card min-w-0 flex-1 overflow-hidden">
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-(--tmb-line) px-4 py-2 text-sm text-fg-muted">
           <span className="flex sm:hidden">
             <Avatar author={author} size="small" />
           </span>
@@ -40,7 +40,7 @@ export function CommentCard({ author, verb, at, badge, body }: { author: string;
 function TimelineEvent({ c }: { c: Row }) {
   return (
     <div className="relative flex items-center gap-3 pb-4 text-sm text-fg-muted sm:pl-14">
-      <span className="grid size-8 shrink-0 place-items-center rounded-inner border-2 border-(--tmb-bg) bg-canvas-muted">
+      <span className="grid size-8 shrink-0 place-items-center tmb-control rounded-inner">
         <CommentIcon size={16} aria-hidden="true" />
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">
@@ -57,7 +57,7 @@ export function Timeline({ comments, inForce = null }: { comments: Row[]; inForc
   if (comments.length === 0) return null;
   return (
     <div className="relative">
-      <div aria-hidden="true" className="absolute inset-y-0 left-[15px] w-0.5 bg-(--borderColor-muted) sm:left-[71px]" />
+      <div aria-hidden="true" className="absolute inset-y-0 left-[15px] w-0.5 bg-(--tmb-line) sm:left-[71px]" />
       {comments.map((c) =>
         isCompactNote(c) ? (
           <TimelineEvent key={String(c['id'])} c={c} />

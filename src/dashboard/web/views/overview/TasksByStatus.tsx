@@ -13,7 +13,7 @@ export function TasksByStatus({ rows }: { rows: Summary['tasks_by_state'] }) {
     <Box className="min-w-0">
       <BoxHeader className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-fg">Tasks by State</h2>
-        <a href={pageHref('tasks')} className="text-xs text-accent hover:underline">
+        <a href={pageHref('tasks')} className="text-xs tmb-link">
           View All Tasks
         </a>
       </BoxHeader>
