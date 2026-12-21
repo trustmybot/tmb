@@ -444,7 +444,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 41` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 42` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -680,6 +680,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `kind` | TEXT | NOT NULL | `note`, `decision`, or `comment` for one mirrored from the remote. Only the syncer writes a comment |  |
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
+| `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). Only OWNER, MEMBER and COLLABORATOR comments may be sorted into fix tasks; NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision that was not published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
 | `created_by` | TEXT | NOT NULL |  |  |

@@ -350,7 +350,7 @@ export class Folder {
       this.count.skipped += 1;
       return;
     }
-    this.put("comment", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+    this.put("comment", comment, { body: comment.body, ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author, author_association: comment.authorAssociation ?? null }, null, held);
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */

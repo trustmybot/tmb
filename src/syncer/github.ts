@@ -81,6 +81,7 @@ function base(raw: Json, remote: string, author: unknown): RemoteItem {
     gone: false,
     url,
     author: login(author),
+    authorAssociation: textOrNull(raw.author_association),
     createdAt: text(raw.created_at),
   };
 }

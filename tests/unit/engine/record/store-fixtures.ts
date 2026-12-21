@@ -75,10 +75,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 41 stored: a comment has no `author_association`, in its
+ * row or in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeAuthorAssociationToV41(db: Database): void {
+  db.run("ALTER TABLE comments DROP COLUMN author_association");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.author_association') WHERE record_kind = 'comment'");
+  });
+}
+
+/**
  * Turns a current database back into what version 40 stored: a run has no `requested_model`, in its row or
  * in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeRequestedModelToV40(db: Database): void {
+  downgradeAuthorAssociationToV41(db);
   db.run("ALTER TABLE runs DROP COLUMN requested_model");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.requested_model') WHERE record_kind = 'run'");

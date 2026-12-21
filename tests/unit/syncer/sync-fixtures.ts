@@ -86,7 +86,7 @@ export const everyList = (): [string, string][] => [
 /** Every list answers "not modified", as the remote does for a tag when nothing changed. */
 export const nothingChanged = (): [string, string][] => [["repos/", recorded("not-modified")]];
 
-export const item = (remoteId: string, url: string, at = "2026-11-26T00:00:00Z") => ({ remote: REMOTE, remoteId, remoteUpdatedAt: at, gone: false, url, author: "octocat", createdAt: at });
+export const item = (remoteId: string, url: string, at = "2026-11-26T00:00:00Z") => ({ remote: REMOTE, remoteId, remoteUpdatedAt: at, gone: false, url, author: "octocat", authorAssociation: "COLLABORATOR", createdAt: at });
 
 export function changes(overrides: Partial<Changes> = {}): Changes {
   return {
