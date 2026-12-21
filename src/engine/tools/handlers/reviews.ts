@@ -73,7 +73,7 @@ export class FeatureReviewService {
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
     const spawnName = this.context.spawnName;
-    return { ...brief, ...(spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }), reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null };
+    return { ...brief, ...(spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }), reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
   }
 
   record(input: unknown): ReviewRecordResult {
