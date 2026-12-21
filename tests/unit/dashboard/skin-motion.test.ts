@@ -6,20 +6,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { SkinMotionReport } from "./skin-motion-render.ts";
+import type { CalmReport, SkinMotionReport } from "./skin-motion-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const WEB = path.join(
-  import.meta.dir,
-  "..",
-  "..",
-  "..",
-  "src",
-  "dashboard",
-  "web",
-);
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const RENDER = path.join(import.meta.dir, "skin-motion-render.ts");
 
 type Look = { tone: string; icon: unknown; word: string };
@@ -33,32 +25,29 @@ type StatusModule = {
 let status: StatusModule;
 let Badge: ComponentType<{ value: unknown; children?: string }>;
 let report: SkinMotionReport;
+let calm: CalmReport;
+
+async function render(...args: string[]): Promise<string> {
+  const proc = Bun.spawn(["bun", RENDER, ...args], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`skin-motion-render.ts exited ${code}: ${err}`);
+  return out;
+}
 
 beforeAll(async () => {
-  status = (await import(
-    path.join(WEB, "shared", "status.ts")
-  )) as StatusModule;
+  status = (await import(path.join(WEB, "shared", "status.ts"))) as StatusModule;
   ({ Badge } = await import(path.join(WEB, "shared", "Badge.tsx")));
-  const proc = Bun.spawn(["bun", RENDER], { stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (code !== 0)
-    throw new Error(`skin-motion-render.ts exited ${code}: ${err}`);
-  report = JSON.parse(out) as SkinMotionReport;
+  const [steps, still] = await Promise.all([render(), render("calm")]);
+  report = JSON.parse(steps) as SkinMotionReport;
+  calm = JSON.parse(still) as CalmReport;
 });
-
 const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("the status map", () => {
   test("gives every status a known tone, an icon and a word", () => {
     for (const [value, look] of Object.entries(status.STATUS)) {
       expect(status.TONES).toContain(look.tone);
-      expect(
-        typeof look.icon === "function" || typeof look.icon === "object",
-      ).toBe(true);
+      expect(typeof look.icon === "function" || typeof look.icon === "object").toBe(true);
       expect(look.word.trim().length, value).toBeGreaterThan(0);
     }
   });
@@ -67,15 +56,10 @@ describe("the status map", () => {
     const seen = new Map<string, string>();
     for (const [value, look] of Object.entries(status.STATUS)) {
       const key = `${look.tone}|${String((look.icon as { displayName?: string }).displayName ?? look.icon)}`;
-      expect(
-        seen.get(key),
-        `${value} repeats ${seen.get(key)}`,
-      ).toBeUndefined();
+      expect(seen.get(key), `${value} repeats ${seen.get(key)}`).toBeUndefined();
       seen.set(key, value);
     }
-    expect(new Set(Object.values(status.STATUS).map((l) => l.icon)).size).toBe(
-      Object.keys(status.STATUS).length,
-    );
+    expect(new Set(Object.values(status.STATUS).map((l) => l.icon)).size).toBe(Object.keys(status.STATUS).length);
   });
 
   test("falls back to a neutral look with the status's own words", () => {
@@ -109,10 +93,8 @@ describe("the spotlight", () => {
     if (registered) GlobalRegistrator.register();
     try {
       type Node = { getAttribute(name: string): string | null };
-    const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
-    const { spotTarget } = await import(
-        path.join(WEB, "ui", "Spotlight.tsx")
-      );
+      const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
+      const { spotTarget } = await import(path.join(WEB, "ui", "Spotlight.tsx"));
       document.body.innerHTML = `
       <div id="card" data-spot-host>
         <div id="plain" data-spot-row><span id="a">a</span></div>
@@ -121,11 +103,7 @@ describe("the spotlight", () => {
         <div id="inner" data-spot-host><span id="d">d</span></div>
       </div>
       <div id="toned" data-spot-host data-spot-tone="warn"><span id="e">e</span></div>`;
-      const at = (host: string, target: string) =>
-        spotTarget(
-          document.getElementById(host)!,
-          document.getElementById(target)!,
-        );
+      const at = (host: string, target: string) => spotTarget(document.getElementById(host)!, document.getElementById(target)!);
       expect(at("card", "a")).toMatchObject({
         tone: "ok",
         row: document.getElementById("plain"),
@@ -141,17 +119,12 @@ describe("the spotlight", () => {
 
   test("is one round glow in one relative colour, drawn under the content and never catching the pointer", () => {
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    const rule = (selector: string) =>
-      css.match(
-        new RegExp(`\\n\\s*${selector.replace(".", "\\.")} \\{([^}]*)\\}`),
-      )?.[1] ?? "";
+    const rule = (selector: string) => css.match(new RegExp(`\\n\\s*${selector.replace(".", "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
     expect(rule(".tmb-spot")).toContain("pointer-events: none");
     expect(rule(".tmb-spot")).toContain("z-index: -1");
     expect(rule(".tmb-spot-glow")).toContain("border-radius: 50%");
     expect(rule(".tmb-spot-glow")).toContain("rgb(from var(--tone) r g b");
-    expect(rule(".tmb-spot-glow")).toMatch(
-      /radial-gradient\(circle at center, var\(--tmb-spot-color\), transparent/,
-    );
+    expect(rule(".tmb-spot-glow")).toMatch(/radial-gradient\(circle at center, var\(--tmb-spot-color\), transparent/);
     expect(rule(".tmb-spot-glow")).not.toContain("color-mix");
   });
 });
@@ -217,9 +190,7 @@ describe("the expanding search box", () => {
 
 describe("numbers", () => {
   test("count up from 0 to the value, easing out, and stop on it", async () => {
-    const { countAt, COUNT_UP_MS } = await import(
-      path.join(WEB, "ui", "CountUp.tsx")
-    );
+    const { countAt, COUNT_UP_MS } = await import(path.join(WEB, "ui", "CountUp.tsx"));
     expect(countAt(120, 0)).toBe(0);
     expect(countAt(120, COUNT_UP_MS / 2)).toBeGreaterThan(60);
     expect(countAt(120, COUNT_UP_MS)).toBe(120);
@@ -242,16 +213,27 @@ describe("numbers", () => {
   });
 
   test("slide on digits one ch wide, padded to a constant count", async () => {
-    const { SlidingNumber } = await import(
-      path.join(WEB, "ui", "SlidingNumber.tsx")
-    );
+    const { SlidingNumber } = await import(path.join(WEB, "ui", "SlidingNumber.tsx"));
     for (const value of [0, 7, 59]) {
-      const html = renderToStaticMarkup(
-        createElement(SlidingNumber, { value, digits: 2 }),
-      );
+      const html = renderToStaticMarkup(createElement(SlidingNumber, { value, digits: 2 }));
       expect(html.match(/w-\[1ch\]/g)?.length).toBe(2);
       expect(html).toContain('aria-hidden="true"');
       expect(html).toContain("tabular-nums");
     }
+  });
+});
+
+describe("under reduced motion", () => {
+  test("counts show their value at once, and the clock shows plain digits", () => {
+    expect(calm.count).toBe("448");
+    expect(calm.countLater).toBe("448");
+    expect(calm.slidingClock).toBe(false);
+    expect(calm.clock).toMatch(/^\d\d:\d\d:\d\d$/);
+  });
+
+  test("a running badge is still and the spotlight never lights", () => {
+    expect(calm.shimmer).toBe(false);
+    expect(calm.badgeText).toBe("running");
+    expect(calm.spotLitAfterMove).toBe(false);
   });
 });

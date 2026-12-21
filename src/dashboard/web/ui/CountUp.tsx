@@ -25,9 +25,16 @@ export function CountUp({ value }: { value: number }) {
     let frame = requestAnimationFrame(function tick(now) {
       setShown(countAt(value, now - start));
       if (now - start < COUNT_UP_MS) frame = requestAnimationFrame(tick);
-      else counted.current = true;
     });
-    return () => cancelAnimationFrame(frame);
+    const land = setTimeout(() => {
+      cancelAnimationFrame(frame);
+      counted.current = true;
+      setShown(value);
+    }, COUNT_UP_MS + 50);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(land);
+    };
   }, [value]);
   return (
     <span className="tabular-nums">

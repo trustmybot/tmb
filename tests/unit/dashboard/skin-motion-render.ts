@@ -1,7 +1,9 @@
 // Drives the dashboard's expanding search box in a DOM of its own process, as theme-menu-render.ts
 // does, and prints what a user would see after each step as JSON.
 //
-// Usage: bun skin-motion-render.ts
+// Usage: bun skin-motion-render.ts [calm]
+// With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
+// badge, the clock and the spotlight show then.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -13,6 +15,7 @@ export type SearchStep = {
   value: string | null;
   focus: string;
 };
+export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean };
 export type SkinMotionReport = { steps: SearchStep[] };
 
 type El = {
@@ -39,24 +42,65 @@ type Dom = {
 
 const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function main(): Promise<void> {
+async function calm(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
-  const { MotionGlobalConfig } = await import("motion/react");
-  MotionGlobalConfig.skipAnimations = true;
-  const web = path.join(
-    import.meta.dir,
-    "..",
-    "..",
-    "..",
-    "src",
-    "dashboard",
-    "web",
-  );
-  const [{ ExpandingSearch }, { createRoot }, react] = await Promise.all([
-    import(path.join(web, "ui", "ExpandingSearch.tsx")),
+  const win = globalThis as unknown as {
+    matchMedia(q: string): { matches: boolean; media: string; addEventListener(): void; removeEventListener(): void; addListener(): void; removeListener(): void };
+  };
+  win.matchMedia = (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ CountUp }, { Badge }, { AppHeader }, { Box }, { createRoot }, react] = await Promise.all([
+    import(path.join(web, "ui", "CountUp.tsx")),
+    import(path.join(web, "shared", "Badge.tsx")),
+    import(path.join(web, "ui", "AppHeader.tsx")),
+    import(path.join(web, "ui", "Box.tsx")),
     import("react-dom/client"),
     import("react"),
   ]);
+  const { act, createElement } = react;
+  const dom = globalThis as unknown as Dom & { document: { querySelector(s: string): (El & { textContent: string | null; hidden?: boolean }) | null } };
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+  const { document, PointerEvent } = dom;
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  await act(async () =>
+    createRoot(root).render(
+      createElement(
+        "div",
+        null,
+        createElement(AppHeader),
+        createElement(Box, null, createElement("span", { "data-count": "" }, createElement(CountUp, { value: 448 }))),
+        createElement(Badge, { value: "running" }),
+      ),
+    ),
+  );
+  const count = () => document.querySelector("[data-count] [aria-hidden]")?.textContent ?? null;
+  const first = count();
+  await settle(100);
+  const card = document.querySelector(".tmb-card")!;
+  await act(async () => {
+    card.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  });
+  const report: CalmReport = {
+    count: first,
+    countLater: count(),
+    shimmer: document.querySelector(".tmb-shimmer") !== null,
+    badgeText: document.querySelector("[data-status-tone]")?.textContent ?? "",
+    slidingClock: document.querySelector("[data-clock]") !== null,
+    clock: document.querySelector("time [aria-hidden]")?.textContent ?? null,
+    spotLitAfterMove: document.querySelector(".tmb-spot")?.hidden === false,
+  };
+  process.stdout.write(JSON.stringify(report));
+  process.exit(0);
+}
+
+async function main(): Promise<void> {
+  if (process.argv[2] === "calm") return calm();
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  const { MotionGlobalConfig } = await import("motion/react");
+  MotionGlobalConfig.skipAnimations = true;
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ ExpandingSearch }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "ExpandingSearch.tsx")), import("react-dom/client"), import("react")]);
   const { act, createElement, useState } = react;
   const dom = globalThis as unknown as Dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,9 +120,7 @@ async function main(): Promise<void> {
   const mount = async (initial: string) => {
     const root = document.createElement("div");
     document.body.appendChild(root);
-    await act(async () =>
-      createRoot(root).render(createElement(Harness, { initial })),
-    );
+    await act(async () => createRoot(root).render(createElement(Harness, { initial })));
     await settle();
     return root;
   };
@@ -88,17 +130,11 @@ async function main(): Promise<void> {
     const active = document.activeElement;
     steps.push({
       step,
-      open:
-        root.querySelector("[data-open]")?.getAttribute("data-open") === "true",
+      open: root.querySelector("[data-open]")?.getAttribute("data-open") === "true",
       button: button?.getAttribute("aria-label") ?? null,
       field: field?.getAttribute("aria-label") ?? null,
       value: field?.value ?? null,
-      focus:
-        active === field && field
-          ? "field"
-          : active === button && button
-            ? "button"
-            : `elsewhere:${(active?.tagName ?? "none").toLowerCase()}`,
+      focus: active === field && field ? "field" : active === button && button ? "button" : `elsewhere:${(active?.tagName ?? "none").toLowerCase()}`,
     });
   };
   const act0 = async (fn: () => void) => {
@@ -107,22 +143,11 @@ async function main(): Promise<void> {
   };
   const type = (root: El, text: string) => {
     const input = root.querySelector("input")!;
-    Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(input),
-      "value",
-    )?.set?.call(input, text);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const outside = () =>
-    document.body.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true }),
-    );
-  const escape = (root: El) =>
-    root
-      .querySelector("input")!
-      .dispatchEvent(
-        new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }),
-      );
+  const outside = () => document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  const escape = (root: El) => root.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
 
   const root = await mount("");
   record(root, "closed");
@@ -137,9 +162,7 @@ async function main(): Promise<void> {
   await act0(outside);
   record(root, "outside click when empty");
   await act0(() => root.querySelector("button[aria-expanded]")!.click());
-  await act0(() =>
-    root.querySelector("button[aria-label='Close search']")!.click(),
-  );
+  await act0(() => root.querySelector("button[aria-label='Close search']")!.click());
   record(root, "close button");
 
   const restored = await mount("restored query");
@@ -152,8 +175,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((e: unknown) => {
-  process.stderr.write(
-    `${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`,
-  );
+  process.stderr.write(`${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
   process.exit(1);
 });
