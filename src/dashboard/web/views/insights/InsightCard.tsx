@@ -15,7 +15,7 @@ export interface InsightQuery<T> {
 
 function StateCard({ title, subtitle, state, action, children }: { title: string; subtitle: string; state: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <Box className="min-w-0" data-chart-card="" data-card-state={state}>
+    <Box spotlight={false} className="min-w-0" data-chart-card="" data-card-state={state}>
       <BoxHeader>
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
         <p className="truncate text-xs text-fg-muted">{subtitle}</p>

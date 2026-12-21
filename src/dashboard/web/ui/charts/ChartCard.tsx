@@ -107,7 +107,7 @@ export function ChartCard({ title, subtitle, table, legend = [], note, initialVi
     setView(view === 'table' ? 'chart' : 'table');
   };
   return (
-    <Box className="min-w-0" data-chart-card="">
+    <Box spotlight={false} className="min-w-0" data-chart-card="">
       <BoxHeader className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-fg">{title}</h3>

@@ -227,11 +227,37 @@ describe("the skin's reported defects stay fixed", () => {
     }
   });
 
-  test("the spotlight's glow fades to nothing inside its own box, with no blur to cut at the box's edge", () => {
-    const glow = /\.tmb-spot-glow \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
-    expect(glow).toMatch(/radial-gradient\(\s*circle closest-side,/);
-    expect(glow).toMatch(/transparent 100%\s*\)/);
-    expect(glow).not.toContain("filter");
+  test("text over the spotlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {
+    const t = tokens();
+    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    const dark = /--tmb-spot-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/.exec(clip);
+    expect(dark).not.toBeNull();
+    const alpha = { day: Number(dark![1]) / 100, night: Number(dark![2]) / 100 };
+    const primer = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
+    const fg = (name: string, block: string) => new RegExp(`${block}[^]*?${name}: (#[0-9a-f]{6});`).exec(primer)![1]!;
+    const text = {
+      day: [fg("--fgColor-default", '\\[data-color-mode="light"\\]'), fg("--fgColor-muted", '\\[data-color-mode="light"\\]')],
+      night: [fg("--fgColor-default", '\\[data-color-mode="dark"\\]'), fg("--fgColor-muted", '\\[data-color-mode="dark"\\]')],
+    };
+    for (const mode of ["day", "night"] as const) {
+      const [bg] = rgba(t.get("--tmb-bg")![mode]);
+      const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")![mode]);
+      const card = over(surface, surfaceAlpha, bg);
+      for (const tone of ["--tone-ok", "--tone-run", "--tone-bad", "--tone-warn", "--tone-neutral"]) {
+        const square = over(rgba(t.get(tone)![mode])[0], alpha[mode], card);
+        for (const colour of text[mode]) {
+          const ratio = contrast(hex(colour), square);
+          expect({ mode, tone, colour, readable: ratio >= 4.5 }).toEqual({ mode, tone, colour, readable: true });
+        }
+      }
+    }
+  });
+
+  test("the spotlight's levels stay calm: no square stronger than a fifth of its tone", () => {
+    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    const alphas = [...clip.matchAll(/\/ (\d+)%\)/g)].map((m) => Number(m[1]));
+    expect(alphas.length).toBe(8);
+    for (const a of alphas) expect(a).toBeLessThanOrEqual(20);
   });
 
   test("a tab bar label wraps onto a second line rather than being cut", () => {

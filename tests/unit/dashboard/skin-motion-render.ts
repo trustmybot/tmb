@@ -5,7 +5,7 @@
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
 // badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and row the
 // spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state after a mouse
-// enters a card's row and after it leaves the card.
+// enters a card's row, after it leaves the card, after it comes back, and after reduced motion turns on.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -21,7 +21,7 @@ export type CalmReport = { count: string | null; countLater: string | null; shim
 export type SkinMotionReport = { steps: SearchStep[] };
 export type SpotReport = Record<string, { tone: string; row: string | null } | null>;
 export type LitStep = { hidden: boolean; lit: boolean; tone: string | null; clip: string | null };
-export type LitReport = { before: LitStep; over: LitStep; left: LitStep };
+export type LitReport = { before: LitStep; over: LitStep; left: LitStep; relit: LitStep; calmed: LitStep };
 
 type El = {
   tagName: string;
@@ -135,6 +135,16 @@ async function spotlight(): Promise<void> {
 
 async function lit(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  let reduce = false;
+  const changes = new Set<() => void>();
+  (globalThis as unknown as { matchMedia(q: string): unknown }).matchMedia = (q: string) => ({
+    get matches() {
+      return q.includes("reduce") && reduce;
+    },
+    media: q,
+    addEventListener: (_: string, f: () => void) => changes.add(f),
+    removeEventListener: (_: string, f: () => void) => changes.delete(f),
+  });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ Box, BoxRow }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "Box.tsx")), import("react-dom/client"), import("react")]);
   const { act, createElement } = react;
@@ -157,7 +167,16 @@ async function lit(): Promise<void> {
   await act(async () => {
     dom.document.querySelector(".tmb-card")!.dispatchEvent(new dom.PointerEvent("pointerleave", { bubbles: false }));
   });
-  const report: LitReport = { before, over, left: step() };
+  const left = step();
+  await act(async () => {
+    dom.document.querySelector("#cell")!.dispatchEvent(new dom.PointerEvent("pointermove", { bubbles: true }));
+  });
+  const relit = step();
+  await act(async () => {
+    reduce = true;
+    for (const change of changes) change();
+  });
+  const report: LitReport = { before, over, left, relit, calmed: step() };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
