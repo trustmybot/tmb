@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, ignoreInGit, keptRecordLine, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookReply, HostAdapter, HostDetection, HostFileConflict, HostLimits } from "../host-adapter.ts";
+import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits } from "../host-adapter.ts";
 import { recordCreated } from "./created-marker.ts";
 import { ALLOW_KEY_PATH, ALLOW_RULE, CHECKSUM_LINE_PREFIX, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, MARKERS, RECONNECT_TOOL_SERVER, USER_SETTINGS } from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
@@ -141,7 +141,7 @@ export class AntigravityAdapter implements HostAdapter {
     return this.parts.toolServer.wiredCommand(projectDir);
   }
 
-  answerHook(event: string): string | HookReply {
+  answerHook(event: string, _stdinText: string, _run: HookRun): string | HookReply {
     throw new Error(`tmb's ${HOST_NAME} hooks are not wired yet, so tmb cannot answer the ${event} hook`);
   }
 }
