@@ -33,9 +33,11 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
     }
   }
   for (const l of listed.values()) {
+    const rows = existing.get(keyId(l.key)) ?? [];
     const dated = l.steps.filter((s) => s.from !== null && `${s.from}T00:00:00.000Z` > now);
     for (const step of dated) {
       const start = `${step.from}T00:00:00.000Z`;
+      if (fileAmountAt(rows, start) === step.amount) continue; // the file already gives it: this read changes nothing there
       const just = pageAmountAt(l.steps.filter((s) => s !== step), start); // the amount in force just before this step
       if (just !== undefined && isWild(just, step.amount)) wild.push(`${l.key.model} ${l.key.kind} ${just} -> ${step.amount} from ${step.from}`);
     }
@@ -55,7 +57,8 @@ function firstLostPrice(existing: Map<string, Row[]>, listed: Map<string, Listed
   for (const rows of existing.values()) {
     const r = rows[0]!;
     if (!shown.has(r.model) || read.has([r.model, r.tier, r.kind, r.cache_ttl].join("\u0000"))) continue;
-    if (fileAmountAt(rows, now) != null || rows.some((x) => x.valid_from > now && x.amount != null)) return `${r.model} ${r.kind}${r.cache_ttl ? ` ${r.cache_ttl}` : ""} (${r.tier})`;
+    const dates = [now, ...new Set(rows.filter((x) => x.valid_from > now).map((x) => x.valid_from))];
+    if (dates.some((t) => fileAmountAt(rows, t) != null)) return `${r.model} ${r.kind}${r.cache_ttl ? ` ${r.cache_ttl}` : ""} (${r.tier})`;
   }
   return null;
 }

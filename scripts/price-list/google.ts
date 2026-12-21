@@ -34,18 +34,23 @@ export function parseCell(raw: string): Variant[] | null {
   text = text.replace(/\s+$/, "");
   const steps: Step[] = [];
   let undated = 0;
+  let through = 0;
   for (const m of text.matchAll(/\$(\d[\d,]*(?:\.\d+)?)(\s*\([^)]*\))?(?:\s+(through|starting) ([A-Za-z]+ \d{1,2}, \d{4}))?\.?(\s+per\b)?/g)) {
     const qualifier = m[2];
     if (m[5] || (qualifier && !/\btext\b/i.test(qualifier))) continue;
     const amount = Number(m[1]!.replace(/,/g, ""));
     if (m[3] === "starting") steps.push({ from: isoDate(m[4]!), amount });
-    else if (m[3] === "through") steps.push({ from: null, amount });
+    else if (m[3] === "through") {
+      through++;
+      steps.push({ from: null, amount });
+    }
     else {
       undated++;
       steps.push({ from: null, amount });
     }
   }
   if (steps.length === 0) return null;
+  if (through > 0 && !steps.some((s) => s.from !== null)) throw new Error(`cannot read the price that starts after the "through" date in "${raw.trim()}"`);
   const nullFirst = steps.filter((s) => s.from === null).length;
   if (nullFirst > 1 || (undated > 0 && steps.length > 1)) throw new Error(`cannot tell which price is which in "${raw.trim()}"`);
   return [{ over: null, upTo: null, steps: steps.sort((a, b) => (a.from ?? "").localeCompare(b.from ?? "")) }];

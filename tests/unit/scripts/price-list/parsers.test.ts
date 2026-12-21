@@ -232,3 +232,14 @@ describe("ecb", () => {
     expect(() => parseEcb(ECB_FEED("2026-12-19", "n/a"))).toThrow(/USD/);
   });
 });
+
+describe("a cell with a price through a date", () => {
+  test("and no readable price starting a date throws, so it is not half read", () => {
+    expect(() => parseCell("$0.75 through December 31, 2026. $1.50 per 1M tokens starting January 1, 2027.")).toThrow(/through/);
+    expect(() => parseCell("$0.75 through December 31, 2026.")).toThrow(/through/);
+    expect(parseCell("$0.75 through December 31, 2026. $1.50 starting January 1, 2027.")?.[0]?.steps).toEqual([
+      { from: null, amount: 0.75 },
+      { from: "2027-01-01", amount: 1.5 },
+    ]);
+  });
+});
