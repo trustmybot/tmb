@@ -181,6 +181,34 @@ const contrast = (a: number[], b: number[]) => {
   return (hi! + 0.05) / (lo! + 0.05);
 };
 
+describe("the charts take every colour and opacity from chart tokens with a day and a night value", () => {
+  const CHARTS = ["BarList.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Histogram.tsx", "parts.tsx", "RateTile.tsx", "series.ts", "StackedBar.tsx"];
+
+  test("the colour and radius scan reads every chart file", () => {
+    const names = SCANNED.map((f) => path.relative(WEB, f));
+    for (const name of CHARTS) expect(names).toContain(`ui/charts/${name}`);
+  });
+
+  test("each chart token has a day and a night value", () => {
+    const chartTokens = [...new Set([...SKIN.matchAll(/(--tmb-chart-[\w-]+):/g)].map((m) => m[1]!))];
+    expect(chartTokens.length).toBeGreaterThanOrEqual(8);
+    const dayNight = tokens();
+    const night = /\[data-color-mode="dark"\] \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    const autoNight = /@media \(prefers-color-scheme: dark\) \{\s*\[data-color-mode="auto"\] \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    for (const name of chartTokens) {
+      const paired = dayNight.get(name);
+      const overridden = night.includes(`${name}:`) && autoNight.includes(`${name}:`);
+      expect({ name, dayAndNight: paired !== undefined ? paired.day !== paired.night : overridden }).toEqual({ name, dayAndNight: true });
+    }
+  });
+
+  test("every chart token a chart names is defined in the skin", () => {
+    const named = CHARTS.flatMap((f) => [...readFileSync(path.join(WEB, "ui", "charts", f), "utf8").matchAll(/--tmb-chart-[\w-]+/g)].map((m) => m[0]));
+    expect(named.length).toBeGreaterThan(0);
+    for (const name of new Set(named)) expect({ name, defined: SKIN.includes(`${name}:`) }).toEqual({ name, defined: true });
+  });
+});
+
 describe("the skin's reported defects stay fixed", () => {
   test("the running badge's word keeps 4.5:1 against the badge's fill at the shimmer's trough and peak, by day and by night", () => {
     const t = tokens();

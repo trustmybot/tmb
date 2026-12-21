@@ -68,7 +68,7 @@ function Plot({ label, series, categories, format = defaultFormat, width }: Colu
               {!c.notMeasured &&
                 series.map((s, si) => {
                   const value = c.values[s.key] ?? 0;
-                  const height = base - y(value);
+                  const height = y(0) - y(value);
                   base -= height;
                   const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
                   return (

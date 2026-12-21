@@ -1,6 +1,6 @@
 // The pieces every chart shares: the series' fill patterns, the legend swatch, a focusable bar that
 // grows once on first show, the tooltip and the frame that sizes a chart to its container.
-import { ParentSize } from '@visx/responsive';
+import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -37,7 +37,7 @@ export function SeriesPatterns({ prefix, looks }: { prefix: string; looks: reado
 
 /** The style that paints a bar of a look: its pattern, and for the outline pattern its stroke. */
 export const barStyle = (prefix: string, index: number, look: SeriesLook): CSSProperties =>
-  ({ fill: `url(#${patternId(prefix, index)})`, '--series': look.colour, strokeWidth: look.pattern === 'outline' ? OUTLINE_WIDTH : 0 }) as CSSProperties;
+  ({ fill: `url(#${patternId(prefix, index)})`, '--series': look.colour, '--series-stroke': look.pattern === 'outline' ? OUTLINE_WIDTH : 0 }) as CSSProperties;
 
 /** A small sample of a series' pattern, for a legend or a list. */
 export function Swatch({ look }: { look: SeriesLook }) {
@@ -45,7 +45,7 @@ export function Swatch({ look }: { look: SeriesLook }) {
   return (
     <svg width={16} height={10} aria-hidden="true" data-swatch={look.pattern} className="shrink-0">
       <SeriesPatterns prefix={prefix} looks={[look]} />
-      <BarRounded x={0.75} y={0.75} width={14.5} height={8.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series)" />
+      <BarRounded x={0.75} y={0.75} width={14.5} height={8.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series) [stroke-width:var(--series-stroke)]" />
     </svg>
   );
 }
@@ -168,7 +168,7 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
         tabIndex={0}
         aria-label={label}
         style={style}
-        className="cursor-default stroke-(--series) outline-none focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]"
+        className="cursor-default stroke-(--series) [stroke-width:var(--series-stroke)] outline-none focus-visible:stroke-(--tmb-chart-marker) focus-visible:[stroke-width:2]"
         onFocus={() => onShow(tip)}
         onBlur={onHide}
         onMouseEnter={() => onShow(tip)}
@@ -178,11 +178,12 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
   );
 }
 
-/** A chart sized to its container's width: `draw` gets the width to lay out at. */
+/** A chart sized to its container's width: `children` gets the width to lay out at. */
 export function ChartFrame({ children }: { children: (width: number) => ReactNode }) {
+  const { parentRef, width } = useParentSize({ debounceTime: 50, ignoreDimensions: ['height', 'top', 'left'] });
   return (
-    <div className="relative w-full min-w-0">
-      <ParentSize debounceTime={50} style={{ height: 'auto' }}>{({ width }) => children(width > 0 ? width : FALLBACK_WIDTH)}</ParentSize>
+    <div ref={parentRef} className="relative w-full min-w-0">
+      {children(width > 0 ? width : FALLBACK_WIDTH)}
     </div>
   );
 }
