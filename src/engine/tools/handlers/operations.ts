@@ -12,6 +12,8 @@ import {
   type IssueChanges,
   ISSUE_LINK_KINDS,
   ISSUE_LINK_STAGES,
+  ISSUE_STATUSES,
+  type IssueStatus,
   type IssueLinkStage,
   type IssueMilestone,
   ISSUE_PRIORITIES,
@@ -54,7 +56,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
-const FIELDS = ["state", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
+const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
 const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
@@ -112,6 +114,7 @@ type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkSt
 type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
+  status?: IssueStatus;
   title?: string;
   body?: string;
   milestone?: string;
@@ -165,7 +168,8 @@ type IssueListState = (typeof ISSUE_LIST_STATES)[number];
 export const issueListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "Default open.", enum: ISSUE_LIST_STATES },
+    state: { type: "string", description: "Default open, or all when status is given.", enum: ISSUE_LIST_STATES },
+    status: { type: "string", description: "Only issues with this status.", enum: ISSUE_STATUSES },
     order: { type: "string", description: "Default id: by when each issue was opened on its remote (in the record, for a local one), newest first.", enum: ISSUE_ORDERS },
     limit: { type: "integer", description: `Default ${ISSUE_PAGE_DEFAULT}.`, minimum: 1, maximum: ISSUE_PAGE_MAX },
     offset: { type: "integer", description: "To skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
@@ -199,6 +203,7 @@ export const issueUpdateSchema: InputSchema = {
   properties: {
     id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
     state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
+    status: { type: "string", description: "Agrees with state; duplicate needs a duplicate_of link; on a mirrored issue mark it on GitHub.", enum: ISSUE_STATUSES },
     title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
     body: { type: "string", description: "A new body." },
     milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title; a mirrored issue takes only one its remote has. \"\" clears it." },
@@ -416,16 +421,19 @@ export class IssueService {
 
   list(input: unknown): IssueList {
     const {
-      state = "open",
+      status,
       order = "id",
       limit = ISSUE_PAGE_DEFAULT,
       offset = 0,
       repo,
       milestone,
-    } = validateInput<{ state?: IssueListState; order?: IssueOrder; limit?: number; offset?: number; repo?: string; milestone?: string }>("issue_list", issueListSchema, input);
+      ...given
+    } = validateInput<{ state?: IssueListState; status?: IssueStatus; order?: IssueOrder; limit?: number; offset?: number; repo?: string; milestone?: string }>("issue_list", issueListSchema, input);
+    const state = given.state ?? (status === undefined ? "open" : "all");
     const repoName = repo === undefined ? undefined : this.namedRepo(repo, "issue_list");
     const found = this.store.pageIssues({
       state: state === "all" ? undefined : state,
+      ...(status === undefined ? {} : { status }),
       order,
       limit,
       offset,
@@ -433,7 +441,7 @@ export class IssueService {
       ...(milestone === undefined ? {} : { milestone }),
     });
     const { account } = readSettings(this.store);
-    const kind = state === "all" ? "issues" : `${state} issues`;
+    const kind = `${[state === "all" ? "" : state, status ?? ""].filter((word) => word !== "").join(" ")} issues`.trim();
     const page = { ...found, issues: found.issues.map((issue) => withAssignedTo(issue, othersAssignees(issue.assignees, account))) };
     const next = offset + page.issues.length;
     if (next >= page.total) return page;
@@ -485,7 +493,6 @@ export class IssueService {
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
-      state: request.state,
       title: request.title,
       body: request.body,
       milestone: request.milestone === undefined ? undefined : noneIfBlank(request.milestone),
@@ -497,6 +504,12 @@ export class IssueService {
     const changes: IssueChanges = {};
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
+    }
+    if (request.state !== undefined || request.status !== undefined) {
+      // The record's own rule decides what the two come to, and refuses a state and a status that disagree.
+      const after = this.stateAndStatusAfter(current, request.state, request.status);
+      if (after.state !== current.state) changes.state = after.state;
+      if (after.status !== null && after.status !== current.status) changes.status = after.status;
     }
     // Only a changed list is checked, so labels that predate a narrower list can be sent back as they
     // are; a mirrored issue's changed labels get the mirrored refusal below instead.
@@ -516,6 +529,7 @@ export class IssueService {
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
+    if (request.status === "duplicate") this.checkDuplicate(current, mirrored, links, unlinks);
     const misstaged = links.filter((link) => link.stage !== undefined && link.kind !== "blocked_by");
     if (misstaged.length > 0) {
       throw new HandlerError(
@@ -568,7 +582,7 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      await this.updateMirrored(mirrored, changes);
+      await this.updateMirrored(mirrored, changes, request.status === undefined ? undefined : changes.status);
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -584,6 +598,41 @@ export class IssueService {
     }
     recordWrite(() => this.store.transaction(writeLinks));
     return { issue: this.requireIssue(current.id), changed };
+  }
+
+  /**
+   * What an issue's state and status come to after the update names `state` and `status`, by the record's own rule,
+   * tried in a transaction that is rolled back: a state and a status that disagree are refused, and nothing is written.
+   */
+  private stateAndStatusAfter(current: Issue, state: IssueState | undefined, status: IssueStatus | undefined): { state: IssueState; status: IssueStatus | null } {
+    let after: { state: IssueState; status: IssueStatus | null } | undefined;
+    recordWrite(() => {
+      try {
+        this.store.transaction(() => {
+          this.store.updateIssue(this.actor, current.id, { state, status });
+          const now = this.requireIssue(current.id);
+          after = { state: now.state, status: now.status as IssueStatus | null };
+          throw new TrialRollback();
+        });
+      } catch (error) {
+        if (!(error instanceof TrialRollback)) throw error;
+      }
+    });
+    return after!;
+  }
+
+  /**
+   * Refuses the status duplicate on a mirrored issue, as GitHub needs the other issue's id to mark one, and on a
+   * local issue with no live duplicate_of link from it, in the record or in this call and not unlinked by it.
+   */
+  private checkDuplicate(current: Issue, mirrored: MirroredRow | null, links: IssueLinkInput[], unlinks: IssueLinkInput[]): void {
+    if (mirrored !== null) {
+      throw new HandlerError("refused", `issue ${current.id} is mirrored from ${String(mirrored.remote)}, so its status duplicate is not set from tmb: GitHub needs the other issue's id, so mark the duplicate on GitHub. Nothing was written.`);
+    }
+    const unlinked = (target: string) => unlinks.some((link) => link.kind === "duplicate_of" && link.target === target);
+    const held = current.links.some((live) => live.issueId === current.id && live.kind === "duplicate_of" && !unlinked(live.targetId));
+    if (held || links.some((link) => link.kind === "duplicate_of")) return;
+    throw new HandlerError("refused", `issue ${current.id} cannot be a duplicate with no duplicate_of link from it to the issue it duplicates; pass link [{kind: "duplicate_of", target}] with it. Nothing was written.`);
   }
 
   /**
@@ -680,7 +729,7 @@ export class IssueService {
    * record then takes what the remote holds after it, so the next poll finds nothing new. A change
    * the remote did not take is refused and leaves the record as it was.
    */
-  private async updateMirrored(row: MirroredRow, changes: IssueChanges): Promise<void> {
+  private async updateMirrored(row: MirroredRow, changes: IssueChanges, wantedStatus?: IssueStatus): Promise<void> {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
@@ -689,7 +738,7 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it from the dashboard or the planner's chat");
-    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state };
+    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
     if (changes.milestone === null) edit.milestone = null;
     else if (changes.milestone !== undefined) {
       const milestone = this.store.mirror.milestoneTitled(remote, changes.milestone);
@@ -702,15 +751,20 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) after.body = held.body;
-    if (changes.state !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held.status) });
+    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held.status) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
     }
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = this.store.mirror.rowOf("issue", id) ?? row;
     const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => (now[column] ?? null) !== value));
-    if (Object.keys(data).length === 0) return;
-    this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
+    if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
+    if (wantedStatus !== undefined && recordableStatus(held.status).status !== wantedStatus) {
+      throw new HandlerError(
+        "refused",
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,
+      );
+    }
   }
 
   appendComment(input: unknown): Comment {

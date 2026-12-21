@@ -1,0 +1,79 @@
+// tmb moves an open issue's status as its tasks move (trustmybot/tmb#438's neighbour, the issue
+// statuses): in_progress when a task starts or reopens, in_review when a pull request opens or a
+// local merge is approved, backlog when every task on it is abandoned. Moves go forward only, from
+// the statuses each move names, and an issue whose status is off tmb's list is never overwritten.
+// A move is made after the record's own change succeeded, in the style of closeIssuesIfDone: it never
+// throws and never rejects, so it never fails or delays the call that made it.
+import type { MirroredRow, Store } from "../../record/index.ts";
+import { ABANDONED, recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import type { TmbActor } from "./issue-close.ts";
+
+/** The statuses tmb moves an issue to. */
+export type IssueMove = "in_progress" | "in_review" | "backlog";
+
+/** The statuses, null for none, an issue moves to each status from. */
+const MOVES_FROM: Readonly<Record<IssueMove, readonly (string | null)[]>> = {
+  in_progress: [null, "draft", "backlog", "todo"],
+  in_review: [null, "draft", "backlog", "todo", "in_progress"],
+  backlog: ["in_progress", "in_review"],
+};
+
+/** The move of each issue still running, so two quick moves of one issue end in the later one's status. */
+const chains = new Map<string, Promise<void>>();
+
+/**
+ * Moves each open issue of `issueIds` to `to`, as `actor`, from the statuses that move names (MOVES_FROM);
+ * `backlog` also needs the issue to have tasks, all abandoned. A local issue moves in the record at once.
+ * A mirrored issue is written through `remoteIssues` with the allowed statuses as the guard, and the record
+ * then takes what the remote holds; with no writer, or an issue gone from the remote, nothing is done.
+ * The moves of one issue run in order, each judged when it runs; one that finishes at once is no link of the chain.
+ */
+export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<string>, to: IssueMove, remoteIssues?: RemoteIssueWriter): void {
+  for (const issueId of new Set(issueIds)) {
+    const earlier = chains.get(issueId);
+    const run = earlier === undefined ? moveOne(store, actor, issueId, to, remoteIssues) : earlier.then(() => moveOne(store, actor, issueId, to, remoteIssues));
+    if (run === undefined) continue;
+    const settled: Promise<void> = run.finally(() => {
+      if (chains.get(issueId) === settled) chains.delete(issueId);
+    });
+    chains.set(issueId, settled);
+  }
+}
+
+/** Makes one move: the record's own at once, or the remote's as the promise returned, which never rejects. */
+function moveOne(store: Store, actor: TmbActor, issueId: string, to: IssueMove, remoteIssues: RemoteIssueWriter | undefined): Promise<void> | undefined {
+  try {
+    const issue = store.getIssue(issueId);
+    if (issue === null || issue.state !== "open" || !MOVES_FROM[to].includes(issue.status)) return undefined;
+    if (to === "backlog") {
+      const tasks = store.listTasks().filter((task) => task.issueId === issueId);
+      if (tasks.length === 0 || tasks.some((task) => task.state !== ABANDONED)) return undefined;
+    }
+    const row = store.mirror.rowOf("issue", issueId);
+    if (row === null || row.remote_id === null) {
+      store.updateIssue(actor, issueId, { status: to });
+      return undefined;
+    }
+    if (row.remote_gone_at !== null || remoteIssues === undefined) return undefined;
+    return moveOnRemote(store, actor, row, to, remoteIssues);
+  } catch {
+    // A move is a convenience of the record: a failed one leaves the issue as it was.
+    return undefined;
+  }
+}
+
+/** Writes the move to the mirrored issue's remote, then records what the remote holds. Never rejects. */
+async function moveOnRemote(store: Store, actor: TmbActor, row: MirroredRow, to: IssueMove, remoteIssues: RemoteIssueWriter): Promise<void> {
+  try {
+    const answer = await remoteIssues({ remote: String(row.remote), url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, { status: to, onlyFrom: MOVES_FROM[to] });
+    if (!answer.ok) return;
+    // Read again after the wait: a poll may have brought the same change in meanwhile.
+    const now = store.mirror.rowOf("issue", row.id) ?? row;
+    const status = recordableStatus(answer.issue.status);
+    if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason || (status.status !== undefined && now.status !== status.status)) {
+      store.mirror.updateMirrored(actor, "issue", row.id, { state: answer.issue.state, state_reason: answer.issue.stateReason, ...status, remote_updated_at: answer.issue.remoteUpdatedAt });
+    }
+  } catch {
+    // A failed remote write leaves the issue as it was.
+  }
+}

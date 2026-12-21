@@ -20,6 +20,7 @@ import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
 import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
 import { type Finding, summaryOf } from "./review-inputs.ts";
@@ -243,6 +244,7 @@ export class TruestService {
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
     // The task stays in review, with its worktree, while its pull request is open; it closes when the pull request merges (trustmybot/tmb#458).
     store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit, prHeadRemote: headRemoteOf(dir, target) });
+    moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review", this.context.remoteIssues);
     const markRequired = markRequiredOn(dir, baseBranch);
     return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired };
   }
@@ -373,6 +375,7 @@ export class TruestService {
     const coveredBy = truestReviewOf(store, task).coveredBy;
     if (coveredBy === null) throw new HandlerError("refused", `task ${task.id} at ${commit} is no longer covered by a pass or a waiver; review it again`);
     store.updateTask(actor, task.id, { state: APPROVED, move: { cause: "passed_no_remote", causeRef: coveringRecordOf(store, task) }, pushResult: "skipped", pushDetail: `the repository has no remote named ${ORIGIN}` });
+    moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review", this.context.remoteIssues);
     const cleanup = removeTaskCheckout(store, task, dir, task.worktree!, null);
     return {
       task: task.id,

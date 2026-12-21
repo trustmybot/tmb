@@ -146,6 +146,7 @@ export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
 export { WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./workspace/index.ts";
 export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ModelUsage, type Role, runCostOf, type ToolUse, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, ValueError } from "./record/index.ts";
+export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";
 

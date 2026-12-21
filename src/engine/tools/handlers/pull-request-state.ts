@@ -177,7 +177,7 @@ function closeHeldTasks(store: Store, actor: Actor, feature: Feature, causeRef: 
 }
 
 /** The issues the tasks on the feature branch `featureId` serve. */
-function issuesOfFeature(store: Store, featureId: string): string[] {
+export function issuesOfFeature(store: Store, featureId: string): string[] {
   return store.listTasks().filter((task) => task.featureId === featureId).map((task) => task.issueId);
 }
 
