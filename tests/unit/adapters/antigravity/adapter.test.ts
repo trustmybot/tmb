@@ -11,7 +11,7 @@ import { SANDBOX_NOTE } from "../../../../src/adapters/antigravity/host.ts";
 import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
 import { withChecksum } from "../../../../src/adapters/common/index.ts";
 import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
-import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
+import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -221,6 +221,21 @@ describe("role files", () => {
   test("model is the role's when flash or pro, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     for (const model of [SESSION_MODEL, "opus", "gemini-3-pro", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
+  });
+
+  test("a model set for an antigravity role reaches its agent file, and one agy does not know is refused when written", () => {
+    adapter.setup(dir, COMMAND);
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { worker: { model: "pro" } } });
+      expect(() => writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { reviewer: { model: "gemini-3-pro" } } })).toThrow(/antigravity does not know the model "gemini-3-pro"/);
+    } finally {
+      opened.store.close();
+    }
+    adapter.setup(dir, COMMAND);
+    expect(agentParts(readFileSync(agentFile("worker"), "utf8")).frontmatter.model).toBe("pro");
+    expect(agentParts(readFileSync(agentFile("reviewer"), "utf8")).frontmatter.model).toBe("inherit");
   });
 
   test("setup gives the worker agy's edit and command tools and the reviewer none to edit with, as a flow list after model", () => {

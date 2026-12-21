@@ -3,7 +3,7 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type ProjectSkillHost, projectSubagentRoles, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, ignoreInGit, keptRecordLine, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
@@ -13,6 +13,7 @@ import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
 import {
   ALLOW_KEY_PATH,
   ALLOW_RULE,
+  ANTIGRAVITY_MODELS,
   CHECKSUM_LINE_PREFIX,
   FILES,
   gitignoreEntry,
@@ -26,6 +27,9 @@ import {
 } from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles } from "./role-files.ts";
+
+// A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS });
 
 /** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -95,7 +99,7 @@ export class AntigravityAdapter implements HostAdapter {
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const lines = setUpRecord(projectDir);
     // Read once the record is set up, so a record tmb cannot read is refused as one.
-    const roles = given ?? projectSubagentRoles(projectDir);
+    const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
     const rootExisted = existsSync(path.join(projectDir, FILES.agentsRoot));
     const server = this.parts.toolServer.register(projectDir, tmbCommand);
     const configFile = shown(projectDir, server.file);
@@ -135,7 +139,7 @@ export class AntigravityAdapter implements HostAdapter {
   /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.conflicts(projectDir, SKILLS)];
+    return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
   /** tmb's agent and skill files, the config file when it holds tmb's tool server, and the hooks file when it holds tmb's hooks. */
@@ -150,7 +154,7 @@ export class AntigravityAdapter implements HostAdapter {
   /** What `tmb doctor` finds missing or stale among tmb's agent and skill files, one line each. Reads only. */
   wiringGaps(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir)), ...skillFiles.gaps(projectDir, SKILLS)];
+    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.gaps(projectDir, SKILLS)];
   }
 
   remove(projectDir: string): string[] {
