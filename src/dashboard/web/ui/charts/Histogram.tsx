@@ -13,6 +13,7 @@ const LABEL_GAP = 6;
 const AXIS_HEIGHT = 20;
 const BAR_GAP = 2;
 const MIN_TICK_SPACING = 64;
+const TICK_GAP = 12;
 
 export interface HistogramBucket {
   from: number;
@@ -91,7 +92,8 @@ function Plot({ label, buckets, p50, p95, max, series = { key: 'count', label: '
   const plotTop = lanes * LANE + ARROW_H + 4;
   const height = plotTop + PLOT_HEIGHT + AXIS_HEIGHT;
   const y = scaleLinear<number>({ domain: [0, Math.max(1, ...buckets.map((b) => b.count))], range: [plotTop + PLOT_HEIGHT, plotTop] });
-  const step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(width / MIN_TICK_SPACING))));
+  const spacing = Math.max(MIN_TICK_SPACING, ...buckets.map((b) => textWidth(format(b.from)) + TICK_GAP));
+  const step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(width / spacing))));
 
   return (
     <>
