@@ -39,12 +39,12 @@ describe("the header", () => {
 });
 
 describe("a sortable header cell", () => {
-  test("is filled by its button, padding included, so the cell is one hover and click target", () => {
+  test("is filled by its button, padding and border included, so the cell is one hover and click target", () => {
     const { thClass, button } = report.sort.before;
     expect(thClass.split(" ")).toContain("p-0");
-    expect(thClass).not.toMatch(/(^| )p[xy]-/);
+    expect(thClass).not.toMatch(/(^| )(p[xy]-|border-b)/);
     expect(button.tag).toBe("button");
-    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["group", "flex", "w-full", "px-4", "py-2"]));
+    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["group", "flex", "w-full", "border-b", "px-4", "py-2"]));
     expect(button.className).not.toMatch(/-m[xy]-/);
   });
 
