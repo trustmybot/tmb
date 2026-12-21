@@ -1,0 +1,107 @@
+# The price list
+
+What tokens cost at each vendor, and since when: the file's format, and the daily job that writes it. For whoever reads the file or gets a red run of the job.
+
+```mermaid
+flowchart LR
+    V["Vendors' price pages<br/>and the ECB's rates"] --> J["Daily job"]
+    J -->|"readable and plausible"| F["prices.json,<br/>branch prices"]
+    J -->|"anything else"| R["Nothing changes for that source,<br/>and the run is red"]
+    F --> T["Any tmb, without a login"]
+```
+
+## 1. One file, on a branch of its own
+
+**The file is `prices.json` on the branch `prices` of this repo, which shares no history with `dev`.** Each run is one commit, so git keeps the history, and no reviewed branch is written to.
+
+- **Example.** Anyone reads it at `https://raw.githubusercontent.com/trustmybot/tmb/prices/prices.json`.
+- **Edge case.** The branch does not exist yet. The job's first run creates it.
+
+## 2. A price is a row, and rows are only added
+
+**Each row is one price of one kind of token, for one exact model at one vendor under one condition.** No row is changed or removed, so a past run keeps the price of its day.
+
+- **Example 1.** A vendor lowers a price. A row with the new amount is added, valid from the moment the job saw it.
+- **Example 2.** A vendor announces a price for January 12. The row is added today, valid from January 12.
+- **Example 3.** Nothing changed. No row is added; only the source's `checked_at` moves.
+- **Edge case 1.** A vendor stops listing a price, or takes back an announced one. A row with no amount is added: from then on, the price is unknown.
+- **Edge case 2.** A page gives a multiplier instead of an amount, such as Anthropic's 1.1x for US-only inference. The row holds the product.
+
+## 3. Look a price up by its key and a time
+
+**Take the rows with the same vendor, model, kind and conditions; the price at a time is the one with the latest `valid_from` at or before it.** When two are equal, the later row in the file wins.
+
+- **Example.** Rows valid from December 21 at $0.75 and from January 1 at $1.50: a run on December 30 costs $0.75 per million tokens.
+- **Edge case 1.** The time is before the first row. The price is unknown.
+- **Edge case 2.** No row has the model's exact id. It has no price; another model's is never borrowed.
+
+## 4. The fields
+
+The top level:
+
+| Field | Holds |
+|---|---|
+| `schema_version` | `1` |
+| `vendors` | Per vendor, `source` (the page read) and `checked_at` (its last good read) |
+| `prices` | The price rows |
+| `exchange_rates` | `source`, `checked_at`, and `days`: per date, `date`, `base` (`EUR`), `rates` (units of each currency for one euro) and `fetched_at` |
+
+A price row. The fields marked key identify the price:
+
+| Field | Key | Holds |
+|---|---|---|
+| `vendor` | yes | `anthropic`, `openai`, `google` or `openrouter`: who charges, not who made the model |
+| `model` | yes | The model's exact id at that vendor |
+| `kind` | yes | `input`, `output`, `cache_read` or `cache_write` |
+| `cache_ttl` | yes | A cache write's lifetime: `5m`, `30m`, `1h` or `12h`; `null` for the other kinds, or when the vendor states none |
+| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority` or `contributor` |
+| `prompt_over`, `prompt_up_to` | yes | The prompt sizes it holds for, in tokens; `null` where there is no limit |
+| `region` | yes | `us` for US-only inference; `null` for the vendor's default |
+| `currency` | yes | The currency the vendor prices in |
+| `amount` | | Per million tokens; `null` once the vendor no longer lists the price |
+| `valid_from` | | When it starts, in UTC |
+| `valid_from_basis` | | `published`: the vendor gave the date. `first_seen`: it did not, so this is when the job first saw the price |
+| `fetched_at` | | When the page was read |
+| `source` | | The page's link |
+
+A published date without a time starts at 00:00 UTC.
+
+## 5. The daily job
+
+**`.github/workflows/price-list.yml` runs `scripts/price-list/` once a day, after the European Central Bank publishes its rates.** Each source is read on its own, so one that fails does not hold back the others.
+
+| Source | Read from |
+|---|---|
+| Anthropic | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
+| OpenAI | [Pricing](https://developers.openai.com/api/docs/pricing.md) |
+| Google | [Gemini Developer API pricing](https://ai.google.dev/gemini-api/docs/pricing.md.txt) |
+| OpenRouter | [Models API](https://openrouter.ai/api/v1/models) |
+| Exchange rates | [The European Central Bank's reference rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) |
+
+- **Example 1.** To try it: `bun scripts/price-list/index.ts <file>` reads every source and updates that file on your machine.
+- **Example 2.** `bun scripts/price-list/index.ts --check <file>` checks a file against the format.
+- **Edge case.** A weekend or a bank holiday has no new rates. Use the last day before it.
+
+## 6. A source that looks wrong changes nothing
+
+**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess.
+
+| Implausible, against the prices the file holds now | Limit |
+|---|---|
+| Prices gone | More than 20% |
+| Prices changed at once | More than 50% |
+| One price's change | More than 10 times, or to or from zero |
+| Priced models still on Google's page, but with no price the job can read | Any |
+
+- **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
+- **Example 2.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
+- **Edge case.** `accept` skips the limits above, never a page that cannot be read.
+
+## 7. What has no row
+
+**A price the pages do not state in a form that can be read exactly has no row.**
+
+- Tokens other than text, and anything priced per minute, image, call or hour of storage.
+- OpenAI's regional uplift, its discounts for background requests, and promotions it dates only in prose.
+- OpenRouter models priced by the time of day, or by which model it picks.
+- Google's cache writes on Gemini Helium: the price page does not say whether it counts as a Gemini 4 model.
