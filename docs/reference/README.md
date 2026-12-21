@@ -43,7 +43,7 @@ On Windows, set `$env:TMB_CHANNEL` or `$env:TMB_INSTALL_VERSION` before running 
 The examples on this page say `tmb`; use the name of the program you installed.
 
 - **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it.
-- **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead.
+- **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead. A session still on an older build when a newer one reshapes the record writes nothing: its call is refused with the same words and "call the tool again", and the session moves to the installed build at its next tool call.
 - **A `tmb` whose version names dev or rc keeps following that channel.** The installer points it out when it installs the channel's own name.
 
 | Command | Does |

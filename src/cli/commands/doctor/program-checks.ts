@@ -3,7 +3,6 @@
 // holds the machine finding and the folder listing the update checks share.
 import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { buildsDir } from "../../updates/index.ts";
 import { CHANNELS, programName } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -76,16 +75,6 @@ export function programCheck(env: DoctorEnv): Finding {
       status: "warn",
       summary: `${where}; no ${name} is on the PATH, so hosts and git cannot run it by name`,
       fix: { say: `add ${path.dirname(env.installed)} to your PATH, or install it again: ${installStep(env)}` },
-    });
-  }
-  // A project whose sessions have not moved yet runs the build kept for them, which the installed
-  // file hands over to: that is not a second install.
-  const kept = path.relative(real(buildsDir(env.stateDir)), real(env.installed));
-  if (!kept.startsWith("..") && !path.isAbsolute(kept)) {
-    const newer = env.versionOf(onPath);
-    return finding("program", {
-      status: "ok",
-      summary: `${name} ${env.version}, ${follows}: the build kept for this project's running sessions; the ${name} on the PATH${newer === null ? "" : ` is ${newer}, and`} hands over to it until they move`,
     });
   }
   if (real(onPath) !== real(env.installed)) {

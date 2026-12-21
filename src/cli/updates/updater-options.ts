@@ -21,8 +21,8 @@ export type UpdaterOptions = {
   /** The program this tmb is, named by its installed file; worked out from `target` when not given. */
   program?: Program;
   /**
-   * True in a kept build an installed one handed a call over to: it serves a pinned project and
-   * never updates the installed file itself. `target` is then the installed file.
+   * True in a kept build an installed one handed a call over to: it is the front's engine for a
+   * session that has not moved yet, and never updates the installed file itself. `target` is then the installed file.
    */
   handedOver?: boolean;
 };

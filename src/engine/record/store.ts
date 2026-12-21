@@ -48,6 +48,7 @@ import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRoot
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
@@ -64,8 +65,7 @@ export * from "./runs.ts";
 export * from "./sessions.ts";
 export * from "./tasks.ts";
 
-/** The key under which the record names the tmb that wrote its shape. */
-export const SHAPE_WRITER_KEY = "shape_writer";
+export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 /** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */
 export const PLANNER_TOLD_KEY = "planner_told_through";
 /**
@@ -73,9 +73,6 @@ export const PLANNER_TOLD_KEY = "planner_told_through";
  * file deleted since reads as defaults instead of bringing the old setting rows back.
  */
 export const CONFIG_FILE_WRITTEN_KEY = "config_file_written";
-
-/** A tmb as it signs a shape it wrote: its version and the program it ran as. */
-export type ShapeWriter = { version: string; program: string };
 
 export class Store {
   private readonly log: EventLog;
@@ -142,7 +139,7 @@ export class Store {
 
   /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
   setPlannerToldThrough(eventId: string): void {
-    this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId));
+    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PLANNER_TOLD_KEY, JSON.stringify(eventId)));
   }
 
   /** Whether tmb wrote the project's config file once from this record. */
@@ -155,7 +152,7 @@ export class Store {
    * around it that rolls back forgets it with the file it put back.
    */
   markConfigFileWritten(): void {
-    this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CONFIG_FILE_WRITTEN_KEY, JSON.stringify(true));
+    this.log.write(() => this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CONFIG_FILE_WRITTEN_KEY, JSON.stringify(true)));
   }
 
   /** The pull requests tasks and feature branches opened, by their URLs. */
