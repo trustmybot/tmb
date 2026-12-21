@@ -57,8 +57,8 @@ export const STATUS_CACHE_MS = 1500;
 
 export class GraphReads {
   private queue: Promise<void> = Promise.resolve();
-  /** The commit each repo's graph is being rebuilt to by a read running now, and when that read began, by `repoKey` the repo. */
-  private readonly rebuilds = new Map<string, { target: string; since: string }>();
+  /** The commit each repo's graph is being brought to by a read or a build running now, and when it began, by `repoKey` the repo; null when a build's target cannot be read. */
+  private readonly rebuilds = new Map<string, { target: string | null; since: string }>();
   /** Each repo's last status read from git and the graph file, by `repoKey` the repo, with when it was read. */
   private readonly statuses = new Map<string, { at: number; status: Omit<GraphStatus, "rebuilding" | "since"> }>();
 
@@ -73,18 +73,43 @@ export class GraphReads {
     /** The builds the Human starts from the page; a read of a repo being built is refused, never a second build. */
     readonly builds: GraphBuilds = new GraphBuilds(projectDir, store),
   ) {
-    // A build that ended moved the graph: the next status reads it again.
-    builds.onEnd((key) => this.statuses.delete(key));
+    builds.attach({
+      turn: (start) => this.inTurn(async () => start()),
+      started: (repo, since) => this.rebuilds.set(repoKey(repo), { target: this.targetOf(repo), since }),
+      ended: (repo) => {
+        this.rebuilds.delete(repoKey(repo));
+        // The build moved the graph: the next status reads it again.
+        this.statuses.delete(repoKey(repo));
+      },
+    });
+  }
+
+  /** Runs `work` in the next turn of the graph reads' queue: one at a time, so two never update one graph. */
+  private async inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.queue;
+    let done = () => {};
+    this.queue = new Promise<void>((resolve) => (done = resolve));
+    await turn;
+    try {
+      return await work();
+    } finally {
+      done();
+    }
+  }
+
+  /** The commit a build of `repo` brings its graph to: its base branch's, or null when that cannot be read. */
+  private targetOf(repo: Repo): string | null {
+    try {
+      return baseCommit(repo.dir, baseBranchOf(repo));
+    } catch {
+      return null;
+    }
   }
 
   /** A route that answers with `handler`'s read of the graph, with the commit and base branch it was read at. */
   route(handler: (graph: CodeGraphView, req: RouteRequest) => unknown): (req: RouteRequest) => Promise<Response> {
-    return async (req) => {
-      // One graph read at a time: two that both find the base moved on would both rebuild it.
-      const turn = this.queue;
-      let done = () => {};
-      this.queue = new Promise<void>((resolve) => (done = resolve));
-      await turn;
+    // One graph read at a time, and none while a build takes its graph: two that both find the base moved on would both rebuild it.
+    return (req) => this.inTurn(async () => {
       let rebuilding: { key: string; target: string } | null = null;
       let named: string | undefined;
       try {
@@ -107,9 +132,8 @@ export class GraphReads {
         if (rebuilding !== null) this.rebuilds.delete(rebuilding.key);
         // A read may have built the graph: the next status reads it again.
         this.forgetStatus(named);
-        done();
       }
-    };
+    });
   }
 
   /** GET /api/graph/status: answers at once, never queued behind a read that is rebuilding the graph. */
@@ -126,7 +150,7 @@ export class GraphReads {
     const repo = resolveRepo(this.store, this.projectDir, named);
     const key = repoKey(repo);
     const running = this.rebuilds.get(key);
-    const since = running?.since ?? this.builds.runningOf(key)?.since ?? null;
+    const since = running?.since ?? null;
     const at = this.now();
     let kept = this.statuses.get(key);
     if (kept === undefined || at - kept.at >= STATUS_CACHE_MS) {

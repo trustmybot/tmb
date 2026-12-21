@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type BuildRunner, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
+import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { graphDbPath, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
@@ -58,11 +58,11 @@ function heldRunner() {
   return { runner, calls, nextStart };
 }
 
-function dashboard(runner: BuildRunner) {
+function dashboard(runner: BuildRunner, open?: ConstructorParameters<typeof GraphReads>[3]) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
-  const builds = new GraphBuilds(scratch, store, runner, Date.now, () => SELF);
-  const reads = new GraphReads(scratch, store, guard, undefined, undefined, builds);
+  const builds = new GraphBuilds(scratch, store, childIndexer(scratch, runner, () => SELF));
+  const reads = new GraphReads(scratch, store, guard, open, undefined, builds);
   const routes = new DashboardRoutes(store, HUMAN, {} as never, guard, reads, {} as never, {} as never).table(null);
   const request = (route: string, init: RequestInit = {}) =>
     Object.assign(new Request(`http://${HOST}:${PORT}${route}`, { ...init, headers: { host: `${HOST}:${PORT}`, ...(init.headers as Record<string, string>) } }), { params: {} });
@@ -137,6 +137,41 @@ describe("POST /api/graph/build", () => {
     expect(read.status).toBe(409);
     expect(((await read.json()) as any).error).toBe("building");
     calls[0]!.end({ exitCode: 0 });
+  });
+
+  test("never two writers to one graph: a build waits for a read that may update it, and reads after its start are refused", async () => {
+    const { openView } = await import("../../../src/engine/index.ts");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered = () => {};
+    const inRead = new Promise<void>((resolve) => (entered = resolve));
+    const { runner, calls, nextStart } = heldRunner();
+    const { post, get, buildsNow } = dashboard(runner, async (...args) => {
+      entered();
+      await held;
+      return openView(...args);
+    });
+    // A read of shop is under way and may update its graph.
+    const read = get("/api/graph/tree?path=.&repo=shop");
+    await inRead;
+    const started = nextStart();
+    expect((await post({ repo: "shop" })).status).toBe(200);
+    await Bun.sleep(20);
+    // The build waits for the read's turn to end: no child runs while the read may write.
+    expect(calls).toHaveLength(0);
+    expect((await buildsNow()).find((b) => b.repo === "shop")!.state).toBe("queued");
+    release();
+    expect((await read).status).toBe(200);
+    await started;
+    expect(calls).toHaveLength(1);
+    // While the build runs, a read of shop updates nothing: it is refused, and status shows the build.
+    const refused = await get("/api/graph/tree?path=.&repo=shop");
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe("building");
+    expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: true, target: git(path.join(scratch, "shop"), "rev-parse", "main") });
+    calls[0]!.end({ exitCode: 0 });
+    await Bun.sleep(0);
+    expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
   });
 
   test("builds run one after another", async () => {

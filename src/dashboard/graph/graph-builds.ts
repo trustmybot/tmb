@@ -23,8 +23,26 @@ export type GraphBuild =
 /** What POST /api/graph/build answers for each repo it names: the build it started, or why it started none. */
 export type BuildAnswer = { repo: string | null; started: boolean; state: GraphBuild["state"]; message: string };
 
-/** How a build runs: the command, in the project folder, with its exit code and its output. */
+/** How a build runs a command: in the project folder, with its exit code and its output. */
 export type BuildRunner = (command: readonly string[], cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+
+/** One repo's outcome of an index run: built, or failed with why. */
+export type RepoOutcome = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Indexes the one repo `repo` names, or, null, every repo of the project in one run, and tells each
+ * repo's outcome by its name. The only place a build touches the code graph: today a child process
+ * of `tmb index`, later a direct call of the engine's index, by swapping this one function.
+ */
+export type Indexer = (repo: string | null, rebuild: boolean) => Promise<(repo: string | null) => RepoOutcome>;
+
+/** The graph reads' side of each build: the turn it takes among them, and what it tells them as it starts and ends. */
+export type BuildHooks = {
+  /** Runs `start` in a turn of the graph reads' queue, so no read updates a graph while the build takes it. */
+  turn: (start: () => void) => Promise<void>;
+  started: (repo: Repo, since: string) => void;
+  ended: (repo: Repo) => void;
+};
 
 /** How many of a failed build's last output lines its reason keeps. */
 export const REASON_LINES = 12;
@@ -71,31 +89,44 @@ function outcomesOf(stdout: string): IndexOutcome[] | null {
   }
 }
 
+/**
+ * The indexer that runs `tmb index` as a child process in `projectDir`, so the dashboard keeps
+ * answering while it runs: with --repo for one repo, with --json for every repo so each repo's
+ * outcome is told apart. A run that exits non-zero with no outcome for a repo fails it with its last lines.
+ */
+export function childIndexer(projectDir: string, run: BuildRunner = runChild, self: () => readonly string[] = ownCommand): Indexer {
+  return async (repo, rebuild) => {
+    const { exitCode, stdout, stderr } = await run(indexCommand(repo, rebuild, self()), projectDir);
+    const outcomes = repo === null ? outcomesOf(stdout) : null;
+    const whole: RepoOutcome = exitCode === 0 ? { ok: true } : { ok: false, reason: lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
+    return (name) => {
+      const outcome = outcomes?.find((o) => o.repo === name);
+      if (outcome === undefined) return whole;
+      if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
+      if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
+      return { ok: true };
+    };
+  };
+}
+
 const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
 
 export class GraphBuilds {
   private chain: Promise<void> = Promise.resolve();
   private readonly builds = new Map<string, GraphBuild>();
-  private readonly ended: Array<(key: string) => void> = [];
+  private hooks: BuildHooks = { turn: async (start) => start(), started: () => {}, ended: () => {} };
 
   constructor(
     private readonly projectDir: string,
     private readonly store: Store,
-    /** How a build runs; a test hands one that holds the build open. */
-    private readonly run: BuildRunner = runChild,
+    /** How a build indexes; a test hands one that holds the build open. */
+    private readonly index: Indexer = childIndexer(projectDir),
     private readonly now: () => number = Date.now,
-    private readonly self: () => readonly string[] = ownCommand,
   ) {}
 
-  /** Calls `listener` with a repo's key each time one of its builds ends. */
-  onEnd(listener: (key: string) => void): void {
-    this.ended.push(listener);
-  }
-
-  /** The running build of the repo under `key`, or null. */
-  runningOf(key: string): { since: string } | null {
-    const build = this.builds.get(key);
-    return build?.state === "running" ? { since: build.since } : null;
+  /** Joins the builds to the graph reads: each build's turn among them, and its start and end. */
+  attach(hooks: BuildHooks): void {
+    this.hooks = hooks;
   }
 
   /** Whether the repo under `key` has a build queued or running, so a read must not build it too. */
@@ -188,30 +219,30 @@ export class GraphBuilds {
     }
   }
 
-  /** Runs `tmb index` for `repos`: with --repo `named`, or, null, for every repo of the project in one run. */
+  /**
+   * Indexes `repos`: the one `named`, or, null, every repo of the project in one run. It marks them
+   * running in a turn of the graph reads, so a read that may update one of their graphs has ended
+   * before it, and every read after it finds them busy and updates none.
+   */
   private async build(repos: readonly Repo[], named: string | null, rebuild: boolean): Promise<void> {
-    const since = this.stamp();
-    for (const repo of repos) this.builds.set(repoKey(repo), { repo: repo.name, state: "running", since, rebuild });
-    let ended: (repo: Repo) => GraphBuild;
+    await this.hooks.turn(() => {
+      const since = this.stamp();
+      for (const repo of repos) {
+        this.builds.set(repoKey(repo), { repo: repo.name, state: "running", since, rebuild });
+        this.hooks.started(repo, since);
+      }
+    });
+    let outcome: (repo: string | null) => RepoOutcome;
     try {
-      const { exitCode, stdout, stderr } = await this.run(indexCommand(named, rebuild, this.self()), this.projectDir);
-      const outcomes = named === null ? outcomesOf(stdout) : null;
-      const failed = (reason: string) => ({ state: "failed" as const, endedAt: this.stamp(), reason });
-      const whole = exitCode === 0 ? { state: "succeeded" as const, endedAt: this.stamp() } : failed(lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing`);
-      ended = (repo) => {
-        const outcome = outcomes?.find((o) => o.repo === repo.name);
-        if (outcome === undefined) return { repo: repo.name, ...whole };
-        if (outcome.error !== undefined) return { repo: repo.name, ...failed(outcome.error) };
-        if (outcome.skipped !== undefined) return { repo: repo.name, ...failed(`not built: ${outcome.skipped}`) };
-        return { repo: repo.name, state: "succeeded", endedAt: this.stamp() };
-      };
+      outcome = await this.index(named, rebuild);
     } catch (error) {
       const reason = `the build could not start: ${error instanceof Error ? error.message : String(error)}`;
-      ended = (repo) => ({ repo: repo.name, state: "failed", endedAt: this.stamp(), reason });
+      outcome = () => ({ ok: false, reason });
     }
     for (const repo of repos) {
-      this.builds.set(repoKey(repo), ended(repo));
-      for (const listener of this.ended) listener(repoKey(repo));
+      const ended = outcome(repo.name);
+      this.builds.set(repoKey(repo), ended.ok ? { repo: repo.name, state: "succeeded", endedAt: this.stamp() } : { repo: repo.name, state: "failed", endedAt: this.stamp(), reason: ended.reason });
+      this.hooks.ended(repo);
     }
   }
 
