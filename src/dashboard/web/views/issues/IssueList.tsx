@@ -24,7 +24,7 @@ const matches = (issue: Row, needle: string) =>
 
 function IssueRow({ issue }: { issue: Row }) {
   const open = issue['state'] === 'open';
-  const { icon: StateIcon, tone } = statusLook(open ? 'open' : 'closed');
+  const { icon: StateIcon, tone } = statusLook(issue['status'] || (open ? 'open' : 'closed'));
   const taskCount = Number(issue['task_count'] ?? 0);
   return (
     <ListRow
