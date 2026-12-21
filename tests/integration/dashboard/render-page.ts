@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   GlobalRegistrator.register({ url: base });
   const reads: string[] = [];
   const pageFetch = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     reads.push(url);
     if (failing.some((fragment) => url.includes(fragment))) return Promise.resolve(new Response("{}", { status: 500 }));

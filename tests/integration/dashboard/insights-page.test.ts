@@ -107,8 +107,8 @@ const words = (step: RenderedStep) => `${step.text}\n${step.labels.join("\n")}`;
 const insightReads = (step: RenderedStep, name: string) => step.reads.filter((url) => url.includes(`/api/insights/${name}?`));
 
 describe("the Insights page", () => {
-  let page: RenderedStep;
-  let wide: RenderedStep;
+  let page: RenderedStep | undefined;
+  let wide: RenderedStep | undefined;
 
   beforeAll(() => {
     [page, wide] = render([
