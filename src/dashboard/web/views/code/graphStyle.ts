@@ -46,18 +46,19 @@ export const GRAPH_VIEWPORT = 'max-h-(--tmb-graph-viewport)';
 
 /**
  * An edge's opacity at most, and at least however many edges share its end. Between the two, the
- * edges that meet at one end share the ceiling: n of them overlaid are no more opaque than one edge
- * at the ceiling, so a fan of hundreds stays a soft band rather than a solid one.
+ * edges that meet at one end share the bundle's ceiling: n of them overlaid are no more opaque than
+ * EDGE_BUNDLE_CEILING, so a fan of hundreds stays a soft band rather than a solid one.
  */
 export const EDGE_OPACITY_CEILING = 0.85;
 export const EDGE_OPACITY_FLOOR = 0.005;
+export const EDGE_BUNDLE_CEILING = 0.97;
 /** How much of its opacity an edge keeps while another node's edges are highlighted. */
 export const EDGE_DIMMED = 0.15;
 
 /** The opacity of each of `sharing` edges that meet at one end. */
 export function edgeOpacity(sharing: number): number {
   const n = Math.max(1, sharing);
-  const each = 1 - Math.pow(1 - EDGE_OPACITY_CEILING, 1 / n);
+  const each = 1 - Math.pow(1 - EDGE_BUNDLE_CEILING, 1 / n);
   return Math.min(EDGE_OPACITY_CEILING, Math.max(EDGE_OPACITY_FLOOR, each));
 }
 

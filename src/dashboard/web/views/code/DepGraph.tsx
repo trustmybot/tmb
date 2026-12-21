@@ -951,7 +951,7 @@ function Panel({
     if (arr.length === 0) return <div className={`shrink-0 px-1 py-1.5 text-xs ${FAINT}`}>None</div>;
     const sorted = [...arr].sort((a, b) => (sort[k] === 'w' ? b.w - a.w : m.files[a.id]!.name.localeCompare(m.files[b.id]!.name)));
     return (
-      <ul aria-label={label} data-list={k} className="m-0 min-h-0 flex-[0_1_auto] list-none overflow-y-auto overscroll-y-contain p-0">
+      <ul aria-label={label} data-list={k} className="m-0 max-h-fit min-h-0 flex-[1_1_0] list-none overflow-y-auto overscroll-y-contain p-0">
         {sorted.map((e) => (
           <li key={e.id}>
             <button

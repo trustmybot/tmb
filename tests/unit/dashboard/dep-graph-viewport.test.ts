@@ -78,19 +78,20 @@ describe("a fan of edges into one node", () => {
     }
   });
 
-  test("1, 10 or 280 edges overlaid are no more opaque than one edge at the ceiling", async () => {
-    const { bundleOpacity, EDGE_OPACITY_CEILING } = await import(STYLE);
-    for (const n of [1, 10, 280]) expect(bundleOpacity(n)).toBeLessThanOrEqual(EDGE_OPACITY_CEILING + 1e-9);
-    expect(bundleOpacity(280)).toBeGreaterThan(0.5);
+  test("1, 10 or 280 edges overlaid are no more opaque than the bundle's ceiling", async () => {
+    const { bundleOpacity, EDGE_BUNDLE_CEILING, EDGE_OPACITY_CEILING } = await import(STYLE);
+    expect(bundleOpacity(1)).toBeCloseTo(EDGE_OPACITY_CEILING, 6);
+    for (const n of [10, 280]) expect(bundleOpacity(n)).toBeCloseTo(EDGE_BUNDLE_CEILING, 6);
+    expect(EDGE_BUNDLE_CEILING).toBeLessThan(1);
   });
 
   test("the drawn edges into the focus stay within that bound", async () => {
-    const { EDGE_OPACITY_CEILING } = await import(STYLE);
+    const { EDGE_BUNDLE_CEILING } = await import(STYLE);
     for (const edges of [report.edgesTop, report.edgesScrolled]) {
       const into = edges.filter((e) => e.visible && e.to === "n:0");
       expect(into.length).toBeGreaterThan(1);
       const combined = 1 - into.reduce((left, e) => left * (1 - e.opacity), 1);
-      expect(combined).toBeLessThanOrEqual(EDGE_OPACITY_CEILING + 1e-3);
+      expect(combined).toBeLessThanOrEqual(EDGE_BUNDLE_CEILING + 1e-3);
     }
   });
 
