@@ -41,6 +41,28 @@ describe("DataTable", () => {
     expect(html).toContain('aria-label="Search: Filter rows"');
   });
 
+  test("DataTable keeps its main column at a readable width, so the card scrolls before it squeezes", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [{ key: "name", header: "Name", main: true, truncate: true }, ...columns.slice(1)] }));
+    const nameCell = html.match(/<td class="([^"]*)"[^>]*>beta/)?.[1] ?? "";
+    expect(nameCell.split(" ")).toEqual(expect.arrayContaining(["w-full", "min-w-72", "max-w-0", "truncate"]));
+    expect(html).toContain("overflow-x-auto");
+  });
+
+  test("DataTable shows a column only from the width its hideBelow names", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    for (const [width, hidden] of [["lg", "max-lg:hidden"], ["xl", "max-xl:hidden"], ["2xl", "max-2xl:hidden"]]) {
+      const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [columns[0], { ...columns[1], hideBelow: width }] }));
+      expect(html.split(hidden).length - 1).toBe(1 + rows.length);
+    }
+  });
+
+  test("DataTable gives each row the tone its rowTone names, for the spotlight", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, rowTone: (r: { count: number }) => (r.count > 1 ? "run" : undefined) }));
+    expect(html.match(/data-spot-tone="([a-z]+)"/g)).toEqual(['data-spot-tone="run"', 'data-spot-tone="run"']);
+  });
+
   test("DataTable with no rows shows its empty state", async () => {
     const { DataTable } = await import(DATA_TABLE);
     expect(renderToStaticMarkup(createElement(DataTable, { rows: [], columns }))).toContain("No Rows Yet");
