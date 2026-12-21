@@ -81,6 +81,12 @@ describe("the section rail where there is nothing to jump between", () => {
     expect(report.oneHeading).toMatchObject({ nav: null, ticks: [], rootMarked: false });
   });
 
+  test("takes no tick for an empty state's heading, which names no section", async () => {
+    const [{ Blankslate }, { createElement }, { renderToStaticMarkup }] = await Promise.all([import(path.join(WEB, "ui", "index.ts")), import("react"), import("react-dom/server")]);
+    const { CheckIcon } = await import("@primer/octicons-react");
+    expect(renderToStaticMarkup(createElement(Blankslate, { icon: CheckIcon, heading: "Nothing here" }))).toMatch(/^<div data-section-rail-skip=""/);
+  });
+
   test("is absent on a page that does not scroll", () => {
     expect(report.noScroll).toMatchObject({ nav: null, ticks: [], rootMarked: false });
   });

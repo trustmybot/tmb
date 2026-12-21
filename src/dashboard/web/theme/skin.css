@@ -31,16 +31,16 @@
   --tmb-column: max(1680px, 80vw);
   --tmb-gutter: clamp(12px, 2.5vw, 48px);
   --tmb-ctl-h: 2.25rem;
-  --tmb-rail-edge: 0.75rem;
+  --tmb-rail-edge: 0.375rem;
   --tmb-rail-top: 5rem;
   --tmb-rail-bottom: var(--tmb-dock-clearance);
   --tmb-rail-row: 0.75rem;
-  --tmb-rail-tick: 0.625rem;
-  --tmb-rail-tick-current: 1.25rem;
+  --tmb-rail-tick: 0.5rem;
+  --tmb-rail-tick-current: 1rem;
   --tmb-rail-tick-weight: 2px;
   --tmb-rail-tick-weight-current: 3px;
   --tmb-rail-track: 2px;
-  --tmb-rail-gap: 0.375rem;
+  --tmb-rail-gap: 0.25rem;
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
 
