@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { codexNotInstalledFolder } from "../../lib/fake-host.ts";
+import { antigravityNotInstalledFolder, codexNotInstalledFolder } from "../../lib/fake-host.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,5 +30,16 @@ describe("codexNotInstalledFolder", () => {
       expect(existsSync(path.join(folder, "codex"))).toBe(true);
       expect(existsSync(path.join(folder, "codex.cmd"))).toBe(false);
     }
+  });
+});
+
+describe("antigravityNotInstalledFolder", () => {
+  test("writes agy, and agy.cmd only on Windows", () => {
+    const windows = antigravityNotInstalledFolder(path.join(dir, "win32"), "win32");
+    expect(existsSync(path.join(windows, "agy"))).toBe(true);
+    expect(readFileSync(path.join(windows, "agy.cmd"), "utf8")).toContain("@exit /b 127");
+    const posix = antigravityNotInstalledFolder(path.join(dir, "linux"), "linux");
+    expect(existsSync(path.join(posix, "agy"))).toBe(true);
+    expect(existsSync(path.join(posix, "agy.cmd"))).toBe(false);
   });
 });

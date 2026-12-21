@@ -1,0 +1,158 @@
+{
+  "sessionStartMain": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "conversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "cwd": "/workspace/project",
+    "hookEventName": "SessionStart",
+    "lastUserInput": "Use the invoke_subagent tool to run the subagent named pinger with the prompt 'task_id=PROBE2 ping'. Then reply OK.",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "preToolUseInvokeSubagent": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "conversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "cwd": "/workspace/project",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Use the invoke_subagent tool to run the subagent named pinger with the prompt 'task_id=PROBE2 ping'. Then reply OK.",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "stepIdx": 2,
+    "toolCall": {
+      "args": {
+        "Prompt": "task_id=PROBE2 ping",
+        "Role": "Probe Pinger",
+        "TypeName": "pinger"
+      },
+      "id": "call_15652249895036747809",
+      "name": "invoke_subagent"
+    },
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "postToolUseInvokeSubagent": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "conversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "cwd": "/workspace/project",
+    "error": "",
+    "hookEventName": "PostToolUse",
+    "lastUserInput": "Use the invoke_subagent tool to run the subagent named pinger with the prompt 'task_id=PROBE2 ping'. Then reply OK.",
+    "modelName": "gemini-helium-low",
+    "result": "Created the following subagent:\n{\n  \"conversationId\": \"03a43331-c922-4d29-a1fb-68fbcec0c83b\",\n  \"logAbsoluteUri\": \"file:///home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b/.system_generated/logs/transcript.jsonl\",\n  \"workspaceUris\": [\n    \"file:///workspace/project\"\n  ]\n}\nThe subagent will send you a message when it has completed its task or requires guidance. There is no need to poll for its response.",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "stepIdx": 2,
+    "toolCall": {
+      "args": {
+        "Prompt": "task_id=PROBE2 ping",
+        "Role": "Probe Pinger",
+        "TypeName": "pinger"
+      },
+      "id": "call_15652249895036747809",
+      "name": "invoke_subagent"
+    },
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "sessionStartSubagent": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "conversationId": "03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "cwd": "/workspace/project",
+    "hookEventName": "SessionStart",
+    "lastUserInput": "",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "stopMain": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "continuationActive": false,
+    "conversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "cwd": "/workspace/project",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": false,
+    "hookEventName": "Stop",
+    "lastUserInput": "Use the invoke_subagent tool to run the subagent named pinger with the prompt 'task_id=PROBE2 ping'. Then reply OK.",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/07f3ccfe-cc3b-4716-9723-a1f35232b80e/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "preToolUseCallMcpToolSubagent": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "conversationId": "03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "cwd": "/workspace/project",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "stepIdx": 4,
+    "toolCall": {
+      "args": {
+        "Arguments": {},
+        "ServerName": "probe",
+        "ToolName": "ping"
+      },
+      "id": "call_12945239569233692921",
+      "name": "call_mcp_tool"
+    },
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "stopSubagent": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "continuationActive": false,
+    "conversationId": "03a43331-c922-4d29-a1fb-68fbcec0c83b",
+    "cwd": "/workspace/project",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "07f3ccfe-cc3b-4716-9723-a1f35232b80e",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/03a43331-c922-4d29-a1fb-68fbcec0c83b/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  },
+  "preToolUseCallMcpToolMain": {
+    "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/0c381694-359d-4fc8-bf42-02bec0f1379c",
+    "conversationId": "0c381694-359d-4fc8-bf42-02bec0f1379c",
+    "cwd": "/workspace/project",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Call the probe MCP server's ping tool once and reply with its answer.",
+    "modelName": "gemini-helium-low",
+    "rootConversationId": "0c381694-359d-4fc8-bf42-02bec0f1379c",
+    "stepIdx": 4,
+    "toolCall": {
+      "args": {
+        "Arguments": {},
+        "ServerName": "probe",
+        "ToolName": "ping"
+      },
+      "id": "call_1530012620257759756",
+      "name": "call_mcp_tool"
+    },
+    "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/0c381694-359d-4fc8-bf42-02bec0f1379c/.system_generated/logs/transcript_full.jsonl",
+    "workspacePaths": [
+      "/workspace/project"
+    ]
+  }
+}

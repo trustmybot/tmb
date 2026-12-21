@@ -1,0 +1,137 @@
+// Everything Antigravity-specific that tmb names: the host, its files and keys, tmb's marker.
+// One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
+// as real runs showed them (trustmybot/tmb#785).
+import path from "node:path";
+import { type Capability, PROJECT_DIR_NAME } from "../../engine/index.ts";
+
+export const HOST_ID = "antigravity";
+export const HOST_NAME = "Antigravity";
+/** The program the Human runs to start Antigravity's command line. */
+export const HOST_COMMAND = "agy";
+/** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
+export const RECONNECT_TOOL_SERVER = "quit agy and start it again in this folder";
+
+/** tmb's key among the project's tool servers. */
+export const SERVER_KEY = "tmb";
+
+/** The object of tool servers in agy's tool server config, one entry per server with `command` and `args`. */
+export const SERVERS_KEY = "mcpServers";
+
+/**
+ * The rule that lets agy call tmb's tools with no question per call, and where the Human puts it: agy reads
+ * permissions from the user's settings or a run's `--settings`, never from a project file, so tmb names it and never writes it.
+ */
+export const ALLOW_RULE = `mcp(${SERVER_KEY}/*)`;
+export const USER_SETTINGS = "~/.gemini/antigravity-cli/settings.json";
+export const ALLOW_KEY_PATH = "permissions.allow";
+
+export const FILES = {
+  /** The project's folder agy reads its tool servers, agents and skills from. */
+  agentsRoot: ".agents",
+  /** The project's tool server config. */
+  config: path.join(".agents", "mcp_config.json"),
+  /** The config as .gitignore names it. */
+  configGitignoreEntry: ".agents/mcp_config.json",
+  /** The project's hooks: named hook sets, tmb's under HOOK_SET_KEY beside the Human's. */
+  hooks: path.join(".agents", "hooks.json"),
+  /** The hooks file as .gitignore names it. */
+  hooksGitignoreEntry: ".agents/hooks.json",
+  /** Records what setup created, the config, the hooks file and the .agents folder, so remove deletes only what was tmb's. */
+  createdMarker: path.join(PROJECT_DIR_NAME, "antigravity-created.json"),
+  /** Which tmb role each subagent conversation runs, as its start named it: agy's later hooks of that conversation name no role. */
+  agentRoles: path.join(PROJECT_DIR_NAME, "antigravity-agents.json"),
+  /** Subagent definitions, one `<name>.md` each: YAML frontmatter, then the prompt as the body. */
+  agentsDir: path.join(".agents", "agents"),
+  agentFileExtension: ".md",
+  /** Skills, one `<name>/SKILL.md` each, the same folder and format as Codex's. */
+  skillsDir: path.join(".agents", "skills"),
+  skillFile: "SKILL.md",
+} as const;
+
+/** A file or folder of tmb's under the project as .gitignore names it: its parts joined by `/`. */
+export const gitignoreEntry = (relative: string): string => relative.split(path.sep).join("/");
+
+/**
+ * A YAML comment right after the frontmatter's `---` of an agent or skill file: agy ignores it, and it tells
+ * tmb the file is its own. The same words as Codex's skill files carry, so a skill file in the shared
+ * .agents/skills is tmb's for either host. A file whose marker line the Human deleted is no longer tmb's.
+ */
+export const MARKERS = {
+  current: "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.",
+  earlier: [] as readonly string[],
+} as const;
+
+/** Opens the comment line right after the marker that holds the file's own checksum, `sha256:<hex>` of its whole text without that line. */
+export const CHECKSUM_LINE_PREFIX = "# checksum: ";
+
+/** The models an agent file's `model` takes besides `inherit`, the session's model; agy refuses any other. */
+export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
+export const INHERIT_MODEL = "inherit";
+
+/**
+ * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
+ * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
+ */
+export const AGENT_KEYS = { name: "name", description: "description", model: "model", subagent: "subagent", mainAgent: "mainAgent", tools: "tools" } as const;
+
+/**
+ * agy's built-in tools for each capability, the only names an agent file's `tools` holds: agy may hang a
+ * subagent on an unknown name. tmb's own tools need no entry, as agy keeps send_message and call_mcp_tool
+ * beside any list.
+ */
+export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> = {
+  "read-files": ["read_file"],
+  "edit-files": ["edit_file", "write_file"],
+  "run-commands": ["run_command", "manage_task"],
+};
+
+/** Appended to the prompt of a role with `run-commands`: agy's sandbox refuses `git add`, `git commit` and programs such as `bun`, and agy's own guidance is to bypass it only for a command it refused. */
+export const SANDBOX_NOTE = `## On agy
+
+agy's terminal sandbox refuses writes under \`.git\` (so \`git add\` and \`git commit\`) and programs outside the system's own folders (such as \`bun\`). When run_command fails with "operation not permitted" or a refused \`index.lock\`, run the same command again with \`BypassSandbox: true\`. Bypass only a command the sandbox refused, never by default.`;
+
+/** The tools of a role none of whose capabilities maps to a tool. */
+export const FALLBACK_TOOLS: readonly string[] = CAPABILITY_TOOLS["read-files"];
+
+/** agy's built-in tools that edit or write a file, which a role with no edit right is denied. */
+export const EDIT_TOOLS: readonly string[] = CAPABILITY_TOOLS["edit-files"];
+
+/** agy's tool that defines a new agent at run time, which tmb's gate denies: tmb's subagents are the project's roles. */
+export const DEFINE_AGENT_TOOL = "define_subagent";
+export const DEFINE_AGENT_DENY_REASON =
+  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
+
+/** tmb's key among the named hook sets of .agents/hooks.json. */
+export const HOOK_SET_KEY = "tmb";
+
+/** The tool the main agent starts a subagent with, and its arguments: the agent file's `name` it starts, and its first message in plain text. */
+export const SPAWN_TOOL = "invoke_subagent";
+export const SPAWN_FIELDS = { role: "TypeName", prompt: "Prompt" } as const;
+
+/** What opens the JSON object naming the new subagent in the result of a start, which agy gives PostToolUse. */
+export const SPAWN_RESULT_PREFIX = "Created the following subagent:";
+
+/** The tool a tool server's tool is called through, and its arguments: the server's key, the tool's name and the tool's own arguments. */
+export const MCP_TOOL = "call_mcp_tool";
+export const MCP_FIELDS = { server: "ServerName", tool: "ToolName", args: "Arguments" } as const;
+
+/** The tools tmb's PreToolUse hook judges; agy runs it for no other. */
+export const PRE_TOOL_MATCHER = [SPAWN_TOOL, DEFINE_AGENT_TOOL, ...EDIT_TOOLS, MCP_TOOL].join("|");
+
+/** The key of a tool call's `_meta` that names the main agent's conversation, the same id hooks give as rootConversationId. */
+export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_id";
+
+/**
+ * How long a hook's start or renew holds the session listener's lease. agy has no session end event, and
+ * no session timeout a hook can read, so the lease is tmb's own guess, kept here in the adapter.
+ */
+export const LISTENER_LEASE_MS = 30 * 60_000;
+
+/** The planner's line on starting a subagent in Antigravity, for its session start. */
+export const START_SUBAGENT_NOTE =
+  "To start a subagent in Antigravity, call the invoke_subagent tool with `TypeName` set to the role's name, such as `worker` or `reviewer`, " +
+  "and put the brief's `task_id=<id>` or `feature=<name>` line at the head of `Prompt`. " +
+  "The subagent runs in the background and messages you when it is done; wait for that message before you go on.";
+
+/** The line a denied start's reason ends with, so the planner can start the subagent again. */
+export const SPAWN_DENY_NOTE = "In Antigravity, call invoke_subagent with `TypeName` set to the role's name and the brief's start line at the head of `Prompt`.";

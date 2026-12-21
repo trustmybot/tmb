@@ -1,16 +1,17 @@
 // The one place that lists host adapters. Everything else reaches a host through the
 // HostAdapter interface, so a new host is a new adapter and an entry here.
+import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
 /**
- * The hosts this release supports: Claude Code and Codex, each alone in a project. Mixing them in one
- * project is the milestone's later step (trustmybot/tmb#18). A hook that names no host comes from
- * Claude Code, the first host tmb wired.
+ * The hosts this release supports: Claude Code, Codex and Antigravity, each alone in a project. Mixing
+ * them in one project is the milestone's later step (trustmybot/tmb#18). A hook that names no host comes
+ * from Claude Code, the first host tmb wired.
  */
-const registry = new HostRegistry([claudeCode, codex], [claudeCode.id, codex.id], claudeCode.id);
+const registry = new HostRegistry([claudeCode, codex, antigravity], [claudeCode.id, codex.id, antigravity.id], claudeCode.id);
 
 export const HOST_ADAPTERS: readonly HostAdapter[] = registry.all;
 export const SUPPORTED_HOST_IDS: readonly string[] = registry.supportedIds;
