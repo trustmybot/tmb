@@ -3,7 +3,7 @@
 // in code-graph, "A host compiled into one binary"). scripts/build.ts embeds the platform package's script and the
 // files it loads beside it as the virtual module `typescript-files.ts`; here they are extracted once to
 // a folder keyed by tmb's version, and CODE_GRAPH_TYPESCRIPT_SCRIPT names the script.
-import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import embedded from "./typescript-files.ts";
 import { isCompiledEntry, keepFromChildren, programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
@@ -51,7 +51,8 @@ export async function provideTypescriptScript(options: TypescriptScriptOptions =
     for (const [name, source] of Object.entries(files)) {
       const target = path.join(dir, name);
       const bytes = await Bun.file(source).bytes();
-      if (existsSync(target) && statSync(target).size === bytes.length) continue;
+      // Compared by content, not size: a dirty local build keeps its version while its script changes.
+      if (existsSync(target) && Buffer.compare(readFileSync(target), bytes) === 0) continue;
       // Written beside, then renamed, so a second tmb starting at once never runs a half-written script.
       const partial = `${target}.${process.pid}.tmp`;
       writeFileSync(partial, bytes);

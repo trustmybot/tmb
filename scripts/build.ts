@@ -14,7 +14,7 @@ import { typescriptScriptPlugin } from "./typescript-script-plugin.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
 /** Each release target's code-graph platform package suffix. */
-const CODE_GRAPH_TARGET: Record<string, string> = {
+export const CODE_GRAPH_TARGET: Record<string, string> = {
   "darwin-arm64": "darwin-arm64",
   "darwin-x64": "darwin-x64",
   "linux-x64": "linux-x64-gnu",
@@ -57,24 +57,52 @@ export function localVersion(packageVersion: string, dir: string): string {
 /** The file `--local` writes, relative to the checkout. */
 export const LOCAL_OUTFILE = path.join("dist", process.platform === "win32" ? "tmb-local.exe" : "tmb-local");
 
-async function compile(outfile: string, version: string | undefined, target?: string): Promise<void> {
-  const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(gitSha()) };
-  if (version) define.TMB_VERSION = JSON.stringify(version);
-  // Bun leaves its temp file in the current folder, so that is the folder to clean.
-  const result = await withoutCompileLeftovers(process.cwd(), () =>
-    Bun.build({
-      entrypoints: [path.join(root, "src", "cli", "index.ts")],
-      compile: { outfile: path.join(root, outfile), ...(target ? { target: `bun-${target}` as Bun.Build.CompileTarget } : {}) },
-      minify: true,
-      define,
-      ...(target ? { external: codeGraphExternals(target) } : {}),
-      // The compiled tmb has no node_modules, so it carries the TypeScript compiler's process script itself.
-      plugins: [tailwind, typescriptScriptPlugin(target ? CODE_GRAPH_TARGET[target] : undefined)],
-      throw: false,
-    }),
-  );
-  for (const log of result.logs) console.error(log);
-  if (!result.success) throw new Error(`build failed for ${target ?? "this machine"}`);
+export type CompileSpec = {
+  /** Absolute path of the executable. */
+  outfile: string;
+  /** Reported as TMB_VERSION; the package.json version when omitted. */
+  version?: string;
+  /** TMB_GIT_SHA. */
+  gitSha: string;
+  /** A release target (darwin-arm64, linux-x64, ...); this machine when omitted. */
+  target?: string;
+};
+
+/**
+ * The Bun.build options for every tmb executable: the CLI entry point, the dashboard's Tailwind styles,
+ * and the TypeScript compiler's process script, which the compiled tmb has no node_modules to find.
+ * Release builds, the CI chain and the update scenario all compile through these, so none can lack one.
+ */
+export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
+  const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(spec.gitSha) };
+  if (spec.version) define.TMB_VERSION = JSON.stringify(spec.version);
+  return {
+    entrypoints: [path.join(root, "src", "cli", "index.ts")],
+    compile: { outfile: spec.outfile, ...(spec.target ? { target: `bun-${spec.target}` as Bun.Build.CompileTarget } : {}) },
+    minify: true,
+    define,
+    ...(spec.target ? { external: codeGraphExternals(spec.target) } : {}),
+    plugins: [tailwind, typescriptScriptPlugin(spec.target ? CODE_GRAPH_TARGET[spec.target] : undefined)],
+    throw: false,
+  };
+}
+
+/** Compiles with `compileOptions(spec)`, from the checkout, since Tailwind reads class names from the current folder. */
+export async function compileTmb(spec: CompileSpec): Promise<void> {
+  const cwd = process.cwd();
+  process.chdir(root);
+  try {
+    // Bun leaves its temp file in the current folder, so that is the folder to clean.
+    const result = await withoutCompileLeftovers(root, () => Bun.build(compileOptions(spec)));
+    for (const log of result.logs) console.error(log);
+    if (!result.success) throw new Error(`build failed for ${spec.target ?? "this machine"}`);
+  } finally {
+    process.chdir(cwd);
+  }
+}
+
+function compile(outfile: string, version: string | undefined, target?: string): Promise<void> {
+  return compileTmb({ outfile: path.join(root, outfile), version, gitSha: gitSha(), target });
 }
 
 if (import.meta.main) {

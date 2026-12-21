@@ -9,7 +9,6 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { withoutCompileLeftovers } from "../../scripts/compile-leftovers.ts";
 import { openProjectStore } from "../../src/engine/workspace/project.ts";
 import type { Actor } from "../../src/engine/record/index.ts";
 
@@ -17,17 +16,11 @@ const ROOT = path.resolve(import.meta.dir, "../..");
 const HUMAN: Actor = { kind: "human" };
 const IS_WINDOWS = process.platform === "win32";
 
-/** Compiles tmb from this checkout into `outfile`, stamped with `version`. */
-export function buildTmb(version: string, outfile: string): void {
+/** Compiles tmb from this checkout into `outfile`, stamped with `version`, as scripts/build.ts does. */
+export async function buildTmb(version: string, outfile: string): Promise<void> {
   mkdirSync(path.dirname(outfile), { recursive: true });
-  const result = withoutCompileLeftovers(ROOT, () =>
-    spawnSync(
-      process.execPath,
-      ["build", "--compile", "--define", `TMB_VERSION=${JSON.stringify(version)}`, "--define", `TMB_GIT_SHA="test"`, "src/cli/index.ts", "--outfile", outfile],
-      { cwd: ROOT, encoding: "utf8", timeout: 300_000 },
-    ),
-  );
-  if (result.status !== 0) throw new Error(`build of ${version} failed: ${result.stderr}`);
+  const { compileTmb } = await import("../../scripts/build.ts");
+  await compileTmb({ outfile, version, gitSha: "test" });
 }
 
 export type Scenario = {

@@ -58,6 +58,16 @@ describe("provideTypescriptScript", () => {
     expect(readFileSync(script, "utf8")).toBe("// the script\n");
   });
 
+  test("a script changed to another one of the same size, under the same version, is replaced", async () => {
+    const env: NodeJS.ProcessEnv = {};
+    await provideTypescriptScript(options(env));
+    const script = path.join(scratch, "out", "typescript-process.js");
+    writeFileSync(script, "// the scripT\n");
+    delete env[CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV];
+    await provideTypescriptScript(options(env));
+    expect(readFileSync(script, "utf8")).toBe("// the script\n");
+  });
+
   test("with no script among the embedded files, or none embedded at all, it sets nothing and does not throw", async () => {
     const env: NodeJS.ProcessEnv = {};
     expect(await provideTypescriptScript(options(env, { embedded: async () => ({ "sql-tables-x.wasm": embedded["sql-tables-x.wasm"] as string }) }))).toBeNull();
