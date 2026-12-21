@@ -4,19 +4,21 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors }: the page goes to `hash`, waits until it shows every text and
+// A step is { hash, texts, selectors, fill }: the page goes to `hash`, types each `fill` value into the
+// field its selector names and leaves the field, as a person would, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, the API paths it has read so far and, for each selector, the text of each element it
-// matches. An optional third argument, a JSON list of path
+// holds, the API paths it has read so far, its address and, for each selector, the text of each
+// element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type RenderStep = { hash: string; texts: string[]; selectors?: string[] };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[] };
+export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; fill?: { selector: string; value: string }[] };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
-type Root = Found & { querySelectorAll(selector: string): ArrayLike<Found> };
+type Field = Found & { value: string; focus(): void; blur(): void; dispatchEvent(event: Event): boolean };
+type Root = Found & { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
 type Dom = { document: { body: { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
 
 async function main(): Promise<void> {
@@ -49,6 +51,20 @@ async function main(): Promise<void> {
   for (const step of steps) {
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + 10_000;
+    for (const { selector, value } of step.fill ?? []) {
+      let field = root.querySelector(selector);
+      while (field === null) {
+        if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${selector}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        field = root.querySelector(selector);
+      }
+      field.focus();
+      const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
+      setValue?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     let drawn: string | undefined;
     for (;;) {
       const text = root.textContent ?? "";
@@ -65,7 +81,7 @@ async function main(): Promise<void> {
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(root.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(root.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
-    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads] });
+    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash });
   }
   process.stdout.write(JSON.stringify(out));
 }

@@ -1,7 +1,8 @@
 // The Insights page and the Overview's two small charts, rendered against `tmb dashboard` over a
 // record this file prepares, its times counted back from today: the dock's entry, the seven
-// sections with the values the reads return, the range in the address and on every read, the
-// not-measured notes, the no-data text, and a failing read beside cards that keep working.
+// sections with the values the reads return, the period and the role, model and effort filters in
+// the address and on every read, a refused From and To, the not-measured notes, the no-data text,
+// and a failing read beside cards that keep working.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -33,6 +34,10 @@ const PAGE_TZ_OFFSET = 330;
 const dayLabelOf = (instant: string) =>
   new Date(Date.parse(instant) + PAGE_TZ_OFFSET * 60_000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day as the page names it: "14 Dec 2026". */
+const dayWords = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+
 const model = (name: string, input: number, output: number, cacheRead = 0, cacheWrite = 0) => ({ model: name, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite });
 const tool = (calls: number) => ({ calls, resultChars: 10 * calls });
 
@@ -54,9 +59,9 @@ beforeAll(async () => {
     const passedTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: feature });
     const failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: feature });
 
-    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START });
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START, model: "opus", effort: "high" });
     store.endRun(WORKER, finished, { endedAt: at(1, "12:05"), outcome: "finished", cost: [model("opus", 100, 50, 300, 100)], usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } } });
-    const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10") });
+    const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10"), model: "sonnet" });
     store.endRun(WORKER, stopped, {
       endedAt: at(1, "12:25"),
       outcome: "stopped",
@@ -124,7 +129,9 @@ describe("the Insights page", () => {
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
     const at = SECTIONS.map((s) => text.indexOf(`${s}`, text.indexOf("Tokens per day") - 20));
     expect(at.every((i) => i >= 0)).toBe(true);
-    expect(page!.labels).toContain("Range");
+    expect(page!.labels).toContain("Period");
+    expect(page!.text).toContain("Last 30 Days");
+    expect(page!.text).toContain("Custom Dates");
   });
 
   test("each read is called with the default 30 days and the browser's time zone offset", () => {
@@ -159,7 +166,7 @@ describe("the Insights page", () => {
     expect(page!.text).not.toContain("Slowest check commands: p95");
   });
 
-  test("the range is kept in the address and every read takes it; 90 days reach the old check run", () => {
+  test("the period is kept in the address and every read takes it; 90 days reach the old check run", () => {
     for (const name of READS) expect(insightReads(wide!, name).some((url) => url.includes("days=90&"))).toBe(true);
     const shown = words(wide!);
     expect(shown).toContain("bun test: p95 20 s · p50 20 s");
@@ -173,6 +180,65 @@ describe("the Insights page", () => {
       expect(urls.length).toBeGreaterThan(0);
       expect(urls.every((url) => url.includes("days=7&"))).toBe(true);
     }
+  });
+
+  test("a From and To in the address are the period: the line names it in words and every read takes it", () => {
+    const from = dayBack(45);
+    const to = dayBack(35);
+    const [custom] = render([{ hash: `#/insights?from=${from}&to=${to}`, texts: ["bun test", "From", "To"], selectors: ["[data-period-line]"] }]);
+    const span = from.slice(0, 4) === to.slice(0, 4) ? `${dayWords(from).slice(0, -5)} to ${dayWords(to)}` : `${dayWords(from)} to ${dayWords(to)}`;
+    expect(custom!.found["[data-period-line]"]).toEqual([`${span}, by the day in your time zone.`]);
+    for (const name of [...READS, "filters"]) {
+      const urls = insightReads(custom!, name);
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every((url) => url.includes(`from=${from}&to=${to}&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
+    }
+    expect(custom!.text).toContain(`No data from ${span}`);
+  });
+
+  test("a From after its To is refused in words beside the dates, and the address and the reads keep the last good period", () => {
+    const from = dayBack(10);
+    const to = dayBack(5);
+    const later = dayBack(3);
+    const hash = `#/insights?from=${from}&to=${to}`;
+    const [refused] = render([{ hash, texts: ["is after To"], fill: [{ selector: 'input[name="from"]', value: later }], selectors: ["[data-period-refusal]"] }]);
+    expect(refused!.found["[data-period-refusal]"]![0]).toContain(`From, ${dayWords(later)}, is after To, ${dayWords(to)}.`);
+    expect(refused!.hash).toBe(hash);
+    expect(refused!.reads.some((url) => url.includes(`from=${later}`))).toBe(false);
+  });
+
+  test("a good From typed in applies on leaving the field, and lands in the address", () => {
+    const hash = `#/insights?from=${dayBack(10)}&to=${dayBack(5)}`;
+    const [applied] = render([{ hash, texts: ["Tokens per day"], fill: [{ selector: 'input[name="from"]', value: dayBack(20) }] }, { hash: `#/insights?from=${dayBack(20)}&to=${dayBack(5)}`, texts: ["Tokens per day"] }]);
+    expect(applied!.hash).toBe(`#/insights?from=${dayBack(20)}&to=${dayBack(5)}`);
+  });
+
+  test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
+    const [filtered] = render([
+      { hash: "#/insights?role=worker&model=opus&effort=high", texts: ["Role: worker", "Model: opus", "Effort: high", "3 filters", "Clear filters", "do not apply here"], selectors: ["[data-filter-chip]", "[data-filters-ignored]"] },
+    ]);
+    for (const name of [...READS, "filters"]) {
+      const urls = insightReads(filtered!, name);
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every((url) => url.includes(`days=30&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model=opus&effort=high`))).toBe(true);
+    }
+    expect(filtered!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
+    expect(filtered!.labels).toContain("Remove filter Model: opus");
+    expect(filtered!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
+    expect(filtered!.text).toContain("The check pass rate ignores the role, model and effort filters");
+    expect(filtered!.text).toContain("a check run names no agent run");
+    const shown = words(filtered!);
+    expect(shown).toContain("150 input and output tokens in the last 30 days");
+    expect(shown).toContain(`${dayLabelOf(RUN_START)}: 150`);
+    expect(shown).not.toContain("haiku");
+  });
+
+  test("filters that leave a card no rows name the period and the filters, and offer Clear filters", () => {
+    const [empty] = render([{ hash: "#/insights?model=gpt", texts: ["Filters in force: Model: gpt."], selectors: ['[data-card-state="empty"]'] }]);
+    const card = empty!.found['[data-card-state="empty"]']!.find((t) => t.includes("Tokens per day"));
+    expect(card).toContain("No data in the last 30 days");
+    expect(card).toContain("Filters in force: Model: gpt.");
+    expect(card).toContain("Clear filters");
   });
 
   test("a failing read shows its error and Retry while the other cards still render", () => {
@@ -192,7 +258,7 @@ describe("the Overview", () => {
     const shown = words(overview!);
     expect(shown).toContain(`${dayLabelOf(RUN_START)}, opus: 450`);
     expect(shown).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
-    for (const name of ["tokens", "throughput"]) expect(insightReads(overview!, name).every((url) => url.includes("days=30&"))).toBe(true);
+    for (const name of ["tokens", "throughput"]) expect(insightReads(overview!, name).every((url) => url.endsWith(`?days=30&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
   });
 
   test("keeps each chart's link to its Insights section when its read fails", () => {
@@ -215,7 +281,7 @@ describe("the Overview", () => {
     };
     for (const [state, q] of Object.entries(queries)) {
       const html = renderToStaticMarkup(
-        react.createElement(InsightCard, { title: "Closed tasks per day", subtitle: "", q, range: 30, model: () => emptyModel, action: link, children: () => null }),
+        react.createElement(InsightCard, { title: "Closed tasks per day", subtitle: "", q, scope: { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, today: "2026-12-21" }, model: () => emptyModel, action: link, children: () => null }),
       );
       expect(html).toContain(`data-card-state="${state}"`);
       expect(html).toContain("Open Throughput in Insights");

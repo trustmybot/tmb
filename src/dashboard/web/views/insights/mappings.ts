@@ -1,10 +1,11 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { InsightChecks, InsightOutcomes, InsightQuality, InsightRange, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread, StopCause } from '../../api/index.ts';
+import type { InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread, StopCause } from '../../api/index.ts';
 import { statusLook } from '../../shared/index.ts';
 import type { BarListItem, ChartTable, ColumnCategory, HistogramBucket, LegendEntry, Series, StackedSegment, StatusSeries } from '../../ui/index.ts';
 import { dayLabel, durationWords, exactCount, percentWords, plural, shortCount } from './format.ts';
+import { type InsightPeriod, periodPhrase } from './period.ts';
 
 /** What every card shows besides its chart: its finding, its rows, and whether it has anything to draw. */
 export interface CardModel {
@@ -45,7 +46,7 @@ export interface RatesModel extends CardModel {
 export const TOP_MODELS = 3;
 const OTHER_MODELS = 'other models';
 
-export const noDataText = (range: InsightRange) => `No data in the last ${range} days`;
+export const noDataText = (period: InsightPeriod) => `No data ${periodPhrase(period)}`;
 
 export const notMeasuredNote = (count: number) => (count > 0 ? `${exactCount(count)} not measured` : undefined);
 
@@ -66,7 +67,7 @@ function peakDay<T extends { day: string }>(days: readonly T[], value: (day: T) 
 
 const modelTokens = (m: { input: number; output: number }) => m.input + m.output;
 
-export function tokensChart(read: InsightTokens, range: InsightRange): ColumnModel {
+export function tokensChart(read: InsightTokens, period: InsightPeriod): ColumnModel {
   const totals = new Map<string, number>();
   for (const day of read.days) for (const m of day.models) totals.set(m.model, (totals.get(m.model) ?? 0) + modelTokens(m));
   const ranked = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -93,8 +94,8 @@ export function tokensChart(read: InsightTokens, range: InsightRange): ColumnMod
     empty: total === 0,
     label:
       total === 0 || peak === null || top === undefined
-        ? `No tokens in the last ${range} days`
-        : `${shortCount(total)} input and output tokens in the last ${range} days, most on ${dayLabel(peak.day)} with ${shortCount(peak.value)}; ${top[0]} used ${percentWords(top[1] / total)} of them.`,
+        ? `No tokens ${periodPhrase(period)}`
+        : `${shortCount(total)} input and output tokens ${periodPhrase(period)}, most on ${dayLabel(peak.day)} with ${shortCount(peak.value)}; ${top[0]} used ${percentWords(top[1] / total)} of them.`,
     table: {
       columns: ['Day', 'Model', 'Input tokens', 'Output tokens', 'Tokens'],
       rows: read.days.flatMap((d) => d.models.map((m) => [d.day, m.model, m.input, m.output, modelTokens(m)])),
@@ -103,14 +104,14 @@ export function tokensChart(read: InsightTokens, range: InsightRange): ColumnMod
   };
 }
 
-export function throughputChart(read: InsightThroughput, range: InsightRange): ColumnModel {
+export function throughputChart(read: InsightThroughput, period: InsightPeriod): ColumnModel {
   const total = sum(read.days.map((d) => d.closed));
   const peak = peakDay(read.days, (d) => d.closed);
   return {
     series: [{ key: 'closed', label: 'closed tasks' }],
     categories: read.days.map((d) => ({ key: d.day, label: dayLabel(d.day), values: { closed: d.closed } })),
     empty: total === 0,
-    label: peak === null ? `No tasks closed in the last ${range} days` : `${plural(total, 'task')} closed in the last ${range} days, most on ${dayLabel(peak.day)} with ${exactCount(peak.value)}.`,
+    label: peak === null ? `No tasks closed ${periodPhrase(period)}` : `${plural(total, 'task')} closed ${periodPhrase(period)}, most on ${dayLabel(peak.day)} with ${exactCount(peak.value)}.`,
     table: { columns: ['Day', 'Closed tasks'], rows: read.days.map((d) => [d.day, d.closed]) },
     note: notMeasuredNote(read.notMeasured),
   };
@@ -150,7 +151,7 @@ export function durationHistogram(role: Role): HistogramModel {
   };
 }
 
-/** The duration card when no role ran in the range. */
+/** The duration card when no role ran in the period. */
 export const noRoleDurations = (read: InsightTime): CardModel => ({
   label: 'No runs',
   empty: true,
@@ -228,7 +229,7 @@ export function reviewAttempts(read: InsightQuality): BarListModel {
   };
 }
 
-export function outcomesPerDay(read: InsightOutcomes, range: InsightRange): ColumnModel {
+export function outcomesPerDay(read: InsightOutcomes, period: InsightPeriod): ColumnModel {
   const finished = sum(read.days.map((d) => d.finished));
   const stopped = sum(read.days.map((d) => d.stopped));
   const series = [statusSeries('finished'), statusSeries('stopped')];
@@ -240,7 +241,7 @@ export function outcomesPerDay(read: InsightOutcomes, range: InsightRange): Colu
       { series: series[1]!, value: exactCount(stopped) },
     ],
     empty: finished + stopped === 0,
-    label: finished + stopped === 0 ? `No run ended in the last ${range} days` : `${plural(finished + stopped, 'run')} ended in the last ${range} days: ${exactCount(finished)} finished and ${exactCount(stopped)} stopped.`,
+    label: finished + stopped === 0 ? `No run ended ${periodPhrase(period)}` : `${plural(finished + stopped, 'run')} ended ${periodPhrase(period)}: ${exactCount(finished)} finished and ${exactCount(stopped)} stopped.`,
     table: { columns: ['Day', 'Finished', 'Stopped'], rows: read.days.map((d) => [d.day, d.finished, d.stopped]) },
     note: notMeasuredNote(read.notMeasured),
   };

@@ -1,0 +1,114 @@
+// The period the Insights page reads: a preset or a From and To date, both days inclusive in the
+// browser's time zone, kept in the address as the reads take it, `days` or `from` and `to`, and
+// named in words.
+
+export const DAYS_PARAM = 'days';
+export const FROM_PARAM = 'from';
+export const TO_PARAM = 'to';
+
+export type PresetKey = '7' | '30' | '90' | 'all';
+export type PeriodChoice = PresetKey | 'custom';
+
+/** The presets in the order the page offers them; each but Custom Dates is a `days` value. */
+export const PERIOD_CHOICES: readonly { value: PeriodChoice; label: string; days?: number }[] = [
+  { value: '7', label: 'Last 7 Days', days: 7 },
+  { value: '30', label: 'Last 30 Days', days: 30 },
+  { value: '90', label: 'Last 90 Days', days: 90 },
+  { value: 'all', label: 'All Time' },
+  { value: 'custom', label: 'Custom Dates' },
+];
+
+export const DEFAULT_PRESET: PresetKey = '30';
+
+export type InsightPeriod = { preset: PresetKey } | { preset: 'custom'; from: string; to: string };
+
+export const DEFAULT_PERIOD: InsightPeriod = { preset: DEFAULT_PRESET };
+
+const DAY_MS = 86_400_000;
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function validDay(text: string): boolean {
+  if (!DAY_PATTERN.test(text)) return false;
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
+export const addDays = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
+
+/** Today in the browser's time zone, as YYYY-MM-DD. */
+export function localToday(now: Date = new Date()): string {
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Why a From and To pair is refused, in words, or null when it names a period: both whole calendar
+ * days, neither after today, From not after To.
+ */
+export function datesRefusal(from: string, to: string, today: string): string | null {
+  if (!validDay(from)) return 'From is not a full date. Enter a day, month and year.';
+  if (!validDay(to)) return 'To is not a full date. Enter a day, month and year.';
+  if (from > to) return `From, ${dayWords(from)}, is after To, ${dayWords(to)}. Choose a From on or before To.`;
+  if (to > today) return `To, ${dayWords(to)}, is in the future. Choose today, ${dayWords(today)}, or earlier.`;
+  return null;
+}
+
+/** The period the address names: a valid From and To, else a preset, else the default. */
+export function periodOf(params: URLSearchParams, today: string): InsightPeriod {
+  const from = params.get(FROM_PARAM);
+  const to = params.get(TO_PARAM);
+  if (from !== null && to !== null && datesRefusal(from, to, today) === null) return { preset: 'custom', from, to };
+  const days = params.get(DAYS_PARAM);
+  const preset = PERIOD_CHOICES.find((c) => c.value === days && c.value !== 'custom');
+  return preset ? { preset: preset.value as PresetKey } : DEFAULT_PERIOD;
+}
+
+/** The parameters a read and the address take for `period`, in that order. */
+export const periodParams = (period: InsightPeriod): Array<[string, string]> =>
+  period.preset === 'custom'
+    ? [
+        [FROM_PARAM, period.from],
+        [TO_PARAM, period.to],
+      ]
+    : [[DAYS_PARAM, period.preset]];
+
+/** The address's changes once `period` is chosen: every period parameter it does not use dropped. */
+export function periodChanges(period: InsightPeriod): Record<string, string | null> {
+  const changes: Record<string, string | null> = { [DAYS_PARAM]: null, [FROM_PARAM]: null, [TO_PARAM]: null };
+  for (const [key, value] of periodParams(period)) changes[key] = value;
+  return changes;
+}
+
+/** The days a period spans, From null for All Time, whose first day only the reads know. */
+export function periodSpan(period: InsightPeriod, today: string): { from: string | null; to: string } {
+  if (period.preset === 'custom') return { from: period.from, to: period.to };
+  if (period.preset === 'all') return { from: null, to: today };
+  return { from: addDays(today, 1 - Number(period.preset)), to: today };
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const dayMonth = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+
+/** A day in words: "14 Dec 2026". */
+export const dayWords = (day: string) => `${dayMonth(day)} ${day.slice(0, 4)}`;
+
+/** Two days in words, the year once when they share it: "1 Dec to 14 Dec 2026". */
+export function spanWords(from: string, to: string): string {
+  if (from === to) return dayWords(to);
+  return from.slice(0, 4) === to.slice(0, 4) ? `${dayMonth(from)} to ${dayWords(to)}` : `${dayWords(from)} to ${dayWords(to)}`;
+}
+
+/** The page's line naming the period in force: "The last 7 days, 8 Dec to 14 Dec 2026". */
+export function periodWords(period: InsightPeriod, today: string): string {
+  const span = periodSpan(period, today);
+  if (period.preset === 'all') return `All time, through ${dayWords(today)}`;
+  const dates = spanWords(span.from!, span.to);
+  return period.preset === 'custom' ? dates : `The last ${period.preset} days, ${dates}`;
+}
+
+/** The period as a phrase after a finding: "in the last 7 days", "from 1 Dec to 14 Dec 2026", "over all time". */
+export function periodPhrase(period: InsightPeriod): string {
+  if (period.preset === 'all') return 'over all time';
+  if (period.preset === 'custom') return period.from === period.to ? `on ${dayWords(period.to)}` : `from ${spanWords(period.from, period.to)}`;
+  return `in the last ${period.preset} days`;
+}

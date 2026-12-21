@@ -59,8 +59,18 @@ export interface TaskDetail {
   runs: Row[];
 }
 
-/** The ranges, in days ending today, the /api/insights reads take as `days`. */
-export type InsightRange = 7 | 30 | 90;
+/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs hold it under the other filters. */
+export interface InsightFilterOption {
+  value: string | null;
+  runs: number;
+}
+
+/** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
+export interface InsightFilterOptions {
+  role: InsightFilterOption[];
+  model: InsightFilterOption[];
+  effort: InsightFilterOption[];
+}
 
 /** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
 export interface HistogramBucket {
@@ -88,7 +98,7 @@ export interface ModelTokens {
   cacheWrite: number;
 }
 
-/** GET /api/insights/tokens: each day of the range, oldest first, with its tokens per model; runs with no cost are notMeasured. */
+/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model; runs with no cost are notMeasured. */
 export interface InsightTokens {
   days: Array<{ day: string; models: ModelTokens[] }>;
   notMeasured: number;
@@ -100,7 +110,7 @@ export interface InsightTime {
   notMeasured: number;
 }
 
-/** A feature branch or task the range's reviews judged: reviews until its first pass, all of them when none passed. */
+/** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
 export interface ReviewedThing {
   kind: 'feature' | 'task';
   id: string;
@@ -122,7 +132,7 @@ export interface InsightQuality {
   notMeasured: number;
 }
 
-/** GET /api/insights/throughput: tasks closed on each day of the range, oldest first, 0 on a day with none. */
+/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first, 0 on a day with none. */
 export interface InsightThroughput {
   days: Array<{ day: string; closed: number }>;
   notMeasured: number;

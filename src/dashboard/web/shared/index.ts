@@ -4,7 +4,7 @@ export { Badge } from './Badge.tsx';
 export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, RUN_COLUMNS, runDurationCell, runModelCell, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { type Column, DataTable, type TableSort } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, type FilterField, FilterBar, FilteredEmpty, listValues, type ListQuery, matchesSearch, NO_VALUE, queryHref, textValues, useListQuery } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, type FacetOption, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, listValues, type ListQuery, matchesSearch, NO_VALUE, paramValues, queryHref, readChoice, textValues, useListQuery, valueName } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip, PageHelp } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';

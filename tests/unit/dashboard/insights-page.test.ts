@@ -1,5 +1,5 @@
 // The Insights page's mappings: each read's answer as the props its charts draw, the rows of each
-// card's table, the not-measured note and the no-data state, the reads named with the range, the
+// card's table, the not-measured note and the no-data state, the reads named with the period and filters, the period in words, the
 // time zone offset and the repo, and the page's number formats.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -17,6 +17,8 @@ const INSIGHTS = path.join(WEB, "views", "insights");
 const format = await import(path.join(INSIGHTS, "format.ts"));
 const map = await import(path.join(INSIGHTS, "mappings.ts"));
 const reads = await import(path.join(INSIGHTS, "reads.ts"));
+const period = await import(path.join(INSIGHTS, "period.ts"));
+const filters = await import(path.join(INSIGHTS, "filters.ts"));
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const { BarList, StackedBar } = await import(path.join(WEB, "ui", "index.ts"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
@@ -60,17 +62,87 @@ describe("the number formats", () => {
 });
 
 describe("the reads", () => {
-  test("each read names the range, the time zone offset and the chosen repo", () => {
-    expect(reads.insightRead("tokens", 7, -480, null)).toBe("insights/tokens?days=7&tz_offset=-480");
-    expect(reads.insightRead("checks", 90, 60, "tmb")).toBe("insights/checks?days=90&tz_offset=60&repo=tmb");
+  const none = { role: [], model: [], effort: [] };
+  test("each read names the period, the time zone offset, the filters and the chosen repo", () => {
+    expect(reads.insightRead("tokens", { period: { preset: "7" }, filters: none }, -480, null)).toBe("insights/tokens?days=7&tz_offset=-480");
+    expect(reads.insightRead("checks", { period: { preset: "all" }, filters: none }, 60, "tmb")).toBe("insights/checks?days=all&tz_offset=60&repo=tmb");
+    expect(reads.insightRead("time", { period: { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, filters: { role: ["worker", "~none"], model: ["opus"], effort: [] } }, 0, null)).toBe(
+      "insights/time?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model=opus",
+    );
+  });
+});
+
+describe("the period", () => {
+  const today = "2026-12-21";
+  const at = (query: string) => period.periodOf(new URLSearchParams(query), today);
+
+  test("the presets are data, in the order the page offers them", () => {
+    expect(period.PERIOD_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Last 7 Days", "Last 30 Days", "Last 90 Days", "All Time", "Custom Dates"]);
   });
 
-  test("the range is 7, 30 or 90 days, 30 for anything else the address holds", () => {
-    expect(reads.RANGES).toEqual([7, 30, 90]);
-    expect(reads.rangeOf(null)).toBe(30);
-    expect(reads.rangeOf("7")).toBe(7);
-    expect(reads.rangeOf("90")).toBe(90);
-    expect(reads.rangeOf("14")).toBe(30);
+  test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 30 days", () => {
+    expect(at("days=7")).toEqual({ preset: "7" });
+    expect(at("days=30")).toEqual({ preset: "30" });
+    expect(at("days=90")).toEqual({ preset: "90" });
+    expect(at("days=all")).toEqual({ preset: "all" });
+    expect(at("")).toEqual({ preset: "30" });
+    expect(at("days=14")).toEqual({ preset: "30" });
+    expect(at("days=custom")).toEqual({ preset: "30" });
+  });
+
+  test("an address with a good From and To is that custom period; a refused pair falls back", () => {
+    expect(at("from=2026-12-01&to=2026-12-14")).toEqual({ preset: "custom", from: "2026-12-01", to: "2026-12-14" });
+    expect(at("from=2026-12-14&to=2026-12-01&days=7")).toEqual({ preset: "7" });
+    expect(at("from=2026-12-01&to=2026-12-30")).toEqual({ preset: "30" });
+    expect(at("from=2026-12-01")).toEqual({ preset: "30" });
+  });
+
+  test("a From after its To, a date after today and a date not whole are refused in words", () => {
+    expect(period.datesRefusal("2026-12-14", "2026-12-01", today)).toBe("From, 14 Dec 2026, is after To, 1 Dec 2026. Choose a From on or before To.");
+    expect(period.datesRefusal("2026-12-01", "2026-12-22", today)).toBe("To, 22 Dec 2026, is in the future. Choose today, 21 Dec 2026, or earlier.");
+    expect(period.datesRefusal("", "2026-12-14", today)).toBe("From is not a full date. Enter a day, month and year.");
+    expect(period.datesRefusal("2026-12-01", "2026-02-30", today)).toBe("To is not a full date. Enter a day, month and year.");
+    expect(period.datesRefusal("2026-12-21", "2026-12-21", today)).toBeNull();
+  });
+
+  test("the period is named in words, the year once when both days share it", () => {
+    expect(period.periodWords({ preset: "custom", from: "2026-12-01", to: "2026-12-14" }, today)).toBe("1 Dec to 14 Dec 2026");
+    expect(period.periodWords({ preset: "custom", from: "2025-12-30", to: "2026-01-02" }, today)).toBe("30 Dec 2025 to 2 Jan 2026");
+    expect(period.periodWords({ preset: "7" }, today)).toBe("The last 7 days, 15 Dec to 21 Dec 2026");
+    expect(period.periodWords({ preset: "all" }, today)).toBe("All time, through 21 Dec 2026");
+    expect(period.periodPhrase({ preset: "30" })).toBe("in the last 30 days");
+    expect(period.periodPhrase({ preset: "all" })).toBe("over all time");
+    expect(period.periodPhrase({ preset: "custom", from: "2026-12-01", to: "2026-12-14" })).toBe("from 1 Dec to 14 Dec 2026");
+    expect(period.periodPhrase({ preset: "custom", from: "2026-12-14", to: "2026-12-14" })).toBe("on 14 Dec 2026");
+  });
+
+  test("choosing a period sets its own parameters and drops the others", () => {
+    expect(period.periodChanges({ preset: "90" })).toEqual({ days: "90", from: null, to: null });
+    expect(period.periodChanges({ preset: "custom", from: "2026-12-01", to: "2026-12-14" })).toEqual({ days: null, from: "2026-12-01", to: "2026-12-14" });
+  });
+
+  test("today is the browser's local day", () => {
+    const now = new Date(2026, 11, 21, 23, 30);
+    expect(period.localToday(now)).toBe("2026-12-21");
+  });
+});
+
+describe("the filters", () => {
+  test("the address's role, model and effort are the filters, each value a parameter of the reads", () => {
+    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&model=~none&effort=high"));
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], model: ["~none"], effort: ["high"] });
+    expect(filters.activeFilterCount(chosen)).toBe(4);
+    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Model: No model recorded", "Effort: high"]);
+    expect(filters.clearFilterChanges()).toEqual({ role: null, model: null, effort: null });
+  });
+
+  test("a menu's options are the read's values with their run counts, null as the no-value option", () => {
+    const field = filters.FILTER_FIELDS.find((f: { key: string }) => f.key === "model");
+    const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3 }, { value: null, runs: 1 }], effort: [] });
+    expect(options).toEqual([
+      { value: "opus", name: "opus", count: 3 },
+      { value: "~none", name: "No model recorded", count: 1 },
+    ]);
   });
 });
 
@@ -80,7 +152,7 @@ const tokens = (model: string, input: number, output: number) => ({ model, input
 describe("tokens per day", () => {
   test("one stacked series per model, input plus output, each day a column; the table holds every model's row", () => {
     const read: InsightTokens = { days: days({ day: "2026-12-20", models: [tokens("opus", 100, 50), tokens("haiku", 10, 1)] }, { day: "2026-12-21", models: [] }), notMeasured: 2 };
-    const m: Column & Card = map.tokensChart(read, 30);
+    const m: Column & Card = map.tokensChart(read, { preset: "30" });
     expect(m.series.map((s) => s.label)).toEqual(["opus", "haiku"]);
     expect(m.categories).toEqual([
       { key: "2026-12-20", label: "Dec 20", values: { "model:opus": 150, "model:haiku": 11 } },
@@ -98,13 +170,13 @@ describe("tokens per day", () => {
 
   test("past the top models the rest is one other series in the neutral grey", () => {
     const read: InsightTokens = { days: days({ day: "2026-12-21", models: ["a", "b", "c", "d", "e"].map((model, i) => tokens(model, 100 - i, 0)) }), notMeasured: 0 };
-    const m: Column & Card = map.tokensChart(read, 7);
+    const m: Column & Card = map.tokensChart(read, { preset: "7" });
     expect(m.series.map((s) => [s.label, s.other ?? false])).toEqual([["a", false], ["b", false], ["c", false], ["other models", true]]);
     expect(m.categories[0]!.values).toEqual({ "model:a": 100, "model:b": 99, "model:c": 98, other: 97 + 96 });
   });
 
   test("a range with no tokens is empty, with no note when nothing went unmeasured", () => {
-    const m: Card = map.tokensChart({ days: days({ day: "2026-12-21", models: [] }), notMeasured: 0 }, 7);
+    const m: Card = map.tokensChart({ days: days({ day: "2026-12-21", models: [] }), notMeasured: 0 }, { preset: "7" });
     expect(m.empty).toBe(true);
     expect(m.note).toBeUndefined();
   });
@@ -113,12 +185,12 @@ describe("tokens per day", () => {
 describe("throughput", () => {
   test("closed tasks per day as one plain series, 0 kept for a day with none", () => {
     const read: InsightThroughput = { days: [{ day: "2026-12-20", closed: 3 }, { day: "2026-12-21", closed: 0 }], notMeasured: 0 };
-    const m: Column & Card = map.throughputChart(read, 7);
+    const m: Column & Card = map.throughputChart(read, { preset: "7" });
     expect(m.series).toEqual([{ key: "closed", label: "closed tasks" }]);
     expect(m.categories.map((c) => c.values)).toEqual([{ closed: 3 }, { closed: 0 }]);
     expect(m.table.rows).toEqual([["2026-12-20", 3], ["2026-12-21", 0]]);
     expect(m.label).toBe("3 tasks closed in the last 7 days, most on Dec 20 with 3.");
-    expect(map.throughputChart({ days: [{ day: "2026-12-21", closed: 0 }], notMeasured: 0 }, 7).empty).toBe(true);
+    expect(map.throughputChart({ days: [{ day: "2026-12-21", closed: 0 }], notMeasured: 0 }, { preset: "7" }).empty).toBe(true);
   });
 });
 
@@ -255,7 +327,7 @@ const outcomes: InsightOutcomes = {
 
 describe("outcomes", () => {
   test("runs per day stacked as finished and stopped, each a status series with its icon and word", () => {
-    const m: Column & Card = map.outcomesPerDay(outcomes, 7);
+    const m: Column & Card = map.outcomesPerDay(outcomes, { preset: "7" });
     expect(m.series.map((s) => [s.kind, s.word, s.icon])).toEqual([["status", "finished", STATUS.finished.icon], ["status", "stopped", STATUS.stopped.icon]]);
     expect(m.categories.map((c) => c.values)).toEqual([{ finished: 1, stopped: 2 }, { finished: 2, stopped: 0 }]);
     expect(m.table.rows).toEqual([["2026-12-20", 1, 2], ["2026-12-21", 2, 0]]);
@@ -314,13 +386,15 @@ describe("checks", () => {
 });
 
 describe("a card's states", () => {
-  const card = (q: object, range = 30) =>
+  const none = { role: [], model: [], effort: [] };
+  const card = (q: object, preset = "30", filters: Record<string, string[]> = none, ignoredFilters?: { note: string; all: boolean }) =>
     renderToStaticMarkup(
       createElement(InsightCard, {
         title: "Calls per tool",
         subtitle: "Tool calls",
         q: { refetch: () => undefined, error: null, ...q },
-        range,
+        scope: { period: { preset }, filters, today: "2026-12-21" },
+        ignoredFilters,
         model: map.toolsChart,
         children: () => createElement("p", null, "the chart"),
       }),
@@ -337,8 +411,8 @@ describe("a card's states", () => {
     expect(textOf(markup)).not.toContain("the chart");
   });
 
-  test("no rows says there is no data in the range, with the not-measured count", () => {
-    const markup = card({ data: { tools: [], other: { tools: 0, calls: 0 }, notMeasured: 4 } }, 7);
+  test("no rows says there is no data in the period, with the not-measured count", () => {
+    const markup = card({ data: { tools: [], other: { tools: 0, calls: 0 }, notMeasured: 4 } }, "7");
     expect(textOf(markup)).toContain("No data in the last 7 days");
     expect(textOf(markup)).toContain("4 not measured");
     expect(textOf(markup)).not.toContain("the chart");
@@ -349,5 +423,24 @@ describe("a card's states", () => {
     expect(textOf(markup)).toContain("the chart");
     expect(textOf(markup)).toContain("3 not measured");
     expect(markup).toContain("data-chart-card");
+  });
+
+  const noTools = { data: { tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 } };
+  const someTools = { data: { tools: [{ tool: "Bash", calls: 2 }], other: { tools: 0, calls: 0 }, notMeasured: 0 } };
+
+  test("no rows under filters names the period and the filters in force, and offers Clear filters", () => {
+    const text = textOf(card(noTools, "all", { role: ["worker"], model: ["~none"], effort: [] }));
+    expect(text).toContain("No data over all time");
+    expect(text).toContain("Filters in force: Role: worker, Model: No model recorded.");
+    expect(text).toContain("Clear filters");
+  });
+
+  test("a card whose read cannot apply the filters says so while one is in force, and not otherwise", () => {
+    const ignored = { note: "The role, model and effort filters do not apply here.", all: true };
+    expect(textOf(card(someTools, "30", { role: ["worker"], model: [], effort: [] }, ignored))).toContain(ignored.note);
+    expect(textOf(card(someTools, "30", none, ignored))).not.toContain(ignored.note);
+    const empty = textOf(card(noTools, "30", { role: ["worker"], model: [], effort: [] }, ignored));
+    expect(empty).toContain(ignored.note);
+    expect(empty).not.toContain("Clear filters");
   });
 });

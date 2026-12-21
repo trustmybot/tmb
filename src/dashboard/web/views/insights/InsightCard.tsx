@@ -1,11 +1,14 @@
 // One chart card over one read: the skin's loading state while the read loads, its error with a
-// Retry button when it fails, the no-data text when the range has no rows, and otherwise the chart
-// in a ChartCard with its table, legend and not-measured note.
-import { GraphIcon, SyncIcon } from '@primer/octicons-react';
+// Retry button when it fails, the no-data text naming the period and the filters when they leave
+// no rows, and otherwise the chart in a ChartCard with its table, legend and notes: not measured,
+// and which filters in force it cannot apply.
+import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import type { InsightRange } from '../../api/index.ts';
+import { queryHref } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, Button, ChartCard, Flash } from '../../ui/index.ts';
+import { clearFilterChanges, filterWords } from './filters.ts';
 import { type CardModel, noDataText } from './mappings.ts';
+import { filtersActive, type InsightScope } from './reads.ts';
 
 export interface InsightQuery<T> {
   data?: T;
@@ -28,30 +31,36 @@ function StateCard({ title, subtitle, state, action, children }: { title: string
   );
 }
 
-const Note = ({ note, action }: { note?: string; action?: ReactNode }) =>
-  note || action ? (
+const Note = ({ note, ignored, action }: { note?: string; ignored?: string; action?: ReactNode }) =>
+  note || ignored || action ? (
     <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       {note && <span data-not-measured="">{note}</span>}
+      {ignored && <span data-filters-ignored="">{ignored}</span>}
       {action}
     </span>
   ) : null;
+
+const CLEAR_FILTERS = 'tmb-control inline-flex h-(--tmb-ctl-h) items-center gap-2 px-3 text-[0.8125rem] text-fg hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
 export function InsightCard<T, M extends CardModel>({
   title,
   subtitle,
   q,
-  range,
+  scope,
   model,
   action,
+  ignoredFilters,
   children,
 }: {
   title: string;
   subtitle: string;
   q: InsightQuery<T>;
-  range: InsightRange;
+  scope: InsightScope;
   model: (data: T) => M;
   /** A link shown in the note line, such as to the chart's section on the Insights page. */
   action?: ReactNode;
+  /** What the card says while filters are in force that its read cannot apply. */
+  ignoredFilters?: { note: string; all: boolean };
   children: (model: M) => ReactNode;
 }) {
   if (q.error) {
@@ -72,16 +81,31 @@ export function InsightCard<T, M extends CardModel>({
     );
   }
   const m = model(q.data);
-  const note = <Note note={m.note} action={action} />;
+  const filtered = filtersActive(scope);
+  const ignored = filtered ? ignoredFilters?.note : undefined;
+  const narrowed = filtered && !ignoredFilters?.all;
   if (m.empty) {
+    const inForce = narrowed ? `Filters in force: ${filterWords(scope.filters).join(', ')}.` : undefined;
     return (
       <StateCard title={title} subtitle={subtitle} state="empty" action={action}>
-        <Blankslate icon={GraphIcon} heading={noDataText(range)} description={m.note} />
+        <Blankslate
+          icon={GraphIcon}
+          heading={noDataText(scope.period)}
+          description={[m.note, inForce, ignored].filter(Boolean).join(' ') || undefined}
+          action={
+            narrowed && (
+              <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
+                <XIcon size={14} aria-hidden="true" />
+                Clear filters
+              </a>
+            )
+          }
+        />
       </StateCard>
     );
   }
   return (
-    <ChartCard title={title} subtitle={subtitle} table={m.table} legend={m.legend} note={m.note || action ? note : undefined}>
+    <ChartCard title={title} subtitle={subtitle} table={m.table} legend={m.legend} note={m.note || ignored || action ? <Note note={m.note} ignored={ignored} action={action} /> : undefined}>
       {children(m)}
     </ChartCard>
   );

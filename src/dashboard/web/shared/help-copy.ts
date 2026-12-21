@@ -34,7 +34,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Filter runs by kind (agent run or check), role, outcome, model or host, and sort by any column header.', 'Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
   },
   insights: {
-    intro: "Charts of the record over the last 7, 30 or 90 days: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero.",
+    intro: "Charts of the record over a period you pick, the last 7, 30 or 90 days, all time or your own From and To dates, filtered by role, model and effort: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero. A chart whose rows name no agent run, such as closed tasks and check runs, says so under it when a filter is in force.",
     uses: ['See where tokens and time go, by model and by role.', 'Check how often work passes its first review and its checks.', 'Find the slowest check commands and the tools agents call most.'],
   },
   audit: {
