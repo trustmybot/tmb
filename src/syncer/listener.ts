@@ -12,6 +12,7 @@ import {
   emptySyncRow,
   githubRepoOf,
   isCompiledEntry,
+  NewerRecordError,
   issueRemoteOf,
   issueRepoOf,
   issueSyncOf,
@@ -55,7 +56,7 @@ export type ListenerControlOptions = {
   now?: () => Date;
   /** How the listener process is started; detached, through the OS, unless a test stands in. */
   spawn?: SpawnListener;
-  /** The command of the build running the hook, never the installed file under hand-over; this process's own command unless the caller names it. */
+  /** The command of the build running the hook, never the installed file the wiring names; this process's own command unless the caller names it. */
   command?: readonly string[];
   /** Whether a process on this machine is alive; the OS's answer unless a test stands in. */
   alive?: (pid: number) => boolean;
@@ -532,7 +533,9 @@ export async function runListener(projectDir: string, options: RunListenerOption
       else if (verdict !== "running") end(verdict[0], verdict[1]);
       else readCommentsIfDue();
     } catch (error) {
-      log(`check failed: ${error instanceof Error ? error.message : String(error)}`);
+      // A newer build reshaped the record under this listener: stop as at an open that finds one, not a check that fails every minute.
+      if (error instanceof NewerRecordError) end("no_record", error.message);
+      else log(`check failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 

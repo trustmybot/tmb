@@ -377,7 +377,7 @@ export class MirrorRepository {
    * no floor left from it, the next trigger polls at once.
    */
   releaseClaims(by: string): void {
-    this.log.db.query("UPDATE sync_state SET claimed_by = NULL, claim_until = NULL WHERE claimed_by = ?").run(by);
+    this.log.write(() => this.log.db.query("UPDATE sync_state SET claimed_by = NULL, claim_until = NULL WHERE claimed_by = ?").run(by));
   }
 }
 

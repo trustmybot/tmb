@@ -10,7 +10,6 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   readonly name = "update";
   readonly summary = "Look for a newer build";
   readonly listing = listed("Program");
-  /** An update always runs in this build: it is what moves the program on. */
 
   constructor(private readonly runtime: Runtime) {
     super();
