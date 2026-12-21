@@ -194,6 +194,16 @@ No role prompt or skill words a question of its own, so the card and the termina
 
 Every record names the role that made it. How the role is checked is in [ROLES.md](ROLES.md#how-roles-are-enforced).
 
+## Where a Codex run's model, effort and usage come from
+
+**Codex gives its hooks no token use, so the adapter reads it from the agent's rollout, the JSON lines file Codex keeps for each thread.** A subagent's stop names its own rollout as `agent_transcript_path`, and the session's end names the main agent's as `transcript_path`. The adapter takes the last `turn_context` line's `model` and `effort`, and the last `token_count` line whose `info` holds a `total_token_usage`, the session's running total. Codex counts cached tokens inside its input and reasoning tokens inside its output, so tmb records input less cached as input, cached input as cache read, and output as it is; `cache_write_input_tokens` is cache write when present.
+
+- **Example.** A reviewer's stop names a rollout whose last turn ran `gpt-6-luna` at `high` effort. The run ends with that model as its resolved model, `high` as its effort when its start gave none, that usage, and the usage source `transcript`. The session's end records the main rollout's usage the same way, on the session row.
+- **Edge case 1.** `agent_transcript_path` is null, or the file is missing or unreadable. The run ends with no cost and the usage source not measured, and no model or effort is guessed.
+- **Edge case 2.** A `token_count` line's `info` is null. The line is skipped, and the last total before it stands. A rollout with a total and no `turn_context` records no usage, as there is no model to put it under.
+- **Edge case 3.** A `turn_context` has no `effort`. The run's effort stays as its start left it.
+- **Edge case 4.** The rollout's shape is reconstructed from Codex's source and not checked against a real file. A line the adapter cannot read is skipped, and a changed shape shows as a run not measured.
+
 ## What the host can deny
 
 **What the host cannot raise or deny, a later gate catches.** The adapter reports the limit and nothing switches over.
@@ -201,7 +211,7 @@ Every record names the role that made it. How the role is checked is in [ROLES.m
 | Question | Claude Code | Codex |
 |---|---|---|
 | Can it deny an action? | Yes, from the project's settings, inside subagents too | Yes, from the project's `.codex/hooks.json`, in a headless run and inside its subagents too |
-| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools: a subagent's start is its `spawn_agent` call, whose gate reads the task from the plain `task_name` (`task_<id>`, `review_task_<id>` or `feature_<feature id>`), because Codex encrypts the call's `message` before the hook sees it, and SubagentStart and SubagentStop name the subagent. Also `apply_patch`, for a role with no edit right |
+| When does it ask tmb? | Only for the tools named in [tmb's own events](ENGINE.md#tmbs-own-events) | The same tools: a subagent's start is its `spawn_agent` call, whose gate reads the task from the plain `task_name` (`task_<id>`, `review_task_<id>` or `feature_<feature id>`), because Codex encrypts the call's `message` before the hook sees it (the adapter's `spawnName` gives the exact name, which task_start's and feature_brief's answers carry as `spawnName`, and a denied spawn lists up to five valid ones with their titles), and SubagentStart and SubagentStop name the subagent. Also `apply_patch`, for a role with no edit right |
 | Does it name the agent that makes a call? | Yes | Yes: inside a subagent a hook's input names its `agent_type`, the role, and its `agent_id`; the main agent's names neither |
 | Which project does an event belong to? | The one the host opened, `CLAUDE_PROJECT_DIR`; else the `cwd` in the event's input; else tmb's own working folder. From that folder tmb walks up to the nearest one that holds a record, and stays there when none does | The `cwd` in the event's input: Codex sets no variable that names the project. tmb walks up from it the same way |
 

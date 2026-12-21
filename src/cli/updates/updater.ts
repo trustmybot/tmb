@@ -12,7 +12,8 @@ import path from "node:path";
 import { type KeptBuild, keptBuilds } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
-import { recordSchemaOf } from "./move-rule.ts";
+import { moveWait, openTasksOf, projectTasks, recordSchemaOf } from "./move-rule.ts";
+import type { PinHold } from "./pin-hold.ts";
 import { installedSchemaOf, type UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, openProjectStore, type Program, projectHasOpenTask, runningProgramOf } from "../../engine/index.ts";
 
@@ -221,8 +222,8 @@ export class Updater {
   // --- sessions, projects and kept builds ---------------------------------------------
 
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
-  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[] } = {}): void {
-    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null };
+  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[]; hostSession?: Lease["hostSession"] } = {}): void {
+    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], hostSession: info.hostSession ?? null, moveError: null, waitReason: null };
     writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);
@@ -260,29 +261,50 @@ export class Updater {
   }
 
   /**
-   * The build a running session pins `projectDir` to, when it is not this tmb's: while a task is
-   * open there, every tmb call there runs that build until the session moves or ends. Null when
-   * nothing pins it, when another session there already runs this tmb, or when no task is open:
-   * the pin protects work under way, and with none the sessions move at their next tool call.
-   * Null too when the record's schema is newer than the kept build reads: that build would refuse
-   * every call. When either schema version cannot be read, the pin stays.
+   * The build a running session pins `projectDir` to, when it is not this tmb's: while a session
+   * there cannot move yet, every tmb call there runs that build until the session moves or ends.
+   * Null when nothing pins it, when another session there already runs this tmb, or when every
+   * lagging session may move by the move rule (move-rule.ts): no task is open, or only other
+   * sessions' tasks are and the installed build has the record's schema. The pin protects work
+   * under way, so a dormant task of another session never holds a project back; a session that
+   * names no host session counts every task as its own. Null too when the record's schema is newer
+   * than the kept build reads: that build would refuse every call. When either schema version
+   * cannot be read, the pin stays.
    */
   pinOf(projectDir: string): string | null {
+    return this.holdOf(projectDir)?.build ?? null;
+  }
+
+  /** What holds `projectDir` on a build other than this tmb's (`pinOf`), for telling a person how to free it; null when nothing does. */
+  holdOf(projectDir: string): PinHold | null {
     const project = path.resolve(projectDir);
-    const builds = this.leases()
-      .filter((candidate) => path.resolve(candidate.project) === project)
-      .map((candidate) => candidate.build ?? this.options.version);
+    const lagging = this.leases().filter((candidate) => path.resolve(candidate.project) === project);
     // A session already on this build may have moved the record on, which an older build cannot
     // read: the project then runs this build, and its other sessions move at their next tool call.
-    if (builds.length === 0 || builds.includes(this.options.version)) return null;
+    if (lagging.length === 0 || lagging.some((lease) => (lease.build ?? this.options.version) === this.options.version)) return null;
     // Asked only once a session lags, and without upgrading the record the lagging build still
     // serves. A record that cannot say keeps the pin.
-    if (projectHasOpenTask(project) === false) return null;
-    const pinned = builds[0]!;
+    const sessions = lagging.flatMap((lease) => {
+      const reason = this.waitOf(lease);
+      return reason === null ? [] : [{ lease, reason }];
+    });
+    if (sessions.length === 0) return null;
+    const build = sessions[0]!.lease.build ?? this.options.version;
     const record = recordSchemaOf(project);
-    const kept = record === null ? null : installedSchemaOf(this.keptFile(pinned));
+    const kept = record === null ? null : installedSchemaOf(this.keptFile(build));
     if (record !== null && kept !== null && record > kept) return null;
-    return pinned;
+    return { build, project, sessions, tasks: openTasksOf(project) };
+  }
+
+  /** Why the session of `lease` may not move to the installed build now (move-rule.ts); null when it may. */
+  private waitOf(lease: Lease): string | null {
+    const project = path.resolve(lease.project);
+    // A record this tmb cannot open, as one a newer tmb made, cannot say what is open: the pin stays.
+    const open = projectHasOpenTask(project);
+    if (open === false) return null;
+    if (open === null) return "the record cannot be read";
+    const target = this.options.target;
+    return moveWait(projectTasks(project, lease.hostSession ?? null, null), () => (target ? installedSchemaOf(target) : null), null);
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */
@@ -322,7 +344,9 @@ export class Updater {
           : lease.waitReason
             ? lease.waitReason
             : this.hasOpenTask(lease.project)
-              ? "a task is open there; it moves once the task closes"
+              ? lease.hostSession && this.waitOf(lease) === null
+                ? `it moves at its next tool call; only other sessions' tasks are in progress there and the record's schema is unchanged, so commands typed there already run ${version}`
+                : "a task is open there; it moves once the task closes"
               : projectHasOpenTask(path.resolve(lease.project)) === false
                 ? `it moves at its next tool call; no task is open there, so commands typed there already run ${version}`
                 : "it moves at its next tool call",

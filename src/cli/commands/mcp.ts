@@ -115,7 +115,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
     // A check that starts tmb must not find the host's variables naming the real project.
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables });
+    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName });
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */
@@ -123,7 +123,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const { runtime } = this;
     const pid = runtime.ports.pid;
     if (updater.active) updater.tidy();
-    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
+    const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
+    // The engine acts in the session the host names (serve above), so its tasks are this session's.
+    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
+    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
+    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), hostSession });
     const abort = new AbortController();
     const checking = checkAtSessionStart(updater, abort.signal);
     let ended = false;
@@ -139,10 +143,6 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
-    const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
-    // The engine acts in the session the host names (serve above), so its tasks are this session's.
-    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
-    const hostSession = hostSessionId === null ? null : { host, hostSessionId };
     try {
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({

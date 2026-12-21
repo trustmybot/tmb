@@ -99,3 +99,25 @@ export function projectTasks(projectDir: string, session: HostSession | null, ru
     db?.close();
   }
 }
+
+/** A task in progress, as a person names it. */
+export type OpenTask = { id: string; title: string };
+
+/**
+ * The tasks of `projectDir` in progress, oldest first, read without upgrading or writing the
+ * record, so a person can be told which ones hold a project on an old build. Empty with no record;
+ * null when it cannot be read.
+ */
+export function openTasksOf(projectDir: string): OpenTask[] | null {
+  const dbPath = projectDbPath(projectDir);
+  if (!existsSync(dbPath)) return [];
+  let db: Database | undefined;
+  try {
+    db = new Database(dbPath, { readonly: true, strict: true });
+    return db.query("SELECT id, title FROM tasks WHERE state IN ('in_progress', 'open') ORDER BY created_at, id").all() as OpenTask[];
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}

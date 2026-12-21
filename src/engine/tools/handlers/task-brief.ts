@@ -5,7 +5,7 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { docOf, IN_PROGRESS, type TaskDoc, TRUEST } from "./common.ts";
+import { docOf, IN_PROGRESS, type SpawnNamer, type TaskDoc, TRUEST } from "./common.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
@@ -50,6 +50,8 @@ export type TaskBrief = {
   checks: string[];
   /** The line a worker's start prompt carries so the gate lets it start. */
   startLine: string;
+  /** The `task_name` to spawn the worker with, on a host that names a start by it; absent on any other. */
+  spawnName?: string;
   /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
   review?: TruestReview;
   /** What a review of a truest task judges: from where it leaves the base to its commit; absent in agile mode or before it has a commit. */
@@ -166,6 +168,19 @@ export function featureName(store: Store, task: Task): string | null {
 
 function pushOf(task: Task): PushOutcome | null {
   return task.pushResult === null ? null : ({ result: task.pushResult, detail: task.pushDetail ?? "" } as PushOutcome);
+}
+
+/**
+ * The brief with the host's spawn names: the worker's while the task is in progress, and a truest
+ * task's reviewer's. Unchanged when the host names no start by a `task_name`.
+ */
+export function withSpawnNames(brief: TaskBrief, spawnName: SpawnNamer | undefined): TaskBrief {
+  if (spawnName === undefined) return brief;
+  return {
+    ...brief,
+    ...(brief.state === IN_PROGRESS ? { spawnName: spawnName("task", brief.id) } : {}),
+    ...(brief.review === undefined ? {} : { review: { ...brief.review, spawnName: spawnName("review_task", brief.id) } }),
+  };
 }
 
 export function briefOf(store: Store, task: Task, projectDir: string | null): TaskBrief {

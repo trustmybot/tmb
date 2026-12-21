@@ -105,10 +105,14 @@ export const NOT_ON_REOPEN = ["issue_id", "kind", "feature", "repo", "replaces",
  * link to them: the main folder's dependencies are not installed (trustmybot/tmb#286).
  */
 /**
+ * `notLinkedStale` is one line naming the shared folders left unlinked because a lockfile differs
+ * from the main folder's, and that the worker must install in the worktree.
+ */
+/**
  * `areaWarnings` names each code graph area of the task's files that another feature branch holds
  * open, as information: the task still starts (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
  */
-export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[]; areaWarnings?: AreaWarning[] };
+export type TaskStartResult = { id: string; branch: string; worktree: string; brief: TaskBrief; sharedFiles: SharedFile[]; notLinked?: string[]; notLinkedStale?: string; areaWarnings?: AreaWarning[] };
 
 /** An area of the task's files that the feature branch `feature`, not the task's own, holds; `message` says what to do. */
 export type AreaWarning = { area: string; feature: string; message: string };

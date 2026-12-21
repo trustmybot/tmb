@@ -7,7 +7,7 @@ import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
 import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
 import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
-import { SharedFolders } from "../../workspace/index.ts";
+import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
@@ -24,7 +24,7 @@ import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
-import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, worktreeReady } from "./task-brief.ts";
+import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
@@ -166,7 +166,7 @@ export class TaskService {
     const baseCommit = feature === null ? truestBase(dir, baseBranch, `task ${id}`) : featureTip(dir, feature);
     this.addWorktree(dir, branch, worktree, baseCommit);
     // The worktree is handed over ready: the repo's dependency folders are linked from its main folder.
-    const notLinked = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(settings, repo.name));
+    const { missing: notLinked, stale } = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(settings, repo.name));
     const mainSnapshot = snapshotMainFolder(dir, id);
     let shared: SharedFile[] = [];
     try {
@@ -202,7 +202,7 @@ export class TaskService {
       throw error;
     }
     const warnings = this.areaWarnings(spec.files, repo.name, feature?.id ?? null);
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
+    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   /**
@@ -233,6 +233,7 @@ export class TaskService {
     const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
     const readded = !existsSync(worktree);
     let notLinked: string[] = [];
+    let stale: StaleFolders | null = null;
     if (readded) {
       if (!this.git.run(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok) {
         throw new HandlerError("refused", `task ${id}'s worktree ${worktree} and its branch ${branch} are both gone, so it cannot be reopened; abandon it and start a new task`);
@@ -241,7 +242,7 @@ export class TaskService {
       this.git.run(dir, ["worktree", "prune"]);
       const added = this.git.run(dir, ["worktree", "add", worktree, branch]);
       if (!added.ok) throw new HandlerError("refused", `git could not add task ${id}'s worktree ${worktree} again from its branch ${branch}, so it stays ${task.state}: ${gitFailure(added)}`);
-      notLinked = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(readSettings(store), task.repo));
+      ({ missing: notLinked, stale } = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(readSettings(store), task.repo)));
     }
     let shared: SharedFile[] = [];
     try {
@@ -267,12 +268,12 @@ export class TaskService {
       throw error;
     }
     const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
-    return { id, branch, worktree, brief: briefOf(store, requireTask(store, id), projectDir), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...warnings };
+    return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return briefOf(this.store, requireTask(this.store, id), this.projectDir());
+    return withSpawnNames(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName);
   }
 
   list(input: unknown): TaskSummary[] {
@@ -334,7 +335,8 @@ export class TaskService {
     if (recovery && (reason === undefined || reason.trim() === "")) {
       throw new HandlerError("refused", `the planner closes a worker's task only with a reason: pass reason, saying why you close task ${id} and not its worker; tmb keeps it as a note on the task's issue`);
     }
-    const result = await this.closeTask(id);
+    const closed = await this.closeTask(id);
+    const result = { ...closed, brief: withSpawnNames(closed.brief, this.context?.spawnName) };
     if (recovery) store.appendComment(actor, { issueId: result.brief.issueId, kind: "note", body: `The planner closed task ${id}: ${reason!.trim()}` });
     return result;
   }

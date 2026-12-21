@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -151,6 +151,12 @@ export interface HostAdapter {
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */
   readonly checkHiddenVariables?: readonly string[];
+  /**
+   * The `task_name` a start of a worker or reviewer on the record `id` carries, for a host that
+   * encrypts the start's message before tmb's hook reads it and so identifies the start by its name
+   * alone. Absent when the host passes the message plain.
+   */
+  readonly spawnName?: SpawnNamer;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

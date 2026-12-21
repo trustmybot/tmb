@@ -4,11 +4,11 @@
 import { existsSync, lstatSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, runGit } from "../../platform/index.ts";
-import { SharedFolders } from "../../workspace/index.ts";
+import { SharedFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { projectPrefix } from "./task-brief.ts";
 
 /** Where a detached worktree was added, and the project's folder inside it. */
-export type DetachedWorktree = { worktree: string; projectFolder: string };
+export type DetachedWorktree = { worktree: string; projectFolder: string; notLinkedStale?: string };
 
 /**
  * Adds a worktree at `worktree`, detached at `commit` of the repo at `repoDir`, and links `shared`
@@ -20,13 +20,15 @@ export function addDetachedWorktree(repoDir: string, worktree: string, commit: s
     const problem = removeDetachedWorktree(repoDir, worktree, shared);
     return { problem: `${gitFailure(added)}${problem === null ? "" : `; ${problem}`}` };
   }
+  let stale: string | null = null;
   try {
-    new SharedFolders().link(repoDir, worktree, shared);
+    const { stale: unlinked } = new SharedFolders().link(repoDir, worktree, shared);
+    stale = unlinked === null ? null : staleFoldersLine(unlinked);
   } catch (error) {
     removeDetachedWorktree(repoDir, worktree, shared);
     throw error;
   }
-  return detachedWorktreeAt(repoDir, worktree);
+  return { ...detachedWorktreeAt(repoDir, worktree), ...(stale === null ? {} : { notLinkedStale: stale }) };
 }
 
 /** The worktree at `worktree` of the repo at `repoDir`, with the project's folder inside it. */

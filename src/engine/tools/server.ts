@@ -7,7 +7,7 @@ import type { QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphRefusal, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphRefusal, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
@@ -153,6 +153,8 @@ export class ToolSession {
      * in the server's environment: the command line hands it the adapter's. Null when the call carries none.
      */
     private readonly hostSessionOf?: (meta: unknown) => string | null,
+    /** The host's `task_name` for a start of a worker or reviewer: the command line hands it the adapter's. */
+    private readonly spawnName?: SpawnNamer,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -226,6 +228,7 @@ export class ToolSession {
         skillEvaluator: this.skillEvaluator,
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
+        spawnName: this.spawnName,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -319,6 +322,8 @@ export async function serveTools(options: {
   hostSessionOf?: (meta: unknown) => string | null;
   /** The host's environment variables a check must not inherit, which its adapter names; none when not given. */
   hostCheckVariables?: readonly string[];
+  /** The host's `task_name` for a start of a worker or reviewer, which its adapter encodes; none when not given. */
+  spawnName?: SpawnNamer;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -336,6 +341,7 @@ export async function serveTools(options: {
     options.hostOwnFiles,
     options.hostCheckVariables,
     options.hostSessionOf,
+    options.spawnName,
   );
   // serveStdio may build more than one server for a connection while it settles the protocol
   // revision, so each is built here; all answer from the one session.

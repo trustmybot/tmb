@@ -9,6 +9,7 @@ import type { CommandTable } from "./registry.ts";
 /** The words that ask for the short help with no command. */
 const HELP_WORDS: ReadonlySet<string> = new Set(["--help", "-h"]);
 /** The words that print the version. */
+const DOCTOR_WORD = "doctor";
 const VERSION_WORDS: ReadonlySet<string> = new Set(["--version", "-v", "version"]);
 const ALL_FLAG = "--all";
 /** The exit code of a call the command line does not take. */
@@ -43,7 +44,9 @@ export class CommandLine {
       const handed = this.handOver.run(name, command, rest);
       if (handed !== null) {
         // The kept build printed its own line; this one says which build is installed, and why the project waits.
-        if (handed.status === 0 && command === undefined && VERSION_WORDS.has(name)) runtime.out(pinnedVersionLine(runtime.program().name, runtime.version, handed.build));
+        if (handed.status === 0 && command === undefined && VERSION_WORDS.has(name)) runtime.out(pinnedVersionLine(runtime.program().name, runtime.version, handed.build, handed.hold));
+        // The kept build's doctor knows nothing of the update; this says what holds the project on it.
+        else if (name === DOCTOR_WORD) runtime.out(pinnedVersionLine(runtime.program().name, runtime.version, handed.build, handed.hold));
         return handed.status;
       }
     }
