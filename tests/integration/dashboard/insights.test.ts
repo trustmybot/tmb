@@ -1,5 +1,5 @@
 // The Insights reads (dashboard-charts-design, "Server"), run as `tmb dashboard` over a record this
-// file prepares, its times counted back from today so they fall in the 7, 30 and 90 day ranges.
+// file prepares, its times counted back from today so they fall in the 7, 30 and 90 day presets.
 // Each route answers numbers a test works out by hand from the runs, reviews, check runs and task
 // events below; a row without a measure is not measured, never zero.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -61,14 +61,14 @@ beforeAll(async () => {
     made.failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: made.feature });
     const oldClose = store.appendTask(PLANNER, { issueId, title: "Closed under the old name", state: "done", kind: "code" });
 
-    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished });
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished, model: "opus", effort: "high" });
     store.endRun(WORKER, finished, {
       endedAt: at(1, "10:05"),
       outcome: "finished",
       cost: [opus(100, 50, 300, 100)],
       usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } },
     });
-    const lateStopped = store.appendRun(WORKER, { role: "worker", startedAt: RUN.lateStopped });
+    const lateStopped = store.appendRun(WORKER, { role: "worker", startedAt: RUN.lateStopped, model: "sonnet" });
     store.endRun(WORKER, lateStopped, {
       endedAt: at(1, "23:45"),
       outcome: "stopped",
@@ -77,16 +77,16 @@ beforeAll(async () => {
       usage: { usageSource: "transcript", toolCalls: 10, tools: { Bash: tool(6), Edit: tool(4) } },
     });
     store.appendRun(WORKER, { role: "worker", startedAt: RUN.running });
-    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: RUN.reviewer });
+    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: RUN.reviewer, model: "opus", effort: "high" });
     store.endRun(REVIEWER, reviewer, { endedAt: at(0, "00:11"), outcome: "finished", cost: null, usage: { usageSource: "transcript", toolCalls: 2 } });
     const planner = store.appendRun(PLANNER, { role: "planner", startedAt: RUN.planner });
     store.endRun(PLANNER, planner, { endedAt: at(2, "10:10"), outcome: "stopped", cost: [opus(0, 0, 0, 0)] });
     const old = store.appendRun(WORKER, { role: "worker", startedAt: RUN.old });
     store.endRun(WORKER, old, { endedAt: at(40, "10:01"), outcome: "finished", cost: [opus(1000, 10, 0, 0)], usage: { usageSource: "transcript", toolCalls: 9, tools: NINE_TOOLS } });
 
-    const review = (target: { featureId?: string; taskId?: string }, verdict: string, carriedFrom?: string) =>
-      store.backdated(at(1, "12:00"), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict, carriedFrom: carriedFrom ?? null }));
-    for (const verdict of ["fail", "fail", "pass", "fail"]) review({ featureId: made.feature }, verdict);
+    const review = (target: { featureId?: string; taskId?: string }, verdict: string, carriedFrom?: string, runId?: string) =>
+      store.backdated(at(1, "12:00"), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict, carriedFrom: carriedFrom ?? null, runId: runId ?? null }));
+    for (const verdict of ["fail", "fail", "pass", "fail"]) review({ featureId: made.feature }, verdict, undefined, reviewer);
     review({ taskId: made.firstPassTask }, "pass");
     const failed = review({ taskId: made.failedTask }, "fail");
     review({ taskId: made.failedTask }, "pass", failed);
@@ -271,10 +271,113 @@ describe("checks", () => {
   });
 });
 
-describe("the range and the time zone", () => {
-  const routes = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
+describe("the period", () => {
+  test("from and to name any period, both days inclusive, every read over its days", async () => {
+    const period = `from=${dayBack(2)}&to=${dayBack(1)}`;
+    const tokens = await read<InsightTokens>(`tokens?${period}`);
+    expect(tokens.days.map((d) => d.day)).toEqual([dayBack(2), dayBack(1)]);
+    expect(tokens.days[1]!.models).toEqual([{ model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0 }, opusTokens(300, 150, 300, 100)]);
+    expect(tokens.notMeasured).toBe(0);
+    expect((await read<InsightThroughput>(`throughput?${period}`)).days).toEqual([
+      { day: dayBack(2), closed: 0 },
+      { day: dayBack(1), closed: 0 },
+    ]);
+    expect((await read<InsightOutcomes>(`outcomes?${period}`)).days.map((d) => [d.finished, d.stopped])).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    expect((await read<InsightTime>(`time?${period}`)).roles.map((r) => [r.role, r.runs])).toEqual([
+      ["planner", 1],
+      ["worker", 2],
+    ]);
+    expect((await read<InsightQuality>(`quality?${period}`)).checkRuns).toBe(1);
+    expect((await read<InsightChecks>(`checks?${period}`)).commands.map((c) => c.command)).toEqual(["bun test", "bun run lint"]);
+    expect((await read<InsightTools>(`tools?from=${dayBack(41)}&to=${dayBack(39)}`)).other).toEqual({ tools: 1, calls: 1 });
+  });
 
-  test("days other than 7, 30 or 90 is refused", async () => {
+  test("All Time starts on the record's first day, the run of 40 days ago included, and ends today", async () => {
+    const tokens = await read<InsightTokens>("tokens?days=all");
+    expect(tokens.days[0]!.day).toBe(dayBack(40));
+    expect(tokens.days.at(-1)!.day).toBe(dayBack(0));
+    expect(tokens.days[0]!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
+    expect((await read<InsightChecks>("checks?days=all")).commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p95Ms: 300_000 });
+  });
+});
+
+describe("the filters", () => {
+  test("role, model and effort narrow every read over runs, ~none naming the runs with none", async () => {
+    const tokens = await read<InsightTokens>("tokens?role=reviewer");
+    expect(tokens.days.every((d) => d.models.length === 0)).toBe(true);
+    expect(tokens.notMeasured).toBe(1);
+    expect((await read<InsightTime>("time?model=opus")).roles.map((r) => [r.role, r.runs])).toEqual([
+      ["reviewer", 1],
+      ["worker", 1],
+    ]);
+    expect((await read<InsightTime>("time?effort=~none")).roles.map((r) => [r.role, r.runs])).toEqual([
+      ["planner", 1],
+      ["worker", 2],
+    ]);
+    expect((await read<InsightTime>("time?role=planner&role=reviewer")).roles.map((r) => r.role)).toEqual(["planner", "reviewer"]);
+    expect(await read<InsightTools>("tools?role=worker&model=sonnet")).toEqual({
+      tools: [
+        { tool: "Bash", calls: 6 },
+        { tool: "Edit", calls: 4 },
+      ],
+      other: { tools: 0, calls: 0 },
+      notMeasured: 0,
+    });
+    const outcomes = await read<InsightOutcomes>("outcomes?days=7&role=planner");
+    expect(outcomes.days.reduce((n, d) => n + d.finished + d.stopped, 0)).toBe(1);
+    expect(outcomes.notMeasured).toBe(0);
+  });
+
+  test("quality's reviews follow their reviewer run; its check runs, throughput and checks ignore the filters", async () => {
+    const quality = await read<InsightQuality>("quality?model=opus");
+    expect(quality.verdicts).toEqual({ pass: 1, fail: 3 });
+    expect(quality.attempts.map((t) => t.kind)).toEqual(["feature"]);
+    expect(quality.checkRuns).toBe(2);
+    expect((await read<InsightQuality>("quality?role=worker")).reviewed).toBe(0);
+    expect(await read<InsightThroughput>("throughput?role=planner&model=x")).toEqual(await read<InsightThroughput>("throughput"));
+    expect(await read<InsightChecks>("checks?effort=high")).toEqual(await read<InsightChecks>("checks"));
+  });
+
+  test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
+    type Options = Record<"role" | "model" | "effort", Array<{ value: string | null; runs: number }>>;
+    expect(await read<Options>("filters")).toEqual({
+      role: [
+        { value: "worker", runs: 3 },
+        { value: "planner", runs: 1 },
+        { value: "reviewer", runs: 1 },
+      ],
+      model: [
+        { value: "opus", runs: 2 },
+        { value: null, runs: 2 },
+        { value: "sonnet", runs: 1 },
+      ],
+      effort: [
+        { value: null, runs: 3 },
+        { value: "high", runs: 2 },
+      ],
+    });
+    const narrowed = await read<Options>("filters?role=worker&model=gpt");
+    expect(narrowed.model).toEqual([
+      { value: "opus", runs: 1 },
+      { value: "sonnet", runs: 1 },
+      { value: null, runs: 1 },
+      { value: "gpt", runs: 0 },
+    ]);
+    expect(narrowed.role).toEqual([
+      { value: "planner", runs: 0 },
+      { value: "reviewer", runs: 0 },
+      { value: "worker", runs: 0 },
+    ]);
+  });
+});
+
+describe("the parameters and the time zone", () => {
+  const routes = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "filters"];
+
+  test("days other than 7, 30, 90 or all is refused", async () => {
     for (const route of routes) {
       for (const days of ["1", "14", "abc", "30.0", "-7"]) {
         const res = await fetch(new URL(`api/insights/${route}?days=${days}`, dashboard.url));
@@ -282,6 +385,19 @@ describe("the range and the time zone", () => {
         expect(((await res.json()) as { error: string }).error).toBe("invalid_input");
       }
     }
+  });
+
+  test("From after To, a date after today, an unparsable date and a lone date are refused in words", async () => {
+    const refused = async (query: string) => {
+      const res = await fetch(new URL(`api/insights/tokens?${query}`, dashboard.url));
+      expect(res.status).toBe(400);
+      return (await res.json()) as { error: string; message: string };
+    };
+    expect(await refused(`from=${dayBack(1)}&to=${dayBack(2)}`)).toMatchObject({ error: "invalid_input", message: `from ${dayBack(1)} is after to ${dayBack(2)}` });
+    expect((await refused(`from=${dayBack(1)}&to=${dayBack(-2)}`)).message).toContain("after today");
+    expect((await refused(`from=2026-13-01&to=${dayBack(0)}`)).message).toContain("calendar day");
+    expect((await refused(`from=${dayBack(1)}`)).message).toContain("both from and to");
+    expect((await refused(`days=7&from=${dayBack(1)}&to=${dayBack(0)}`)).message).toContain("not both");
   });
 
   test("a tz_offset out of range is refused as the run measures refuse it", async () => {

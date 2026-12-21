@@ -489,9 +489,11 @@ export class RecordQueries {
     return dayAt(new Date(this.now()).toISOString(), tzOffset)!;
   }
 
-  /** The first day the record holds an event on at `tzOffset`, null for an empty record. */
+  /** The first day at `tzOffset` that any Insights read buckets a row on, null for an empty record. */
   private firstDay(tzOffset: number): string | null {
-    const first = this.db.query("SELECT min(at) AS at FROM events").get() as { at: string | null } | null;
+    const first = this.db
+      .query("SELECT min(at) AS at FROM (SELECT min(started_at) AS at FROM runs UNION ALL SELECT min(created_at) FROM reviews UNION ALL SELECT min(started_at) FROM check_runs UNION ALL SELECT min(at) FROM events)")
+      .get() as { at: string | null } | null;
     return typeof first?.at === "string" ? dayAt(first.at, tzOffset) : null;
   }
 
