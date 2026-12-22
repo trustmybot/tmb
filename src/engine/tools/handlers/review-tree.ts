@@ -1,14 +1,15 @@
 // The tree check at a verdict (trustmybot/tmb#303): the reviewer edits nothing, so a verdict is
 // taken only when the folder under review is clean, ignored files and tmb's own files aside, and its
 // HEAD is the tip the verdict names. In agile mode the feature branch's tip must also be the last one tmb made,
-// so a commit the reviewer put on the branch itself is caught even where no folder holds it.
+// or one that only merges the base branch into it, so a commit the reviewer put on the branch itself is caught even where no folder holds it.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { DONE } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { branchRef, checkoutOf } from "./fold.ts";
+import { knownBase } from "./feature-branches.ts";
+import { branchRef, checkoutOf, isAncestor } from "./fold.ts";
 
 /** One entry of `git status`: whether it is untracked, staged, or new to the index, and its path. */
 type DirtyFile = { untracked: boolean; staged: boolean; added: boolean; path: string };
@@ -176,16 +177,30 @@ export const VERDICT_NOT_RECORDED: TipRefusal = {
 };
 
 /**
- * Refuses a tip tmb did not make: a commit put on the feature branch after its last fold or
- * feature_update, or, on a branch with no fold or update yet, any tip but the commit it was cut at.
- * The review, the Human's waiver and the pull request each take only a tip tmb made.
+ * Whether `tip` is reached from `from` by merges of the base branch alone: every commit on its
+ * first-parent line past `from` is a merge whose other parents `base` holds. Who ran the merge does
+ * not matter; what a merge changed itself is in the review range for the reviewer to judge.
  */
-export function requireTipTmbMade(store: Store, feature: Feature, tip: string, refusal: TipRefusal = VERDICT_NOT_RECORDED): void {
+function onlyMergesBase(dir: string, from: string, tip: string, base: string): boolean {
+  const listed = runGit(dir, ["rev-list", "--first-parent", "--parents", `${from}..${tip}`]);
+  if (!listed.ok || listed.stdout === "") return false;
+  const line = listed.stdout.split("\n").map((each) => each.split(" "));
+  return line.at(-1)![1] === from && line.every(([, , ...others]) => others.length > 0 && others.every((other) => isAncestor(dir, other, base)));
+}
+
+/**
+ * Refuses a tip tmb does not take: the last tip it made (the commit the branch was cut at, before
+ * any fold or update), or one reached from it by merges of the base branch alone.
+ * The review, the Human's waiver and the pull request each take only such a tip.
+ */
+export function requireTipTmbMade(store: Store, dir: string, feature: Feature, tip: string, refusal: TipRefusal = VERDICT_NOT_RECORDED): void {
   const made = lastTipTmbMade(store, feature);
-  if (made === tip || (made === null && tip === feature.baseCommit)) return;
-  const what =
-    made === null
-      ? `tmb made no tip on it yet and it was cut at ${feature.baseCommit}: a commit reached the branch outside a task's fold or feature_update`
-      : `the last tip tmb made is ${made}: a commit reached the branch outside a task's fold or feature_update`;
-  throw new HandlerError("refused", `the feature branch ${feature.name} is at ${tip}, but ${what}, so ${refusal.notDone}. ${refusal.remedy}`);
+  const from = made ?? feature.baseCommit;
+  if (from === tip) return;
+  if (onlyMergesBase(dir, from, tip, knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`))) return;
+  const what = made === null ? `tmb made no tip on it yet and it was cut at ${feature.baseCommit}` : `the last tip tmb made is ${made}`;
+  throw new HandlerError(
+    "refused",
+    `the feature branch ${feature.name} is at ${tip}, but ${what}: a commit reached the branch that is neither a task's fold nor a merge of the base branch ${feature.baseBranch}, so ${refusal.notDone}. ${refusal.remedy}`,
+  );
 }

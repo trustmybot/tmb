@@ -8,6 +8,8 @@ export { type SpawnNameKind, type SpawnNamer } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
 export { type CheckoutBlocker, keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, taskCheckoutBlocker, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
+export { moveIssues } from "./issue-status.ts";
+export { trySendPendingMarks } from "./marks.ts";
 export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";

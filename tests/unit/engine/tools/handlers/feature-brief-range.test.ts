@@ -69,6 +69,23 @@ function commitOnFeature(files: Record<string, string>): string {
 }
 
 describe("feature_brief's reviewRange", () => {
+  for (const side of ["ours", "theirs"] as const) {
+    test(`a conflict resolution taking ${side} in a later round is in the files to read`, async () => {
+      const first = await landTask("src/a/one.ts");
+      recordReview(first, "pass");
+      git(project, "checkout", "-q", "main");
+      mkdirSync(path.join(project, "src/a"), { recursive: true });
+      writeFileSync(path.join(project, "src/a/one.ts"), "the base's own\n");
+      git(project, "add", "-A");
+      git(project, "commit", "-q", "-m", "base writes the same file");
+      const holder = `${project}-holder`;
+      git(project, "worktree", "add", "-q", holder, FEATURE);
+      git(holder, "merge", "-q", "--no-ff", "-X", side, "-m", "merge main", "main");
+      git(project, "worktree", "remove", "--force", holder);
+      expect((await featureBrief()).reviewRange.files).toContain("src/a/one.ts");
+    });
+  }
+
   test("a first review reads from the merge base to the tip", async () => {
     const tip = await landTask("src/a/one.ts");
     const brief = await featureBrief();

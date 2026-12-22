@@ -125,7 +125,7 @@ export class FeatureReviewService {
     // The review worktree feature_brief handed over is where the reviewer ran: it too is clean and at the tip.
     const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature);
     if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
-    requireTipTmbMade(store, feature, tip);
+    requireTipTmbMade(store, dir, feature, tip);
     requireTipHoldsBase(dir, feature, tip, "the verdict was not recorded");
     refuseReviewerWhoWrote(store, actor, feature);
 
@@ -164,7 +164,7 @@ export class FeatureReviewService {
     const feature = this.requireOpenFeature(given.feature, "there is no review to waive");
     const dir = featureDir(store, this.context.projectDir, feature);
     const commit = featureTip(dir, feature);
-    requireTipTmbMade(store, feature, commit, WAIVER_NOT_RECORDED);
+    requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
     const reason = given.reason.trim();
     const id = store.recordWaiver(actor, { featureId: feature.id, commitSha: commit, reason, detail: { feature: feature.name } });
     const waiver = store.getWaiver(id)!;
@@ -191,7 +191,7 @@ export class FeatureReviewService {
     const early = neededBy === undefined ? {} : { needed_by: neededBy };
     const brief = featureBriefOf(store, this.context.projectDir, feature);
     const dir = featureDir(store, this.context.projectDir, feature);
-    requireTipTmbMade(store, feature, brief.tip, PR_NOT_OPENED);
+    requireTipTmbMade(store, dir, feature, brief.tip, PR_NOT_OPENED);
     // An early pull request (needed_by) merges into the base branch too, so it must hold the base as well.
     requireTipHoldsBase(dir, feature, brief.tip, "its pull request does not open");
     if (brief.coveredBy === null) {

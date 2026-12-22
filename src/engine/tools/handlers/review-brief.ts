@@ -125,11 +125,23 @@ function filesChanged(dir: string, from: string, to: string): string[] {
 }
 
 /**
+ * The paths a merge changed itself: where it differs from the automatic merge of its parents, which
+ * is every conflict resolution and every edit made in the merge. When git cannot show that (an
+ * octopus merge, or a git before 2.36), every path the merge brought to its first parent.
+ */
+function mergeOwnFiles(dir: string, merge: string): string[] {
+  const octopus = runGit(dir, ["rev-parse", "--verify", "--quiet", `${merge}^3`]).ok;
+  const shown = octopus ? null : runGit(dir, ["-c", "core.quotePath=false", "show", "--remerge-diff", "--name-only", "--no-renames", "--format=", merge]);
+  return shown?.ok ? shown.stdout.split("\n").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
+}
+
+/**
  * What a review of the branch at `tip` judges. A later review reads from the commit of the newest
  * recorded review, pass or fail, that is an ancestor of the tip and not the tip itself; with none,
  * the first review reads from `mergeBase`. A review whose commit left the tip's history, as after a
  * rebase, is ignored. A waiver is no review, so it never moves the start. The branch's own change
- * is what both from..to and mergeBase..to change: `files` holds the paths both change, and
+ * is what both from..to and mergeBase..to change: `files` holds the paths both change and what each
+ * base merge changed itself (mergeOwnFiles), which either diff alone can miss, and
  * `baseMerges` the merges of the base branch (`base`, its tip, or null when unknown) whose commits are left out.
  */
 export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase: string, tip: string, base: string | null): FeatureReviewRange {
@@ -139,11 +151,11 @@ export function reviewRangeOf(dir: string, reviews: readonly Review[], mergeBase
     const from = last.commitSha;
     const baseMerges = baseMergesIn(dir, from, tip, base ?? mergeBase);
     const ownFiles = new Set(filesChanged(dir, mergeBase, tip));
-    const files = filesChanged(dir, from, tip).filter((file) => ownFiles.has(file));
+    const files = [...new Set([...filesChanged(dir, from, tip).filter((file) => ownFiles.has(file)), ...baseMerges.flatMap((merge) => mergeOwnFiles(dir, merge.commit))])].sort();
     const merged =
       baseMerges.length === 0
         ? ""
-        : ` ${baseMerges.length === 1 ? "A merge" : `${baseMerges.length} merges`} of the base branch (${baseMerges.map((merge) => merge.commit.slice(0, 12)).join(", ")}) lie in that range: the base's own commits it brought in are not the branch's work, so the files leave out those only the base changed, and only each merge's conflict resolutions are read.`;
+        : ` ${baseMerges.length === 1 ? "A merge" : `${baseMerges.length} merges`} of the base branch (${baseMerges.map((merge) => merge.commit.slice(0, 12)).join(", ")}) lie in that range: the base's own commits it brought in are not the branch's work, so the files leave out those only the base changed, and keep each merge's own changes: its conflict resolutions and any edit made in it.`;
     return {
       from,
       to: tip,

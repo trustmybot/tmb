@@ -163,6 +163,63 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
   });
 });
 
+describe("a merge of the base that any tool made", () => {
+  /** Merges `ref` into the feature branch with plain git, as no tmb tool does; returns the merge. */
+  function mergeIntoFeature(ref: string): string {
+    const holder = path.join(scratch, "merger");
+    git(project, "worktree", "add", "-q", holder, FEATURE);
+    git(holder, "merge", "-q", "--no-ff", "-m", `merge ${ref}`, ref);
+    const merge = git(holder, "rev-parse", "HEAD");
+    git(project, "worktree", "remove", "--force", holder);
+    return merge;
+  }
+
+  test("is reviewed and passed, and a second one on top of it too", async () => {
+    await featureWithWork();
+    commitFile(project, "base.txt");
+    mergeIntoFeature("main");
+    commitFile(project, "base2.txt");
+    const merge = mergeIntoFeature("main");
+    expect(passFeature(merge).covered).toBe(true);
+  });
+
+  test("is taken on a branch tmb made no tip on", () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    commitFile(project, "base.txt");
+    // The branch has no commit of its own, so --no-ff is what makes a merge of the base.
+    const merge = mergeIntoFeature("main");
+    expect(waive().commit).toBe(merge);
+  });
+
+  test("leaves a plain commit on top of it refused, with no tool named", async () => {
+    const goal = await featureWithWork();
+    commitFile(project, "base.txt");
+    mergeIntoFeature("main");
+    const theirs = outsideCommit();
+    const error = refusal(() => passFeature(theirs));
+    expect(error.message).toContain(`last tip tmb made is ${goal.tip}`);
+    expect(error.message).not.toMatch(/feature_update|git |gh /);
+    expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
+  test("leaves a plain commit under it refused", async () => {
+    await featureWithWork();
+    outsideCommit();
+    commitFile(project, "base.txt");
+    const merge = mergeIntoFeature("main");
+    expect(refusal(() => passFeature(merge)).message).toContain(`is at ${merge}`);
+  });
+
+  test("a merge of any other branch is refused", async () => {
+    await featureWithWork();
+    git(project, "checkout", "-q", "-b", "other");
+    commitFile(project, "other.txt");
+    git(project, "checkout", "-q", "main");
+    const merge = mergeIntoFeature("other");
+    expect(refusal(() => passFeature(merge)).message).toContain(`is at ${merge}`);
+  });
+});
+
 describe("the reviewer wrote none of the branch's tasks", () => {
   /** A session of its own on `host`, whose main agent takes `role`; returns the actor of that agent in `as` role. */
   function sessionActor(host: string, sessionRole: string, as: string): AgentActor {

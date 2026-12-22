@@ -130,7 +130,7 @@ flowchart TD
 
 ## The push gate at git's own hook
 
-**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -148,7 +148,7 @@ flowchart TD
     G -- no --> F{"A ref rewrites, or deletes while open, a recorded feature branch?"}
     F -- "yes, and it is not tmb's lease push after a reopen" --> X3["Denied"]
     F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the Human's own branch is a backup"]
-    G -- yes --> I{"Every commit it brings is held by a covered tip?"}
+    G -- yes --> I{"Every commit it brings is held by a covered tip, or is a squash of one?"}
     I -- yes --> OK3["Allowed"]
     I -- no --> X2["Denied, naming the commits and the next step"]
 ```
@@ -173,6 +173,7 @@ flowchart TD
 **A commit is covered when a pass or a Human waiver sits on that exact commit.** That commit is a feature branch's tip on a feature branch, a task's commit with one branch per task, or a commit a pass was carried to by a rebase.
 
 - **Example 1.** A pushed range holds a merge commit. The gate leaves it out: a merge commit brings no change of its own.
+- **A squash by hand.** A commit whose tree is that of a clean merge of a covered commit into its parent brings only reviewed work, so it goes through. With any other change in it, or only part of the covered work, it is refused. It needs git 2.38 or later.
 - **Example 2.** A local ref holds commits that never reached the remote. The gate counts as already there only what the remote says it holds.
 - **Edge case.** No base branch is set. The gate judges no push.
 
@@ -208,7 +209,7 @@ flowchart TD
 - **Example 2.** The protection settings are the Human's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the Human sets there.
 - **Example 3.** tmb does not control what the Human does by hand. A pull request the Human opens, and the merge button, are the Human's own. The mark stops such a merge only when it is a required check.
 - **Example 4.** tmb sends the mark with the Human's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
-- **Edge case.** A mark could not be sent. tmb records that and sends it at the next review, waiver or pull request. It never fails the review.
+- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review, waiver or pull request, or once the syncer reads a pull request whose head is that commit. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
 

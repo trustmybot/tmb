@@ -27,8 +27,10 @@ const chains = new Map<string, Promise<void>>();
  * A mirrored issue is written through `remoteIssues` with the allowed statuses as the guard, and the record
  * then takes what the remote holds; with no writer, or an issue gone from the remote, nothing is done.
  * The moves of one issue run in order, each judged when it runs; one that finishes at once is no link of the chain.
+ * The promise resolves once these moves ran, for a caller that writes to the issues next.
  */
-export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<string>, to: IssueMove, remoteIssues?: RemoteIssueWriter): void {
+export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<string>, to: IssueMove, remoteIssues?: RemoteIssueWriter): Promise<void> {
+  const moving: Promise<void>[] = [];
   for (const issueId of new Set(issueIds)) {
     const earlier = chains.get(issueId);
     const run = earlier === undefined ? moveOne(store, actor, issueId, to, remoteIssues) : earlier.then(() => moveOne(store, actor, issueId, to, remoteIssues));
@@ -37,7 +39,9 @@ export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<str
       if (chains.get(issueId) === settled) chains.delete(issueId);
     });
     chains.set(issueId, settled);
+    moving.push(settled);
   }
+  return Promise.all(moving).then(() => {});
 }
 
 /** Makes one move: the record's own at once, or the remote's as the promise returned, which never rejects. */
