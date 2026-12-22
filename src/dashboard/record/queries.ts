@@ -9,6 +9,10 @@ import {
   type FeatureTipOf,
   featureTipReader,
   FINISHED,
+  labelsInForce,
+  readSettings,
+  SettingError,
+  triageMarks,
   memoisedTipOf,
   type ModelUsage,
   pendingExceptions,
@@ -1303,6 +1307,22 @@ export class RecordQueries {
    * passed review, feature branches with none open whose tip did, and open issues marked for triage.
    * A branch still at the commit it was cut from holds no work to wait on.
    */
+  /** Each repo's triage marks, by its list in force; `status/triage` alone while the settings cannot be read. */
+  private triageMarksReader(): (repoId: string) => ReadonlySet<string> {
+    let settings: ReturnType<typeof readSettings> | null = null;
+    try {
+      settings = readSettings(this.store);
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+    }
+    const read = new Map<string, ReadonlySet<string>>();
+    return (repoId) => {
+      let marks = read.get(repoId);
+      if (marks === undefined) read.set(repoId, (marks = new Set(settings === null ? [TRIAGE_LABEL] : triageMarks(labelsInForce(this.store, settings, this.store.repoNameById(repoId)).list))));
+      return marks;
+    };
+  }
+
   private waitingOnHuman(projectDir: string, repo: string | undefined): WaitingOnHuman {
     let notMeasured = 0;
     const now = this.now();
@@ -1341,11 +1361,13 @@ export class RecordQueries {
       return since === null ? [] : [item("feature", feature.id, feature.name, since)];
     });
 
-    const marked = this.allIn(repo, "SELECT i.id, i.title FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'", `EXISTS (SELECT 1 FROM json_each(i.labels) WHERE value = '${TRIAGE_LABEL}')`], "");
+    const marks = this.triageMarksReader();
+    const open = this.allIn(repo, "SELECT i.id, i.title, i.repo_id, i.labels FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'"], "");
+    const marked = open.filter((issue) => (parseJson(issue.labels, []) as string[]).some((label) => marks(String(issue.repo_id)).has(label)));
     const issues = marked.flatMap((issue) => {
       let since: { at: string; atLeast: boolean } | null = null;
       for (const event of this.all("SELECT at, actor_kind, json_extract(data, '$.labels') AS labels FROM events WHERE record_id = ? AND json_extract(data, '$.labels') IS NOT NULL ORDER BY id", String(issue.id))) {
-        const held = (parseJson(event.labels, []) as string[]).includes(TRIAGE_LABEL);
+        const held = (parseJson(event.labels, []) as string[]).some((label) => marks(String(issue.repo_id)).has(label));
         since = held ? (since ?? { at: String(event.at), atLeast: event.actor_kind === "tmb" }) : null;
       }
       if (since === null) {

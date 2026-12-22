@@ -5,6 +5,7 @@ import { hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
+import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
@@ -29,6 +30,10 @@ export type OperationContext = {
   unattended?: boolean;
   feedback?: FeedbackEnv;
   remoteIssues?: RemoteIssueWriter;
+  /** Reads a repo's lists from its remote, for onboard's question on them; without it only the kept lists are used. */
+  remoteLists?: RemoteListsReader;
+  /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
+  remoteListsTimeoutMs?: number;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;

@@ -37,7 +37,7 @@ export const UNFINISHED_CHECK = "unfinished work";
 const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host files", run: ({ env, projectDir, store, settings }) => hostFilesChecks(env, projectDir, { store, settings }) },
   { name: "program tie", run: ({ env, projectDir, store, settings }) => programTieCheck(env, projectDir, store, settings) },
-  { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
+  { name: "settings", run: ({ env, projectDir, store, settings }) => settingsCheck(env, projectDir, store, settings) },
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
   { name: UNFINISHED_CHECK, run: ({ env, projectDir, store }) => unfinishedCheck(env, projectDir, store) },

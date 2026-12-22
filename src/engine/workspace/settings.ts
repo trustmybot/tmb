@@ -6,7 +6,7 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
@@ -128,13 +128,13 @@ export function prTestsOf(settings: Settings, repo: string | null): PrTests | nu
 }
 
 /** The issue types of a repo: its own, else the default's, else null. `repo` null is the project folder of a single-repo project. */
-export function typesOf(settings: Settings, repo: string | null): IssueTypes | null {
+export function typesOf(settings: Settings, repo: string | null): IssueTypes | FromRemote | null {
   const own = repo === null ? undefined : settings.repos?.[repo]?.types;
   return own ?? settings.types ?? null;
 }
 
 /** The issue fields of a repo: its own, else the default's, else null. */
-export function fieldsOf(settings: Settings, repo: string | null): IssueFields | null {
+export function fieldsOf(settings: Settings, repo: string | null): IssueFields | FromRemote | null {
   const own = repo === null ? undefined : settings.repos?.[repo]?.fields;
   return own ?? settings.fields ?? null;
 }

@@ -22,7 +22,6 @@ const READ_ONLY = [
   "task_history",
   "run_list",
   "settings_get",
-  "settings_questions",
   "branching_strategy_scan",
   "team_role_list",
   "code_graph_concept_list",
@@ -55,6 +54,7 @@ const OPEN_WORLD: Record<string, string> = {
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
   branching_strategy_scan: "reads the merged pull requests and the fork flag with gh",
+  settings_questions: "reads the repos' labels, issue types and fields from their remotes",
 };
 
 describe("tools/list annotations", () => {

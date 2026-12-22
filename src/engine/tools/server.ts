@@ -9,7 +9,7 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
-import { openProjectStore, resolveRepo } from "../workspace/index.ts";
+import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
@@ -162,6 +162,8 @@ export class ToolSession {
     private readonly activity?: ActivityProbe,
     /** Puts tmb's files in git's view as tmb_files says, for every host set up: the command line hands it the adapters'. */
     private readonly onTmbFiles?: TmbFilesListener,
+    /** Reads a repo's lists from its remote: the command line hands it the syncer's reader. */
+    private readonly remoteLists?: RemoteListsReader,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -224,6 +226,7 @@ export class ToolSession {
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
       const result = await runTool(name, store, actor, input, {
+        remoteLists: this.remoteLists,
         projectDir: this.projectDir,
         unattended: this.unattended,
         feedback: this.feedback,
@@ -326,6 +329,7 @@ export async function serveTools(options: {
   onRoles?: RolesListener;
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
+  remoteLists?: RemoteListsReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
@@ -363,6 +367,7 @@ export async function serveTools(options: {
     options.spawnName,
     options.activity,
     options.onTmbFiles,
+    options.remoteLists,
   );
   // serveStdio may build more than one server for a connection while it settles the protocol
   // revision, so each is built here; all answer from the one session.

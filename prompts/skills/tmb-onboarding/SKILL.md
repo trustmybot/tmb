@@ -1,20 +1,20 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answer for issue sync. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
+description: Sets up a project for tmb - applies the base branch, the checks, the shared folders and the branching strategy you recommend from tmb's scan of the repo, and gets the Human's own answers for issue sync and for which issue lists to use, the remote's or tmb's. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync or the issue lists question is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders, the branching strategy or issue sync ("use main instead", "run lint on close", "switch to GitHub Flow"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Onboarding the project
 
-The base branch, the checks, the shared folders and the branching strategy are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of a big repo's history the record brings in, so it is the Human's choice: tmb writes its card, you show it.
+The base branch, the checks, the shared folders and the branching strategy are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of a big repo's history the record brings in, and the issue lists decide which labels, types and fields the project files its issues with, so both are the Human's choice: tmb writes their cards, you show them.
 
 ## Instructions
 
 ### Step 1: Read the questions
 Call MCP tool: `settings_questions`
 Parameters: none
-Wait for: the cards for the Human (issue sync, and each role's model), tmb's `recommended` values for the settings that have no card, and how to name the shared folders.
+Wait for: the cards for the Human (issue sync, the issue lists, and each role's model), tmb's `recommended` values for what has no card, how to name the shared folders, and `unread_lists`, the repos whose lists could not be read.
 
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
@@ -33,7 +33,7 @@ In a workspace, the workspace's branching strategy is the one most repos point t
 
 ### Step 4: Apply your values
 Call MCP tool: `settings_set`
-Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); in a workspace, only branching_strategy and `repos`, with each repo's base_branch, checks and shared_folders under `repos`
+Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); in a workspace, only branching_strategy and `repos`, with each repo's base_branch, checks and shared_folders under `repos`. Where `recommended` holds labels, types or fields, each `"remote"`, a repo with tmb's own lists on the remote, pass them as they are, in a workspace in that repo's same `repos` entry
 Wait for: the stored settings. Then install the dependencies in the main folder, so every task worktree has folders to link.
 
 ### Step 5: Ask the Human's questions
@@ -41,10 +41,12 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 | The run | What you do |
 |---|---|
 | Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. |
-| Unattended | Ask nothing and store no answer. Say in your answer that issue sync and the models read as their defaults until the Human answers. |
+| Unattended | Ask nothing and store no answer. Say in your answer that issue sync, the issue lists and the models read as their defaults until the Human answers. |
 
 ### Step 6: Report
 For each repo scanned in Step 3, include one notice in this report when `reviewProtection.status` is `not required` or `unknown`. For `not required`, say the base does not require `tmb/review`, so unreviewed work could still merge on GitHub. For `unknown`, include `reviewProtection.reason` and say enforcement of tmb's review on GitHub could not be verified. Say the Human can require `tmb/review` in GitHub's branch protection or rulesets; tmb never changes those settings. Give this notice once per repo in this onboarding pass, not again in each step. A required result needs no warning.
+
+Where Step 1 gave `unread_lists`, pass it on: those repos are asked about once their lists can be read.
 
 Tell the Human what you applied: the base branch, the checks, the shared folders, and the branching strategy, naming the preset, the scan's facts that point to it, and the built preset it is stored as. Say you change any value when they ask. In an unattended run, name each value in your answer instead.
 
@@ -64,7 +66,12 @@ User says: "set this up; every change here gets its own pull request"
 Actions: the scan points to GitFlow, stored as Feature branch. The Human's words contradict it, so `settings_set` with branching_strategy `github-flow`, and the report says: "GitHub Flow, a branch and a pull request per task, because you want each change in its own pull request; the scan pointed to GitFlow from `develop` and `release/2.3`."
 Result: the branching strategy is `github-flow`, and the Human knows why.
 
-Example 3: the Human asks for a change later
+Example 3: a project with its own labels
+User says: "set this up, we already sort our issues"
+Actions: `settings_questions` gives the lists card, "99 labels, 3 types", the remote's recommended; the Human picks it → `settings_answer`.
+Result: the project files its issues with its own lists, and nothing on the remote changed.
+
+Example 4: the Human asks for a change later
 User says: "switch to GitHub Flow"
 Actions: `settings_set` with branching_strategy `github-flow`, quoting the Human's words. No scan.
 Result: the next task starts on its own branch, with its own review and pull request.

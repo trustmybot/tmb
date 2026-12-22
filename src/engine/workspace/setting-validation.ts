@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -253,9 +253,9 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
     if (fields.pr_tests !== undefined) policy.pr_tests = prTests(fields.pr_tests, [...at, "pr_tests"]);
-    if (fields.labels !== undefined) policy.labels = keepsLabels(raw, fields.labels) ? (fields.labels as LabelList) : ofRepo(name, [...at, "labels"], () => labelList(fields.labels));
-    if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => issueTypes(fields.types));
-    if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => issueFields(fields.fields));
+    if (fields.labels !== undefined) policy.labels = keepsLabels(raw, fields.labels) ? (fields.labels as LabelList) : ofRepo(name, [...at, "labels"], () => orRemote(fields.labels, labelList));
+    if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => orRemote(fields.types, issueTypes));
+    if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => orRemote(fields.fields, issueFields));
     if (fields.required !== undefined) policy.required = ofRepo(name, [...at, "required"], () => requiredMetadata(fields.required));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
@@ -265,6 +265,12 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
 
 /** A group's name, and a label's value after its group and slash: lower case, no spaces, no slash. */
 const LABEL_PART = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** The group a label written `<group>/<value>` names, or null when it does not follow that rule. */
+export function labelGroupOf(label: string): string | null {
+  const slash = label.indexOf("/");
+  return slash > 0 && LABEL_PART.test(label.slice(0, slash)) && LABEL_PART.test(label.slice(slash + 1)) ? label.slice(0, slash) : null;
+}
 const LABEL_NAMING = "a label is written <group>/<value>, in lower case with no spaces, its group being the group it sits in";
 
 function namedTable(what: string, value: unknown): Record<string, unknown> {
@@ -297,20 +303,42 @@ function labelGroup(name: string, value: unknown): LabelGroup {
   return group;
 }
 
+/** The labels with no group: each with a name and a description, none of them in a group too. */
+function otherLabels(value: unknown, grouped: ReadonlySet<string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(namedTable("labels' other", value)).map(([label, description]) => {
+      const name = nonEmptyText("a label with no group", label);
+      if (grouped.has(name)) throw new SettingError(`the label ${JSON.stringify(name)} is both in a group and in other: a label sits in one of them`);
+      if (typeof description !== "string" || description.trim() === "") {
+        throw new SettingError(`the label ${JSON.stringify(name)} has no description: every label has a description of what it means, got ${JSON.stringify(description)}`);
+      }
+      return [name, description.trim()];
+    }),
+  );
+}
+
+/** A list, or the word that says to follow the remote. */
+function orRemote<T>(value: unknown, check: (value: unknown) => T): T | FromRemote {
+  return value === FROM_REMOTE ? FROM_REMOTE : check(value);
+}
+
 /**
  * Checks the project's label list (ISSUES.md, "How a label is written"): each group and label
  * named by the rule, each label described, each mapping target a label in the list. A mapping's
- * keys are the project's own names, so the naming rule spares them. Throws SettingError.
+ * keys, and the labels in `other`, are the project's own names, so the naming rule spares them; a
+ * name sits in a group or in `other`, never both. Throws SettingError.
  */
 function labelList(value: unknown): LabelList {
   const fields = namedTable("labels", value);
-  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "mapping");
-  if (unknown.length > 0) throw new SettingError(`labels takes groups and mapping, not ${unknown.join(", ")}`);
+  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "other" && key !== "mapping");
+  if (unknown.length > 0) throw new SettingError(`labels takes groups, other and mapping, not ${unknown.join(", ")}`);
   const groups: Record<string, LabelGroup> = {};
   for (const [name, group] of Object.entries(namedTable("labels' groups", fields.groups ?? {}))) groups[name] = labelGroup(name, group);
   const list: LabelList = { groups };
+  const grouped = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+  if (fields.other !== undefined) list.other = otherLabels(fields.other, grouped);
   if (fields.mapping !== undefined) {
-    const known = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+    const known = new Set([...grouped, ...Object.keys(list.other ?? {})]);
     const mapping: Record<string, string> = {};
     for (const [own, target] of Object.entries(namedTable("labels' mapping", fields.mapping))) {
       const name = nonEmptyText("a mapped label", own);
@@ -414,7 +442,7 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "role_models":
       return roleModels(value) as SettingValues[N];
     case "labels":
-      return labelList(value) as SettingValues[N];
+      return orRemote(value, labelList) as SettingValues[N];
     case "account":
       return account(value) as SettingValues[N];
     case "issue_remote":
@@ -428,9 +456,9 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "pr_tests":
       return prTests(value) as SettingValues[N];
     case "types":
-      return issueTypes(value) as SettingValues[N];
+      return orRemote(value, issueTypes) as SettingValues[N];
     case "fields":
-      return issueFields(value) as SettingValues[N];
+      return orRemote(value, issueFields) as SettingValues[N];
     case "required":
       return requiredMetadata(value) as SettingValues[N];
   }

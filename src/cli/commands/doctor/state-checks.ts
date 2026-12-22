@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, layerGaps, machinePlaces, MINIFIED, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -29,7 +29,7 @@ function repoStrategies(settings: Settings): string {
   return `; branching strategy per repo: ${strategies.join(", ")}`;
 }
 
-export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
   const empty = emptySettings(settings);
   const setIt = { say: `ask the planner to set it, or edit ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}` };
   const findings: Finding[] = [];
@@ -39,12 +39,19 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const ownLists = Object.entries(settings.repos ?? {}).filter(([, policy]) => policy.labels !== undefined).map(([repo]) => repo);
   for (const repo of [null, ...ownLists]) {
-    const { problem } = labelListInForce(settings, repo);
+    const { problem } = labelsInForce(store, settings, repo);
     if (problem === null) continue;
     findings.push(finding("settings", {
       status: "warn",
       summary: `the labels ${repo === null ? "" : `of the repo ${repo} `}in the config file fail the rules, so tmb uses its default list: ${problem}`,
       fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
+    }));
+  }
+  for (const { repo, unread } of unreadLists(store, settings)) {
+    findings.push(finding("settings", {
+      status: "warn",
+      summary: `the ${unread.join(", ")} ${repo === null ? "" : `of the repo ${repo} `}follow the remote, which was not read yet, so tmb uses its default labels and no types or fields`,
+      fix: { say: "check gh is signed in and the repo has a GitHub remote; the next poll with issue sync on reads it" },
     }));
   }
   if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));

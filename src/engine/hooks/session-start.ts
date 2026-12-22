@@ -7,7 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -35,7 +35,8 @@ const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branch
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  if (empty.length === 0) return settings.issue_sync === null ? `\n\n${issueSyncUnansweredLine()}` : "";
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
+  if (empty.length === 0) return [...(settings.issue_sync === null ? [issueSyncUnansweredLine()] : []), ...lists].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -49,6 +50,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   if (empty.includes("branching_strategy")) facts.push("task_start is refused until the branching strategy is set.");
   if (settings.issue_sync === null) facts.push(issueSyncUnansweredLine());
+  facts.push(...lists);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -61,6 +63,9 @@ function emptySettingsSection(store: Store, projectDir: string): string {
 function issueSyncUnansweredLine(): string {
   return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`;
 }
+
+/** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
+const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
 function incompleteGraphSection(projectDir: string, store: Store): string {
@@ -338,6 +343,8 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
+  /** Marks the remote's new names the sent text holds as told; null when there are none. */
+  private markNewNames: ((store: Store, sent: string) => void) | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -375,7 +382,21 @@ class SessionStart {
       budget,
     );
     this.markToldNotice(told, sent);
+    this.markRemoteNames(sent);
     return sent;
+  }
+
+  /** Marks the remote's new names as told where the text sent holds their line. Never throws. */
+  private markRemoteNames(sent: string): void {
+    const opened = this.markNewNames === null ? null : openProjectStore(this.options.projectDir, { create: false });
+    if (opened === null || !opened.ok) return;
+    try {
+      this.markNewNames!(opened.store, sent);
+    } catch {
+      // A session start must not fail; the names are then told again next time.
+    } finally {
+      opened.store.close();
+    }
   }
 
   /**
@@ -410,6 +431,9 @@ class SessionStart {
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
+      const newNames = newRemoteNames(opened.store, projectDir);
+      this.markNewNames = newNames.text === "" ? null : newNames.mark;
+      const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
@@ -424,7 +448,7 @@ class SessionStart {
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

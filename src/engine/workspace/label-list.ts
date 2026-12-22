@@ -1,6 +1,6 @@
 // The project's issue labels in force: the `labels` setting, else the list tmb ships (ISSUES.md,
 // "The list is a setting"; trustmybot/tmb#417). The default lives here, in code; the record keeps none of it.
-import type { LabelList, Settings } from "./setting-types.ts";
+import { FROM_REMOTE, type LabelList, type Settings } from "./setting-types.ts";
 import { SettingError, validateSetting } from "./setting-validation.ts";
 import { AREA_GROUP } from "./label-check.ts";
 
@@ -30,23 +30,23 @@ export const DEFAULT_LABEL_LIST: LabelList = {
 /**
  * The label list in force, whether it is tmb's default, and why a set list was passed over: a
  * hand-edited list that fails the rules reads as the default rather than failing its readers.
+ * `remote` is there for a list that follows the remote, and says whether it was read; `each`, for a
+ * workspace's default with no remote of its own, that each repo follows its own, so this is no repo's list.
  */
-export type LabelListInForce = { list: LabelList; default: boolean; problem: string | null };
+export type LabelListInForce = { list: LabelList; default: boolean; problem: string | null; remote?: "read" | "unread" | "each" };
 
-export function labelListInForce(settings: Settings, repo: string | null = null): LabelListInForce {
+/** `followed` is the list last read from the repo's remote; readers take it from labelsInForce (lists-in-force.ts). */
+export function labelListInForce(settings: Settings, repo: string | null = null, followed: LabelList | null = null): LabelListInForce {
   const set = (repo === null ? undefined : settings.repos?.[repo]?.labels) ?? settings.labels;
-  if (set === null) return { list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem: null };
+  const asDefault = (problem: string | null) => ({ list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem });
+  if (set === null) return asDefault(null);
+  if (set === FROM_REMOTE) return followed === null ? { ...asDefault(null), remote: "unread" } : { list: followed, default: false, problem: null, remote: "read" };
   try {
-    return { list: validateSetting("labels", set), default: false, problem: null };
+    return { list: validateSetting("labels", set) as LabelList, default: false, problem: null };
   } catch (error) {
-    if (error instanceof SettingError) return { list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem: error.message };
+    if (error instanceof SettingError) return asDefault(error.message);
     throw error;
   }
-}
-
-/** The label list in force for a repo: its own `labels`, else the default setting, else tmb's default. */
-export function labelListOf(settings: Settings, repo: string | null = null): LabelList {
-  return labelListInForce(settings, repo).list;
 }
 
 /** A code-graph area as its label needs it: the name after `area/`, and its purpose as the description. */

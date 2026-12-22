@@ -146,11 +146,11 @@ When a planner's session starts and the base branch, the branching strategy or t
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
 - **It applies the branching strategy it recommends** from `branching_strategy_scan`, and tells you which preset and why, citing what the scan found ([The planner recommends the branching strategy](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). It asks nothing about it.
-- **It asks you issue sync and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
+- **It asks you issue sync, the issue lists and each role's model** on cards, with the host's question tool (AskUserQuestion in Claude Code).
 
 | Tool | Does |
 |---|---|
-| `settings_questions` | The onboarding questions as one document: issue sync and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
+| `settings_questions` | The onboarding questions as one document: issue sync, [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) and each role's model, with tmb's recommendation for each, and the values it recommends for the settings that get no card |
 | `branching_strategy_scan` | Reads the repo and recommends a workflow preset, with the facts: local branches, remotes and tags from git, and merged pull requests from GitHub when `gh` is signed in. It names each source it could not read. It only reads, and the same repo gives the same answer. The planner applies the preset it picks with `settings_set` |
 | `settings_answer` | Stores your answers, all or none |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
