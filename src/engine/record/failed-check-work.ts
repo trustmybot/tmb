@@ -1,14 +1,14 @@
 // What a failed check belongs to (trustmybot/tmb#886): the tasks it may come from, their worker runs and
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check.
+import { endOf, escapedReviewChecks, fixTasks, passBefore } from "./ci-rework.ts";
 import type { FailedCheck, FailedCheckFilter } from "./failed-checks.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { DONE, MERGED } from "./values.ts";
 
-/** The verdict of a review that passed, and the remote's word for checks that all passed. */
-const PASS = "pass";
+/** The remote's word for checks that all passed. */
 const CHECKS_PASSED = "success";
 const WORKER = "worker";
 
@@ -27,8 +27,10 @@ export type FailedCheckWork = {
   mayComeFrom: CandidateTask[];
   /** The last commit before the failing one on which the pull request's checks are known to have passed; null when none is. */
   passedAt: string | null;
-  /** The reviews that had passed the failing commit before the check failed, oldest first. */
+  /** The review that had passed the failing commit (passBefore); empty when none had. */
   passedReviews: PassedReview[];
+  /** The tasks started or reopened to fix it, by their recorded cause: certain, unlike `mayComeFrom`. */
+  fixedBy: CandidateTask[];
 };
 
 export type FailedCheckPage = { checks: FailedCheckWork[]; total: number };
@@ -66,8 +68,6 @@ function passedCommits(store: Store, featureId: string): Set<string> {
   return passed;
 }
 
-const endOf = (check: FailedCheck): number => Date.parse(check.endedAt ?? check.createdAt);
-
 /** The first moment the record shows the failing commit at all: as a pull request's head, reviewed, or with its check ended. */
 function firstSeen(store: Store, check: FailedCheck): number {
   const asHead = store.history(check.pullRequestId).filter((event) => event.data.head_commit === check.headCommit);
@@ -75,25 +75,30 @@ function firstSeen(store: Store, check: FailedCheck): number {
 }
 
 function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
-  return store
-    .listCommitReviews(check.headCommit)
-    .filter((review) => review.verdict === PASS && Date.parse(review.createdAt) <= endOf(check))
-    .map((review) => {
-      let judged = review;
-      while (judged.runId === null && judged.carriedFrom !== null) {
-        const from = store.getReview(judged.carriedFrom);
-        if (from === null) break;
-        judged = from;
-      }
-      return { id: review.id, at: review.createdAt, run: judged.runId === null ? null : store.getRun(judged.runId) };
-    });
+  const review = passBefore(store, check);
+  if (review === null) return [];
+  let judged = review;
+  while (judged.runId === null && judged.carriedFrom !== null) {
+    const from = store.getReview(judged.carriedFrom);
+    if (from === null) break;
+    judged = from;
+  }
+  return [{ id: review.id, at: review.createdAt, run: judged.runId === null ? null : store.getRun(judged.runId) }];
 }
 
 /** Reads the work behind failed checks; a branch's tips and passes are read once for all of its checks. */
 class WorkReader {
   private readonly branches = new Map<string, { moves: TipMove[]; passed: Set<string> }>();
 
-  constructor(private readonly store: Store) {}
+  private readonly fixes: Map<string, Task[]>;
+
+  constructor(private readonly store: Store) {
+    this.fixes = fixTasks(store);
+  }
+
+  private withRuns(task: Task): CandidateTask {
+    return { task, workerRuns: this.store.listTaskRuns(task.id).filter((run) => run.role === WORKER) };
+  }
 
   workOf(check: FailedCheck): FailedCheckWork {
     const { store } = this;
@@ -109,9 +114,10 @@ class WorkReader {
       pullRequestUrl: String(pullRequest.url),
       author: typeof pullRequest.author === "string" ? pullRequest.author : null,
       linked,
-      mayComeFrom: tasks.map((task) => ({ task, workerRuns: store.listTaskRuns(task.id).filter((run) => run.role === WORKER) })),
+      mayComeFrom: tasks.map((task) => this.withRuns(task)),
       passedAt,
       passedReviews: linked ? passedReviewsOf(store, check) : [],
+      fixedBy: (this.fixes.get(check.id) ?? []).map((task) => this.withRuns(task)),
     };
   }
 
@@ -137,9 +143,23 @@ class WorkReader {
   }
 }
 
-/** One page of failed checks with the work each belongs to, the newest failure first, and how many the filter matches in all. */
-export function pageFailedCheckWork(store: Store, filter: FailedCheckFilter): FailedCheckPage {
-  const { checks, total } = store.failedChecks.pageFailedChecks(filter);
+/** The failed checks of one task, newest first: those it was started or reopened to fix, and those it may have caused, as one of their `mayComeFrom`. */
+export function failedChecksOfTask(store: Store, task: Task): { startedToFix: FailedCheckWork[]; mayHaveCaused: FailedCheckWork[] } {
+  const all = { limit: Number.MAX_SAFE_INTEGER, offset: 0 };
+  const ids = [...fixTasks(store)].filter(([, tasks]) => tasks.some((each) => each.id === task.id)).map(([id]) => id);
+  const pullRequestIds = store.failedChecks.pullRequestsOfTask(task.id, task.featureId);
+  return {
+    startedToFix: pageFailedCheckWork(store, { ids, ...all }).checks,
+    mayHaveCaused: pageFailedCheckWork(store, { pullRequestIds, ...all }).checks.filter((work) => work.mayComeFrom.some((each) => each.task.id === task.id)),
+  };
+}
+
+/**
+ * One page of failed checks with the work each belongs to, the newest failure first, and how many the filter
+ * matches in all; with `escapedReview`, only those a task was started to fix although the review had passed their commit.
+ */
+export function pageFailedCheckWork(store: Store, { escapedReview = false, ...filter }: FailedCheckFilter & { escapedReview?: boolean }): FailedCheckPage {
+  const { checks, total } = store.failedChecks.pageFailedChecks(escapedReview ? { ...filter, ids: escapedReviewChecks(store) } : filter);
   const reader = new WorkReader(store);
   return { checks: checks.map((check) => reader.workOf(check)), total };
 }

@@ -91,11 +91,11 @@ function pullRequestNamed(store: Store, pullRequestId: string): string {
   return `${named} (${feature === null ? "no feature branch is open for it" : `feature branch ${feature}`})`;
 }
 
-/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who and when. */
+/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who, when, and the ids task_start takes as cause_ref. */
 function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at}`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
 /** Whether a pull request's event sets its checks to a finished run, on a pull request tmb opened for a feature branch or a task. */

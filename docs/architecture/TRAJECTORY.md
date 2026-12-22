@@ -135,13 +135,17 @@ flowchart LR
 
 ### A failed check leads to the work it may come from
 
-**`failed_check_list` gives each failed check the tasks it may come from, their worker runs, and the reviews that had passed its commit. All of it is worked out from the record on each read, and none of it is stored.** The remote says which commit failed, not which task broke it, so the tasks are candidates and not blame.
+**`failed_check_list` gives each failed check the tasks it may come from, their worker runs, the review that had passed its commit, and the tasks started to fix it. All of it is worked out from the record on each read, and none of it is stored.** The remote says which commit failed, not which task broke it, so the tasks are candidates and not blame.
 
 - **Which tasks.** On a feature branch's pull request: the tasks folded after the last tip whose checks passed, up to the failing commit. On a task's own pull request: that task.
 - **How commits are ordered.** By the events that moved the branch's tip: each task's fold, and each merge of the base branch. tmb puts each fold on the tip before it, so a commit holds every task folded up to it, and no commit of the pull request needs to be kept. A failing commit tmb did not make is placed by when the record first shows it.
 - **What counts as passed.** The checks of the branch's pull requests as a whole, on the commit that was the head when the syncer read `success`. The record holds no pass of a single check. With no such commit, every task folded by then is a candidate.
-- **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it. A passing review counts when it is of the failing commit and was given before the check failed. A review that a rebase carried counts through the one it came from.
-- **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review.
+- **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it.
+- **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
+- **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
+- **What the review let through.** `escaped_review: true` lists only the failures a task was started to fix although that review had passed their commit. One that no task names is not listed.
+- **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused.
+- **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when tmb opened the pull request or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. It is false when the author is another account, and null when no account is set or the record names no author.
 
 - **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
@@ -150,6 +154,7 @@ flowchart LR
 - **Edge case 2.** The checks passed, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
 - **Edge case 3.** `lint` passed on a commit where `test` failed. The record does not know that `lint` passed, so a later `lint` failure lists more tasks than it could.
 - **Edge case 4.** A merged feature branch is started again. The tasks of the merged round are no candidates in the next one.
+- **Edge case 5.** A review passes a commit, a second one fails it, and then `test` fails on it. The failure did not escape the review: the latest verdict was a fail.
 
 ### Prices are copied once a day
 

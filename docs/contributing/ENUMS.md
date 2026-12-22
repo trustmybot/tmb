@@ -188,23 +188,26 @@ Each move of a task's state names one cause and the id of the record it rests on
 
 | Value | Move | Rests on |
 |---|---|---|
-| `started` | to `in_progress` | the issue |
+| `started` | to `in_progress`, a new task with no cause given: new work | the issue |
 | `folded` | `in_progress` to `done`, on a feature branch | the check run |
 | `checks_passed` | `in_progress` to `in_review`, on its own branch | the check run |
 | `review_failed` | `in_review` to `in_progress` | the review |
 | `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
-| `pull_request_fix` | `in_review` to `in_progress`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
+| `failed_check` | to `in_progress`, by a new task or a reopen that fixes a check which failed on a pull request | the `failed_checks` row |
+| `review_comment` | to `in_progress`, by a new task or a reopen that acts on a comment on a pull request | the comment |
+| `human_feedback` | to `in_progress`, by a new task or a reopen the Human's words asked for | the pull request, or the comment, note or decision on the task's issue that holds the words |
+| `pull_request_fix` | `in_review` to `in_progress`, only on events written before the three above took its place: a reopen of a task on its own branch whose pull request was open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
 | `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
 | `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
 | `merged_locally` | `approved` to `done` | the commit |
 | `base_holds_change` | `in_review` to `done` | the commit |
 | `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by any other reopen | the task itself, with the note saying why |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by a reopen with no cause given | the task itself, with the note saying why |
 | `abandoned` | to `abandoned`, by `task_abandon` | none; `abandon_reason` is its note |
 
-Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
+Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`; `REWORK_CAUSES` there are the three `task_start` takes). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
 ### `tasks.kind` — who writes the task
 

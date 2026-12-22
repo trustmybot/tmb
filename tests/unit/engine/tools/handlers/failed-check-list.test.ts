@@ -7,6 +7,7 @@ import path from "node:path";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import { type Actor, pageFailedCheckWork, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -134,17 +135,117 @@ describe("the tasks a failed check may come from", () => {
   });
 });
 
-test("the review that had passed the failing commit gives its reviewer run, a carried one through the review it came from; a fail, another commit and a later pass do not", () => {
-  const { feature, pullRequest } = branch();
-  fold(feature, "aaa");
-  const run = store.appendRun(REVIEWER, { featureId: feature, role: "reviewer" });
-  const judged = store.appendReview(REVIEWER, { featureId: feature, commitSha: "old", verdict: "pass", runId: run });
-  store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "fail" });
-  const carried = store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass", carriedFrom: judged });
-  fail(pullRequest, "CR1", "aaa");
-  fail(pullRequest, "CR0", "aaa", "2020-01-01T00:00:00Z");
-  expect(only("CR1").passedReviews).toEqual([{ id: carried, at: expect.any(String), reviewerRun: { id: run, outcome: null } }]);
-  expect(only("CR0").passedReviews).toEqual([]);
+describe("the review that had passed the failing commit", () => {
+  const review = (featureId: string, commitSha: string, verdict: string, at: string, more: { runId?: string; carriedFrom?: string } = {}) =>
+    store.backdated(at, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict, ...more }));
+  const day = (number: number) => `2026-01-0${number}T00:00:00Z`;
+
+  test("gives its reviewer run, a carried one through the review it came from", () => {
+    const { feature, pullRequest } = branch();
+    const run = store.appendRun(REVIEWER, { featureId: feature, role: "reviewer" });
+    const judged = review(feature, "old", "pass", day(1), { runId: run });
+    const carried = review(feature, "aaa", "pass", day(2), { carriedFrom: judged });
+    fail(pullRequest, "CR1", "aaa", day(3));
+    expect(only("CR1").passedReviews).toEqual([{ id: carried, at: expect.any(String), reviewerRun: { id: run, outcome: null } }]);
+  });
+
+  test("is the branch's latest verdict before the check ended: a fail after a pass takes it back, a pass after a fail stands, and a later one counts for nothing", () => {
+    const { feature, pullRequest } = branch();
+    fail(pullRequest, "CR0", "aaa", day(1));
+    fail(pullRequest, "CR1", "aaa", day(3));
+    fail(pullRequest, "CR2", "aaa", day(5));
+    fail(pullRequest, "CR3", "aaa", day(7));
+    const first = review(feature, "aaa", "pass", day(2));
+    review(feature, "aaa", "fail", day(4));
+    const again = review(feature, "aaa", "pass", day(6));
+    review(feature, "bbb", "fail", day(6));
+    expect(["CR0", "CR1", "CR2", "CR3"].map((id) => only(id).passedReviews.map((each) => each.id))).toEqual([[], [first], [], [again]]);
+  });
+
+  test("is of the same branch: another branch's verdict on the commit counts for nothing", () => {
+    const { pullRequest } = branch(1);
+    review(branch(2).feature, "aaa", "pass", day(1));
+    fail(pullRequest, "CR1", "aaa", day(3));
+    expect(only("CR1").passedReviews).toEqual([]);
+  });
+
+  test("with no end time from the remote, counts the verdicts given before the record took the failure in", () => {
+    const { feature, pullRequest } = branch();
+    const passed = review(feature, "aaa", "pass", day(1));
+    fail(pullRequest, "CR1", "aaa", null);
+    review(feature, "aaa", "fail", LATER);
+    expect(only("CR1").passedReviews.map((each) => each.id)).toEqual([passed]);
+  });
+});
+
+describe("the tasks started to fix a failed check", () => {
+  const idOf = (remoteId: string) => only(remoteId).id;
+  const fix = (featureId: string, remoteId: string, kind = "code") =>
+    store.appendTask(PLANNER, { issueId, title: `fix ${remoteId}`, featureId, kind, state: "in_progress", move: { cause: "failed_check", causeRef: idOf(remoteId) } });
+
+  test("are those whose cause names it, each once with its kind and worker runs, apart from the ones it may come from", () => {
+    const { feature, pullRequest } = branch();
+    const broke = fold(feature, "aaa");
+    fail(pullRequest, "CR1", "aaa");
+    fail(pullRequest, "CR2", "aaa");
+    const task = fix(feature, "CR1");
+    const run = store.appendRun(WORKER, { taskId: task, role: "worker" });
+    store.updateTask(PLANNER, task, { state: "in_progress", move: { cause: "failed_check", causeRef: idOf("CR1"), note: "again" } });
+    const docs = fix(feature, "CR1", "docs");
+    expect(only("CR1").fixedBy).toEqual([
+      { task, kind: "code", title: "fix CR1", workerRuns: [{ id: run, outcome: null }] },
+      { task: docs, kind: "docs", title: "fix CR1", workerRuns: [] },
+    ]);
+    expect(candidates("CR1")).toEqual([broke.task]);
+    expect(only("CR2").fixedBy).toEqual([]);
+  });
+
+  test("escaped_review lists only the failures with such a task whose commit the review had passed, and counts them", () => {
+    const { feature, pullRequest } = branch();
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass" });
+    for (const [remoteId, commit] of [["escaped", "aaa"], ["not reviewed", "bbb"], ["not fixed", "aaa"]] as const) fail(pullRequest, remoteId, commit, LATER, remoteId);
+    expect(list({ escaped_review: true })).toEqual({ failedChecks: [], total: 0 });
+    const task = fix(feature, "escaped");
+    fix(feature, "not reviewed");
+    expect(list({ escaped_review: true })).toMatchObject({ total: 1, failedChecks: [{ name: "escaped", fixedBy: [{ task }] }] });
+    expect(list({ escaped_review: true, pull_request: "1" }).total).toBe(1);
+    branch(2);
+    expect(list({ escaped_review: true, pull_request: "2" }).total).toBe(0);
+    expect(list({ escaped_review: false }).total).toBe(3);
+  });
+
+  test("a failure of a pull request with no local work has none, no review and no escape", () => {
+    fail(foreign(3, "octocat"), "CR1", "zzz");
+    expect(only("CR1")).toMatchObject({ linked: false, fixedBy: [], passedReviews: [], mayComeFrom: [] });
+    expect(list({ escaped_review: true }).total).toBe(0);
+  });
+});
+
+describe("task_history", () => {
+  const failedOf = (id: string) => (OPERATIONS.task_history.run(store, PLANNER, { id }) as TaskHistory).failedChecks;
+
+  test("names the failures a task was started to fix and those it may have caused, not the branch's others, and none when it has none", () => {
+    const { feature, pullRequest } = branch();
+    const a = fold(feature, "aaa");
+    checksAt(pullRequest, "aaa", "success");
+    const b = fold(feature, "bbb");
+    fail(pullRequest, "CR1", "bbb");
+    const id = only("CR1").id;
+    const fix = store.appendTask(PLANNER, { issueId, title: "fix", featureId: feature, state: "in_progress", move: { cause: "failed_check", causeRef: id } });
+    const ref = { id, pullRequest: url(1), name: "test", conclusion: "failure", commit: "bbb" };
+    expect(failedOf(b.task)).toEqual({ startedToFix: [], mayHaveCaused: [ref], more: expect.stringContaining("failed_check_list with id") });
+    expect(failedOf(fix)).toMatchObject({ startedToFix: [ref], mayHaveCaused: [] });
+    expect(failedOf(a.task)).toBeUndefined();
+  });
+
+  test("names a task's failures on its own pull request, the newest ten, and counts the rest", () => {
+    const task = store.appendTask(PLANNER, { issueId, title: "alone", state: "in_review", commitSha: "aaa" });
+    store.updateTask(PLANNER, task, { prUrl: url(2) });
+    for (let day = 1; day <= 12; day++) fail(store.mirror.pullRequestAt(url(2))!.id, `CR${day}`, "aaa", `2026-12-${String(day).padStart(2, "0")}T00:00:00Z`, `check ${day}`);
+    const failed = failedOf(task)!;
+    expect(failed.mayHaveCaused.map((each) => each.name)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((day) => `check ${day}`));
+    expect(failed.more).toStartWith("2 older ones are not shown.");
+  });
 });
 
 describe("whose a failed check is, apart from whether it is linked", () => {

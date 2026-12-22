@@ -181,13 +181,15 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const id = pullRequest(7, { feature_id: feature });
     takeOutsideChanges(store);
-    mirroredComment({ pull_request_id: id }, "C7", "Please rename\nthis function.");
+    const comment = mirroredComment({ pull_request_id: id }, "C7", "Please rename\nthis function.");
     const lines = listed(takeOutsideChanges(store));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
       new RegExp(`^- pull request #7 https://github\\.com/o/r/pull/7 \\(feature branch feat/x\\): comment added: "Please rename this function\\.", by "octocat" \\(role unknown\\) on the remote, through tmb's syncer at \\d{4}-`),
     );
     expect(lines[0]).not.toMatch(/^- [ :]/);
+    // The ids task_start takes as cause_ref.
+    expect(lines[0]).toEndWith(` (comment ${comment}; pull request ${id})`);
     expect(takeOutsideChanges(store)).toBe("");
   });
 

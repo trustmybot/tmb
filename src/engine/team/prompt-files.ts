@@ -23,6 +23,7 @@ import paperReview from "../../../prompts/skills/tmb-paper-review/SKILL.md" with
 import parallelSessions from "../../../prompts/skills/tmb-parallel-sessions/SKILL.md" with { type: "text" };
 import planning from "../../../prompts/skills/tmb-planning/SKILL.md" with { type: "text" };
 import planningAcceptance from "../../../prompts/skills/tmb-planning/references/acceptance.md" with { type: "text" };
+import planningReworkCause from "../../../prompts/skills/tmb-planning/references/rework-cause.md" with { type: "text" };
 import programming from "../../../prompts/skills/tmb-programming/SKILL.md" with { type: "text" };
 import recovery from "../../../prompts/skills/tmb-recovery/SKILL.md" with { type: "text" };
 import skillCreatorChecklist from "../../../prompts/skills/tmb-skill-creator/references/checklist.md" with { type: "text" };
@@ -83,7 +84,7 @@ const RULE_SOURCES: readonly FolderSource[] = [
 
 /** Each skill's folder. A skill's evals/ holds its test cases, which are never loaded or shipped. */
 const SKILL_SOURCES: readonly FolderSource[] = [
-  { name: "tmb-planning", main: planning, references: { "references/acceptance.md": planningAcceptance } },
+  { name: "tmb-planning", main: planning, references: { "references/acceptance.md": planningAcceptance, "references/rework-cause.md": planningReworkCause } },
   { name: "tmb-docs", main: docs, references: {} },
   { name: "tmb-truest", main: truest, references: {} },
   { name: "tmb-recovery", main: recovery, references: {} },
