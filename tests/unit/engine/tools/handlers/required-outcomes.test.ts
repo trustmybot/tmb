@@ -42,6 +42,11 @@ describe("requiredOutcomes", () => {
     expect(requiredOutcomes(body)).toEqual({ unmet: [], met: ["first"], removed: [], sections: 1 });
   });
 
+  test("ordered tasks and partially struck text remain outstanding", () => {
+    const body = "## Required outcomes\n1. [ ] first\n2) [ ] ~~old~~ remaining\n- [ ] ~~old~~ remaining ~~more~~\n3. [ ] ~~removed~~\n4. [x] done";
+    expect(requiredOutcomes(body)).toEqual({ unmet: ["first", "~~old~~ remaining", "~~old~~ remaining ~~more~~"], met: ["done"], removed: ["~~removed~~"], sections: 1 });
+  });
+
   test("a section with no task list has no outcomes", () => {
     expect(requiredOutcomes("## Required outcomes\n\nSee below.")).toEqual({ unmet: [], met: [], removed: [], sections: 1 });
   });

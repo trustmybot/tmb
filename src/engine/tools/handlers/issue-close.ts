@@ -40,7 +40,9 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
       if (issue === null || issue.state !== "open" || !issueWorkDone(store, issueId)) continue;
       const unmet = requiredOutcomes(issue.body)?.unmet.length ?? 0;
       if (unmet > 0) {
-        lines.push(`issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`);
+        const line = `issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`;
+        recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
         continue;
       }
       const row = store.mirror.rowOf("issue", issueId);
@@ -50,9 +52,20 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
         continue;
       }
       if (row.remote_gone_at !== null || remoteIssues === undefined) continue;
-      remote.push(closeOnRemote(store, actor, row, remoteIssues).then((line) => void lines.push(line)));
+      if (typeof row.remote_updated_at !== "string" || row.remote_updated_at.trim() === "") {
+        const line = `issue ${issueId} stays open: the remote update time is missing; sync the issue before closing it`;
+        recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
+        continue;
+      }
+      remote.push(closeOnRemote(store, actor, row, remoteIssues).then((line) => {
+        if (line.includes(" stays open:")) recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
+      }));
     } catch (error) {
-      lines.push(`issue ${issueId} was not closed: ${error instanceof Error ? error.message : String(error)}`);
+      const line = `issue ${issueId} was not closed: ${error instanceof Error ? error.message : String(error)}`;
+      recordBlockedClose(store, actor, issueId, line);
+      lines.push(line);
     }
   }
   return Promise.all(remote).then(() => lines);
@@ -62,7 +75,7 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
 async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, remoteIssues: RemoteIssueWriter): Promise<string> {
   const remote = String(row.remote);
   try {
-    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, { state: "closed" });
+    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" });
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
@@ -72,5 +85,14 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
     return `issue ${row.id}: its work is all on the base branch, so it is closed on ${remote}`;
   } catch (error) {
     return `issue ${row.id} stays open: closing it on ${remote} failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+function recordBlockedClose(store: Store, actor: TmbActor, issueId: string, body: string): void {
+  try {
+    if (store.listComments(issueId).some((comment) => comment.body === body)) return;
+    store.appendComment(actor, { issueId, kind: "note", body });
+  } catch {
+    // The caller still receives the reason if the record cannot keep the note.
   }
 }

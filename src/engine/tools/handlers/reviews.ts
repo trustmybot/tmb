@@ -11,6 +11,7 @@ import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen,
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -356,8 +357,12 @@ export class FeatureReviewService {
     const merged = this.merges.squash(dir, url, head);
     if (!merged.ok) throw new HandlerError("refused", `gh did not merge the pull request ${url} at ${head}, and nothing was recorded: ${merged.why}`);
     // The merge is recorded as a merge the syncer learns of is: the feature moves to merged and its held tasks close.
+    const previouslyDone = new Set(store.listFeatureTasks(feature.id).filter((task) => task.state === "done").map((task) => task.id));
     settleFeatureByPullRequest(store, actor, feature.id, url, "merged", null, { merged_with: "feature_merge", head }, head);
     const state = store.getFeature(feature.id)?.state ?? MERGED;
+    if (state === MERGED || state === FEATURE_OPEN) {
+      void closeIssuesIfDone(store, lifecycleActor(actor), store.listFeatureTasks(feature.id).filter((task) => state === MERGED || (task.state === "done" && !previouslyDone.has(task.id))).map((task) => task.issueId), this.context.remoteIssues);
+    }
     return { feature: feature.name, url, base: feature.baseBranch, head, coveredBy, state };
   }
 

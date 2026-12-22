@@ -34,8 +34,8 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 
 - **Example 1.** Every task on an issue merges, and its section still has two unmet items. The issue stays open, and the close lines say `its work is merged but 2 required outcomes are unmet, so it stays open`. Ticking or striking them out later does not close it by itself: the planner or the Human closes it with issue_update, or the next move that finishes work on it does.
 - **Example 2.** An issue has no such section. It closes exactly as it did before the section existed.
-- **Edge case 1.** Nested and indented items count like top-level ones. A heading of another case or level, such as `## required outcomes`, is not the section.
-- **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there.
+- **Edge case 1.** Nested and indented items count like top-level ones, including ordered list items. Only a fully struck item is removed; partly struck text remains an outcome. A heading of another case or level, such as `## required outcomes`, is not the section.
+- **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there. Automatic closure also requires the remote update time to match the mirror. A missing or changed timestamp leaves the issue open until it can be checked again. Blocked and failed closes are recorded as notes on the issue.
 - **Edge case 3.** A closing keyword in a pull request's body, such as `Closes #N`, is GitHub's own: GitHub closes the issue on the merge, and tmb cannot hold it. tmb's feature_pr and task_pr write no issue reference of their own; the body is the planner's, so the planner names an issue with unmet outcomes by a plain reference, never a closing keyword.
 - **Edge case 4.** The Human or the planner closing an issue by hand with issue_update is not held by the section; only tmb's automatic closure is.
 

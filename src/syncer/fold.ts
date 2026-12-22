@@ -5,7 +5,7 @@
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one the Human published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { closeIssuesIfDone, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -88,6 +88,14 @@ function matchesDelivery(
 }
 
 export class Folder {
+  private readonly issuesToClose = new Set<string>();
+
+  async closeSettledIssues(writer: RemoteIssueWriter | undefined): Promise<string[]> {
+    const issues = [...this.issuesToClose];
+    this.issuesToClose.clear();
+    return closeIssuesIfDone(this.store, { kind: "tmb", source: "syncer" }, issues, writer);
+  }
+
   readonly count: FoldCount = { created: 0, updated: 0, skipped: 0 };
   private repoId: string | null = null;
 
@@ -427,11 +435,19 @@ export class Folder {
     if (!ended || pullRequest.state === "open") return;
     const feature = featureId === null ? null : this.store.getFeature(featureId);
     if (feature !== null && (pullRequest.state === "closed" || matchesDelivery(this.store, feature, feature.name, pullRequest, feature.baseBranch))) {
-      settleFeatureByPullRequest(this.store, syncerActor(null), feature.id, pullRequest.url, pullRequest.state, pullRequest.remoteId);
+      const previouslyDone = new Set(this.store.listFeatureTasks(feature.id).filter((task) => task.state === "done").map((task) => task.id));
+      const next = settleFeatureByPullRequest(this.store, syncerActor(null), feature.id, pullRequest.url, pullRequest.state, pullRequest.remoteId);
+      if (pullRequest.state === "merged" && next !== null) {
+        for (const task of this.store.listFeatureTasks(feature.id)) {
+          if (next === "merged" || (task.state === "done" && !previouslyDone.has(task.id))) this.issuesToClose.add(task.issueId);
+        }
+      }
     }
     const task = taskId === null ? null : this.store.getTask(taskId);
     if (task !== null && pullRequest.state === "merged" && matchesDelivery(this.store, task, task.branch, pullRequest)) {
-      settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), task.id, pullRequest.url, pullRequest.state);
+      if (settleTaskByPullRequest(this.store, syncerActor(details?.closedBy ?? null), task.id, pullRequest.url, pullRequest.state)) {
+        this.issuesToClose.add(task.issueId);
+      }
     }
   }
 }
