@@ -1,0 +1,159 @@
+// The amount of a cost: each part at the price in force when it was used, or the reason there is none.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { type AmountLine, amountOf, type ModelUsage, type PriceRow, type UsagePart } from "../../../../src/engine/record/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const LIMIT = 200_000;
+const M = 1_000_000;
+const DAY_1 = "2026-12-21T10:00:00.000Z";
+const DAY_2 = "2026-12-22T10:00:00.000Z";
+
+const row = (id: number, kind: PriceRow["kind"], amount: number | null, over: Partial<PriceRow> = {}): PriceRow => ({
+  id, vendor: "vendor-a", model: "a", kind, cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount, currency: "USD", validFrom: "2026-12-01T00:00:00Z", ...over,
+});
+const part = (over: Partial<UsagePart>): UsagePart => ({
+  firstUsedAt: DAY_1, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...over,
+});
+function split(model: string, ...parts: UsagePart[]): ModelUsage {
+  const sum = (key: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => parts.reduce((total, p) => total + p[key], 0);
+  return { model, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"), parts };
+}
+const line = (low: number, prices: number[], over: Partial<AmountLine> = {}): AmountLine => ({ model: "a", day: "2026-12-21", currency: "USD", low, high: low, prices, ...over });
+const priced = (...lines: AmountLine[]) => ({ ok: true as const, lines });
+
+describe("the price of each part", () => {
+  test("two days, two write lifetimes, two tiers and both sides of a prompt limit give one line per model and day", () => {
+    const rows = [
+      row(1, "input", 3, { promptUpTo: LIMIT }),
+      row(2, "input", 6, { promptOver: LIMIT }),
+      row(3, "output", 15, { promptUpTo: LIMIT }),
+      row(4, "output", 22.5, { promptOver: LIMIT }),
+      row(5, "cache_read", 0.3),
+      row(6, "cache_write", 3.75, { cacheTtl: "5m" }),
+      row(7, "cache_write", 6, { cacheTtl: "1h" }),
+      row(8, "input", 30, { tier: "fast" }),
+      row(9, "output", 150, { tier: "fast" }),
+      row(10, "input", 1, { model: "b" }),
+    ];
+    const cost = [
+      split("b", part({ inputTokens: 500_000 })),
+      split(
+        "a",
+        // 0.3 + 0.15 + 0.03 + (0.15 + 0.12) = 0.75
+        part({ promptUpTo: LIMIT, inputTokens: 100_000, outputTokens: 10_000, cacheReadTokens: 100_000, cacheWriteTokens: 60_000, cacheWrites: { "5m": 40_000, "1h": 20_000 } }),
+        // 1.8 + 0.225 = 2.025
+        part({ promptOver: LIMIT, inputTokens: 300_000, outputTokens: 10_000 }),
+        // 0.3 + 0.15 = 0.45
+        part({ firstUsedAt: DAY_2, tier: "fast", inputTokens: 10_000, outputTokens: 1_000 }),
+      ),
+    ];
+    expect(amountOf(cost, rows)).toEqual(priced(line(2.775, [1, 2, 3, 4, 5, 6, 7]), line(0.5, [10], { model: "b" }), line(0.45, [8, 9], { day: "2026-12-22" })));
+  });
+
+  test("a range that only touches the part's does not fit, and a part of unknown size takes both sides", () => {
+    const rows = [row(1, "input", 3, { promptUpTo: LIMIT }), row(2, "input", 6, { promptOver: LIMIT })];
+    expect(amountOf([split("a", part({ promptOver: LIMIT, inputTokens: M }))], rows)).toEqual(priced(line(6, [2])));
+    expect(amountOf([split("a", part({ promptUpTo: LIMIT, inputTokens: M }))], rows)).toEqual(priced(line(3, [1])));
+    expect(amountOf([split("a", part({ promptOver: 100_000, promptUpTo: LIMIT, inputTokens: M }))], rows)).toEqual(priced(line(3, [1])));
+    expect(amountOf([split("a", part({ inputTokens: M }))], rows)).toEqual(priced(line(3, [1, 2], { high: 6 })));
+  });
+
+  test("an unnamed tier is standard, and another tier or region is never the nearest one", () => {
+    const rows = [row(1, "input", 3), row(2, "input", 3.3, { region: "us" })];
+    expect(amountOf([split("a", part({ tier: null, inputTokens: M }))], rows)).toEqual(priced(line(3, [1])));
+    expect(amountOf([split("a", part({ region: "us", inputTokens: M }))], rows)).toEqual(priced(line(3.3, [2])));
+    for (const over of [{ tier: "flex" }, { region: "eu" }]) expect(amountOf([split("a", part({ ...over, inputTokens: M }))], rows)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-21" });
+  });
+
+  test("the order of the parts does not change the figure", () => {
+    const parts = [1, 7, 3, 1_234_567, 11, 999_999].map((inputTokens) => part({ inputTokens }));
+    const rows = [row(1, "input", 0.01875)];
+    // 2_234_588 x 0.01875 / 1,000,000 = 0.041898525
+    expect(amountOf([split("a", ...parts)], rows)).toEqual(priced(line(0.041898525, [1])));
+    expect(amountOf([split("a", ...parts.toReversed())], rows)).toEqual(amountOf([split("a", ...parts)], rows));
+  });
+
+  test("currencies make separate lines, and one count priced in two has no price", () => {
+    const rows = [row(1, "input", 3), row(2, "output", 10, { currency: "EUR" })];
+    expect(amountOf([split("a", part({ inputTokens: M, outputTokens: M }))], rows)).toEqual(priced(line(10, [2], { currency: "EUR" }), line(3, [1])));
+    const mixed = [row(1, "input", 3, { promptUpTo: LIMIT }), row(2, "input", 6, { promptOver: LIMIT, currency: "EUR" })];
+    expect(amountOf([split("a", part({ inputTokens: M }))], mixed)).toMatchObject({ ok: false, why: "no_price" });
+  });
+});
+
+describe("the time of a price", () => {
+  const rows = [row(1, "input", 1, { validFrom: "2026-12-21T00:00:00Z" }), row(2, "input", 2, { validFrom: DAY_2 }), row(3, "input", 9, { validFrom: "2026-12-25T00:00:00Z" })];
+
+  test("each part has the price in force at its own time, from the moment it starts", () => {
+    const cost = [split("a", part({ inputTokens: M }), part({ firstUsedAt: "2026-12-22T09:59:59.999Z", inputTokens: M }), part({ firstUsedAt: DAY_2, inputTokens: M }))];
+    expect(amountOf(cost, rows)).toEqual(priced(line(1, [1]), line(3, [1, 2], { day: "2026-12-22" })));
+  });
+
+  test("a part before the model's first price has none, and leaves the whole cost without an amount", () => {
+    const cost = [split("a", part({ firstUsedAt: "2026-12-20T23:59:59.999Z", inputTokens: M }), part({ inputTokens: M }))];
+    expect(amountOf(cost, rows)).toEqual({ ok: false, why: "before_first_price", model: "a", day: "2026-12-20" });
+  });
+
+  test("a needed kind whose only price starts later has no price", () => {
+    const later = [...rows, row(4, "output", 5, { validFrom: DAY_2 })];
+    expect(amountOf([split("a", part({ inputTokens: M, outputTokens: 1 }))], later)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-21" });
+  });
+
+  test("of two rows from the same moment, the later one in the file holds", () => {
+    const corrected = row(5, "input", 4, { validFrom: "2026-12-21T00:00:00.000Z" });
+    expect(amountOf([split("a", part({ inputTokens: M }))], [corrected, ...rows])).toEqual(priced(line(4, [5])));
+  });
+});
+
+describe("cache writes", () => {
+  const rows = [row(1, "cache_write", 3.75, { cacheTtl: "5m" }), row(2, "cache_write", 5, { cacheTtl: "30m" }), row(3, "cache_write", 6, { cacheTtl: "1h" })];
+
+  test("of unknown lifetime are low at the cheapest lifetime and high at the dearest", () => {
+    expect(amountOf([split("a", part({ cacheWriteTokens: M }))], rows)).toEqual(priced(line(3.75, [1, 3], { high: 6 })));
+  });
+
+  test("of known lifetime keep their own price beside the unknown rest", () => {
+    // 5m: 0.4 x 3.75 = 1.5; the rest: 0.6 x 3.75 = 2.25 to 0.6 x 6 = 3.6
+    expect(amountOf([split("a", part({ cacheWriteTokens: M, cacheWrites: { "5m": 400_000 } }))], rows)).toEqual(priced(line(3.75, [1, 3], { high: 5.1 })));
+  });
+
+  test("of a lifetime the model has no row of take the row that states none", () => {
+    const cost = [split("a", part({ cacheWriteTokens: M, cacheWrites: { "12h": M } }))];
+    expect(amountOf(cost, [...rows, row(4, "cache_write", 7)])).toEqual(priced(line(7, [4])));
+    expect(amountOf(cost, rows)).toMatchObject({ ok: false, why: "no_price" });
+    expect(amountOf(cost, [row(4, "cache_write", 7), row(5, "cache_write", 8, { cacheTtl: "12h", validFrom: DAY_2 })])).toEqual(priced(line(7, [4])));
+  });
+
+  test("of a withdrawn lifetime have no price", () => {
+    const withdrawn = [row(1, "cache_write", 7), row(2, "cache_write", 6, { cacheTtl: "1h" }), row(3, "cache_write", null, { cacheTtl: "1h", validFrom: DAY_1 })];
+    expect(amountOf([split("a", part({ cacheWriteTokens: M, cacheWrites: { "1h": M } }))], withdrawn)).toMatchObject({ ok: false, why: "no_price" });
+  });
+});
+
+describe("a cost without an amount", () => {
+  const rows = [row(1, "input", 3)];
+  const usage = split("a", part({ inputTokens: M }));
+
+  test("one that is null or empty was not measured", () => {
+    for (const cost of [null, []]) expect(amountOf(cost, rows)).toEqual({ ok: false, why: "not_measured" });
+  });
+
+  test("one model that is not split leaves the others without an amount; one with no tokens is passed over", () => {
+    const { parts: _parts, ...whole } = split("b", part({ inputTokens: 1 }));
+    expect(amountOf([usage, whole], rows)).toEqual({ ok: false, why: "not_split", model: "b" });
+    expect(amountOf([usage, { ...whole, inputTokens: 0 }], rows)).toEqual(priced(line(3, [1])));
+  });
+
+  test("a model with no row of its exact id, or with rows of two vendors, has no price", () => {
+    expect(amountOf([usage, split("a-1", part({ inputTokens: 1 }))], rows)).toEqual({ ok: false, why: "no_price", model: "a-1" });
+    expect(amountOf([usage], [...rows, row(2, "input", 3, { vendor: "vendor-b" })])).toEqual({ ok: false, why: "no_price", model: "a" });
+  });
+
+  test("a withdrawn price is none from then on, and holds before", () => {
+    const withdrawn = [...rows, row(2, "input", null, { validFrom: DAY_2 })];
+    expect(amountOf([usage], withdrawn)).toEqual(priced(line(3, [1])));
+    expect(amountOf([split("a", part({ firstUsedAt: DAY_2, inputTokens: 1 }))], withdrawn)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-22" });
+  });
+});
