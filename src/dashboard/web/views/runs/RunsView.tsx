@@ -97,12 +97,8 @@ export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
-/** A cell whose column has no meaning for a check run: it runs shell commands, not a model. */
-const NOT_APPLICABLE = (
-  <span className="text-fg-muted" title="A check run runs shell commands, not a model">
-    not applicable<span className="sr-only"> to a check run</span>
-  </span>
-);
+/** A cell whose column has no meaning for a check run, which runs shell commands, not a model: blank, but explained to a screen reader. */
+const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</span>;
 
 const modelCell = (r: Row) =>
   r['model'] ? (

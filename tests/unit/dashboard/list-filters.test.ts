@@ -36,10 +36,12 @@ async function render(file: string, exportName: string, props: unknown, hash: st
 
 const agent = (role: string, host = "claude-code") => ({ kind: "agent", role, host, session: "s" });
 const ids = (rows: Row[]) => rows.map((r) => r["id"]);
-const cell = (view: ListView, header: string) => {
+const column = (view: ListView, rows: string[][], header: string) => {
   const at = view.headers.findIndex((h) => h.text === header);
-  return view.rows.map((r) => r[at]);
+  return rows.map((r) => r[at]);
 };
+const cell = (view: ListView, header: string) => column(view, view.rows, header);
+const visibleCell = (view: ListView, header: string) => column(view, view.visibleRows, header);
 
 const TASKS: Row[] = [
   { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
@@ -271,7 +273,12 @@ describe("the Runs & Gates page", () => {
       expect(loaded.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
     });
 
-    test("a check run's Model and Tokens say they do not apply, and an agent run missing them keeps its dash", () => {
+    test("a check run's Model and Tokens show nothing, and an agent run missing them keeps its dash", () => {
+      expect(visibleCell(step("loaded"), "Model")).toEqual(["", "gpt", "—", "opus"]);
+      expect(visibleCell(step("loaded"), "Tokens")).toEqual(["", "—", "—", "15"]);
+    });
+
+    test("a screen reader is told a check run's blank Model and Tokens do not apply", () => {
       const NOT_APPLICABLE = "not applicable to a check run";
       expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
       expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "—", "—", "15"]);

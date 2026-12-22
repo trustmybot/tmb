@@ -11,6 +11,8 @@ export type ListView = {
   step: string;
   hash: string;
   rows: string[][];
+  /** The rows without their screen-reader-only text. */
+  visibleRows: string[][];
   chips: string[];
   selects: number;
   sortWords: boolean;
@@ -32,6 +34,8 @@ type El = {
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   click(): void;
+  cloneNode(deep: boolean): El;
+  remove(): void;
   classList: { contains(name: string): boolean };
 };
 type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
@@ -54,10 +58,16 @@ async function main(): Promise<void> {
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
   const bar = () => root.querySelector("[data-filter-bar]")!;
+  const visibleText = (el: El) => {
+    const copy = el.cloneNode(true);
+    for (const hidden of all(copy, ".sr-only")) hidden.remove();
+    return copy.textContent ?? "";
+  };
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
     rows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
+    visibleRows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map(visibleText)),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
