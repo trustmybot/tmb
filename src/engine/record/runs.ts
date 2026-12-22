@@ -514,7 +514,7 @@ export class RunRepository {
       )
       .all(role, FINISHED_OUTCOME, windowStart(now)) as { started_at: string; ended_at: string; reopened_at: string | null }[];
     // An end before its start is a broken measure, not a short run.
-    return usualDurationOf(rows.map((row) => Date.parse(row.ended_at) - Date.parse(row.reopened_at ?? row.started_at)).filter((ms) => ms >= 0));
+    return usualDurationOf(role, rows.map((row) => Date.parse(row.ended_at) - Date.parse(row.reopened_at ?? row.started_at)).filter((ms) => ms >= 0));
   }
 
   /**

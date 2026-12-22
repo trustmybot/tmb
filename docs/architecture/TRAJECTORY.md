@@ -483,7 +483,7 @@ flowchart TD
 
   The list of stale runs gives each one's judgment, how long it has run, its threshold and its last activity. The health check says the same in one line per run. The planner's session start names the quiet and unknown ones in its open work, at most five and then a count; a slow run is alive, so there is nothing to decide.
   - **Example.** A project's last 40 finished worker runs have a p75 of 25 minutes. A worker has run for 3 h 20 min and its host last saw it write 95 minutes ago: it is `quiet`. One that has run for 40 minutes and wrote 2 minutes ago is `slow`. One that has run for 20 minutes is not named.
-  - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 30 minutes.
+  - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 15 minutes for the worker, 5 for the reviewer and 30 for any other role.
   - **Edge case 2.** A worker waits an hour on a long build and writes nothing. It is `quiet` and it is working: a judgment is not a fact, so tmb never ends a run for it.
   - **Edge case 3.** The host cannot tell, or the record names no subagent for the run. It is `unknown`, and the planner reads the task's trail instead.
 - **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
