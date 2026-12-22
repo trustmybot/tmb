@@ -12,7 +12,7 @@ import type { LabelsAction, LabelsView } from "./labels-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const OWN: LabelList = { groups: { kind: { at_most: 1, labels: { "kind/chore": "Upkeep.", "kind/spike": "A trial." } } }, mapping: { Chore: "kind/chore" } };
