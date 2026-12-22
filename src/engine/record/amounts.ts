@@ -23,8 +23,14 @@ export type PriceRow = {
 /** What one model cost on one UTC day, in one currency. `low` and `high` differ when more than one price may apply; `prices` holds the ids of the rows that set them. */
 export type AmountLine = { model: string; day: string; currency: string; low: number; high: number; prices: number[] };
 
-/** The amount of a whole cost, or why it has none: a sum that leaves tokens out would read as a smaller cost. */
-export type Amount = { ok: true; lines: AmountLine[] } | { ok: false; why: "not_measured" | "not_split" | "before_first_price" | "no_price"; model?: string; day?: string };
+/**
+ * One model's tokens on one UTC day that have no price, and why. `day` is left out only for
+ * `not_split`: that usage does not say its days.
+ */
+export type MissingAmount = { model: string; day?: string; why: "not_split" | "before_first_price" | "no_price" };
+
+/** What a cost's tokens cost, by day then model. A total of `lines` is complete only when `missing` is empty; otherwise it leaves out the tokens `missing` names. */
+export type Amount = { lines: AmountLine[]; missing: MissingAmount[] };
 
 type ListedRow = PriceRow & { amount: number };
 /** Tokens of one kind; `cacheTtls` holds the lifetimes whose rows may price them, and undefined is any. */
@@ -92,42 +98,64 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const hasTokens = (usage: ModelUsage): boolean => [usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens].some((tokens) => tokens !== 0);
 
-/** Prices a cost at the rows in force when each part was first used. One model or day without a price leaves the whole cost without an amount. */
-export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[]): Amount {
-  if (cost === null || cost.length === 0) return { ok: false, why: "not_measured" };
-  const lines = new Map<string, { model: string; day: string; currency: string; counts: PricedCount[] }>();
-  for (const usage of cost.filter(hasTokens)) {
-    const { model, parts } = usage;
-    if (parts === undefined || parts.length === 0) return { ok: false, why: "not_split", model };
-    const modelRows = rows.filter((row) => row.model === model);
-    if (new Set(modelRows.map((row) => row.vendor)).size !== 1) return { ok: false, why: "no_price", model };
-    for (const part of parts) {
-      const at = Date.parse(part.firstUsedAt);
-      const day = new Date(at).toISOString().slice(0, 10);
-      if (modelRows.every((row) => Date.parse(row.validFrom) > at)) return { ok: false, why: "before_first_price", model, day };
-      const inForce = rowsInForce(modelRows, at);
-      const fitting = inForce.filter((row) => fits(row, part));
-      for (const count of countsOf(part, inForce)) {
-        const priced = priceCount(count, fitting);
-        if (priced === null) return { ok: false, why: "no_price", model, day };
-        const key = JSON.stringify([day, model, priced.currency]);
-        const line = lines.get(key) ?? { model, day, currency: priced.currency, counts: [] };
-        line.counts.push(priced);
-        lines.set(key, line);
-      }
+/** Prices every token one model used on one day, or says why the earliest part without a price has none. */
+function priceDay(parts: readonly UsagePart[], modelRows: readonly PriceRow[]): PricedCount[] | "before_first_price" | "no_price" {
+  if (new Set(modelRows.map((row) => row.vendor)).size !== 1) return "no_price";
+  const counts: PricedCount[] = [];
+  for (const part of [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt))) {
+    const at = Date.parse(part.firstUsedAt);
+    if (modelRows.every((row) => Date.parse(row.validFrom) > at)) return "before_first_price";
+    const inForce = rowsInForce(modelRows, at);
+    const fitting = inForce.filter((row) => fits(row, part));
+    for (const count of countsOf(part, inForce)) {
+      const priced = priceCount(count, fitting);
+      if (priced === null) return "no_price";
+      counts.push(priced);
     }
   }
+  return counts;
+}
+
+function lineOf(model: string, day: string, currency: string, counts: readonly PricedCount[]): AmountLine {
   return {
-    ok: true,
-    lines: [...lines.values()]
-      .sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model) || compare(a.currency, b.currency))
-      .map(({ model, day, currency, counts }) => ({
-        model,
-        day,
-        currency,
-        low: total(counts.map((count) => count.low)),
-        high: total(counts.map((count) => count.high)),
-        prices: [...new Set(counts.flatMap((count) => count.prices))].sort((a, b) => a - b),
-      })),
+    model,
+    day,
+    currency,
+    low: total(counts.map((count) => count.low)),
+    high: total(counts.map((count) => count.high)),
+    prices: [...new Set(counts.flatMap((count) => count.prices))].sort((a, b) => a - b),
   };
+}
+
+/**
+ * Prices a cost at the rows in force when each part was first used; null when it is null or empty, so
+ * not measured. A model's day is priced whole or is in `missing`: a line without some of its tokens
+ * would read as a smaller cost.
+ */
+export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[]): Amount | null {
+  if (cost === null || cost.length === 0) return null;
+  const notSplit = new Set<string>();
+  const days = new Map<string, { model: string; day: string; parts: UsagePart[] }>();
+  for (const { model, parts } of cost.filter(hasTokens)) {
+    if (parts === undefined || parts.length === 0) notSplit.add(model);
+    for (const part of parts ?? []) {
+      const day = new Date(part.firstUsedAt).toISOString().slice(0, 10);
+      const key = JSON.stringify([day, model]);
+      const held = days.get(key) ?? { model, day, parts: [] };
+      held.parts.push(part);
+      days.set(key, held);
+    }
+  }
+  const lines: AmountLine[] = [];
+  const missing: MissingAmount[] = [...notSplit].sort(compare).map((model) => ({ model, why: "not_split" }));
+  for (const { model, day, parts } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
+    const priced = priceDay(parts, rows.filter((row) => row.model === model));
+    if (typeof priced === "string") {
+      missing.push({ model, day, why: priced });
+      continue;
+    }
+    const currencies = [...new Set(priced.map((count) => count.currency))].sort(compare);
+    lines.push(...currencies.map((currency) => lineOf(model, day, currency, priced.filter((count) => count.currency === currency))));
+  }
+  return { lines, missing };
 }

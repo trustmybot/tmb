@@ -1,6 +1,6 @@
-// The amount of a cost: each part at the price in force when it was used, or the reason there is none.
+// The amount of a cost: each part at the price in force when it was used, and the model days that have none.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type AmountLine, amountOf, type ModelUsage, type PriceRow, type UsagePart } from "../../../../src/engine/record/index.ts";
+import { type AmountLine, amountOf, type MissingAmount, type ModelUsage, type PriceRow, type UsagePart } from "../../../../src/engine/record/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,7 +21,9 @@ function split(model: string, ...parts: UsagePart[]): ModelUsage {
   return { model, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"), parts };
 }
 const line = (low: number, prices: number[], over: Partial<AmountLine> = {}): AmountLine => ({ model: "a", day: "2026-12-21", currency: "USD", low, high: low, prices, ...over });
-const priced = (...lines: AmountLine[]) => ({ ok: true as const, lines });
+const priced = (...lines: AmountLine[]) => ({ lines, missing: [] });
+const unpriced = (...missing: MissingAmount[]) => ({ lines: [], missing });
+const NO_PRICE: MissingAmount = { model: "a", day: "2026-12-21", why: "no_price" };
 
 describe("the price of each part", () => {
   test("two days, two write lifetimes, two tiers and both sides of a prompt limit give one line per model and day", () => {
@@ -64,7 +66,7 @@ describe("the price of each part", () => {
     const rows = [row(1, "input", 3), row(2, "input", 3.3, { region: "us" })];
     expect(amountOf([split("a", part({ tier: null, inputTokens: M }))], rows)).toEqual(priced(line(3, [1])));
     expect(amountOf([split("a", part({ region: "us", inputTokens: M }))], rows)).toEqual(priced(line(3.3, [2])));
-    for (const over of [{ tier: "flex" }, { region: "eu" }]) expect(amountOf([split("a", part({ ...over, inputTokens: M }))], rows)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-21" });
+    for (const over of [{ tier: "flex" }, { region: "eu" }]) expect(amountOf([split("a", part({ ...over, inputTokens: M }))], rows)).toEqual(unpriced(NO_PRICE));
   });
 
   test("the order of the parts does not change the figure", () => {
@@ -79,7 +81,7 @@ describe("the price of each part", () => {
     const rows = [row(1, "input", 3), row(2, "output", 10, { currency: "EUR" })];
     expect(amountOf([split("a", part({ inputTokens: M, outputTokens: M }))], rows)).toEqual(priced(line(10, [2], { currency: "EUR" }), line(3, [1])));
     const mixed = [row(1, "input", 3, { promptUpTo: LIMIT }), row(2, "input", 6, { promptOver: LIMIT, currency: "EUR" })];
-    expect(amountOf([split("a", part({ inputTokens: M }))], mixed)).toMatchObject({ ok: false, why: "no_price" });
+    expect(amountOf([split("a", part({ inputTokens: M }))], mixed)).toEqual(unpriced(NO_PRICE));
   });
 });
 
@@ -91,14 +93,22 @@ describe("the time of a price", () => {
     expect(amountOf(cost, rows)).toEqual(priced(line(1, [1]), line(3, [1, 2], { day: "2026-12-22" })));
   });
 
-  test("a part before the model's first price has none, and leaves the whole cost without an amount", () => {
+  test("a part before the model's first price is named as missing, and the day after it keeps its line", () => {
     const cost = [split("a", part({ firstUsedAt: "2026-12-20T23:59:59.999Z", inputTokens: M }), part({ inputTokens: M }))];
-    expect(amountOf(cost, rows)).toEqual({ ok: false, why: "before_first_price", model: "a", day: "2026-12-20" });
+    expect(amountOf(cost, rows)).toEqual({ lines: [line(1, [1])], missing: [{ model: "a", day: "2026-12-20", why: "before_first_price" }] });
+  });
+
+  test("a day with one part before the first price has no line, though a later part has a price", () => {
+    const midday = [row(1, "input", 1, { validFrom: "2026-12-21T12:00:00Z" })];
+    const before = part({ inputTokens: M });
+    // A part after the first price whose output has none: the earlier part's reason stands, in either order.
+    const after = part({ firstUsedAt: "2026-12-21T13:00:00.000Z", inputTokens: M, outputTokens: 1 });
+    for (const parts of [[before, after], [after, before]]) expect(amountOf([split("a", ...parts)], midday)).toEqual(unpriced({ ...NO_PRICE, why: "before_first_price" }));
   });
 
   test("a needed kind whose only price starts later has no price", () => {
     const later = [...rows, row(4, "output", 5, { validFrom: DAY_2 })];
-    expect(amountOf([split("a", part({ inputTokens: M, outputTokens: 1 }))], later)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-21" });
+    expect(amountOf([split("a", part({ inputTokens: M, outputTokens: 1 }))], later)).toEqual(unpriced(NO_PRICE));
   });
 
   test("of two rows from the same moment, the later one in the file holds", () => {
@@ -122,38 +132,50 @@ describe("cache writes", () => {
   test("of a lifetime the model has no row of take the row that states none", () => {
     const cost = [split("a", part({ cacheWriteTokens: M, cacheWrites: { "12h": M } }))];
     expect(amountOf(cost, [...rows, row(4, "cache_write", 7)])).toEqual(priced(line(7, [4])));
-    expect(amountOf(cost, rows)).toMatchObject({ ok: false, why: "no_price" });
+    expect(amountOf(cost, rows)).toEqual(unpriced(NO_PRICE));
     expect(amountOf(cost, [row(4, "cache_write", 7), row(5, "cache_write", 8, { cacheTtl: "12h", validFrom: DAY_2 })])).toEqual(priced(line(7, [4])));
   });
 
   test("of a withdrawn lifetime have no price", () => {
     const withdrawn = [row(1, "cache_write", 7), row(2, "cache_write", 6, { cacheTtl: "1h" }), row(3, "cache_write", null, { cacheTtl: "1h", validFrom: DAY_1 })];
-    expect(amountOf([split("a", part({ cacheWriteTokens: M, cacheWrites: { "1h": M } }))], withdrawn)).toMatchObject({ ok: false, why: "no_price" });
+    expect(amountOf([split("a", part({ cacheWriteTokens: M, cacheWrites: { "1h": M } }))], withdrawn)).toEqual(unpriced(NO_PRICE));
   });
 });
 
-describe("a cost without an amount", () => {
+describe("tokens without an amount", () => {
   const rows = [row(1, "input", 3)];
   const usage = split("a", part({ inputTokens: M }));
+  const { parts: _parts, ...whole } = split("b", part({ inputTokens: 1 }));
 
-  test("one that is null or empty was not measured", () => {
-    for (const cost of [null, []]) expect(amountOf(cost, rows)).toEqual({ ok: false, why: "not_measured" });
+  test("a cost that is null or empty was not measured", () => {
+    for (const cost of [null, []]) expect(amountOf(cost, rows)).toBeNull();
   });
 
-  test("one model that is not split leaves the others without an amount; one with no tokens is passed over", () => {
-    const { parts: _parts, ...whole } = split("b", part({ inputTokens: 1 }));
-    expect(amountOf([usage, whole], rows)).toEqual({ ok: false, why: "not_split", model: "b" });
+  test("a model that is not split is missing without a day, and the others keep their lines; one with no tokens is passed over", () => {
+    expect(amountOf([whole, usage], rows)).toEqual({ lines: [line(3, [1])], missing: [{ model: "b", why: "not_split" }] });
     expect(amountOf([usage, { ...whole, inputTokens: 0 }], rows)).toEqual(priced(line(3, [1])));
   });
 
-  test("a model with no row of its exact id, or with rows of two vendors, has no price", () => {
-    expect(amountOf([usage, split("a-1", part({ inputTokens: 1 }))], rows)).toEqual({ ok: false, why: "no_price", model: "a-1" });
-    expect(amountOf([usage], [...rows, row(2, "input", 3, { vendor: "vendor-b" })])).toEqual({ ok: false, why: "no_price", model: "a" });
+  test("a model with no row of its exact id, or with rows of two vendors, has no price on each of its days", () => {
+    const twoDays = split("a-1", part({ inputTokens: 1 }), part({ firstUsedAt: DAY_2, inputTokens: 1 }));
+    expect(amountOf([usage, twoDays], rows)).toEqual({ lines: [line(3, [1])], missing: [{ ...NO_PRICE, model: "a-1" }, { ...NO_PRICE, model: "a-1", day: "2026-12-22" }] });
+    expect(amountOf([usage], [...rows, row(2, "input", 3, { vendor: "vendor-b" })])).toEqual(unpriced(NO_PRICE));
+  });
+
+  test("a day with one count that has no price adds no partial line, and other days and models keep theirs", () => {
+    const cost = [split("a", part({ inputTokens: M }), part({ tier: "flex", inputTokens: 1 }), part({ firstUsedAt: DAY_2, inputTokens: M })), split("b", part({ inputTokens: M }))];
+    expect(amountOf(cost, [...rows, row(2, "input", 1, { model: "b" })])).toEqual({ lines: [line(1, [2], { model: "b" }), line(3, [1], { day: "2026-12-22" })], missing: [NO_PRICE] });
+  });
+
+  test("what is missing is in order of day then model, with the models of no day first", () => {
+    const later = part({ firstUsedAt: DAY_2, inputTokens: 1 });
+    const cost = [split("d", later, part({ inputTokens: 1 })), split("c", later), { ...whole, model: "z" }, whole];
+    expect(amountOf(cost, rows)).toEqual(unpriced({ model: "b", why: "not_split" }, { model: "z", why: "not_split" }, { ...NO_PRICE, model: "d" }, { ...NO_PRICE, model: "c", day: "2026-12-22" }, { ...NO_PRICE, model: "d", day: "2026-12-22" }));
   });
 
   test("a withdrawn price is none from then on, and holds before", () => {
     const withdrawn = [...rows, row(2, "input", null, { validFrom: DAY_2 })];
     expect(amountOf([usage], withdrawn)).toEqual(priced(line(3, [1])));
-    expect(amountOf([split("a", part({ firstUsedAt: DAY_2, inputTokens: 1 }))], withdrawn)).toEqual({ ok: false, why: "no_price", model: "a", day: "2026-12-22" });
+    expect(amountOf([split("a", part({ firstUsedAt: DAY_2, inputTokens: 1 }))], withdrawn)).toEqual(unpriced({ ...NO_PRICE, day: "2026-12-22" }));
   });
 });
