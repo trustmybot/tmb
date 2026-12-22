@@ -103,6 +103,11 @@ export class DashboardRoutes {
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
       "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
+      "/api/insights/models": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        const compares = Object.values(BASELINE_PARAMS).some((name) => param(req, name));
+        return q.insightModels(scope, compares ? this.baselineOf(req, scope.tzOffset) : undefined);
+      }),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const period2 = this.insightScopeOf(req);

@@ -346,8 +346,8 @@ export function percentile(values: readonly number[], p: number): number | null 
   return sorted[rank - 1]!;
 }
 
-/** The 90th or 95th percentile of `values`; null under PERCENTILE_FLOOR of them. */
-export const highPercentile = (values: readonly number[], p: 90 | 95): number | null => (values.length < PERCENTILE_FLOOR ? null : percentile(values, p));
+/** A percentile near an end of `values`, the 10th, 90th or 95th; null under PERCENTILE_FLOOR of them. */
+export const highPercentile = (values: readonly number[], p: 10 | 90 | 95): number | null => (values.length < PERCENTILE_FLOOR ? null : percentile(values, p));
 
 /**
  * `values` in HISTOGRAM_BUCKETS equal-width buckets from the smallest to the largest; one bucket
@@ -569,6 +569,182 @@ export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: r
     issues: ranked,
     topIssues: { count: top.length, share: shareOf(sumOf(top.map((issue) => issue.outputTokens))) },
   };
+}
+
+/** The vendor or family of a model whose name tells none, a group of its own. */
+export const UNKNOWN_GROUP = "unknown";
+/** How model names begin, by vendor and family; the first that fits names both. */
+const MODEL_PREFIXES: ReadonlyArray<{ prefixes: readonly string[]; vendor: string; family: string }> = [
+  ...["Opus", "Sonnet", "Haiku", "Fable", "Mythos"].map((family) => ({ prefixes: [`claude-${family.toLowerCase()}`, family.toLowerCase()], vendor: "Anthropic", family: `Claude ${family}` })),
+  { prefixes: ["claude-"], vendor: "Anthropic", family: UNKNOWN_GROUP },
+  { prefixes: ["gpt-"], vendor: "OpenAI", family: "GPT" },
+  { prefixes: ["gemini-"], vendor: "Google", family: "Gemini" },
+];
+
+/** A model's vendor and family, read from how its name begins, until the record holds a models table. */
+export function vendorAndFamilyOf(model: string | null): { vendor: string; family: string } {
+  const name = (model ?? "").toLowerCase();
+  const known = MODEL_PREFIXES.find(({ prefixes }) => prefixes.some((prefix) => name.startsWith(prefix)));
+  return { vendor: known?.vendor ?? UNKNOWN_GROUP, family: known?.family ?? UNKNOWN_GROUP };
+}
+
+/**
+ * What the values of a measure come to: the median and the mean beside it, the quartiles from
+ * MIN_SAMPLE values, the 10th and 90th percentiles from PERCENTILE_FLOOR, and, under MIN_SAMPLE, every
+ * value on its own, smallest first. `notMeasured` rows lack the measure and are in none of these.
+ */
+export type Summary = {
+  count: number;
+  notMeasured: number;
+  median: number | null;
+  mean: number | null;
+  q1: number | null;
+  q3: number | null;
+  p10: number | null;
+  p90: number | null;
+  values: number[] | null;
+};
+
+export function summaryOf(values: readonly number[], notMeasured: number): Summary {
+  const few = values.length < MIN_SAMPLE;
+  return {
+    count: values.length,
+    notMeasured,
+    median: percentile(values, 50),
+    mean: values.length === 0 ? null : sumOf(values)! / values.length,
+    q1: few ? null : percentile(values, 25),
+    q3: few ? null : percentile(values, 75),
+    p10: highPercentile(values, 10),
+    p90: highPercentile(values, 90),
+    values: few ? [...values].sort((a, b) => a - b) : null,
+  };
+}
+
+/** A run as the models read counts it; its tokens and time are null when not measured. */
+export type ModelRun = { host: string | null; role: string; model: string | null; taskId: string | null; outputTokens: number | null; totalTokens: number | null; durationMs: number | null };
+/** Tokens and time per run, or per task. */
+export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary };
+/** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
+export type ModelGroup = { host: string | null; role: string; name: string | null; slot: number; runs: number; few: boolean; perRun: ModelMeasures; tasks: number; withoutTask: number; perTask: ModelMeasures };
+/** A vendor's or a family's part of one role's runs, on every host, each host named. */
+export type RunShare = { name: string; slot: number; runs: number; share: number; hosts: Array<string | null> };
+export type RoleShares = { role: string; runs: number; vendors: RunShare[]; families: RunShare[] };
+/** A main session's use of one model, as one of the units of a SessionGroup. */
+export type ModelSession = { host: string; role: string; model: string; outputTokens: number; totalTokens: number };
+/** The main sessions of one role on one host that used a model, apart from every run. */
+export type SessionGroup = { host: string; role: string; name: string; slot: number; sessions: number; outputTokens: Summary; totalTokens: Summary };
+
+export type ModelsMix = {
+  runs: number;
+  /** The runs whose tokens were not measured, and those with no end. */
+  notMeasured: number;
+  notEnded: number;
+  /** Each role's runs by vendor and by family, most first. */
+  shares: RoleShares[];
+  models: Array<ModelGroup & { vendor: string; family: string }>;
+  families: ModelGroup[];
+  vendors: ModelGroup[];
+  sessions: SessionGroup[];
+};
+
+const MODEL_MEASURES = ["outputTokens", "totalTokens", "durationMs"] as const;
+
+const byNameNoneLast = (a: string | null, b: string | null) => Number(a === null) - Number(b === null) || (a ?? "").localeCompare(b ?? "");
+
+const measuresOf = (rows: ReadonlyArray<Pick<ModelRun, (typeof MODEL_MEASURES)[number]>>): ModelMeasures =>
+  Object.fromEntries(
+    MODEL_MEASURES.map((measure) => {
+      const values = rows.flatMap((row) => row[measure] ?? []);
+      return [measure, summaryOf(values, rows.length - values.length)];
+    }),
+  ) as ModelMeasures;
+
+/** Each task as the sum of its runs, null in a measure that any of them lacks. */
+const taskSums = (runs: readonly ModelRun[]) =>
+  [...Map.groupBy(runs.filter((run) => run.taskId !== null), (run) => run.taskId).values()].map((held) => {
+    const whole = (measure: (typeof MODEL_MEASURES)[number]) => (held.some((run) => run[measure] === null) ? null : sumOf(held.map((run) => run[measure])));
+    return { outputTokens: whole("outputTokens"), totalTokens: whole("totalTokens"), durationMs: whole("durationMs") };
+  });
+
+/**
+ * How the runs divide by model, and by the model's family and vendor, each role and each host apart.
+ * `recorded` are all the models the record holds in the scope, whatever the period, so that a slot does not change with it.
+ */
+export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelSession[], recorded: Iterable<string>): ModelsMix {
+  const names = [...recorded];
+  const modelSlots = slotsOf(names);
+  const groups = [UNKNOWN_GROUP, ...names].map((name) => vendorAndFamilyOf(name));
+  const vendorSlots = slotsOf(groups.map(({ vendor }) => vendor));
+  const familySlots = slotsOf(groups.map(({ family }) => family));
+  const modelSlot = (name: string | null) => (name === null ? modelSlots.size : modelSlots.get(name)!);
+  const vendorOf = (run: ModelRun) => vendorAndFamilyOf(run.model).vendor;
+  const familyOf = (run: ModelRun) => vendorAndFamilyOf(run.model).family;
+
+  const groupsBy = <N extends string | null>(nameOf: (run: ModelRun) => N, slotOf: (name: N) => number): Array<ModelGroup & { name: N }> =>
+    [...Map.groupBy(runs, (run) => JSON.stringify([run.role, run.host, nameOf(run)])).values()]
+      .map((held) => {
+        const tasks = taskSums(held);
+        const name = nameOf(held[0]!);
+        return {
+          host: held[0]!.host,
+          role: held[0]!.role,
+          name,
+          slot: slotOf(name),
+          runs: held.length,
+          few: held.length < MIN_SAMPLE,
+          perRun: measuresOf(held),
+          tasks: tasks.length,
+          withoutTask: held.filter((run) => run.taskId === null).length,
+          perTask: measuresOf(tasks),
+        };
+      })
+      .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.runs - a.runs || a.slot - b.slot);
+
+  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] =>
+    [...Map.groupBy(held, nameOf)]
+      .map(([name, of]) => ({ name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) }))
+      .sort((a, b) => b.runs - a.runs || a.slot - b.slot);
+
+  return {
+    runs: runs.length,
+    notMeasured: runs.filter((run) => run.outputTokens === null).length,
+    notEnded: runs.filter((run) => run.durationMs === null).length,
+    shares: [...Map.groupBy(runs, (run) => run.role)]
+      .map(([role, held]) => ({ role, runs: held.length, vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
+      .sort((a, b) => a.role.localeCompare(b.role)),
+    models: groupsBy((run) => run.model, modelSlot).map((group) => ({ ...group, ...vendorAndFamilyOf(group.name) })),
+    families: groupsBy(familyOf, (name) => familySlots.get(name)!),
+    vendors: groupsBy(vendorOf, (name) => vendorSlots.get(name)!),
+    sessions: [...Map.groupBy(sessions, ({ host, role, model }) => JSON.stringify([role, host, model])).values()]
+      .map((held) => ({
+        host: held[0]!.host,
+        role: held[0]!.role,
+        name: held[0]!.model,
+        slot: modelSlot(held[0]!.model),
+        sessions: held.length,
+        outputTokens: summaryOf(held.map((session) => session.outputTokens), 0),
+        totalTokens: summaryOf(held.map((session) => session.totalTokens), 0),
+      }))
+      .sort((a, b) => a.role.localeCompare(b.role) || a.host.localeCompare(b.host) || b.sessions - a.sessions || a.slot - b.slot),
+  };
+}
+
+/** A model's median output tokens per run in each period, and the change from the first to the second. */
+export type ModelChange = { host: string | null; role: string; name: string | null; slot: number; before: ComparedValue; after: ComparedValue; change: MeasureChange };
+
+/** The change of every model either period ran, on its host and in its role; too few to compare when either period has fewer than MIN_SAMPLE measured runs of it. */
+export function modelChangesOf(before: readonly ModelGroup[], after: readonly ModelGroup[]): ModelChange[] {
+  const keyOf = ({ role, host, name }: ModelGroup) => JSON.stringify([role, host, name]);
+  const valueIn = (groups: readonly ModelGroup[], key: string): ComparedValue => {
+    const tokens = groups.find((group) => keyOf(group) === key)?.perRun.outputTokens;
+    return { value: tokens?.median ?? null, basis: tokens?.count ?? 0 };
+  };
+  return [...new Map([...after, ...before].map((group) => [keyOf(group), group]))]
+    .map(([key, { host, role, name, slot }]) => {
+      const values = { before: valueIn(before, key), after: valueIn(after, key) };
+      return { host, role, name, slot, ...values, change: comparedChange({ unit: "tokens", better: "none" }, values.before, values.after) };
+    })
+    .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.after.basis - a.after.basis || a.slot - b.slot);
 }
 
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */

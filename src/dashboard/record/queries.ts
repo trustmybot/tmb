@@ -53,11 +53,18 @@ import {
   listed,
   type MeasureChange,
   MIN_SAMPLE,
+  type ModelChange,
+  modelChangesOf,
+  type ModelRun,
+  type ModelSession,
+  type ModelsMix,
+  modelsMixOf,
   NO_FILTERS,
   passesFilters,
   highPercentile,
   percentile,
   slotsOf,
+  type Period,
   periodOverlap,
   sessionPassesFilters,
   type SessionsLeftOut,
@@ -242,6 +249,8 @@ type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: nu
 /** One model's tokens in a session or a day. */
 type ModelTokens = Tokens & { model: string };
 
+const allTokens = (tokens: Tokens) => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
+
 const noTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 function addUsage(into: Tokens, usage: ModelUsage): void {
@@ -314,13 +323,13 @@ const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
 /** Every session with each of its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
-SELECT s.id, s.role, s.started_at, s.cost, e.at, json_extract(e.data, '$.usage_delta') AS delta
+SELECT s.id, s.host, s.role, s.started_at, s.cost, e.at, json_extract(e.data, '$.usage_delta') AS delta
 FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
   AND json_type(e.data, '$.usage_delta') = 'array'
 ORDER BY s.id, e.id`;
 
 /** A main session as the token figures count it: what it used on each of a period's days, nothing when it was not measured. */
-type SessionUsage = SessionValues & { startDay: string; used: Array<{ day: string; cost: ModelUsage[] }> };
+type SessionUsage = SessionValues & { host: string; startDay: string; used: Array<{ day: string; cost: ModelUsage[] }> };
 
 const totalOf = (usage: ModelUsage) => usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 
@@ -465,6 +474,8 @@ export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; st
 export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause; slot: number }>; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
 /** GET /api/insights/work-mix: where the period's run tokens and time went, by one label group, by issue type, by area and type, and by issue. */
 export type InsightWorkMix = Sampled & WorkMix;
+/** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it. */
+export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: { from: string; to: string; changes: ModelChange[] } | null };
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
@@ -874,17 +885,17 @@ export class RecordQueries {
     const { role: roles, model: chosenModels, effort } = window.filters;
     if (repo !== undefined || effort.length > 0) return [];
     const rows = this.db.query(SESSION_USAGE_SQL).all() as Row[];
-    const recorded = new Map<string, { role: string; startedAt: string; cost: ModelUsage[] | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
+    const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);
       let session = recorded.get(id);
-      if (session === undefined) recorded.set(id, (session = { role: String(row.role), startedAt: String(row.started_at), cost: measuredCost(row), readings: [] }));
+      if (session === undefined) recorded.set(id, (session = { host: String(row.host), role: String(row.role), startedAt: String(row.started_at), cost: measuredCost(row), readings: [] }));
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
     const chosen = (usage: ModelUsage) => chosenModels.length === 0 || chosenModels.includes(usage.model);
     const keepsUnnamed = chosenModels.length === 0 || chosenModels.includes(null);
-    return [...recorded.values()].flatMap(({ role, startedAt, cost, readings }): SessionUsage[] => {
+    return [...recorded.values()].flatMap(({ host, role, startedAt, cost, readings }): SessionUsage[] => {
       if (roles.length > 0 && !roles.includes(role)) return [];
       const used: SessionUsage["used"] = [];
       const use = (day: string | null, usage: ModelUsage[]) => {
@@ -897,7 +908,7 @@ export class RecordQueries {
       const startsHere = startDay !== null && window.bucketOf.has(startDay);
       if (startsHere && usedNone && keepsUnnamed && cost !== null) used.push({ day: startDay, cost: [] });
       if (used.length === 0 && !(startsHere && usedNone && keepsUnnamed)) return [];
-      return [{ role, startDay: startDay!, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used }];
+      return [{ host, role, startDay: startDay!, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used }];
     });
   }
 
@@ -1515,7 +1526,7 @@ export class RecordQueries {
       const work: WorkRun = {
         issueId: run.issue_id as string | null,
         outputTokens: tokens === null ? null : tokens.output,
-        totalTokens: tokens === null ? null : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite,
+        totalTokens: tokens === null ? null : allTokens(tokens),
         durationMs: durationMs(run.started_at, run.ended_at),
       };
       return { work, judged: { feature: run.feature_id as string | null, task: run.reviewed_task_id as string | null }, from: run.task_id !== null ? "task" : run.role === REVIEWER ? "branch" : "none" };
@@ -1530,6 +1541,53 @@ export class RecordQueries {
       return { id: String(issue.id), title: String(issue.title), type: (issue.type as string | null) || null, labels: Array.isArray(labels) ? labels.map(String) : [] };
     });
     return { minSample: MIN_SAMPLE, ...workMixOf(workOf("task"), { withoutIssue: workOf("none"), branchReviews: workOf("branch"), reviewedIssues: reviewed.n }, issues, labelGroup) };
+  }
+
+  /** The models of the runs the filters keep, and, when `baseline` is given, how each differs from that period under the same filters. */
+  insightModels(scope: InsightScope, baseline?: Period): InsightModels {
+    const window = this.insightWindow(scope);
+    const sessions = this.sessionsInWindow(window, scope.repo);
+    const measured = sessions.filter((session) => session.used.length > 0);
+    const used = measured.flatMap(({ host, role, used }) => {
+      const tokens = new TokensPerModel();
+      for (const { cost } of used) tokens.add(cost);
+      return tokens.rows().map((row): ModelSession => ({ host, role, model: row.model, outputTokens: row.output, totalTokens: allTokens(row) }));
+    });
+    const always = this.insightWindow({ period: { from: null, to: this.today(scope.tzOffset) }, filters: NO_FILTERS, tzOffset: scope.tzOffset, repo: scope.repo });
+    const recorded = [
+      ...this.runsInWindow(always, scope.repo, "r.id").flatMap((run) => dimensionValues(run).model ?? []),
+      ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models),
+    ];
+    const mix = modelsMixOf(this.modelRuns(window, scope.repo), used, recorded);
+    const compared = (period: Period) => {
+      const before = this.insightWindow({ ...scope, period });
+      const { models } = modelsMixOf(this.modelRuns(before, scope.repo), [], recorded);
+      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, changes: modelChangesOf(models, mix.models) };
+    };
+    return {
+      minSample: MIN_SAMPLE,
+      sessionsLeftOut: sessionsLeftOut(scope),
+      ...mix,
+      sessionsMeasured: measured.length,
+      sessionsNotMeasured: sessions.length - measured.length,
+      baseline: baseline === undefined ? null : compared(baseline),
+    };
+  }
+
+  private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
+    return this.runsInWindow(window, repo, "r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source").map((run) => {
+      const tokens = tokensOf(measuredCost(run));
+      const { role, model } = dimensionValues(run);
+      return {
+        host: (run.host as string | null) || null,
+        role: role!,
+        model,
+        taskId: run.task_id as string | null,
+        outputTokens: tokens === null ? null : tokens.output,
+        totalTokens: tokens === null ? null : allTokens(tokens),
+        durationMs: durationMs(run.started_at, run.ended_at),
+      };
+    });
   }
 
   /** Per check command, the median and p90 of its duration over the period's check runs, slowest median first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */
@@ -1609,8 +1667,6 @@ export class RecordQueries {
       const noneMeasured = bucket.runs + bucket.sessions === 0 && bucket.notMeasured + bucket.sessionsNotMeasured > 0;
       return { ...bucket, outputTokens: noneMeasured ? null : output };
     });
-    const allTokens = total.input + total.output + total.cacheRead + total.cacheWrite;
-    const runTokens = runTotal.input + runTotal.output + runTotal.cacheRead + runTotal.cacheWrite;
     const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
     const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
     const measured = tokens.runs + tokens.sessions;
@@ -1620,8 +1676,8 @@ export class RecordQueries {
       inputTokens: ofMeasured(total.input),
       cacheReadTokens: ofMeasured(total.cacheRead),
       cacheWriteTokens: ofMeasured(total.cacheWrite),
-      totalTokens: ofMeasured(allTokens),
-      tokensPerRun: { value: per(runTokens, tokens.runs), basis: tokens.runs },
+      totalTokens: ofMeasured(allTokens(total)),
+      tokensPerRun: { value: per(allTokens(runTotal), tokens.runs), basis: tokens.runs },
       cacheHitShare: { value: cacheHitShare(runTotal), basis: tokens.runs },
       agentRuns: { value: runs, basis: runs },
       medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length, p90: highPercentile(durations, 90) },

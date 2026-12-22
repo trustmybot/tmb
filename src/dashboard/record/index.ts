@@ -9,6 +9,7 @@ export {
   type InsightChecks,
   type InsightCompare,
   type InsightFlow,
+  type InsightModels,
   type InsightOutcomes,
   type InsightQuality,
   type InsightThroughput,
