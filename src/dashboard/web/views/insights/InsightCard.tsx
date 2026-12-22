@@ -1,6 +1,6 @@
 // One chart card over one read: the skin's loading state while the read loads, its error with a
 // Retry button when it fails, the no-data text naming the period and the filters when they leave
-// no rows, and otherwise the chart in a ChartCard with its table, legend and notes: not measured,
+// no rows, and otherwise the chart in a ChartCard with its table, legend and notes: how many rows it rests on, not measured,
 // and which filters in force it cannot apply.
 import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
@@ -31,9 +31,10 @@ function StateCard({ title, subtitle, state, action, children }: { title: string
   );
 }
 
-const Note = ({ note, ignored, action }: { note?: string; ignored?: string; action?: ReactNode }) =>
-  note || ignored || action ? (
+const Note = ({ basis, note, ignored, action }: { basis?: string; note?: string; ignored?: string; action?: ReactNode }) =>
+  basis || note || ignored || action ? (
     <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      {basis && <span data-basis="">On {basis}</span>}
       {note && <span data-not-measured="">{note}</span>}
       {ignored && <span data-filters-ignored="">{ignored}</span>}
       {action}
@@ -50,6 +51,7 @@ export function InsightCard<T, M extends CardModel>({
   model,
   action,
   ignoredFilters,
+  footer,
   children,
 }: {
   title: string;
@@ -61,6 +63,8 @@ export function InsightCard<T, M extends CardModel>({
   action?: ReactNode;
   /** What the card says while filters are in force that its read cannot apply. */
   ignoredFilters?: { note: string; all: boolean };
+  /** What stands under the chart, and under its table. */
+  footer?: (model: M) => ReactNode;
   children: (model: M) => ReactNode;
 }) {
   if (q.error) {
@@ -81,17 +85,18 @@ export function InsightCard<T, M extends CardModel>({
     );
   }
   const m = model(q.data);
+  const shownSubtitle = m.subtitle ?? subtitle;
   const filtered = filtersActive(scope);
   const ignored = filtered ? ignoredFilters?.note : undefined;
   const narrowed = filtered && !ignoredFilters?.all;
   if (m.empty) {
     const inForce = narrowed ? `Filters in force: ${filterWords(scope.filters).join(', ')}.` : undefined;
     return (
-      <StateCard title={title} subtitle={subtitle} state="empty" action={action}>
+      <StateCard title={title} subtitle={shownSubtitle} state="empty" action={action}>
         <Blankslate
           icon={GraphIcon}
-          heading={noDataText(scope.period)}
-          description={[m.note && `${m.note}.`, inForce, ignored].filter(Boolean).join(' ') || undefined}
+          heading={m.emptyText ?? noDataText(scope.period)}
+          description={[m.basis && `On ${m.basis}.`, m.note && `${m.note}.`, inForce, ignored].filter(Boolean).join(' ') || undefined}
           action={
             narrowed && (
               <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
@@ -105,7 +110,14 @@ export function InsightCard<T, M extends CardModel>({
     );
   }
   return (
-    <ChartCard title={title} subtitle={subtitle} table={m.table} legend={m.legend} note={m.note || ignored || action ? <Note note={m.note} ignored={ignored} action={action} /> : undefined}>
+    <ChartCard
+      title={title}
+      subtitle={shownSubtitle}
+      table={m.table}
+      legend={m.legend}
+      footer={footer?.(m)}
+      note={m.basis || m.note || ignored || action ? <Note basis={m.basis} note={m.note} ignored={ignored} action={action} /> : undefined}
+    >
       {children(m)}
     </ChartCard>
   );

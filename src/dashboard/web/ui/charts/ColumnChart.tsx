@@ -9,6 +9,7 @@ import { defaultFormat, foldSeries, type Series, seriesLooks, svgId } from './se
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
+const NOTE_LINE = 13;
 const MIN_TICK_SPACING = 56;
 const Y_TICKS = 4;
 const BAND_PADDING = 0.25;
@@ -19,6 +20,10 @@ export interface ColumnCategory {
   /** Each series' value by its key; a series left out counts as 0. */
   values: Readonly<Record<string, number | undefined>>;
   notMeasured?: boolean;
+  /** The words under the column when `label` is too long for the axis, `note` on a line of its own, such as "partial". */
+  axis?: { text: string; note?: string };
+  /** What the column rests on, added to its tooltips, such as "on 12 runs". */
+  basis?: string;
 }
 
 export interface ColumnChartProps {
@@ -63,11 +68,12 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
   const step = labelStep(categories.length, width - left - MARGIN.right);
   const stacked = series.length > 1;
   const inner = scaleBand<string>({ domain: series.map((s) => s.key), range: [0, x.bandwidth()], padding: grouped ? 0.1 : 0 });
+  const height = HEIGHT + (categories.some((c) => c.axis?.note) ? NOTE_LINE : 0);
   let order = 0;
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={HEIGHT}>
+      <ChartSvg label={label} width={width} height={height}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
           <Group key={t} top={y(t)}>
@@ -88,25 +94,26 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                   const given = c.values[s.key];
                   if (grouped && given === undefined) return null;
                   const value = given ?? 0;
-                  const height = y(0) - y(value);
+                  const barHeight = y(0) - y(value);
                   const barX = grouped ? bx + (inner(s.key) ?? 0) : bx;
                   const barWidth = grouped ? inner.bandwidth() : x.bandwidth();
-                  base = grouped ? y(value) : base - height;
+                  base = grouped ? y(value) : base - barHeight;
                   const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
+                  const text = `${name}: ${tipFormat(value)}${c.basis ? `, ${c.basis}` : ''}`;
                   return (
                     <Bar
                       key={s.key}
                       x={barX}
                       y={base}
                       width={barWidth}
-                      height={height}
+                      height={barHeight}
                       corner={grouped || si === top ? 'top' : 'none'}
                       grows="up"
                       grow={grow}
                       order={order++}
                       style={barStyle(prefix, si, looks[si]!)}
-                      label={`${name}: ${tipFormat(value)}`}
-                      tip={{ x: barX + barWidth / 2, y: base, text: `${name}: ${tipFormat(value)}` }}
+                      label={text}
+                      tip={{ x: barX + barWidth / 2, y: base, text }}
                       onShow={show}
                       onHide={hide}
                     />
@@ -114,7 +121,12 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                 })}
               {i % step === 0 && (
                 <text x={bx + x.bandwidth() / 2} y={HEIGHT - 6} textAnchor="middle" className={LABEL_CLASS}>
-                  {c.label}
+                  {c.axis?.text ?? c.label}
+                </text>
+              )}
+              {c.axis?.note && (
+                <text x={bx + x.bandwidth() / 2} y={HEIGHT - 6 + NOTE_LINE} textAnchor="middle" className={LABEL_CLASS}>
+                  {c.axis.note}
                 </text>
               )}
             </g>

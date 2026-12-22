@@ -5,7 +5,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, PIN_LISTS, type PinList, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 
 /** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
 function tzOffsetOf(req: Request): number {
@@ -127,14 +127,15 @@ export class DashboardRoutes {
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
    * all) or `from` and `to`, today being today at `tz_offset`; `role`, `model` and `effort`, each
-   * repeated, `~none` for runs that name none. A period they cannot name is refused, never widened.
+   * repeated, `~none` for runs that name none; `by`, week or day, for what a chart over time draws a
+   * column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     try {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
-      return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req) };
+      return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;

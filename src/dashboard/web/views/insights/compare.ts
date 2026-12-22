@@ -1,12 +1,13 @@
 // Compare Periods: the mode and Period 1 in the address, the compare read, and its answer in words
-// and as the rows and day-aligned columns the page draws. The read decides each change's amount and
+// and as the rows and aligned columns the page draws. The read decides each change's amount and
 // word; these only write them.
-import type { ComparedMeasure, InsightCompare, MeasureChange, MeasureUnit } from '../../api/index.ts';
+import type { ComparedMeasure, Granularity, InsightCompare, MeasureChange, MeasureUnit } from '../../api/index.ts';
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
-import type { ColumnCategory, Series } from '../../ui/index.ts';
+import type { ColumnCategory, LegendEntry, Series } from '../../ui/index.ts';
 import { filterParams } from './filters.ts';
-import { durationWords, exactCount, plural, shortCount } from './format.ts';
+import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredWords, plural, shortCount } from './format.ts';
 import { BASELINE_NAMES, defaultBaseline, type InsightPeriod, PERIOD_NAMES, periodChanges, periodOf, periodParams, spanWords } from './period.ts';
+import { granularityParams } from './reads.ts';
 
 export const COMPARE_PARAM = 'compare';
 const COMPARE_ON = '1';
@@ -34,9 +35,9 @@ export const swapChanges = (period1: InsightPeriod, period2: InsightPeriod): Rec
   ...periodChanges(period1, PERIOD_NAMES),
 });
 
-/** The path of the compare read: Period 2 and Period 1, the time zone offset, the filters and the repo. */
-export const compareRead = (period1: InsightPeriod, period2: InsightPeriod, filters: FilterChoice, tzOffset: number, repo: string | null) =>
-  repoRead(`insights/compare?${new URLSearchParams([...periodParams(period2), ...periodParams(period1, BASELINE_NAMES), ['tz_offset', String(tzOffset)], ...filterParams(filters)])}`, repo);
+/** The path of the compare read: Period 2 and Period 1, the time zone offset, the filters, the granularity chosen and the repo. */
+export const compareRead = (period1: InsightPeriod, period2: InsightPeriod, filters: FilterChoice, tzOffset: number, repo: string | null, by: Granularity | null = null) =>
+  repoRead(`insights/compare?${new URLSearchParams([...periodParams(period2), ...periodParams(period1, BASELINE_NAMES), ['tz_offset', String(tzOffset)], ...filterParams(filters), ...granularityParams(by)])}`, repo);
 
 export const PERIOD_1 = 'Period 1 (baseline)';
 export const PERIOD_2 = 'Period 2';
@@ -65,18 +66,22 @@ function signedAmount(amount: number, scale: 'percent' | 'points'): string {
   return `${sign}${rounded.toLocaleString('en-US')}${scale === 'percent' ? '%' : ' pp'}`;
 }
 
+export const TOO_FEW = 'too few to compare';
+
+/** Both periods' counts behind a change too few to compare: "4 and 1 measured runs"; null for any other change. */
+export const tooFewWords = ({ change, basis }: Pick<ComparedMeasure, 'change' | 'basis'>): string | null =>
+  change.kind === 'too_few' ? `${exactCount(change.before)} and ${plural(change.after, basis.one, basis.many)}` : null;
+
 export function changeLook(change: MeasureChange): ChangeLook {
   if (change.kind === 'no_baseline') return { amount: '', word: 'no baseline', arrow: 'none' };
   if (change.kind === 'no_data') return { amount: '', word: 'no data in Period 2', arrow: 'none' };
+  if (change.kind === 'too_few') return { amount: '', word: TOO_FEW, arrow: 'none' };
   return { amount: signedAmount(change.amount, change.scale), word: change.word, arrow: change.direction };
 }
 
 /** Which way the measure gets better, in words. */
 export const betterWords = (measure: Pick<ComparedMeasure, 'better'>) =>
   measure.better === 'higher' ? 'Higher is better' : measure.better === 'lower' ? 'Lower is better' : 'Neither way is better';
-
-/** What a value rests on: "12 measured runs", "1 measured run". */
-export const basisWords = (count: number, basis: ComparedMeasure['basis']) => plural(count, basis.one, basis.many);
 
 /** The line above the table when the periods share days; null when they share none. */
 export function overlapWords(read: Pick<InsightCompare, 'overlap'>): string | null {
@@ -113,34 +118,72 @@ export function compareRows(read: InsightCompare): Array<Record<string, unknown>
 export const SERIES_PERIOD_1 = 'period1';
 export const SERIES_PERIOD_2 = 'period2';
 
+type Periods = Pick<InsightCompare, 'period1' | 'period2' | 'granularity' | 'minSample'>;
+type ComparedBucket = InsightCompare['period1']['buckets'][number];
+
 /** The chart's two series, named with their days; Period 1 first, so it takes the solid pattern and Period 2 the hatch. */
-export const daySeries = (read: Pick<InsightCompare, 'period1' | 'period2'>): Series[] => [
+export const periodSeries = (read: Pick<Periods, 'period1' | 'period2'>): Series[] => [
   { key: SERIES_PERIOD_1, label: `${PERIOD_1}, ${spanWords(read.period1.from, read.period1.to)}` },
   { key: SERIES_PERIOD_2, label: `${PERIOD_2}, ${spanWords(read.period2.from, read.period2.to)}` },
 ];
 
-/** Tokens per day of both periods aligned by day number, day 1 being each period's first; a day past a period's end has no value. */
-export function dayAligned(read: Pick<InsightCompare, 'period1' | 'period2'>): ColumnCategory[] {
-  const length = Math.max(read.period1.tokensPerDay.length, read.period2.tokensPerDay.length);
-  return Array.from({ length }, (_, i) => ({
-    key: `day-${i + 1}`,
-    label: `Day ${i + 1}`,
-    values: { [SERIES_PERIOD_1]: read.period1.tokensPerDay[i]?.tokens, [SERIES_PERIOD_2]: read.period2.tokensPerDay[i]?.tokens },
-  }));
+const MEASURED_RUNS = { one: 'measured run', many: 'measured runs', few: 'few runs' };
+
+const outputTotal = (period: InsightCompare['period1']) => period.buckets.reduce((sum, b) => sum + (b.outputTokens ?? 0), 0);
+
+/** Each period's output tokens with the runs they rest on, beside its name in the legend. */
+export function periodLegend(read: Periods): LegendEntry[] {
+  const valueOf = (period: InsightCompare['period1']) => `${period.runs === 0 ? 'No data' : shortCount(outputTotal(period))} on ${measuredWords(period.runs, MEASURED_RUNS, read.minSample)}`;
+  const [first, second] = periodSeries(read);
+  return [
+    { series: first!, value: valueOf(read.period1) },
+    { series: second!, value: valueOf(read.period2) },
+  ];
 }
 
-/** The chart's rows for its table and CSV: each day number with each period's day and tokens. */
-export function dayTable(read: Pick<InsightCompare, 'period1' | 'period2'>) {
-  const length = Math.max(read.period1.tokensPerDay.length, read.period2.tokensPerDay.length);
-  const cell = (d?: { day: string; tokens: number }) => (d === undefined ? ['', ''] : [d.day, d.tokens]);
+/** How many runs of each period had no usage measured, in words; null when every run was measured. */
+export function notMeasuredWords(read: Pick<Periods, 'period1' | 'period2'>): string | null {
+  const { period1, period2 } = read;
+  if (period1.notMeasured + period2.notMeasured === 0) return null;
+  return `Runs not measured, left out of every token figure: ${exactCount(period1.notMeasured)} in Period 1, ${exactCount(period2.notMeasured)} in Period 2.`;
+}
+
+const bucketPairs = (read: Pick<Periods, 'period1' | 'period2'>): Array<[ComparedBucket | undefined, ComparedBucket | undefined]> =>
+  Array.from({ length: Math.max(read.period1.buckets.length, read.period2.buckets.length) }, (_, i) => [read.period1.buckets[i], read.period2.buckets[i]]);
+
+/**
+ * Output tokens of both periods aligned by day or week number, 1 being each period's first; one past
+ * a period's end, or with no run measured, has no value. A number is partial when either period's week is.
+ */
+export function alignedBuckets(read: Periods): ColumnCategory[] {
+  const name = GRANULARITY_NAME[read.granularity];
+  return bucketPairs(read).map(([first, second], i) => {
+    const partial = first?.partial || second?.partial;
+    const text = `${name} ${i + 1}`;
+    return {
+      key: `${read.granularity}-${i + 1}`,
+      label: partial ? `${text} (partial)` : text,
+      axis: { text, ...(partial ? { note: 'partial' } : {}) },
+      values: { [SERIES_PERIOD_1]: first?.outputTokens ?? undefined, [SERIES_PERIOD_2]: second?.outputTokens ?? undefined },
+    };
+  });
+}
+
+/** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens and measured runs. */
+export function alignedTable(read: Periods) {
+  const name = GRANULARITY_NAME[read.granularity];
+  const cells = (b?: ComparedBucket) => (b === undefined ? ['', '', ''] : [bucketCell(b), b.outputTokens ?? 'not measured', b.runs]);
+  const headers = (period: string) => [`${period} ${name.toLowerCase()}`, `${period} output tokens`, `${period} measured runs`];
   return {
-    columns: ['Day', 'Period 1 day', 'Period 1 tokens', 'Period 2 day', 'Period 2 tokens'],
-    rows: Array.from({ length }, (_, i) => [i + 1, ...cell(read.period1.tokensPerDay[i]), ...cell(read.period2.tokensPerDay[i])]),
+    columns: [name, ...headers('Period 1'), ...headers('Period 2')],
+    rows: bucketPairs(read).map(([first, second], i) => [i + 1, ...cells(first), ...cells(second)]),
   };
 }
 
 /** The chart's finding in words, for its image label. */
-export function dayChartLabel(read: Pick<InsightCompare, 'period1' | 'period2'>): string {
-  const total = (p: InsightCompare['period1']) => p.tokensPerDay.reduce((sum, d) => sum + d.tokens, 0);
-  return `Tokens per day by day number: ${PERIOD_1} ${exactCount(total(read.period1))} tokens over ${plural(read.period1.tokensPerDay.length, 'day')}, ${PERIOD_2} ${exactCount(total(read.period2))} tokens over ${plural(read.period2.tokensPerDay.length, 'day')}.`;
+export function alignedLabel(read: Periods): string {
+  const noun = read.granularity;
+  const words = (period: InsightCompare['period1']) =>
+    `${period.runs === 0 ? 'no measured' : exactCount(outputTotal(period))} output tokens over ${plural(period.buckets.length, noun)} on ${measuredWords(period.runs, MEASURED_RUNS, read.minSample)}`;
+  return `Output tokens per ${noun} by ${noun} number: ${PERIOD_1} ${words(read.period1)}, ${PERIOD_2} ${words(read.period2)}.`;
 }

@@ -24,27 +24,37 @@ import {
   STOPPED,
   Store,
   type ToolUse,
+  type UsageSource,
 } from "../../engine/index.ts";
 import {
   addDays,
   CHANGE_THRESHOLDS,
   COMPARE_MEASURES,
+  type ComparedValue,
+  comparedChange,
   type CompareMeasure,
   type CompareMeasureKey,
   daysBetween,
+  defaultGranularity,
   type DimensionValues,
+  type DurationSpread,
+  durationSpreadOf,
+  type Granularity,
   INSIGHT_DIMENSIONS,
   type InsightDimension,
   type InsightFilters,
   type InsightScope,
   type MeasureChange,
-  measureChange,
+  MIN_SAMPLE,
   NO_FILTERS,
   passesFilters,
   percentile,
   periodOverlap,
   type Spread,
   spreadOf,
+  type TimeBucket,
+  timeBuckets,
+  type TimedRun,
   TOP_TOOLS,
   topWithOther,
 } from "./insights.ts";
@@ -197,6 +207,15 @@ function tokensOf(cost: ModelUsage[] | null): Tokens | null {
   return total;
 }
 
+const NOT_MEASURED: UsageSource = "not_measured";
+
+/** A run's cost when its usage was measured; null when no cost was recorded or its usage source says it was not measured. */
+function measuredCost(run: Row): ModelUsage[] | null {
+  if (run.usage_source === NOT_MEASURED) return null;
+  const cost = runCostOf(run.cost);
+  return cost === null || cost.length === 0 ? null : cost;
+}
+
 /**
  * Sums stored costs per model, in TypeScript over runCostOf so the v25 shape and the plugin's flat
  * one both count. Each model once, by name.
@@ -250,16 +269,23 @@ function taskRow(r: Row): Row {
   return out;
 }
 
-/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model. */
-export type InsightTokens = { days: Array<{ day: string; models: ModelTokens[] }>; notMeasured: number };
+/** What every read of counted rows says of its figures: below this many rows, a figure is one of few. */
+type Sampled = { minSample: number };
+/** What a read over time says of its columns. */
+type Timed = Sampled & { granularity: Granularity };
+
+/** One bucket's tokens per model, each over the runs that used it, and how many of its runs were measured and not. */
+export type TokenBucket = TimeBucket & { runs: number; notMeasured: number; models: Array<ModelTokens & { runs: number }> };
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs. */
+export type InsightTokens = Timed & { buckets: TokenBucket[]; runs: number; notMeasured: number };
 /** One role's runs in the period, each measure's spread over the runs that have it. */
-export type RoleSpreads = { role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread };
+export type RoleSpreads = { role: string; runs: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread };
 /** GET /api/insights/time: per role, by name; notMeasured counts the runs that lack any of the four measures. */
-export type InsightTime = { roles: RoleSpreads[]; notMeasured: number };
+export type InsightTime = Sampled & { roles: RoleSpreads[]; notMeasured: number };
 /** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
 export type ReviewedThing = { kind: "feature" | "task"; id: string; name: string; attempts: number; passed: boolean };
 /** GET /api/insights/quality. A rate is null when nothing was there to rate. */
-export type InsightQuality = {
+export type InsightQuality = Sampled & {
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -270,28 +296,28 @@ export type InsightQuality = {
   attempts: ReviewedThing[];
   notMeasured: number;
 };
-/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first. */
-export type InsightThroughput = { days: Array<{ day: string; closed: number }>; notMeasured: number };
-/** GET /api/insights/tools: the most called tools, then the rest as one row. */
-export type InsightTools = { tools: Array<{ tool: string; calls: number }>; other: { tools: number; calls: number }; notMeasured: number };
-/** One day's runs by outcome, and the stopped ones by cause. */
-export type OutcomeDay = { day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> };
+/** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
+export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
+/** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
+export type InsightTools = Sampled & { runs: number; tools: Array<{ tool: string; calls: number }>; other: { tools: number; calls: number }; notMeasured: number };
+/** One day's or week's runs by outcome, and the stopped ones by cause. */
+export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; stopCauses: Record<StopCause, number> };
 /**
  * GET /api/insights/outcomes. notMeasured counts the runs with neither outcome (still running, or an
  * older outcome); stopCauseNotMeasured the stopped runs that name no cause.
  */
-export type InsightOutcomes = { causes: readonly StopCause[]; days: OutcomeDay[]; notMeasured: number; stopCauseNotMeasured: number };
-/** GET /api/insights/checks: per command, slowest p95 first, over its runs with both times. */
-export type InsightChecks = { commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>; notMeasured: number };
+export type InsightOutcomes = Timed & { causes: readonly StopCause[]; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
+/** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
+export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number }>; notMeasured: number };
 
-/** One period of a comparison: its days, whether any run, review, check run or closed task fell on them, and its tokens on each day, oldest first. */
-export type ComparedPeriod = { from: string; to: string; hasData: boolean; tokensPerDay: Array<{ day: string; tokens: number }> };
-/** A measure's value in one period, null when nothing was there to measure, and how many rows it rests on. */
-export type ComparedValue = { value: number | null; basis: number };
+/** One day's or week's output tokens in a compared period, null when none of its runs was measured, and the runs behind them. */
+export type ComparedBucket = TimeBucket & { outputTokens: number | null; runs: number; notMeasured: number };
+/** One period of a comparison: its days, whether any run, review, check run or closed task fell on them, its output tokens over time, oldest first, and its runs measured and not. */
+export type ComparedPeriod = { from: string; to: string; hasData: boolean; runs: number; notMeasured: number; buckets: ComparedBucket[] };
 /** One row of GET /api/insights/compare: the measure, its value in each period and its change from Period 1 to Period 2. */
 export type ComparedMeasure = CompareMeasure & { period1: ComparedValue; period2: ComparedValue; change: MeasureChange };
 /** GET /api/insights/compare: two periods under one repo and one set of filters, measure by measure, and the days they share. */
-export type InsightCompare = {
+export type InsightCompare = Timed & {
   period1: ComparedPeriod;
   period2: ComparedPeriod;
   overlap: { from: string; to: string } | null;
@@ -303,10 +329,11 @@ export type InsightCompare = {
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
 
 /**
- * The days of an Insights read, and the instants worth asking SQL for, a day wider on each side so
+ * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving each
+ * day's place among them, and the instants worth asking SQL for, a day wider on each side so
  * no offset loses a row; the rows are then kept by their local day.
  */
-type InsightWindow = { days: string[]; inRange: Set<string>; since: string; until: string; tzOffset: number; filters: InsightFilters };
+type InsightWindow = { granularity: Granularity; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters };
 
 /** The columns that give a row its run's role, model and effort, from the run aliased `alias`. */
 const dimensionColumns = (alias: string) => INSIGHT_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
@@ -580,14 +607,17 @@ export class RecordQueries {
     const startOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`) - tzOffset * MINUTE_MS;
     const since = new Date(startOf(days[0]!) - DAY_MS).toISOString();
     const until = new Date(startOf(addDays(period.to, 1)) + DAY_MS).toISOString();
-    return { days, inRange: new Set(days), since, until, tzOffset, filters: scope.filters };
+    const granularity = scope.granularity ?? defaultGranularity(days.length);
+    const buckets = timeBuckets(days, granularity);
+    const bucketOf = new Map(buckets.flatMap((bucket, i) => daysBetween(bucket.from, bucket.to).map((day) => [day, i] as const)));
+    return { granularity, buckets, bucketOf, since, until, tzOffset, filters: scope.filters };
   }
 
   /** The rows of `select` whose `at` column falls on one of the window's days, each with its local day. */
   private inWindow(window: InsightWindow, repo: string | undefined, select: string, inRepo: RepoCondition, at: string, conditions: string[] = []): Array<Row & { day: string }> {
     return this.allIn(repo, select, inRepo, [`${at} >= ?`, `${at} < ?`, ...conditions], "", window.since, window.until).flatMap((row) => {
       const day = dayAt(String(row.at), window.tzOffset);
-      return day !== null && window.inRange.has(day) ? [{ ...row, day }] : [];
+      return day !== null && window.bucketOf.has(day) ? [{ ...row, day }] : [];
     });
   }
 
@@ -619,33 +649,46 @@ export class RecordQueries {
     return { role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
   }
 
-  /** Tokens per model on each day of the period, over the runs the filters keep, by when the run started; a run with no cost is not measured. */
+  /** Tokens per model in each bucket of the period, over the measured runs the filters keep, by when the run started; the others are only counted. */
   insightTokens(scope: InsightScope): InsightTokens {
     const window = this.insightWindow(scope);
-    const perDay = new Map(window.days.map((day) => [day, new TokensPerModel()]));
-    let notMeasured = 0;
-    for (const run of this.runsInWindow(window, scope.repo, "r.cost")) {
-      const cost = runCostOf(run.cost);
-      if (cost === null) notMeasured += 1;
-      else perDay.get(run.day)!.add(cost);
+    const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, tokens: new TokensPerModel(), runsPerModel: new Map<string, number>() }));
+    for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source")) {
+      const into = held[window.bucketOf.get(run.day)!]!;
+      const cost = measuredCost(run);
+      if (cost === null) {
+        into.notMeasured += 1;
+        continue;
+      }
+      into.runs += 1;
+      into.tokens.add(cost);
+      for (const model of new Set(cost.map((usage) => usage.model))) into.runsPerModel.set(model, (into.runsPerModel.get(model) ?? 0) + 1);
     }
-    return { days: window.days.map((day) => ({ day, models: perDay.get(day)!.rows() })), notMeasured };
+    return {
+      granularity: window.granularity,
+      minSample: MIN_SAMPLE,
+      buckets: held.map(({ bucket, runs, notMeasured, tokens, runsPerModel }) => ({ ...bucket, runs, notMeasured, models: tokens.rows().map((m) => ({ ...m, runs: runsPerModel.get(m.model)! })) })),
+      runs: held.reduce((sum, h) => sum + h.runs, 0),
+      notMeasured: held.reduce((sum, h) => sum + h.notMeasured, 0),
+    };
   }
 
   /** Per role, the spread of run duration, tool calls, output tokens and cache-hit share over the runs that have each. */
   insightTime(scope: InsightScope): InsightTime {
-    type Measures = { runs: number; durationMs: number[]; toolCalls: number[]; outputTokens: number[]; cacheHitShare: number[] };
+    type Measures = { runs: number; timed: TimedRun[]; toolCalls: number[]; outputTokens: number[]; cacheHitShare: number[] };
     const byRole = new Map<string, Measures>();
     let notMeasured = 0;
-    for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.role, r.started_at, r.ended_at, r.tool_calls, r.cost")) {
+    for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.id, r.task_id, t.title AS task_title, r.role, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source")) {
       const role = String(run.role);
       let held = byRole.get(role);
-      if (held === undefined) byRole.set(role, (held = { runs: 0, durationMs: [], toolCalls: [], outputTokens: [], cacheHitShare: [] }));
+      if (held === undefined) byRole.set(role, (held = { runs: 0, timed: [], toolCalls: [], outputTokens: [], cacheHitShare: [] }));
       held.runs += 1;
       const duration = durationMs(run.started_at, run.ended_at);
-      const tokens = tokensOf(runCostOf(run.cost));
+      const tokens = tokensOf(measuredCost(run));
       const share = tokens === null ? null : cacheHitShare(tokens);
-      if (duration !== null) held.durationMs.push(duration);
+      if (duration !== null) {
+        held.timed.push({ runId: String(run.id), taskId: run.task_id as string | null, taskTitle: run.task_title as string | null, startedAt: String(run.started_at), durationMs: duration });
+      }
       if (typeof run.tool_calls === "number") held.toolCalls.push(run.tool_calls);
       if (tokens !== null) held.outputTokens.push(tokens.output);
       if (share !== null) held.cacheHitShare.push(share);
@@ -654,12 +697,12 @@ export class RecordQueries {
     const roles = [...byRole].sort(([a], [b]) => a.localeCompare(b)).map(([role, m]) => ({
       role,
       runs: m.runs,
-      durationMs: spreadOf(m.durationMs, m.runs - m.durationMs.length),
+      durationMs: durationSpreadOf(m.timed, m.runs - m.timed.length),
       toolCalls: spreadOf(m.toolCalls, m.runs - m.toolCalls.length),
       outputTokens: spreadOf(m.outputTokens, m.runs - m.outputTokens.length),
       cacheHitShare: spreadOf(m.cacheHitShare, m.runs - m.cacheHitShare.length),
     }));
-    return { roles, notMeasured };
+    return { minSample: MIN_SAMPLE, roles, notMeasured };
   }
 
   /**
@@ -709,6 +752,7 @@ export class RecordQueries {
     const attempts = [...things.values()];
     const passedFirst = attempts.filter((t) => t.firstPassed).length;
     return {
+      minSample: MIN_SAMPLE,
       firstPassRate: attempts.length === 0 ? null : passedFirst / attempts.length,
       reviewed: attempts.length,
       passedFirst,
@@ -722,7 +766,7 @@ export class RecordQueries {
   }
 
   /**
-   * Tasks closed on each day of the period. A done task's close time is its newest event that set it
+   * Tasks closed in each bucket of the period. A done task's close time is its newest event that set it
    * done, by today's name or an older one; a done task with no such event is not measured. A task
    * holds no one role, model or effort, so this read ignores the filters.
    */
@@ -731,19 +775,24 @@ export class RecordQueries {
     const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
     const read = narrowed(scope.repo, `SELECT ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
     const params = scope.repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [scope.repo, JSON.stringify(DONE_NAMES), DONE];
-    const perDay = new Map(window.days.map((day) => [day, 0]));
+    const buckets = window.buckets.map((bucket) => ({ ...bucket, closed: 0 }));
     let notMeasured = 0;
     for (const task of this.all(read.sql, ...params)) {
       const day = typeof task.at === "string" ? dayAt(task.at, scope.tzOffset) : null;
-      if (day === null) notMeasured += 1;
-      else if (perDay.has(day)) perDay.set(day, perDay.get(day)! + 1);
+      if (day === null) {
+        notMeasured += 1;
+        continue;
+      }
+      const at = window.bucketOf.get(day);
+      if (at !== undefined) buckets[at]!.closed += 1;
     }
-    return { days: window.days.map((day) => ({ day, closed: perDay.get(day)! })), notMeasured };
+    return { granularity: window.granularity, minSample: MIN_SAMPLE, buckets, notMeasured };
   }
 
   /** Calls per tool summed over the period's runs the filters keep, the top TOP_TOOLS then the rest; a run with no tools is not measured. */
   insightTools(scope: InsightScope): InsightTools {
     const calls = new Map<string, number>();
+    let runs = 0;
     let notMeasured = 0;
     for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.tools")) {
       const tools = parseJson(run.tools, null) as Record<string, ToolUse> | null;
@@ -751,20 +800,21 @@ export class RecordQueries {
         notMeasured += 1;
         continue;
       }
+      runs += 1;
       for (const [tool, use] of Object.entries(tools)) calls.set(tool, (calls.get(tool) ?? 0) + (use.calls ?? 0));
     }
-    return { ...topWithOther(calls, TOP_TOOLS), notMeasured };
+    return { minSample: MIN_SAMPLE, runs, ...topWithOther(calls, TOP_TOOLS), notMeasured };
   }
 
-  /** Each day's runs by outcome, finished or stopped, and the stopped ones by cause. */
+  /** Each bucket's runs by outcome, finished or stopped, and the stopped ones by cause. */
   insightOutcomes(scope: InsightScope): InsightOutcomes {
     const window = this.insightWindow(scope);
     const noCauses = () => Object.fromEntries(STOP_CAUSES.map((cause) => [cause, 0])) as Record<StopCause, number>;
-    const perDay = new Map(window.days.map((day) => [day, { day, finished: 0, stopped: 0, stopCauses: noCauses() }]));
+    const buckets = window.buckets.map((bucket) => ({ ...bucket, finished: 0, stopped: 0, stopCauses: noCauses() }));
     let notMeasured = 0;
     let stopCauseNotMeasured = 0;
     for (const run of this.runsInWindow(window, scope.repo, "r.outcome, r.stop_cause")) {
-      const held = perDay.get(run.day)!;
+      const held = buckets[window.bucketOf.get(run.day)!]!;
       if (run.outcome === FINISHED) held.finished += 1;
       else if (run.outcome === STOPPED) {
         held.stopped += 1;
@@ -773,10 +823,10 @@ export class RecordQueries {
         else stopCauseNotMeasured += 1;
       } else notMeasured += 1;
     }
-    return { causes: STOP_CAUSES, days: [...perDay.values()], notMeasured, stopCauseNotMeasured };
+    return { granularity: window.granularity, minSample: MIN_SAMPLE, causes: STOP_CAUSES, buckets, notMeasured, stopCauseNotMeasured };
   }
 
-  /** Per check command, the p50 and p95 of its duration over the period's check runs, slowest p95 first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */
+  /** Per check command, the median and p90 of its duration over the period's check runs, slowest median first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */
   insightChecks(scope: InsightScope): InsightChecks {
     const durations = new Map<string, number[]>();
     let notMeasured = 0;
@@ -793,20 +843,23 @@ export class RecordQueries {
         else held.push(ms);
       }
     }
-    const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p95Ms: percentile(values, 95)! }));
-    commands.sort((a, b) => b.p95Ms - a.p95Ms || a.command.localeCompare(b.command));
-    return { commands, notMeasured };
+    const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p90Ms: percentile(values, 90)! }));
+    commands.sort((a, b) => b.p50Ms - a.p50Ms || b.p90Ms - a.p90Ms || a.command.localeCompare(b.command));
+    return { minSample: MIN_SAMPLE, commands, notMeasured };
   }
 
   /**
    * Compare Periods: every measure of COMPARE_MEASURES over `period1`, the baseline, and over
    * `period2`, each scope with the same repo and filters, from the reads above; and each measure's
-   * change from Period 1 to Period 2.
+   * change from Period 1 to Period 2. Both are drawn at Period 2's granularity, the one the page's
+   * other charts over time have.
    */
   insightCompare(period1: InsightScope, period2: InsightScope): InsightCompare {
-    const first = this.comparedPeriod(period1);
     const second = this.comparedPeriod(period2);
+    const first = this.comparedPeriod({ ...period1, granularity: second.granularity });
     return {
+      granularity: second.granularity,
+      minSample: MIN_SAMPLE,
       period1: first.period,
       period2: second.period,
       overlap: periodOverlap(first.period, second.period),
@@ -814,57 +867,55 @@ export class RecordQueries {
       measures: COMPARE_MEASURES.map((measure) => {
         const before = first.values[measure.key];
         const after = second.values[measure.key];
-        return { ...measure, period1: before, period2: after, change: measureChange(measure, before.value, after.value) };
+        return { ...measure, period1: before, period2: after, change: comparedChange(measure, before, after) };
       }),
     };
   }
 
-  /** One period of a comparison: its days and tokens per day, and each measure's value. */
-  private comparedPeriod(scope: InsightScope): { period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
+  /** One period of a comparison: its days, its output tokens over time, and each measure's value. */
+  private comparedPeriod(scope: InsightScope): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
     const tokens = this.insightTokens(scope);
-    const outcomes = this.insightOutcomes(scope);
     const quality = this.insightQuality(scope);
     const tools = this.insightTools(scope);
-    const closed = this.insightThroughput(scope).days.reduce((sum, d) => sum + d.closed, 0);
+    const closed = this.insightThroughput(scope).buckets.reduce((sum, b) => sum + b.closed, 0);
     const durations = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.ended_at").flatMap((run) => {
       const ms = durationMs(run.at, run.ended_at);
       return ms === null ? [] : [ms];
     });
-    const runs = outcomes.days.reduce((sum, d) => sum + d.finished + d.stopped, 0) + outcomes.notMeasured;
-    const measuredRuns = runs - tokens.notMeasured;
-    const toolRuns = runs - tools.notMeasured;
+    const runs = tokens.runs + tokens.notMeasured;
     const total = noTokens();
-    const tokensPerDay = tokens.days.map(({ day, models }) => {
-      let sum = 0;
+    const buckets = tokens.buckets.map(({ models, runs: measured, notMeasured, ...bucket }): ComparedBucket => {
       for (const m of models) {
         total.input += m.input;
         total.output += m.output;
         total.cacheRead += m.cacheRead;
         total.cacheWrite += m.cacheWrite;
-        sum += m.input + m.output + m.cacheRead + m.cacheWrite;
       }
-      return { day, tokens: sum };
+      const output = models.reduce((sum, m) => sum + m.output, 0);
+      return { ...bucket, outputTokens: measured === 0 && notMeasured > 0 ? null : output, runs: measured, notMeasured };
     });
     const allTokens = total.input + total.output + total.cacheRead + total.cacheWrite;
     const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
     const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
+    const ofMeasuredRuns = (value: number | null): ComparedValue => ({ value: tokens.runs === 0 ? null : value, basis: tokens.runs });
     const values: Record<CompareMeasureKey, ComparedValue> = {
-      totalTokens: { value: allTokens, basis: measuredRuns },
-      inputTokens: { value: total.input, basis: measuredRuns },
-      outputTokens: { value: total.output, basis: measuredRuns },
-      cacheReadTokens: { value: total.cacheRead, basis: measuredRuns },
-      cacheHitShare: { value: cacheHitShare(total), basis: measuredRuns },
+      outputTokens: ofMeasuredRuns(total.output),
+      inputTokens: ofMeasuredRuns(total.input),
+      cacheReadTokens: ofMeasuredRuns(total.cacheRead),
+      cacheWriteTokens: ofMeasuredRuns(total.cacheWrite),
+      totalTokens: ofMeasuredRuns(allTokens),
+      tokensPerRun: ofMeasuredRuns(per(allTokens, tokens.runs)),
+      cacheHitShare: ofMeasuredRuns(cacheHitShare(total)),
       agentRuns: { value: runs, basis: runs },
-      tokensPerRun: { value: per(allTokens, measuredRuns), basis: measuredRuns },
-      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length },
+      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length, p90: percentile(durations, 90) },
       closedTasks: { value: closed, basis: closed },
       firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
       checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },
-      toolCallsPerRun: { value: per(calls, toolRuns), basis: toolRuns },
+      toolCallsPerRun: { value: per(calls, tools.runs), basis: tools.runs },
     };
     const hasData = runs > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
-    const days = tokens.days;
-    return { period: { from: days[0]!.day, to: days[days.length - 1]!.day, hasData, tokensPerDay }, values };
+    const period = { from: buckets[0]!.from, to: buckets[buckets.length - 1]!.to, hasData, runs: tokens.runs, notMeasured: tokens.notMeasured, buckets };
+    return { granularity: tokens.granularity, period, values };
   }
 
   checkRuns(limit: number, repo?: string): Row[] {

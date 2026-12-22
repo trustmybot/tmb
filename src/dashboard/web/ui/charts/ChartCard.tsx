@@ -91,11 +91,13 @@ export interface ChartCardProps {
   legend?: readonly LegendEntry[];
   /** One line under the chart, such as how many rows were not measured. */
   note?: ReactNode;
+  /** What stands under the chart and its table alike, such as the rows listed apart from both. */
+  footer?: ReactNode;
   initialView?: ChartView;
   children: ReactNode;
 }
 
-export function ChartCard({ title, subtitle, table, legend = [], note, initialView = 'chart', children }: ChartCardProps) {
+export function ChartCard({ title, subtitle, table, legend = [], note, footer, initialView = 'chart', children }: ChartCardProps) {
   const [view, setView] = useState<ChartView>(initialView);
   const captionRef = useRef<HTMLTableCaptionElement>(null);
   const chosen = useRef(false);
@@ -118,6 +120,7 @@ export function ChartCard({ title, subtitle, table, legend = [], note, initialVi
       <div className="space-y-3 px-4 py-3">
         {view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}
         <Legend entries={legend} />
+        {footer}
         {note && <p className="text-xs text-fg-muted">{note}</p>}
       </div>
     </Box>

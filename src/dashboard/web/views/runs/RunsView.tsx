@@ -160,7 +160,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
 ];
 
 const matches = (r: Row, needle: string) =>
-  matchesSearch(needle, [r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha']]);
+  matchesSearch(needle, [r['id'], r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha']]);
 
 /** A listed run's id is its kind and its record id, `run:<id>` or `check:<id>`, as runsAndChecks gives it. */
 const RUN_PINS: PinShape = {

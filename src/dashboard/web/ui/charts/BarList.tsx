@@ -1,11 +1,12 @@
-// Horizontal bars, one row per item with its label and value as text, and an optional marker on
-// each bar, such as a p50 inside a p95 bar.
+// Horizontal bars, one row per item with its label and value as text, an optional marker on each
+// bar, such as a p50 inside a p95 bar, and an optional line under it saying what the value rests on.
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { defaultFormat, type Series, seriesLook, svgId } from './series.ts';
 
 const ROW = 34;
+const BASIS_LINE = 14;
 const BAR_TOP = 16;
 const BAR_HEIGHT = 12;
 const MARKER_OVERHANG = 3;
@@ -17,6 +18,8 @@ export interface BarListItem {
   value: number;
   /** A second value marked on the bar, with its name, such as { label: 'p50', value: 3 }. */
   marker?: { label: string; value: number };
+  /** What the value rests on, written under its bar, such as "on 12 runs". */
+  basis?: string;
 }
 
 export interface BarListProps {
@@ -45,16 +48,17 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
   const look = seriesLook(series, 0);
   const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0)));
   const x = scaleLinear<number>({ domain: [0, max], range: [0, width - 1] });
-  const height = items.length * ROW;
+  const row = items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW;
+  const height = items.length * row;
 
   return (
     <>
       <ChartSvg label={label} width={width} height={height}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         {items.map((item, i) => {
-          const top = i * ROW;
+          const top = i * row;
           const text = rowText(item, format, valueLabel);
-          const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}`;
+          const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${item.basis ? `, ${item.basis}` : ''}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
           return (
             <g key={item.key} data-item={item.key}>
@@ -81,6 +85,11 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                 onShow={show}
                 onHide={hide}
               />
+              {item.basis && (
+                <text x={0} y={top + BAR_TOP + BAR_HEIGHT + BASIS_LINE} className={LABEL_CLASS}>
+                  {item.basis}
+                </text>
+              )}
               {item.marker && (
                 <line
                   data-marker={item.marker.label}

@@ -89,7 +89,34 @@ export interface Spread {
   notMeasured: number;
 }
 
-/** One model's tokens on a day. */
+/** What a chart over time draws one column for. */
+export type Granularity = 'week' | 'day';
+
+/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+export interface TimeBucket {
+  from: string;
+  to: string;
+  partial: boolean;
+}
+
+/** What each Insights read says of its figures: below `minSample` rows, a figure is one of few. */
+export interface Sampled {
+  minSample: number;
+}
+
+/** A read over time, with the granularity its buckets have. */
+export interface Timed extends Sampled {
+  granularity: Granularity;
+}
+
+/** What a value rests on, in words: for one, for many, and for too few of them. */
+export interface BasisWords {
+  one: string;
+  many: string;
+  few: string;
+}
+
+/** One model's tokens. */
 export interface ModelTokens {
   model: string;
   input: number;
@@ -98,15 +125,37 @@ export interface ModelTokens {
   cacheWrite: number;
 }
 
-/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model; runs with no cost are notMeasured. */
-export interface InsightTokens {
-  days: Array<{ day: string; models: ModelTokens[] }>;
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model, each over the measured runs that used it; the others are only counted. */
+export interface InsightTokens extends Timed {
+  buckets: Array<TimeBucket & { runs: number; notMeasured: number; models: Array<ModelTokens & { runs: number }> }>;
+  runs: number;
+  notMeasured: number;
+}
+
+/** One ended run above the far fence, to name and link to. */
+export interface TimedRun {
+  runId: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  startedAt: string;
+  durationMs: number;
+}
+
+/** A role's run durations: the median and p90 over every ended run, the buckets over those up to `fence`, the upper far fence, and the runs above it, the longest named. */
+export interface DurationSpread {
+  count: number;
+  p50: number | null;
+  p90: number | null;
+  fence: number | null;
+  buckets: HistogramBucket[];
+  outliers: TimedRun[];
+  outlierCount: number;
   notMeasured: number;
 }
 
 /** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */
-export interface InsightTime {
-  roles: Array<{ role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
+export interface InsightTime extends Sampled {
+  roles: Array<{ role: string; runs: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
   notMeasured: number;
 }
 
@@ -120,7 +169,7 @@ export interface ReviewedThing {
 }
 
 /** GET /api/insights/quality. A rate is null when there was nothing to rate. */
-export interface InsightQuality {
+export interface InsightQuality extends Sampled {
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -132,14 +181,15 @@ export interface InsightQuality {
   notMeasured: number;
 }
 
-/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first, 0 on a day with none. */
-export interface InsightThroughput {
-  days: Array<{ day: string; closed: number }>;
+/** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
+export interface InsightThroughput extends Timed {
+  buckets: Array<TimeBucket & { closed: number }>;
   notMeasured: number;
 }
 
-/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row. */
-export interface InsightTools {
+/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row, over the `runs` with tool counts. */
+export interface InsightTools extends Sampled {
+  runs: number;
   tools: Array<{ tool: string; calls: number }>;
   other: { tools: number; calls: number };
   notMeasured: number;
@@ -148,54 +198,63 @@ export interface InsightTools {
 /** Why a stopped run stopped, as the record names it. */
 export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
 
-/** GET /api/insights/outcomes: runs per day by outcome, the stopped ones by cause. */
-export interface InsightOutcomes {
+/** GET /api/insights/outcomes: runs per day or week by outcome, the stopped ones by cause. */
+export interface InsightOutcomes extends Timed {
   causes: StopCause[];
-  days: Array<{ day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
+  buckets: Array<TimeBucket & { finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
   /** Runs with neither outcome: still running, or an older outcome. */
   notMeasured: number;
   /** Stopped runs that name no cause. */
   stopCauseNotMeasured: number;
 }
 
-/** GET /api/insights/checks: per check command, slowest p95 first. */
-export interface InsightChecks {
-  commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>;
+/** GET /api/insights/checks: per check command, slowest median first. */
+export interface InsightChecks extends Sampled {
+  commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number }>;
   notMeasured: number;
 }
 
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = 'count' | 'tokens' | 'duration' | 'rate';
 
-/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate. */
+/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on. */
 export type MeasureChange =
   | { kind: 'no_baseline' }
   | { kind: 'no_data' }
+  | { kind: 'too_few'; before: number; after: number }
   | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
 
-/** One measure of GET /api/insights/compare: its value in each period, null when nothing was there to measure, with the rows it rests on. */
+/** A measure's value in one period, null when nothing was there to measure, the rows it rests on and, for a duration, its p90. */
+export interface ComparedValue {
+  value: number | null;
+  basis: number;
+  p90?: number | null;
+}
+
+/** One measure of GET /api/insights/compare: its value in each period and the change between them. */
 export interface ComparedMeasure {
   key: string;
   name: string;
   unit: MeasureUnit;
   better: 'higher' | 'lower' | 'none';
-  /** What a value rests on, such as "measured runs", for one and for many. */
-  basis: { one: string; many: string };
-  period1: { value: number | null; basis: number };
-  period2: { value: number | null; basis: number };
+  basis: BasisWords;
+  period1: ComparedValue;
+  period2: ComparedValue;
   change: MeasureChange;
 }
 
-/** One period of a comparison: its days, whether anything fell on them, and its tokens per day. */
+/** One period of a comparison: its days, whether anything fell on them, its runs with usage measured and not, and its output tokens over time, null where no run was measured. */
 export interface ComparedPeriod {
   from: string;
   to: string;
   hasData: boolean;
-  tokensPerDay: Array<{ day: string; tokens: number }>;
+  runs: number;
+  notMeasured: number;
+  buckets: Array<TimeBucket & { outputTokens: number | null; runs: number; notMeasured: number }>;
 }
 
 /** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
-export interface InsightCompare {
+export interface InsightCompare extends Timed {
   period1: ComparedPeriod;
   period2: ComparedPeriod;
   overlap: { from: string; to: string } | null;

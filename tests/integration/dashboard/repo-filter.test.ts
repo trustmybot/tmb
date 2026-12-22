@@ -142,14 +142,14 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
   });
 
   test("Insights: every read counts only the repo's runs, reviews, check runs and tasks", async () => {
-    const models = (await read<{ days: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).days.flatMap((d) => d.models.map((m) => m.model));
+    const models = (await read<{ buckets: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).buckets.flatMap((d) => d.models.map((m) => m.model));
     expect(models).toEqual([`model-of-${repo}`]);
     expect((await read<{ roles: Array<{ role: string; runs: number }> }>("insights/time", repo)).roles).toMatchObject([{ role: "worker", runs: 1 }]);
     expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewed: 1, passedFirst: 1, checkRuns: 1, checksPassed: 1, attempts: [{ kind: "feature", id: mine().feature }] });
-    const closed = (await read<{ days: Array<{ closed: number }> }>("insights/throughput", repo)).days.reduce((n, d) => n + d.closed, 0);
+    const closed = (await read<{ buckets: Array<{ closed: number }> }>("insights/throughput", repo)).buckets.reduce((n, d) => n + d.closed, 0);
     expect(closed).toBe(1);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools", repo)).tools.map((t) => t.tool)).toEqual([`tool-of-${repo}`]);
-    expect((await read<{ days: Array<{ finished: number }> }>("insights/outcomes", repo)).days.reduce((n, d) => n + d.finished, 0)).toBe(1);
+    expect((await read<{ buckets: Array<{ finished: number }> }>("insights/outcomes", repo)).buckets.reduce((n, d) => n + d.finished, 0)).toBe(1);
     expect((await read<{ commands: Array<{ command: string }> }>("insights/checks", repo)).commands.map((c) => c.command)).toEqual([`check-of-${repo}`]);
   });
 
