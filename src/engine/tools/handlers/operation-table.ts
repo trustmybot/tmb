@@ -78,7 +78,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue in tmb's record; nothing is sent to GitHub (for an issue there, use `gh`; the syncer brings it in). Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -125,7 +125,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (comment there with `gh`). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -228,7 +228,7 @@ const DEFINITIONS = {
     title: "Open a feature's pull request",
     permission: "feature.pr",
     description:
-      "Open a feature branch's pull request into the base: tmb pushes and opens it with gh; no remote: the local merge command. Use it once the reviewer passed the tip or the Human waived it; refused otherwise.",
+      "Open a feature branch's pull request into the base and record it: tmb pushes and opens it; no remote: the local merge command. Use it once the reviewer passed the tip or the Human waived it; refused otherwise.",
     inputSchema: reviewInputs.featurePrSchema,
     run: review.featurePr,
     annotations: { readOnlyHint: false, openWorldHint: true },

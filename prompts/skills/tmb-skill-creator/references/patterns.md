@@ -33,6 +33,7 @@ Then start the reviewer with the brief's feature line at the head of its prompt.
 Wait for: a pass recorded on the tip
 
 ### Step 3: Open the pull request
+tmb's way, which also records it:
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body
 Wait for: the pull request's link

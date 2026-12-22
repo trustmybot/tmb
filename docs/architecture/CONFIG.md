@@ -103,7 +103,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it with `feature_merge`, which squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
+- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it, once a pass or a waiver covers its head and every check passed. tmb's `feature_merge` squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
 
 ### `base_branch`
 

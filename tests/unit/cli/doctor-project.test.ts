@@ -266,11 +266,19 @@ describe("the project", () => {
     expect(graph!.fix!.say).toBe("`tmb index`");
   });
 
-  test("gh not signed in names the sign-in step", () => {
-    const [gh] = of(runChecks(env({ gh: () => ({ installed: true, signedIn: false }) })), "gh");
-    expect(gh!.status).toBe("warn");
-    expect(gh!.fix!.say).toBe("`gh auth login`");
-  });
+  for (const [state, gh, step] of [
+    ["not installed", { installed: false, signedIn: false }, "https://cli.github.com"],
+    ["not signed in", { installed: true, signedIn: false }, "`gh auth login`"],
+  ] as const) {
+    test(`gh ${state} is a note: optional, with what is off without it`, () => {
+      const [finding] = of(runChecks(env({ gh: () => gh })), "gh");
+      expect(finding!.status).toBe("ok");
+      expect(finding!.summary).toContain("optional");
+      expect(finding!.summary).toContain("opens no pull request itself, syncs no issues and files no feedback");
+      expect(finding!.summary).toContain("the workflow runs without it");
+      expect(finding!.summary).toContain(step);
+    });
+  }
 
   test("another record above or below the project is shown", () => {
     mkdirSync(path.join(project, "sub", "deeper", ".tmb"), { recursive: true });

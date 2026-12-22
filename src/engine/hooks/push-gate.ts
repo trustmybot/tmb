@@ -65,8 +65,8 @@ class PushJudge {
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
     const holder = this.truest ? "task commit" : "feature branch tip";
     const how = this.truest
-      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then task_pr opens it.`
-      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request opens with feature_pr.`;
+      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then its pull request can be opened.`
+      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`;
     return [
       `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no ${holder} the reviewer passed, or the Human waived, holds:`,
       ...shown,
