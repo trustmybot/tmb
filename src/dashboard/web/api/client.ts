@@ -59,13 +59,14 @@ export interface TaskDetail {
   runs: Row[];
 }
 
-/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs hold it under the other filters. */
+/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs and planner sessions hold it under the other filters. */
 export interface InsightFilterOption {
   value: string | null;
   runs: number;
+  sessions: number;
 }
 
-/** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
+/** GET /api/insights/filters: per dimension, the values the period's runs and planner sessions hold, most held first. */
 export interface InsightFilterOptions {
   role: InsightFilterOption[];
   model: InsightFilterOption[];
@@ -125,11 +126,31 @@ export interface ModelTokens {
   cacheWrite: number;
 }
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model, each over the measured runs that used it; the others are only counted. */
-export interface InsightTokens extends Timed {
-  buckets: Array<TimeBucket & { runs: number; notMeasured: number; models: Array<ModelTokens & { runs: number }> }>;
+/** What token figures rest on: the runs measured and not, and the planner sessions measured and not. */
+export interface TokenCounts {
   runs: number;
   notMeasured: number;
+  sessions: number;
+  sessionsNotMeasured: number;
+}
+
+/** Why token figures leave planner sessions out: a repo or an effort is chosen, and a session has neither. */
+export type SessionsLeftOut = 'repo' | 'effort';
+
+/** What a read with token figures says of planner sessions; empty when they are counted. */
+export interface WithSessions {
+  sessionsLeftOut: SessionsLeftOut[];
+}
+
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model, each over the measured runs and planner sessions that used it; the others are only counted. */
+export interface InsightTokens extends Timed, WithSessions, TokenCounts {
+  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; sessions: number }> }>;
+}
+
+/** A token measure's spread over runs and planner sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
+export interface TokenSpread extends Spread {
+  sessions: number;
+  sessionsNotMeasured: number;
 }
 
 /** One ended run above the far fence, to name and link to. */
@@ -153,9 +174,9 @@ export interface DurationSpread {
   notMeasured: number;
 }
 
-/** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */
-export interface InsightTime extends Sampled {
-  roles: Array<{ role: string; runs: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
+/** GET /api/insights/time: per role, the spread of each measure, only the token measures counting planner sessions; notMeasured counts runs lacking any of them. */
+export interface InsightTime extends Sampled, WithSessions {
+  roles: Array<{ role: string; runs: number; sessions: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: TokenSpread; cacheHitShare: TokenSpread }>;
   notMeasured: number;
 }
 
@@ -224,10 +245,11 @@ export type MeasureChange =
   | { kind: 'too_few'; before: number; after: number }
   | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
 
-/** A measure's value in one period, null when nothing was there to measure, the rows it rests on and, for a duration, its p90. */
+/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are planner sessions, and, for a duration, its p90. */
 export interface ComparedValue {
   value: number | null;
   basis: number;
+  sessions?: number;
   p90?: number | null;
 }
 
@@ -243,18 +265,16 @@ export interface ComparedMeasure {
   change: MeasureChange;
 }
 
-/** One period of a comparison: its days, whether anything fell on them, its runs with usage measured and not, and its output tokens over time, null where no run was measured. */
-export interface ComparedPeriod {
+/** One period of a comparison: its days, whether anything fell on them, its runs and planner sessions with usage measured and not, and its output tokens over time, null where none was measured. */
+export interface ComparedPeriod extends TokenCounts {
   from: string;
   to: string;
   hasData: boolean;
-  runs: number;
-  notMeasured: number;
-  buckets: Array<TimeBucket & { outputTokens: number | null; runs: number; notMeasured: number }>;
+  buckets: Array<TimeBucket & TokenCounts & { outputTokens: number | null }>;
 }
 
 /** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
-export interface InsightCompare extends Timed {
+export interface InsightCompare extends Timed, WithSessions {
   period1: ComparedPeriod;
   period2: ComparedPeriod;
   overlap: { from: string; to: string } | null;

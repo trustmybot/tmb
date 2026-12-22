@@ -1,7 +1,7 @@
 // The Insights page's filters: role, model and effort, each a field of the shared filter menus kept
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { CpuIcon, PersonIcon, ZapIcon } from '@primer/octicons-react';
-import type { InsightFilterOptions } from '../../api/index.ts';
+import type { InsightFilterOptions, SessionsLeftOut } from '../../api/index.ts';
 import { type FacetOption, type FilterChoice, type FilterField, NO_VALUE, readChoice, valueName } from '../../shared/index.ts';
 
 const noValues = () => [];
@@ -28,11 +28,11 @@ export const filterWords = (filters: FilterChoice): string[] => FILTER_FIELDS.fl
 /** The address's changes that clear every filter. */
 export const clearFilterChanges = (): Record<string, null> => Object.fromEntries(FILTER_FIELDS.map((f) => [f.key, null]));
 
-/** A field's options as the menu lists them, from the read's values and run counts. */
+/** A field's options as the menu lists them, from the read's values and how many runs and planner sessions hold each. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
   (options?.[field.key as keyof InsightFilterOptions] ?? []).map((o) => {
     const value = o.value ?? NO_VALUE;
-    return { value, name: valueName(field, value), count: o.runs };
+    return { value, name: valueName(field, value), count: o.runs + o.sessions };
   });
 
 /**
@@ -44,3 +44,11 @@ export const IGNORED_FILTERS = {
   checks: { note: 'The role, model and effort filters do not apply here: a check run names no agent run.', all: true },
   checkPassRate: { note: 'The check pass rate ignores the role, model and effort filters: a check run names no agent run.', all: false },
 } as const;
+
+const SESSIONS_LEFT_OUT: Record<SessionsLeftOut, string> = {
+  repo: "Planner sessions are not counted for one repo: a session's own tokens belong to no repo.",
+  effort: 'Planner sessions are left out while the effort filter is set: a session records no effort.',
+};
+
+/** What a token card says when its read left planner sessions out; undefined when they are counted. */
+export const sessionsLeftOutWords = (reasons: readonly SessionsLeftOut[]): string | undefined => (reasons.length === 0 ? undefined : reasons.map((reason) => SESSIONS_LEFT_OUT[reason]).join(' '));

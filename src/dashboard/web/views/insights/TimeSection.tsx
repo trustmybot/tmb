@@ -12,8 +12,8 @@ const runNoun = (count: number) => (count === 1 ? 'run' : 'runs');
 
 const MEASURES: { measure: RoleMeasure; title: string; subtitle: string; format: (value: number) => string; tipFormat?: (value: number) => string }[] = [
   { measure: 'toolCalls', title: 'Tool calls per run', subtitle: 'Tool calls per run by role, p95 with the p50 marked', format: exactCount },
-  { measure: 'outputTokens', title: 'Output tokens per run', subtitle: 'Output tokens per run by role, p95 with the p50 marked', format: shortCount, tipFormat: exactCount },
-  { measure: 'cacheHitShare', title: 'Cache-hit share per run', subtitle: 'Share of prompt tokens read from cache by role, p95 with the p50 marked', format: percentWords },
+  { measure: 'outputTokens', title: 'Output tokens per run or session', subtitle: 'Output tokens per run, or per planner session, by role, p95 with the p50 marked', format: shortCount, tipFormat: exactCount },
+  { measure: 'cacheHitShare', title: 'Cache-hit share per run or session', subtitle: 'Share of prompt tokens read from cache per run, or per planner session, by role, p95 with the p50 marked', format: percentWords },
 ];
 
 /** The runs above the far fence, longest first, each linking to its task, or to itself on Runs & Gates when it has none. */
@@ -40,7 +40,8 @@ export function OutlierRuns({ role, apart }: { role: string; apart: NonNullable<
 }
 
 function RoleDurations({ q, scope }: { q: InsightQuery<InsightTime>; scope: InsightScope }) {
-  if (!q.data || q.error || q.data.roles.length === 0) {
+  const roles = q.data?.roles.filter((role) => role.runs > 0) ?? [];
+  if (!q.data || q.error || roles.length === 0) {
     return (
       <InsightCard title="Run duration" subtitle="How long each run took, by role" q={q} scope={scope} model={noRoleDurations}>
         {() => null}
@@ -49,7 +50,7 @@ function RoleDurations({ q, scope }: { q: InsightQuery<InsightTime>; scope: Insi
   }
   return (
     <>
-      {q.data.roles.map((role) => (
+      {roles.map((role) => (
         <InsightCard key={role.role} title={`Run duration: ${role.role}`} subtitle={`How long each ${role.role} run took, the median and the 90th percentile marked`} q={q} scope={scope} model={(data) => durationHistogram(role, data.minSample)} footer={(m) => m.apart && <OutlierRuns role={role.role} apart={m.apart} />}>
           {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'runs', label: 'runs' }} noun={runNoun} format={durationWords} />}
         </InsightCard>

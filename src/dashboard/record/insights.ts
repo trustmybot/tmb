@@ -172,7 +172,7 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheWriteTokens", name: "Cache write tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "tokensPerRun", name: "Total tokens per run or session", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
   { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
@@ -218,8 +218,11 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   return { kind: "change", amount, scale: rate ? "points" : "percent", direction, word };
 }
 
-/** A measure's value in one period, null when nothing was there to measure, how many rows it rests on, and, for a duration, its 90th percentile. */
-export type ComparedValue = { value: number | null; basis: number; p90?: number | null };
+/**
+ * A measure's value in one period, null when nothing was there to measure, how many rows it rests on,
+ * for a token measure how many of those are planner sessions, and, for a duration, its 90th percentile.
+ */
+export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
 
 /** The change of `measure` between two periods, called only when both rest on MIN_SAMPLE rows or more. */
 export function comparedChange(measure: Pick<CompareMeasure, "unit" | "better">, before: ComparedValue, after: ComparedValue): MeasureChange {
@@ -250,6 +253,23 @@ export type DimensionValues = Record<InsightDimension, string | null>;
 /** Whether a run's values are among those chosen in every dimension but `except`. */
 export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: InsightDimension): boolean {
   return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
+}
+
+/** Why a read leaves planner sessions out: a session's own cost is in no repo, and a session has no effort. */
+export type SessionsLeftOut = "repo" | "effort";
+
+/** What in the scope leaves planner sessions out of its token figures; empty when they are counted. */
+export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
+  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const])];
+}
+
+/** A session's values in the filters' dimensions: its role, and every model its cost names. */
+export type SessionValues = { role: string; models: readonly string[] };
+
+/** Whether the filters, but `except`'s, keep a session: by its role and any of its models, none standing for "names none"; an effort filter keeps no session. */
+export function sessionPassesFilters({ role, models }: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+  const held: Record<InsightDimension, ReadonlyArray<string | null>> = { role: [role], model: models.length === 0 ? [null] : models, effort: [] };
+  return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || held[d].some((value) => filters[d].includes(value)));
 }
 
 /** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */

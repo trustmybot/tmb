@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -215,6 +215,25 @@ describe("the filters", () => {
     expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters)).toBe(false);
     expect(passesFilters({ role: "worker", model: "a", effort: "high" }, filters)).toBe(false);
     expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters, "role")).toBe(true);
+  });
+
+  test("a session passes by its role and any of its models, one with no measured model as naming none, and never under an effort filter", () => {
+    const session = { role: "planner", models: ["a", "b"] };
+    const chosen = (over: object) => ({ role: [], model: [], effort: [], ...over });
+    expect(sessionPassesFilters(session, chosen({}))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
+    expect(sessionPassesFilters(session, chosen({ role: ["worker"] }), "role")).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ model: [null] }))).toBe(false);
+    expect(sessionPassesFilters({ role: "planner", models: [] }, chosen({ model: [null] }))).toBe(true);
+    for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
+  });
+
+  test("a read leaves planner sessions out for a repo, for an effort filter, and for no other filter", () => {
+    const filters = { role: ["worker"], model: ["a"], effort: [] };
+    expect(sessionsLeftOut({ filters })).toEqual([]);
+    expect(sessionsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
+    expect(sessionsLeftOut({ repo: "shop", filters: { ...filters, effort: [null] } })).toEqual(["repo", "effort"]);
   });
 });
 

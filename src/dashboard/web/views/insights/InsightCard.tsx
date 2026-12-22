@@ -1,7 +1,7 @@
 // One chart card over one read: the skin's loading state while the read loads, its error with a
 // Retry button when it fails, the no-data text naming the period and the filters when they leave
 // no rows, and otherwise the chart in a ChartCard with its table, legend and notes: how many rows it rests on, not measured,
-// and which filters in force it cannot apply.
+// whether planner sessions are left out, and which filters in force it cannot apply.
 import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { queryHref } from '../../shared/index.ts';
@@ -31,11 +31,12 @@ function StateCard({ title, subtitle, state, action, children }: { title: string
   );
 }
 
-const Note = ({ basis, note, ignored, action }: { basis?: string; note?: string; ignored?: string; action?: ReactNode }) =>
-  basis || note || ignored || action ? (
+const Note = ({ basis, note, leftOut, ignored, action }: { basis?: string; note?: string; leftOut?: string; ignored?: string; action?: ReactNode }) =>
+  basis || note || leftOut || ignored || action ? (
     <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       {basis && <span data-basis="">On {basis}</span>}
       {note && <span data-not-measured="">{note}</span>}
+      {leftOut && <span data-sessions-left-out="">{leftOut}</span>}
       {ignored && <span data-filters-ignored="">{ignored}</span>}
       {action}
     </span>
@@ -96,7 +97,7 @@ export function InsightCard<T, M extends CardModel>({
         <Blankslate
           icon={GraphIcon}
           heading={m.emptyText ?? noDataText(scope.period)}
-          description={[m.basis && `On ${m.basis}.`, m.note && `${m.note}.`, inForce, ignored].filter(Boolean).join(' ') || undefined}
+          description={[m.basis && `On ${m.basis}.`, m.note && `${m.note}.`, m.leftOut, inForce, ignored].filter(Boolean).join(' ') || undefined}
           action={
             narrowed && (
               <a href={queryHref(clearFilterChanges())} className={CLEAR_FILTERS}>
@@ -116,7 +117,7 @@ export function InsightCard<T, M extends CardModel>({
       table={m.table}
       legend={m.legend}
       footer={footer?.(m)}
-      note={m.basis || m.note || ignored || action ? <Note basis={m.basis} note={m.note} ignored={ignored} action={action} /> : undefined}
+      note={m.basis || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
     >
       {children(m)}
     </ChartCard>

@@ -127,8 +127,10 @@ async function read<T>(route: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs });
-const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1 };
+/** A record with no planner session: each count of sessions is 0. */
+const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, sessions: 0 });
+const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, sessions: 0 };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 describe("tokens over time, by model", () => {
@@ -219,7 +221,7 @@ describe("time per role", () => {
     const reviewer = time.roles.find((r) => r.role === "reviewer")!;
     expect(reviewer.durationMs).toMatchObject({ count: 1, p50: 60_000, p90: 60_000, buckets: [{ from: 60_000, to: 60_000, count: 1 }], notMeasured: 0 });
     expect(reviewer.toolCalls).toMatchObject({ count: 1, p50: 2, notMeasured: 0 });
-    expect(reviewer.outputTokens).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 1 });
+    expect(reviewer.outputTokens).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 1, ...NO_SESSIONS });
     const planner = time.roles.find((r) => r.role === "planner")!;
     expect(planner.toolCalls).toMatchObject({ count: 0, notMeasured: 1 });
     expect(planner.outputTokens).toMatchObject({ count: 1, p50: 0, notMeasured: 0 });
@@ -391,34 +393,34 @@ describe("the filters", () => {
   });
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
-    type Options = Record<"role" | "model" | "effort", Array<{ value: string | null; runs: number }>>;
+    type Options = Record<"role" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
     expect(await read<Options>("filters")).toEqual({
       role: [
-        { value: "worker", runs: 3 },
-        { value: "planner", runs: 1 },
-        { value: "reviewer", runs: 1 },
+        { value: "worker", runs: 3, sessions: 0 },
+        { value: "planner", runs: 1, sessions: 0 },
+        { value: "reviewer", runs: 1, sessions: 0 },
       ],
       model: [
-        { value: "opus", runs: 2 },
-        { value: null, runs: 2 },
-        { value: "sonnet", runs: 1 },
+        { value: "opus", runs: 2, sessions: 0 },
+        { value: null, runs: 2, sessions: 0 },
+        { value: "sonnet", runs: 1, sessions: 0 },
       ],
       effort: [
-        { value: null, runs: 3 },
-        { value: "high", runs: 2 },
+        { value: null, runs: 3, sessions: 0 },
+        { value: "high", runs: 2, sessions: 0 },
       ],
     });
     const narrowed = await read<Options>("filters?role=worker&model=gpt");
     expect(narrowed.model).toEqual([
-      { value: "opus", runs: 1 },
-      { value: "sonnet", runs: 1 },
-      { value: null, runs: 1 },
-      { value: "gpt", runs: 0 },
+      { value: "opus", runs: 1, sessions: 0 },
+      { value: "sonnet", runs: 1, sessions: 0 },
+      { value: null, runs: 1, sessions: 0 },
+      { value: "gpt", runs: 0, sessions: 0 },
     ]);
     expect(narrowed.role).toEqual([
-      { value: "planner", runs: 0 },
-      { value: "reviewer", runs: 0 },
-      { value: "worker", runs: 0 },
+      { value: "planner", runs: 0, sessions: 0 },
+      { value: "reviewer", runs: 0, sessions: 0 },
+      { value: "worker", runs: 0, sessions: 0 },
     ]);
   });
 });
@@ -435,9 +437,9 @@ describe("compare periods", () => {
     expect(compared.thresholds).toEqual({ percent: 5, points: 1 });
     expect(compared).toMatchObject({ granularity: "day", minSample: 10 });
     expect(compared.period1.buckets).toEqual([
-      { ...oneDay(41), outputTokens: 0, runs: 0, notMeasured: 0 },
-      { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0 },
-      { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0 },
+      { ...oneDay(41), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS },
+      { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0, ...NO_SESSIONS },
+      { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS },
     ]);
     expect(compared.period2.buckets.find((d) => d.from === dayBack(1))).toMatchObject({ outputTokens: 151, runs: 2 });
     // The running worker and the reviewer: today's only runs, neither measured, so today has no value.
@@ -497,7 +499,7 @@ describe("compare periods", () => {
     const compared = await read<InsightCompare>(`compare?from=${dayBack(20)}&to=${dayBack(10)}&${PERIOD_1}`);
     expect(compared.period2.hasData).toBe(false);
     expect(byKey(compared).checkPassRate!.change).toEqual({ kind: "too_few", before: 1, after: 0 });
-    expect(byKey(compared).outputTokens!.period2).toEqual({ value: null, basis: 0 });
+    expect(byKey(compared).outputTokens!.period2).toEqual({ value: null, basis: 0, sessions: 0 });
   });
 
   test("a Period 1 it cannot name is refused under its own parameter names", async () => {
@@ -581,8 +583,8 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, models: [] })), runs: 0, notMeasured: 0 });
-    expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, roles: [], notMeasured: 0 });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [] })), runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,
       firstPassRate: null,

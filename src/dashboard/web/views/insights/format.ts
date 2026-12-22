@@ -73,6 +73,25 @@ export const sampleWords = (count: number, basis: BasisWords, minSample: number)
 /** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
 export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
 
+/** The runs and planner sessions a token figure counts, kept apart. */
+export type UnitCounts = { runs: number; sessions: number };
+
+/** Runs and planner sessions, each named: "158 runs and 16 planner sessions"; a kind with none is left out, runs last. */
+export function unitWords({ runs, sessions }: UnitCounts, adjective = ''): string {
+  const parts = sessions === 0 || runs > 0 ? [plural(runs, `${adjective}run`)] : [];
+  if (sessions > 0) parts.push(plural(sessions, `${adjective}planner session`));
+  return parts.join(' and ');
+}
+
+/** What too few runs and planner sessions are called. */
+export const fewUnits = ({ runs, sessions }: UnitCounts) => (sessions === 0 ? 'few runs' : runs === 0 ? 'few sessions' : 'few runs and sessions');
+
+/** What a token figure rests on: "158 measured runs and 16 measured planner sessions", with the few words when both together are under the sample size. */
+export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
+  const total = counts.runs + counts.sessions;
+  return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${fewUnits(counts)}` : ''}`;
+};
+
 const partialSuffix = (bucket: TimeBucket) => (bucket.partial ? ' (partial)' : '');
 
 /** A column's days: "Dec 21", or for a week "Dec 14 to Dec 20", one the period cut short marked partial. */
