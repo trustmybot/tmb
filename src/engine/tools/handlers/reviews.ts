@@ -48,7 +48,6 @@ import {
 } from "./review-pull-requests.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
-import { lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";

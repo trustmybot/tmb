@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { FeatureReviewService, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskPr, taskReview, taskStart, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
+import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
+import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -100,6 +102,64 @@ test("a mirrored issue whose record status is ahead of the remote's is still off
   taskStart(store, PLANNER, { ...spec(), issue_id: mirrored }, context(refusing));
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(edits).toEqual([{ status: "in_progress", onlyFrom: [null, "draft", "backlog", "todo"] }]);
+});
+
+describe("a move on the remote", () => {
+  const SYNCER = { kind: "tmb", source: "syncer" } as const;
+  const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
+  const BEFORE = "2026-01-01T00:00:00Z";
+
+  const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
+
+  /** A remote that holds one issue and, as GitHub's writer does, refuses a write made against another update time. */
+  function fakeRemote(meanwhile: () => void = () => {}): RemoteIssueWriter {
+    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
+    let writes = 0;
+    return async (target, edit) => {
+      if (target.remoteUpdatedAt !== null && target.remoteUpdatedAt !== held.remoteUpdatedAt) return { ok: false, why: "the issue changed on the remote" };
+      const state = edit.state ?? held.state;
+      const status = state === "closed" ? "done" : (edit.status ?? held.status);
+      held = { ...held, state, stateReason: state === "closed" ? "completed" : null, status, remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
+      meanwhile();
+      return { ok: true, issue: held };
+    };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  test("records the status and the remote's update time, never a state", async () => {
+    const id = published();
+    const earlier = store.history(id).length;
+    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote());
+    await settle();
+    const events = store.history(id).slice(earlier);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.data).toEqual({ status: "in_review", remote_updated_at: "2026-02-01T00:00:00Z" });
+  });
+
+  test("does not undo a close a poll recorded while the write was out", async () => {
+    const id = published();
+    const poll = () => store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed", state_reason: "completed", status: "done", remote_updated_at: "2026-03-01T00:00:00Z" });
+    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote(poll));
+    await settle();
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "closed", state_reason: "completed", status: "done", remote_updated_at: "2026-03-01T00:00:00Z" });
+  });
+
+  test("leaves the issue for the automatic close, which closes it and records done", async () => {
+    const id = published();
+    const remote = fakeRemote();
+    moveIssues(store, LIFECYCLE, [id], "in_review", remote);
+    await settle();
+    expect(statusOf(id)).toBe("in_review");
+    const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress" });
+    store.updateTask(PLANNER, task, { reviewMode: "truest" });
+    store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
+    await closeIssuesIfDone(store, LIFECYCLE, [id], remote);
+    expect(store.getIssue(id)!.state).toBe("closed");
+    expect(statusOf(id)).toBe("done");
+  });
+
+  const statusOf = (id: string) => store.getIssue(id)!.status;
 });
 
 test("reopening a task moves its issue back to in_progress", async () => {
