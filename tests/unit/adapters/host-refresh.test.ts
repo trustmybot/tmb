@@ -5,13 +5,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/adapters/claude-code/index.ts";
+import { adapter as claudeCode, roleFiles, settingsFile, toolServer } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
 import { conflictLogLine, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { conflictLogPath } from "../../../src/adapters/common/index.ts";
 import { handleEvent, HOST_FILES_HEADING, installPushGate, openProjectStore, plannerRole, recordProgramMove, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { privateTmbEntry } from "../../lib/fake-host.ts";
+import { git } from "../../lib/git.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -78,6 +80,14 @@ function wire(dir: string, version: string, program = "tmb"): void {
     tieProgram(store, HUMAN, { program, version, command });
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
   });
+}
+
+/** The same project as a build that kept the tool server in .mcp.json left it. */
+function wireAsEarlierBuild(dir: string): void {
+  wire(dir, A);
+  toolServer.localScope.remove(dir);
+  toolServer.mcpJson.register(dir, COMMAND);
+  settingsFile.install(dir, COMMAND, "listed");
 }
 
 /** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved. */
@@ -207,6 +217,39 @@ describe("refreshing a project's host files after an update", () => {
     expect(JSON.parse(readFileSync(path.join(dir, ".mcp.json"), "utf8")).mcpServers.mine).toEqual({ command: "my-server" });
   });
 
+  test("a project an earlier build wired in .mcp.json moves to the private entry, with git's .mcp.json back", () => {
+    const dir = newProject("p");
+    git(dir, "add", ".mcp.json");
+    git(dir, "commit", "-q", "-m", "servers");
+    const committed = readFileSync(path.join(dir, ".mcp.json"), "utf8");
+    wireAsEarlierBuild(dir);
+
+    expect(refresh(dir)).toContain("tmb refreshed");
+    expect(privateTmbEntry(dir)).toMatchObject({ command: COMMAND[0], args: ["mcp", "--host", "claude-code"] });
+    expect(readFileSync(path.join(dir, ".mcp.json"), "utf8")).toBe(committed);
+    expect(git(dir, "status", "--porcelain", ".mcp.json")).toBe("");
+    expect(refreshes(dir)[0]!.changed.join("\n")).toContain("Removed the earlier tmb tool server from .mcp.json.");
+    expect(refresh(dir)).toBeNull();
+  });
+
+  test("a refresh whose `claude` fails leaves .mcp.json as it was, names the command, and is tried again", () => {
+    const dir = newProject("p");
+    wireAsEarlierBuild(dir);
+    const before = readFileSync(path.join(dir, ".mcp.json"), "utf8");
+    process.env.FAKE_CLAUDE_FAILS = "add";
+    try {
+      const line = refresh(dir);
+      expect(line).toContain("tmb could not refresh this project's host files");
+      expect(line).toContain("claude mcp add -s local tmb -- ");
+      expect(line).toContain("exited 1: the fake claude fails mcp add");
+    } finally {
+      delete process.env.FAKE_CLAUDE_FAILS;
+    }
+    expect(readFileSync(path.join(dir, ".mcp.json"), "utf8")).toBe(before);
+    expect(claudeCode.wiredCommand(dir)).toEqual(COMMAND);
+    expect(refresh(dir)).toContain("tmb refreshed");
+  });
+
   test("a task in progress with a live run does not hold the refresh back: the next session start refreshes", () => {
     const dir = newProject("p");
     wire(dir, A);
@@ -261,7 +304,7 @@ describe("refreshing a project's host files after an update", () => {
     const dir = newProject("p");
     wire(dir, A);
     withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb-dev", version: A, command: commandOf("tmb-dev") }));
-    expect(refresh(dir)).toContain(`from tmb ${A} to ${B}`);
+    expect(refresh(dir)).toContain(`from tmb-dev ${A} to tmb ${B}`);
   });
 
   test("a project wired by another program is left alone even when the record's newest row names this one", () => {

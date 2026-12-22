@@ -1,16 +1,40 @@
 // The project's .mcp.json, where Claude Code finds project-scoped tool servers. tmb adds its
-// own entry and never touches another server's.
-import { existsSync } from "node:fs";
+// own entry only in a folder in no git work tree, takes it out anywhere, and never touches another server's.
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { isDeepStrictEqual } from "node:util";
+import { deleteFile, gitVersionOf, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, HOST_ID, SERVER_KEY } from "./host.ts";
 
 /** The words tmb's entry puts after the tmb command: its tool server for this host. */
-const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
+export const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
 
-/** tmb's entry: the tmb command, then its tool server for this host. */
+/** The command that starts the tool server: the tmb command, then its tool server for this host. */
+export function serverCommand(tmbCommand: readonly string[]): string[] {
+  return [...tmbCommand, ...SERVER_WORDS];
+}
+
+/** tmb's entry, as .mcp.json holds it. */
 export function serverEntry(tmbCommand: readonly string[]): JsonObject {
-  return { command: tmbCommand[0], args: [...tmbCommand.slice(1), ...SERVER_WORDS] };
+  const [command, ...args] = serverCommand(tmbCommand);
+  return { command, args };
+}
+
+/** The JSON object a file's bytes hold; null when they hold none. */
+function objectIn(bytes: Buffer | null): JsonObject | null {
+  if (bytes === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(bytes.toString("utf8"));
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The config without an empty server list, which says the same as none. */
+function withoutEmptyServers(config: JsonObject): JsonObject {
+  const { mcpServers, ...rest } = config;
+  return isObject(mcpServers) && Object.keys(mcpServers).length === 0 ? rest : config;
 }
 
 function serversOf(config: JsonObject, file: string): JsonObject {
@@ -54,6 +78,10 @@ export class McpJsonFile {
     return { file, changed, created: created && changed };
   }
 
+  /**
+   * Takes tmb's entry out. When what is left says what git holds for the file, git's own bytes go
+   * back, so git status shows no change; a file tmb made with nothing else left in it is deleted.
+   */
   unregister(projectDir: string): UnregisterResult {
     const file = this.path(projectDir);
     const marker = this.markerPath(projectDir);
@@ -68,7 +96,11 @@ export class McpJsonFile {
         config.mcpServers = servers;
         result.removed = true;
         const nowEmpty = Object.keys(servers).length === 0 && Object.keys(config).length === 1;
-        if (tmbCreatedIt && nowEmpty) {
+        const held = gitVersionOf(projectDir, FILES.mcpJson);
+        const heldConfig = objectIn(held);
+        if (held !== null && heldConfig !== null && isDeepStrictEqual(withoutEmptyServers(heldConfig), withoutEmptyServers(config))) {
+          writeFileSync(file, held);
+        } else if (tmbCreatedIt && nowEmpty) {
           deleteFile(file, projectDir);
           result.fileDeleted = true;
         } else {
@@ -87,35 +119,9 @@ export class McpJsonFile {
     return isObject(entry) ? entry : null;
   }
 
-  /**
-   * The tmb command tmb's entry runs: its command and args without the tool server words
-   * `serverEntry` adds. Null when there is no entry, or the file or the entry cannot be read. Never throws.
-   */
-  wiredCommand(projectDir: string): string[] | null {
-    let entry: JsonObject | null;
-    try {
-      entry = this.entry(projectDir);
-    } catch {
-      return null;
-    }
-    if (entry === null || typeof entry.command !== "string" || entry.command === "") return null;
-    const args = entry.args ?? [];
-    if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) return null;
-    const words = args as string[];
-    const tail = words.slice(-SERVER_WORDS.length);
-    const own = tail.length === SERVER_WORDS.length && tail.every((word, index) => word === SERVER_WORDS[index]);
-    return [entry.command, ...(own ? words.slice(0, -SERVER_WORDS.length) : words)];
-  }
-
-  /** What `tmb doctor` finds wrong with tmb's entry, or null when it is the one init writes. Never writes. */
-  gap(projectDir: string, tmbCommand: readonly string[]): string | null {
-    const file = this.path(projectDir);
-    try {
-      const entry = serversOf(readJsonObject(file), file)[SERVER_KEY];
-      if (entry === undefined) return `${FILES.mcpJson} does not register the tmb tool server`;
-      return JSON.stringify(entry) === JSON.stringify(serverEntry(tmbCommand)) ? null : `${FILES.mcpJson} registers the tmb tool server with another command than this tmb's`;
-    } catch (error) {
-      return `${FILES.mcpJson} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
-    }
+  /** Whether the .mcp.json git holds has a tmb entry of its own, so taking it out would show as a change. Reads only. */
+  heldByGit(projectDir: string): boolean {
+    const servers = objectIn(gitVersionOf(projectDir, FILES.mcpJson))?.mcpServers;
+    return isObject(servers) && Object.hasOwn(servers, SERVER_KEY);
   }
 }

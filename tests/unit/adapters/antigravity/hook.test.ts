@@ -146,7 +146,7 @@ describe("a subagent's start", () => {
   test("a subagent's final Stop ends its run with its transcript's tokens per model, its model and the usage source transcript", () => {
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript" });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
@@ -154,7 +154,19 @@ describe("a subagent's start", () => {
     withStore((store) => store.endRun({ kind: "tmb", source: "lifecycle" }, boundRun()!.id, { outcome: FINISHED }));
     const ended = boundRun()!;
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ id: ended.id, endedAt: ended.endedAt, outcome: FINISHED, cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+    expect(boundRun()).toMatchObject({ id: ended.id, endedAt: ended.endedAt, outcome: FINISHED, cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript" });
+  });
+
+  test.each([
+    ["gemini-4-neon-xhigh", "xhigh", "transcript"],
+    ["gemini-pro-orchestrator", null, null],
+  ] as const)("a run asks for no effort, as agy's agent files take none, and one on %s ends with effort %p", (model, effort, effortSource) => {
+    const task = boundWorker();
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: null, effort: null, effortSource: null });
+    const file = path.join(project, "transcript.jsonl");
+    writeFileSync(file, JSON.stringify({ step_index: 1, model, input_tokens: 1, output_tokens: 1 }));
+    adapter.answerHook("stop", subagentStop({ transcriptPath: file }), RUN);
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), model, effort, effortSource });
   });
 
   test("a Stop with no readable transcript, or no path to one, ends the run as not measured", () => {

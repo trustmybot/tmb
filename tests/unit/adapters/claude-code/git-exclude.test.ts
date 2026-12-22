@@ -35,7 +35,7 @@ describe(".git/info/exclude", () => {
     adapter.setup(project, BINARY);
     expect(readFileSync(gitignore(), "utf8")).toBe("*.local.json\n");
     expect(excludeLines(project)).not.toContain("/.claude/settings.local.json");
-    expect(excludeLines(project)).toContain("/.mcp.json");
+    expect(excludeLines(project)).not.toContain("/.mcp.json");
   });
 
   test("keeps the whole .tmb/ folder out of git when the project already ignores *.db (#130)", () => {

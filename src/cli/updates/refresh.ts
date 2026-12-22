@@ -1,9 +1,10 @@
 // After an update, a project's host files catch up by themselves (trustmybot/tmb#128). The
 // project's wiring names its program, and the record keeps the version that last wired it; when a
-// session starts under the wired program at another version, newer or older, tmb redoes init's wiring for each host the
+// session starts under the wired program and another version, newer or older, or another program last wired it, as
+// when an init elsewhere changed an entry projects share, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
-// the Human's own entries alone; it asks nothing and changes no setting. It never waits for a task or
-// a run, leaves a project tied to another program to the Human's `tmb init`, and never fails the
+// the Human's own entries alone, and stays where it is when a host's init would move it; it asks nothing and changes no setting. It never waits for a task or
+// a run, leaves a project whose wiring calls another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
 import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
@@ -37,9 +38,9 @@ function planOf(options: RefreshOptions): Plan {
   // No record, or one this tmb cannot open: there is nothing to refresh, and session start names a bad record itself.
   if (!opened.ok) return { kind: "none" };
   try {
-    // The record keeps only the version that last wired the project; the wiring says which program it runs.
+    // The record keeps what last wired the project; the wiring says which program it runs.
     const from = tiedProgram(opened.store);
-    if (from === null || from.version === options.program.version) return { kind: "none" };
+    if (from === null || (from.program === options.program.name && from.version === options.program.version)) return { kind: "none" };
     const settings = readSettings(opened.store);
     if (wiredProgram(options.projectDir, options.adapters, settings)?.program !== options.program.name) return { kind: "none" };
     const ids = new Set(hostsSetUp(settings));
@@ -60,8 +61,8 @@ function listed(items: readonly string[]): string {
 }
 
 /**
- * Brings the project's host files to the running program when an earlier or later version of it
- * wired them. Returns the one line the session start says, or null when there was nothing to do.
+ * Brings the project's host files to the running program when another version of it, or another
+ * program, wired them. Returns the one line the session start says, or null when there was nothing to do.
  * Never throws.
  */
 export function refreshProject(options: RefreshOptions): string | null {
@@ -74,9 +75,9 @@ export function refreshProject(options: RefreshOptions): string | null {
   }
   if (plan.kind === "none") return null;
   const { from } = plan;
-  const span = `from ${program.name} ${from.version} to ${program.version}`;
+  const span = `from ${from.program} ${from.version} to ${from.program === program.name ? "" : `${program.name} `}${program.version}`;
   try {
-    const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
+    const lines = plan.hosts.flatMap((adapter) => adapter.refresh?.(projectDir, tmbCommand) ?? adapter.setup(projectDir, tmbCommand));
     writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);

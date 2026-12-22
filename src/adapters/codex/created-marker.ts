@@ -29,6 +29,12 @@ export function recordCreated(projectDir: string, created: Partial<Created>): vo
   });
 }
 
+/** Takes the config and hooks files off the marker, once tmb's part of them is out: what is left in one is the Human's. */
+export function forgetWiringFiles(projectDir: string): void {
+  const now = readCreated(projectDir);
+  if (now.config || now.hooks) writeJsonObject(markerPath(projectDir), { ...now, config: false, hooks: false });
+}
+
 /** Deletes the marker, once remove has acted on it. */
 export function clearCreated(projectDir: string): void {
   rmSync(markerPath(projectDir), { force: true });

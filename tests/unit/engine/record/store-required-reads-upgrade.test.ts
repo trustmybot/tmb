@@ -30,7 +30,7 @@ describe("an upgrade to what an item carries", () => {
     [44, downgradeRequiredReadsToV44],
     [43, downgradePricesToV43],
   ])("from v%i adds the columns unread, writes no event, reads both lists again next poll, and a rebuild gives the same rows", (version, downgrade) => {
-    expect(SCHEMA_VERSION).toBe(45);
+    expect(SCHEMA_VERSION).toBe(46);
     const current = openTestStore();
     current.createIssue(HUMAN, { title: "local" });
     current.openSession({ host: "claude-code", hostSessionId: "s1", role: "planner" });
@@ -52,7 +52,7 @@ describe("an upgrade to what an item carries", () => {
     if (!result.ok) throw result.error;
     store = result.store;
     peek((upgraded) => {
-      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
+      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       expect(upgraded.query("SELECT fields FROM issues").all()).toEqual([{ fields: null }]);
       expect(upgraded.query("SELECT labels, assignees, milestone_id, closes_read, remote_created_at FROM pull_requests").all()).toEqual([{ labels: null, assignees: null, milestone_id: null, closes_read: null, remote_created_at: null }]);
       expect(upgraded.query("SELECT areas FROM sessions").all()).toEqual([{ areas: null }]);

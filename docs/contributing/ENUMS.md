@@ -275,6 +275,16 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it, and ref
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
 
+### `runs.effort_source` — where a run's effort came from
+
+| Value | Meaning |
+|---|---|
+| `asked` | What its start asked for: the start call's effort, else its role's on that host |
+| `transcript` | Read from the host's transcript of the run at its stop |
+| `backfilled` | Filled in by the upgrade to version 46 on an ended run that had none: its role's at its start, else `medium` |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL exactly when the run's `effort` is.
+
 ### `check_runs.result` — result of a task's checks
 
 | Value | Meaning |

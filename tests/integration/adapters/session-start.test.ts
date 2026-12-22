@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { plannerRole, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
+import { openProjectStore, plannerRole, UNATTENDED_SECTION } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -18,14 +18,20 @@ const CLI = path.join(ROOT, "src", "cli", "index.ts");
 const PLANNER_ROLE = plannerRole;
 
 let scratch: string;
-// The folder the session-start hook runs in: an empty temp folder, never the checkout. A hook run in
+// The folder the session-start hook runs in: a temp project with an empty record, never the checkout. A hook run in
 // the checkout walks up to any record above it, such as a workspace's, and would open and migrate it.
 let away: string;
+
+function makeRecord(project: string): void {
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  opened.store.close();
+}
 
 beforeAll(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-integration-")));
   away = path.join(scratch, "away");
-  mkdirSync(away);
+  makeRecord(away);
 });
 
 afterAll(() => {
@@ -83,9 +89,15 @@ describe("tmb hook session-start", () => {
   });
 
   test("starts with the unattended instruction only when TMB_UNATTENDED is 1", () => {
-    const event = JSON.stringify({ session_id: "integration", hook_event_name: "SessionStart", source: "startup", cwd: away });
+    // With the role's hook wired, as init does, this text is the project's state alone, short enough that nothing is cut.
+    const project = path.join(scratch, "wired");
+    makeRecord(project);
+    mkdirSync(path.join(project, ".claude"));
+    const command = `"${process.execPath}" "${CLI}" hook session-start-role`;
+    writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } }));
+    const event = JSON.stringify({ session_id: "integration", hook_event_name: "SessionStart", source: "startup", cwd: project });
     const contextWith = (extraEnv: Record<string, string>) => {
-      const result = run(process.execPath, [CLI, "hook", "session-start"], away, event, extraEnv);
+      const result = run(process.execPath, [CLI, "hook", "session-start"], project, event, extraEnv);
       expect(result.status).toBe(0);
       expect(result.stderr).toBe("");
       return (JSON.parse(result.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;

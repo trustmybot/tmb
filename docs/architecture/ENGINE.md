@@ -27,6 +27,11 @@ Everything before [Containment](#containment) is the design. Containment is deta
 | Dashboard | The Human | A local web page over the record, where the Human also records and changes issues: a new issue, on the project's issue form where the repo has one, a note, a decision, an edit, a close or a reopen. An issue's page also changes its assignees, labels, type and priority, and its links to a parent, an issue that blocks it or the one it duplicates. The Human also pins rows on its Issues, Tasks and Runs & Gates lists, at most three per list per repo, kept as setting changes ([TRAJECTORY.md](TRAJECTORY.md#the-seven-tables-for-single-kinds-of-entry)). It changes no task ([PERMISSIONS.md](PERMISSIONS.md)). Its Code Graph page also indexes the code graph, of one repo or of every repo: the run is `tmb index` as a separate process in the project folder, one at a time and never while a page read updates the same graph, so the dashboard keeps answering while it runs. A page's read brings the remote's changes in first ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)). |
 | Desktop program | The Human | Planned (trustmybot/tmb#79), with the dashboard built in. |
 
+**In a folder with no tmb project, host events and the tool server act as if tmb were not installed.** A folder has a project when the project folder tmb resolves for it, from a subfolder, a linked worktree or a repo in a workspace too, holds a record file, or `.tmb/config.toml` without its database, or when its repo's project is in another folder. In any other folder each host event gets the host's own answer for nothing to say, and the tool server starts, lists no tool and sends no instructions. Neither writes a file or asks a remote.
+
+- **Example.** The Human runs `tmb init` while a session is open there. The session sees tmb's tools once it reconnects the tool server or restarts.
+- **Edge case.** The record file is damaged. tmb looks for the file and does not open it, so the folder still has a project, and the session start and each tool call say what is wrong.
+
 tmb has no slash commands: each action is a terminal command or a tool the planner calls.
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
@@ -126,7 +131,17 @@ Planned:
 
 **A gate never runs twice or at two versions.** Several things could answer for one project: two channels' programs, or an old build beside a new one. Three rules keep it to one:
 
-1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. A command typed with another channel's program still runs, with one warning line that names the project's program. These commands never say that line: `init`, `remove`, `mcp`, `hook`, `help`, `version`, `update` and `purge`; `pre-push` does. tmb reads the tie from the wiring, never from the record. To find the wiring it reads the hosts the settings name from `config.toml` alone, so the lookup never opens the record and never upgrades one at an older schema; when the settings name no host, it asks every host adapter in turn and takes the first wired one. The record keeps the version that last wired the project as history, which a refresh starts from.
+1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. A command typed with another channel's program still runs, with one warning line that names the project's program. These commands never say that line: `init`, `remove`, `mcp`, `hook`, `help`, `version`, `update` and `purge`; `pre-push` does. tmb reads the tie from the wiring, never from the record. To find the wiring it reads the hosts the settings name from `config.toml` alone, so the lookup never opens the record and never upgrades one at an older schema; when the settings name no host, it asks every host adapter in turn and takes the first wired one. A host whose entry other projects share counts only when no other host is wired. The record keeps the version that last wired the project as history, which a refresh starts from.
+
+   **The exception is Codex, whose projects share [one entry in the user's Codex folder](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks).** That entry names one program, so the last init sets it for every project on it. No refresh does: an update refreshes the entry only when it already names the updated program. The Human reviews the changed hooks in Codex before they answer events. The rest depends on the project's hosts:
+
+   | The project's hosts | After `tmb-dev init` in another project on the entry |
+   |---|---|
+   | Codex alone | Its Codex runs `tmb-dev`. Its next Codex session start ties the project and its push hook to `tmb-dev`; until then the push hook calls `tmb`. |
+   | Claude Code and Codex | Its Codex runs `tmb-dev`. Claude Code, the project's tie and its push hook stay on `tmb`, the program whose init wired the project, until init runs there again. `tmb doctor` names the difference. |
+   | Codex, still wired in the project's own files | Nothing changes until its own init. |
+
+   To move the entry back, run `tmb init` in a project on it: every project's Codex then runs `tmb`.
 2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so.
 3. **One engine.** Every way in asks the same engine.
 
@@ -210,7 +225,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 | Rule | What it means |
 |---|---|
-| **A project's data stays in the project** | The record, one code graph per repo, the task worktrees and small notes on which host files init created sit in tmb's own folder there. Nothing about a project is kept anywhere else on the machine. |
+| **A project's data stays in the project** | The record, one code graph per repo, the task worktrees and small notes on which host files init created sit in tmb's own folder there. Elsewhere on the machine is only what a host's own files need to find tmb: the entry in the user's files, and for Codex the paths of the projects that share it ([ADAPTERS.md](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)). |
 | **tmb writes only where the Human ran it** | A project gets tmb's files when the Human runs init in it, never because a session opened there. |
 | **tmb changes only what it wrote** | In a host file or a hook it shares with the Human or another tool, tmb adds its own marked entries and leaves the rest. Remove takes out exactly those ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)). |
 | **Reads outside the project are read-only and named** | tmb looks for the host's program on the machine and reads GitHub through the Human's own command line. |
@@ -221,7 +236,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 | What | Limit |
 |---|---|
-| The host's project files, through its adapter: the tool server's registration, the event wiring and the role files | Each is marked as tmb's. A role file tmb did not write is never overwritten, and one the Human edited is kept ([below](#a-file-tmb-wrote-at-an-update)). |
+| The host's files, through its adapter: the tool server's registration, the event wiring and the role files. Some registrations are in the user's own files of the host ([ADAPTERS.md](ADAPTERS.md)) | Each is marked as tmb's. A role file tmb did not write is never overwritten, and one the Human edited is kept ([below](#a-file-tmb-wrote-at-an-update)). |
 | git's pre-push hook in each repo tmb works in | A hook that is another tool's is left alone; with the Human's yes tmb adds one line first in it. |
 | Ignore lines for its folder and for the host files that are the Human's alone | Remove leaves these lines. |
 | `git init` | Once, in a folder that is in no repo and holds none. |
@@ -252,7 +267,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 The skill files tmb ships follow the same table; a skill whose SKILL.md is kept as edited keeps its reference files as they are. The created agents' files and the skills the Human approved are checked against the record at each session start ([4_EXTENDING.md](../flows/4_EXTENDING.md#the-record-is-checked-against-the-disk)). Planned (trustmybot/tmb#112): writing them, and published extension files, again from the record.
 
-**On the machine.** tmb is one program for every project, so two things live outside any project. Each channel's program has its own, and one never touches another's.
+**On the machine.** tmb is one program for every project, so its program and its state live outside any project. Each channel's program has its own, and one never touches another's. A host's entries in the user's own files are outside the project too: Claude Code's holds one entry per repo, and Codex's one entry that all channels' programs share, [set by the last init](#one-program-one-build-one-engine).
 
 | Where | Holds |
 |---|---|

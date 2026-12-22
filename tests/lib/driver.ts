@@ -31,7 +31,10 @@ export function cannotRun(label: string, message: string): never {
 // Temp folders and logs
 
 const cleanups: string[] = [];
+/** What a driver undoes outside its temp folders, run before they are removed. */
+const undoSteps: (() => void)[] = [];
 process.on("exit", () => {
+  for (const undo of undoSteps) undo();
   for (const dir of cleanups) {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -144,9 +147,23 @@ export const MODEL = process.env.TMB_AGENT_MODEL || "haiku";
  */
 export const CODE_TOOLS = "mcp__tmb__* Agent Task Read Glob Grep Edit Write Bash";
 
+/** Whether init writes into the developer's own Claude Code config. */
+let usesRealClaudeConfig = false;
+
+/**
+ * Gives every process the driver starts its own Codex folder, and its own Claude Code config folder
+ * when the login comes from the environment. A login kept on the machine needs the real one: there
+ * `Tmb` takes out the tool server entry its init adds.
+ */
+function isolateHosts(): void {
+  process.env.CODEX_HOME = tempDir("tmb-codex-home");
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) process.env.CLAUDE_CONFIG_DIR = tempDir("tmb-claude-config");
+  else usesRealClaudeConfig = true;
+}
+
 /**
  * Checks the run can start: claude on PATH, the tmb to set up with (TMB_BIN, by default tmb on
- * PATH), and each of `tools`. Exits 2 naming what is missing. Returns the tmb to run.
+ * PATH), and each of `tools`. Exits 2 naming what is missing. Isolates the hosts' own config. Returns the tmb to run.
  */
 export function preflight(label: string, tools: string[] = []): string {
   if (!Bun.which("claude")) cannotRun(label, "claude (Claude Code) is not on PATH; install it and log in, then run this again.");
@@ -156,6 +173,7 @@ export function preflight(label: string, tools: string[] = []): string {
   for (const tool of tools) {
     if (!Bun.which(tool)) cannotRun(label, `${tool} is not on PATH; install it, then run this again.`);
   }
+  isolateHosts();
   return tmb;
 }
 
@@ -179,6 +197,7 @@ export class Tmb {
 
   /** Runs tmb with its output shown; fails the test with `what` when it exits non-zero. */
   shown(args: string[], what = `tmb ${args.join(" ")} failed in ${this.project}`): void {
+    if (args[0] === "init" && usesRealClaudeConfig) undoSteps.push(() => void run("claude", ["mcp", "remove", "-s", "local", "tmb"], { cwd: this.project }));
     if (runShown(this.bin, args, { cwd: this.project }) !== 0) fail(what);
   }
 

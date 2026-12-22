@@ -31,6 +31,12 @@ function holdsRecord(dir: string): boolean {
   return isDirectory(path.join(dir, PROJECT_DIR_NAME)) && isFile(projectDbPath(dir));
 }
 
+/** Whether the folder itself holds a record, readable or not, or the config file of a project whose database is missing. */
+export function holdsProjectFiles(dir: string): boolean {
+  const folder = path.join(dir, PROJECT_DIR_NAME);
+  return isDirectory(folder) && (isFile(projectDbPath(dir)) || isFile(path.join(folder, CONFIG_FILE_NAME)));
+}
+
 /** The nearest of `from` and its parents that holds a record, or null. */
 function recordAtOrAbove(from: string): string | null {
   for (let dir = from; ; dir = path.dirname(dir)) {

@@ -1,9 +1,10 @@
-// The first entry point: init registers and enables the tool server and is idempotent, and remove
+// The first entry point: init registers the tool server and is idempotent, and remove
 // undoes it, keeping the record and every file the Human wrote. Run as separate processes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { excludeLines } from "../../lib/git.ts";
+import { privateTmbEntry, userConfigFile } from "../../lib/fake-host.ts";
 import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb, writeBaseBranch } from "./entry-points-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -13,7 +14,7 @@ beforeAll(openScratch);
 afterAll(removeScratch);
 
 describe("init and remove", () => {
-  test("init creates the record, registers and enables the tool server, and is idempotent; remove undoes it and keeps the rest", () => {
+  test("init creates the record, registers the tool server, and is idempotent; remove undoes it and keeps the rest", () => {
     const project = newGitProject();
     const mcpFile = path.join(project, ".mcp.json");
     const settingsFile = path.join(project, ".claude", "settings.local.json");
@@ -26,20 +27,18 @@ describe("init and remove", () => {
     tmb(["init"], project);
     writeBaseBranch(project);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
-    expect(readJson(mcpFile).mcpServers).toEqual({
-      other: otherServer,
-      tmb: { command: process.execPath, args: [CLI, "mcp", "--host", "claude-code"] },
-    });
+    expect(readJson(mcpFile).mcpServers).toEqual({ other: otherServer });
+    expect(privateTmbEntry(project)).toMatchObject({ command: process.execPath, args: [CLI, "mcp", "--host", "claude-code"] });
     const settings = readJson(settingsFile);
     expect(settings.permissions).toEqual(originalSettings.permissions);
-    expect(settings.enabledMcpjsonServers).toEqual(["other", "tmb"]);
+    expect(settings.enabledMcpjsonServers).toEqual(["other"]);
     expect(settings.hooks.SessionStart).toEqual(["session-start-role", "session-start"].map((name) => ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}` }] })));
     // The Human made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     expect(excludeLines(project)).toContain("/.claude/settings.local.json");
     expect(excludeLines(project)).not.toContain("/.mcp.json");
 
-    const files = [mcpFile, settingsFile, path.join(project, ".git", "info", "exclude")];
+    const files = [userConfigFile(), mcpFile, settingsFile, path.join(project, ".git", "info", "exclude")];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
     writeBaseBranch(project);
@@ -57,9 +56,10 @@ describe("init and remove", () => {
     tmb(["init"], project);
     writeBaseBranch(project);
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
-    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.mcp.json", "/.claude/settings.local.json"]));
+    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.claude/settings.local.json"]));
     human(["remove", path.basename(project)], project);
     expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
+    expect(privateTmbEntry(project)).toBeUndefined();
     expect(existsSync(path.join(project, ".claude"))).toBe(false);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
   });

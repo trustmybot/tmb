@@ -10,7 +10,7 @@ export const HOST_COMMAND = "codex";
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
 export const RECONNECT_TOOL_SERVER = "quit Codex and start it again in this folder";
 
-/** tmb's key among the project's tool servers. */
+/** tmb's key among Codex's tool servers. */
 export const SERVER_KEY = "tmb";
 
 /** The table of tool servers in Codex's config, one sub-table per server. */
@@ -32,14 +32,26 @@ export const LISTENER_LEASE_MS = 30 * 60_000;
 /** The exit code with which a PreToolUse hook denies the call; Codex gives the hook's stderr to the model as the reason. */
 export const DENY_EXIT_CODE = 2;
 
+/**
+ * The user's Codex folder, which every project shares: the one CODEX_HOME names, else .codex in the home
+ * folder. Codex reads its config and hooks beside a project's own, and tmb keeps its list of the projects there.
+ */
+export const USER_FOLDER = {
+  variable: "CODEX_HOME",
+  name: ".codex",
+  config: "config.toml",
+  hooks: "hooks.json",
+  projects: "tmb-projects.json",
+} as const;
+
 export const FILES = {
   /** The project's Codex folder. */
   codexDir: ".codex",
-  /** The project's Codex config, where its tool servers are. */
+  /** The project's Codex config, where an earlier build kept tmb's tool server. */
   config: path.join(".codex", "config.toml"),
   /** The config in `/` form. */
   configPosixPath: ".codex/config.toml",
-  /** The project's Codex hooks, tmb's beside the Human's. */
+  /** The project's Codex hooks, where an earlier build kept tmb's. */
   hooks: path.join(".codex", "hooks.json"),
   /** The hooks file in `/` form. */
   hooksPosixPath: ".codex/hooks.json",
