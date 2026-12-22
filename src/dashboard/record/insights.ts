@@ -149,6 +149,28 @@ export function timeBuckets(days: readonly string[], granularity: Granularity): 
   return [...weeks.values()].map((week) => ({ from: week[0]!, to: week[week.length - 1]!, partial: week.length < DAYS_IN_WEEK }));
 }
 
+/** An issue's changes of state, oldest first, each on its local day: the first is its opening, and any later opening is a reopening. */
+export type IssueTimeline = ReadonlyArray<{ day: string; state: "open" | "closed" }>;
+
+/** One bucket of the backlog: issues opened, reopened ones included, issues closed, and those open at its end; all null for a bucket that ended before the record held issues. */
+export type BacklogBucket = TimeBucket & ({ opened: number; closed: number; open: number } | { opened: null; closed: null; open: null });
+
+/** The issues opened and closed in each bucket and open at its end. A bucket that ended before `heldFrom`, the first day the record held an issue, is not measured: issues closed by then were never recorded. */
+export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): BacklogBucket[] {
+  const changes = timelines.flat().sort((a, b) => a.day.localeCompare(b.day));
+  let next = 0;
+  let open = 0;
+  return buckets.map((bucket) => {
+    const counts = { opened: 0, closed: 0 };
+    for (; next < changes.length && changes[next]!.day <= bucket.to; next++) {
+      const { day, state } = changes[next]!;
+      open += state === "open" ? 1 : -1;
+      if (day >= bucket.from) counts[state === "open" ? "opened" : "closed"] += 1;
+    }
+    return heldFrom === null || bucket.to < heldFrom ? { ...bucket, opened: null, closed: null, open: null } : { ...bucket, ...counts, open };
+  });
+}
+
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = "count" | "tokens" | "duration" | "rate";
 /** Which way a measure gets better; "none" for a measure that is neither, such as how many runs there were. */

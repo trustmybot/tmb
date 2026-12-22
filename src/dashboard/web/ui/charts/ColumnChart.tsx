@@ -37,6 +37,8 @@ export interface ColumnChartProps {
   tipFormat?: (value: number) => string;
   /** Draws each category's series side by side from zero, in series order, instead of stacked. */
   grouped?: boolean;
+  /** Draws every series as its own, however many, instead of folding those past the legend's limit. */
+  everySeries?: boolean;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
@@ -53,8 +55,8 @@ function foldCategories(given: readonly Series[], givenCategories: readonly Colu
   return { series, categories };
 }
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, width }: ColumnChartProps & { width: number }) {
-  const { series, categories } = foldCategories(givenSeries, givenCategories);
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, everySeries = false, width }: ColumnChartProps & { width: number }) {
+  const { series, categories } = everySeries ? { series: givenSeries, categories: givenCategories } : foldCategories(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();

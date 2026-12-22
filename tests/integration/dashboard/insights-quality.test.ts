@@ -205,7 +205,7 @@ describe("the page", () => {
 
   test("Quality follows Outcomes and says every count in words, with links and too few to compare", () => {
     const [page] = render([{ hash: "#/insights?days=7", texts: ["First-time pass rate", "Gate refusals", "Latest refusals"], selectors: [SECTION, HEADINGS, "[data-segment]", "[data-stopped-runs]"] }]);
-    expect(page!.found[HEADINGS]).toEqual(["Tokens", "Time", "Throughput", "Tools", "Outcomes", "Quality", "Checks"]);
+    expect(page!.found[HEADINGS]).toEqual(["Tokens", "Time", "Throughput", "Tools", "Outcomes", "Quality", "Flow", "Checks"]);
     expect(page!.found["[data-segment]"]).toEqual(expect.arrayContaining(["passed first time8 tasks (62%)", "failed on the work3 tasks (23%)", "failed on setup2 tasks (15%)"]));
     const text = page!.found[SECTION]![0]!;
     for (const words of [

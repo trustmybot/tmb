@@ -4,6 +4,7 @@ import { SegmentedControl } from '../code/index.ts';
 import { baselineOf, MODE_CHOICES, modeChanges, modeOf } from './compare.ts';
 import { ChecksSection } from './ChecksSection.tsx';
 import { ComparePickers, CompareResults } from './ComparePeriods.tsx';
+import { FlowSection } from './FlowSection.tsx';
 import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { OutcomesSection } from './OutcomesSection.tsx';
@@ -47,6 +48,7 @@ export function InsightsView() {
       <ToolsSection scope={scope} />
       <OutcomesSection scope={scope} />
       <QualitySection scope={scope} />
+      <FlowSection scope={scope} />
       <ChecksSection scope={scope} />
     </div>
   );

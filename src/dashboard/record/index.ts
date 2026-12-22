@@ -8,6 +8,7 @@ export {
   type ComparedPeriod,
   type InsightChecks,
   type InsightCompare,
+  type InsightFlow,
   type InsightOutcomes,
   type InsightQuality,
   type InsightThroughput,
@@ -20,6 +21,7 @@ export {
   type RoleSpreads,
   type TokenSpread,
   TIP_CACHE_MS,
+  TRIAGE_LABEL,
   TZ_OFFSET_MAX,
 } from "./queries.ts";
 export {

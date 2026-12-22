@@ -56,8 +56,9 @@ export function SeriesPatterns({ prefix, looks }: { prefix: string; looks: reado
     <defs>
       {looks.map((look, i) => {
         const { size, turn, marks } = patternTile(look.pattern, look.colour);
+        const transform = [turn, look.scale > 1 && `scale(${look.scale})`].filter(Boolean).join(' ') || undefined;
         return (
-          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={turn}>
+          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} data-pattern-scale={look.scale > 1 ? look.scale : undefined} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={transform}>
             {look.pattern !== 'solid' && <rect width={size} height={size} style={washStyle(look.colour)} />}
             {marks}
           </pattern>
@@ -103,10 +104,10 @@ export interface LegendEntry {
   value?: string;
 }
 
-/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest. */
-export function Legend({ entries }: { entries: readonly LegendEntry[] }) {
+/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest, unless `everySeries` names them all. */
+export function Legend({ entries, everySeries = false }: { entries: readonly LegendEntry[]; everySeries?: boolean }) {
   if (entries.length === 0) return null;
-  const shown = entries.slice(0, MAX_LEGEND_ENTRIES);
+  const shown = everySeries ? entries : entries.slice(0, MAX_LEGEND_ENTRIES);
   const rest = entries.length - shown.length;
   return (
     <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">

@@ -15,10 +15,10 @@ export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }
   { value: 'day', label: 'Day' },
 ];
 
-export type InsightName = 'tokens' | 'time' | 'quality' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'filters';
+export type InsightName = 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'filters';
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */
-const TIMED_READS: ReadonlySet<InsightName> = new Set(['tokens', 'throughput', 'outcomes']);
+const TIMED_READS: ReadonlySet<InsightName> = new Set(['tokens', 'flow', 'throughput', 'outcomes']);
 
 /** What every card reads over: the period, the filters and the granularity chosen, null for the period's own, and today in the browser's time zone, for the words. */
 export interface InsightScope {

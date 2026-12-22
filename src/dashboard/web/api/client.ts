@@ -239,6 +239,38 @@ export interface InsightQuality extends Sampled {
   notMeasured: number;
 }
 
+/** One thing that waits on the Human; a pull request of no recorded work has its address as `id`. `atLeast` when the record learned of the wait after it began. */
+export interface WaitingItem {
+  kind: 'feature' | 'task' | 'issue' | 'pull_request';
+  id: string;
+  name: string;
+  since: string;
+  waitedMs: number;
+  atLeast: boolean;
+}
+
+/** What waits of one kind, oldest first, and how many in all. */
+export type WaitingGroup = Listed<WaitingItem> & { count: number };
+
+/** GET /api/insights/flow. A time or count is null where the record does not hold it. */
+export interface InsightFlow extends Timed {
+  /** The period's feature branches, longest from first task to pull request first; `mergeNotRecorded` were merged at a time the record does not hold. */
+  leadTime: {
+    branches: Listed<{ id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean }>;
+    count: number;
+    lead: { medianMs: number | null; measured: number };
+    merge: { medianMs: number | null; measured: number };
+    notMeasured: number;
+    mergeNotRecorded: number;
+  };
+  /** What waits now, whatever the period and the filters. */
+  waiting: { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. */
+  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; notMeasured: number };
+  /** Output tokens per issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none. */
+  issueTokens: Spread & { withoutRuns: number; runsNotMeasured: number };
+}
+
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
 export interface InsightThroughput extends Timed {
   buckets: Array<TimeBucket & { closed: number }>;

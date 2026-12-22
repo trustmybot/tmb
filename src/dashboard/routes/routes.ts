@@ -73,6 +73,7 @@ export class DashboardRoutes {
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
       "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
+      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req)))),
       "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
       "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),

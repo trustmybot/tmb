@@ -28,6 +28,8 @@ import {
 } from "../../engine/index.ts";
 import {
   addDays,
+  type BacklogBucket,
+  backlogOf,
   CHANGE_THRESHOLDS,
   COMPARE_MEASURES,
   type ComparedValue,
@@ -45,6 +47,7 @@ import {
   type InsightFilters,
   type InsightScope,
   isSetupFailure,
+  type IssueTimeline,
   listed,
   type MeasureChange,
   MIN_SAMPLE,
@@ -333,6 +336,27 @@ export type ReviewQuality = Sampled & {
   attempts: ReviewedThing[];
   notMeasured: number;
 };
+/**
+ * One feature branch in its newest round of the period: from the start of its first task to its pull
+ * request opening, and from there to the merge. Null for a time the record does not hold; `merged`
+ * is true for a merge the record holds, timed or not.
+ */
+export type BranchLeadTime = { id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean };
+/** A median and how many values it rests on, null on none. */
+export type Median = { medianMs: number | null; measured: number };
+/** The period's feature branches, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold. */
+export type LeadTimes = { branches: Listed<BranchLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
+/** What waits on the Human: the work it is on, or a pull request of no recorded work, by its address, and since when; `atLeast` when the record learned of the wait after it began. */
+export type WaitingItem = { kind: "feature" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
+export type WaitingGroup = Listed<WaitingItem> & { count: number };
+/** What waits on the Human now, oldest first; `notMeasured` pull requests and feature branches have a commit the record or git does not hold. */
+export type WaitingOnHuman = { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+/** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
+export type Backlog = { buckets: BacklogBucket[]; notMeasured: number };
+/** Output tokens of the runs of each issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none, and `runsNotMeasured` runs are missing from the issues counted. */
+export type IssueTokens = Spread & { withoutRuns: number; runsNotMeasured: number };
+/** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the Human now. */
+export type InsightFlow = Timed & { leadTime: LeadTimes; waiting: WaitingOnHuman; backlog: Backlog; issueTokens: IssueTokens };
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
 export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
 /** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
@@ -361,6 +385,9 @@ export type InsightCompare = Timed & WithSessions & {
   thresholds: typeof CHANGE_THRESHOLDS;
   measures: ComparedMeasure[];
 };
+
+/** A task being worked on, as the record names its state. */
+const IN_PROGRESS = "in_progress";
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
@@ -410,6 +437,16 @@ function gateOf(event: string): string {
 }
 
 const firstLine = (text: string) => text.trim().split("\n", 1)[0]!;
+
+/** The label the engine marks an issue that needs triage with; its unit test holds it to the engine's own. */
+export const TRIAGE_LABEL = "status/triage";
+/** The states of a feature branch with no pull request open: at work, or approved for a local merge. */
+const FEATURE_BEFORE_PULL_REQUEST = ["open", "approved"];
+/** The states a task's event sets when its work starts, by today's name or an older one. */
+const STARTED_NAMES = [IN_PROGRESS, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === IN_PROGRESS ? [old] : []))];
+
+/** Whether the row of a pull request was written as it opened, by whoever had tmb open it, and not by the syncer or an upgrade that found it later. */
+const openedByTmb = (pullRequest: Row) => (parseJson(pullRequest.created_by, null) as Actor | null)?.kind !== "tmb";
 
 const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
 const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -984,6 +1021,239 @@ export class RecordQueries {
     const reasons = [...byReason.values()].sort((a, b) => b.count - a.count || a.gate.localeCompare(b.gate) || a.reason.localeCompare(b.reason));
     const withoutRepo = repo === undefined ? 0 : this.inWindow(window, undefined, select, "", "g.created_at", [`g.decision = '${GATE_DENIED}'`, "g.run_id IS NULL", `${GATE_EVENT_REPO} IS NULL`]).length;
     return { reasons: listed(reasons), latest: listed(refusals).rows, refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
+  }
+
+  /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the Human now, with each feature branch's tip read from git in the project at `projectDir`. */
+  insightFlow(projectDir: string, scope: InsightScope): InsightFlow {
+    const window = this.insightWindow(scope);
+    const timelines = this.issueTimelines(scope);
+    return {
+      granularity: window.granularity,
+      minSample: MIN_SAMPLE,
+      leadTime: this.leadTimes(window, scope.repo),
+      waiting: this.waitingOnHuman(projectDir, scope.repo),
+      backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), notMeasured: timelines.notMeasured },
+      issueTokens: this.issueTokens(window, timelines.byIssue),
+    };
+  }
+
+  /**
+   * Each feature branch with a pull request opened, or a merge recorded, in the period: its newest
+   * such pull request, or the merge of a branch that had none. A branch reopened after a merge opens
+   * another pull request, whose first task is the first started after the reopening, or, when none
+   * was, after the pull request before it opened. Only
+   * a pull request tmb opened holds its opening time, and only a merge tmb made holds its merge time:
+   * of any other the record holds when it learned of it, which places the branch in the period but
+   * is no duration. A feature branch holds no one role, model or effort, so this read ignores the filters.
+   */
+  private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
+    type Round = { openedAt: string | null; openingHeld: boolean; mergeLearnedAt: string | null };
+    const inPeriod = (at: string | null) => {
+      const day = at === null ? null : dayAt(at, window.tzOffset);
+      return day !== null && window.bucketOf.has(day);
+    };
+    const byFeature = <T extends Row>(rows: T[]) => Map.groupBy(rows, (row) => String(row.feature_id));
+    const pullRequests = byFeature(
+      this.allIn(
+        repo,
+        `SELECT p.feature_id, p.created_at, p.created_by, p.state,
+           (SELECT e.at FROM events e WHERE e.record_id = p.id AND json_extract(e.data, '$.state') = 'merged' ORDER BY e.id LIMIT 1) AS merged_at
+         FROM pull_requests p JOIN features f ON f.id = p.feature_id`,
+        FEATURE_IN_REPO,
+        [],
+        "ORDER BY p.created_at, p.id",
+      ),
+    );
+    const merges = byFeature(
+      this.allIn(
+        repo,
+        "SELECT e.record_id AS feature_id, e.at, json_extract(e.data, '$.merged_with') IS NOT NULL AS made_by_tmb FROM events e JOIN features f ON f.id = e.record_id",
+        FEATURE_IN_REPO,
+        ["(json_extract(e.data, '$.state') = 'merged' OR json_extract(e.data, '$.merged_with') IS NOT NULL)"],
+        "ORDER BY e.id",
+      ),
+    );
+    const starts = byFeature(
+      this.allIn(
+        repo,
+        `SELECT t.feature_id, (SELECT e.at FROM events e WHERE e.record_id = t.id AND json_extract(e.data, '$.state') IN (${STARTED_NAMES.map((name) => `'${name}'`).join(", ")}) ORDER BY e.id LIMIT 1) AS at FROM tasks t JOIN features f ON f.id = t.feature_id`,
+        FEATURE_IN_REPO,
+        [],
+        "",
+      ),
+    );
+    const reopenings = byFeature(
+      this.allIn(repo, "SELECT e.record_id AS feature_id, e.at FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["json_extract(e.data, '$.reopened') = 1"], "ORDER BY e.id"),
+    );
+    const branches: BranchLeadTime[] = [];
+    for (const feature of this.allIn(repo, "SELECT f.id, f.name FROM features f", FEATURE_IN_REPO, [], "ORDER BY f.id")) {
+      const id = String(feature.id);
+      const merged = (merges.get(id) ?? []).map((m) => ({ at: String(m.at), madeByTmb: m.made_by_tmb === 1 }));
+      const opened = pullRequests.get(id) ?? [];
+      const rounds: Round[] =
+        opened.length === 0
+          ? merged.map((m) => ({ openedAt: null, openingHeld: false, mergeLearnedAt: m.at }))
+          : opened.map((p) => ({ openedAt: String(p.created_at), openingHeld: openedByTmb(p), mergeLearnedAt: p.merged_at as string | null }));
+      const mergeIn = (from: string, until: string | null) => merged.find((m) => m.at >= from && (until === null || m.at < until));
+      for (let i = rounds.length - 1; i >= 0; i--) {
+        const { openedAt, openingHeld, mergeLearnedAt } = rounds[i]!;
+        const merge = openedAt === null ? undefined : mergeIn(openedAt, rounds[i + 1]?.openedAt ?? null);
+        if (!inPeriod(openedAt) && !inPeriod(merge?.at ?? mergeLearnedAt)) continue;
+        const previous = rounds[i - 1]?.openedAt ?? "";
+        const reopened = (reopenings.get(id) ?? []).map((r) => String(r.at)).findLast((at) => openedAt !== null && at > previous && at <= openedAt);
+        const firstStartAfter = (after: string) => (starts.get(id) ?? []).flatMap((t) => (typeof t.at === "string" && openedAt !== null && t.at > after && t.at <= openedAt ? [t.at] : [])).sort()[0];
+        const firstStart = (reopened === undefined ? undefined : firstStartAfter(reopened)) ?? firstStartAfter(previous);
+        branches.push({
+          id,
+          name: String(feature.name),
+          leadMs: openingHeld ? durationMs(firstStart, openedAt) : null,
+          mergeMs: openingHeld && merge?.madeByTmb ? durationMs(openedAt, merge.at) : null,
+          merged: merge !== undefined || mergeLearnedAt !== null,
+        });
+        break;
+      }
+    }
+    const medianOf = (values: Array<number | null>): Median => {
+      const measured = values.filter((ms) => ms !== null);
+      return { medianMs: percentile(measured, 50), measured: measured.length };
+    };
+    const lead = medianOf(branches.map((b) => b.leadMs));
+    const longest = branches.filter((b) => b.leadMs !== null).sort((a, b) => b.leadMs! - a.leadMs! || a.id.localeCompare(b.id));
+    return {
+      branches: listed(longest),
+      count: branches.length,
+      lead,
+      merge: medianOf(branches.map((b) => b.mergeMs)),
+      notMeasured: branches.length - lead.measured,
+      mergeNotRecorded: branches.filter((b) => b.merged && b.mergeMs === null).length,
+    };
+  }
+
+  /** Since when `commit` has a passed review: its oldest pass after its last fail; null when its newest review is no pass. */
+  private passedSince(commit: string): string | null {
+    let since: string | null = null;
+    for (const review of this.all("SELECT verdict, created_at FROM reviews WHERE commit_sha = ? ORDER BY id", commit)) {
+      since = review.verdict === VERDICT_PASS ? (since ?? String(review.created_at)) : null;
+    }
+    return since;
+  }
+
+  /**
+   * What waits on the Human now, whatever the period and the filters: open pull requests whose head
+   * passed review, feature branches with none open whose tip did, and open issues marked for triage.
+   * A branch still at the commit it was cut from holds no work to wait on.
+   */
+  private waitingOnHuman(projectDir: string, repo: string | undefined): WaitingOnHuman {
+    let notMeasured = 0;
+    const now = this.now();
+    const item = (kind: WaitingItem["kind"], id: string, name: string, since: string, atLeast = false): WaitingItem => ({ kind, id, name, since, waitedMs: Math.max(0, now - Date.parse(since)), atLeast });
+    const group = (items: WaitingItem[]): WaitingGroup => ({ ...listed(items.sort((a, b) => b.waitedMs - a.waitedMs || a.id.localeCompare(b.id))), count: items.length });
+
+    const pullRequests = this.allIn(
+      repo,
+      "SELECT p.url, p.head_commit, p.created_at, p.created_by, p.feature_id, p.task_id, f.name AS feature_name, t.title AS task_title FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id",
+      `p.repo_id = ${CHOSEN_ID}`,
+      ["p.state = 'open'", "p.remote_gone_at IS NULL"],
+      "",
+    ).flatMap((p) => {
+      if (!p.head_commit) {
+        notMeasured += 1;
+        return [];
+      }
+      const passed = this.passedSince(String(p.head_commit));
+      if (passed === null) return [];
+      const recorded = String(p.created_at);
+      const wait = [passed > recorded ? passed : recorded, passed <= recorded && !openedByTmb(p)] as const;
+      if (p.feature_id !== null) return [item("feature", String(p.feature_id), String(p.feature_name), ...wait)];
+      return [p.task_id !== null ? item("task", String(p.task_id), String(p.task_title), ...wait) : item("pull_request", String(p.url), String(p.url), ...wait)];
+    });
+
+    const tipOf = this.cachedTipOf(projectDir);
+    const states = FEATURE_BEFORE_PULL_REQUEST.map((state) => `'${state}'`).join(", ");
+    const branches = this.allIn(repo, "SELECT f.id FROM features f", FEATURE_IN_REPO, [`f.state IN (${states})`], "").flatMap(({ id }) => {
+      const feature = this.store.getFeature(String(id))!;
+      const tip = tipOf(feature);
+      if (tip === null) {
+        notMeasured += 1;
+        return [];
+      }
+      const since = tip === feature.baseCommit ? null : this.passedSince(tip);
+      return since === null ? [] : [item("feature", feature.id, feature.name, since)];
+    });
+
+    const marked = this.allIn(repo, "SELECT i.id, i.title FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'", `EXISTS (SELECT 1 FROM json_each(i.labels) WHERE value = '${TRIAGE_LABEL}')`], "");
+    const issues = marked.flatMap((issue) => {
+      let since: { at: string; atLeast: boolean } | null = null;
+      for (const event of this.all("SELECT at, actor_kind, json_extract(data, '$.labels') AS labels FROM events WHERE record_id = ? AND json_extract(data, '$.labels') IS NOT NULL ORDER BY id", String(issue.id))) {
+        const held = (parseJson(event.labels, []) as string[]).includes(TRIAGE_LABEL);
+        since = held ? (since ?? { at: String(event.at), atLeast: event.actor_kind === "tmb" }) : null;
+      }
+      if (since === null) {
+        notMeasured += 1;
+        return [];
+      }
+      return [item("issue", String(issue.id), String(issue.title), since.at, since.atLeast)];
+    });
+    return { pullRequests: group(pullRequests), branches: group(branches), issues: group(issues), notMeasured };
+  }
+
+  /**
+   * Each issue's openings and closings, by their local day, and the first day the record held one.
+   * An issue opened when its remote says, else when it was recorded; it closed when the record marked
+   * it closed, which for a mirrored issue is when the syncer learned of it. One recorded as closed
+   * already has no closing time, so it is not measured.
+   */
+  private issueTimelines(scope: InsightScope): { byIssue: Map<string, IssueTimeline>; heldFrom: string | null; notMeasured: number } {
+    const rows = this.allIn(
+      scope.repo,
+      "SELECT i.id, e.type, e.at, json_extract(e.data, '$.state') AS state, COALESCE(i.remote_created_at, i.created_at) AS opened_at FROM issues i JOIN events e ON e.record_id = i.id",
+      ISSUE_IN_REPO,
+      ["(e.type = 'created' OR json_extract(e.data, '$.state') IS NOT NULL)"],
+      "ORDER BY e.id",
+    );
+    const byIssue = new Map<string, Array<{ day: string; state: "open" | "closed" }>>();
+    let heldFrom: string | null = null;
+    let notMeasured = 0;
+    for (const row of rows) {
+      const id = String(row.id);
+      const day = dayAt(String(row.type === "created" ? row.opened_at : row.at), scope.tzOffset)!;
+      if (row.type === "created") {
+        const recorded = dayAt(String(row.at), scope.tzOffset)!;
+        if (heldFrom === null || recorded < heldFrom) heldFrom = recorded;
+        if (row.state === "closed") notMeasured += 1;
+        else byIssue.set(id, [{ day, state: "open" }]);
+        continue;
+      }
+      const timeline = byIssue.get(id);
+      const state = row.state === "closed" ? "closed" : "open";
+      if (timeline !== undefined && timeline.at(-1)!.state !== state) timeline.push({ day, state });
+    }
+    return { byIssue, heldFrom, notMeasured };
+  }
+
+  /** The output tokens of the runs of each issue closed in the period, over every run of its tasks the filters keep, whenever it ran. */
+  private issueTokens(window: InsightWindow, timelines: ReadonlyMap<string, IssueTimeline>): IssueTokens {
+    const closed = new Map<string, { runs: number; notMeasured: number; outputTokens: number }>();
+    for (const [id, timeline] of timelines) {
+      const last = timeline.at(-1)!;
+      if (last.state === "closed" && window.bucketOf.has(last.day)) closed.set(id, { runs: 0, notMeasured: 0, outputTokens: 0 });
+    }
+    for (const run of this.all(`SELECT t.issue_id, r.cost, r.usage_source, ${dimensionColumns("r")} FROM runs r JOIN tasks t ON t.id = r.task_id`)) {
+      const held = closed.get(String(run.issue_id));
+      if (held === undefined || !passesFilters(dimensionValues(run), window.filters)) continue;
+      held.runs += 1;
+      const tokens = tokensOf(measuredCost(run));
+      if (tokens === null) held.notMeasured += 1;
+      else held.outputTokens += tokens.output;
+    }
+    const issues = [...closed.values()];
+    const withRuns = issues.filter((issue) => issue.runs > 0);
+    const measured = withRuns.filter((issue) => issue.runs > issue.notMeasured);
+    return {
+      ...spreadOf(measured.map((issue) => issue.outputTokens), withRuns.length - measured.length),
+      withoutRuns: issues.length - withRuns.length,
+      runsNotMeasured: measured.reduce((sum, issue) => sum + issue.notMeasured, 0),
+    };
   }
 
   /**

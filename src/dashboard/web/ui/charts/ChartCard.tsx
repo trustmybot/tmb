@@ -89,6 +89,8 @@ export interface ChartCardProps {
   /** The rows the chart draws, for the table view and the CSV. */
   table: ChartTable;
   legend?: readonly LegendEntry[];
+  /** Names every legend entry, however many. */
+  everySeries?: boolean;
   /** One line under the chart, such as how many rows were not measured. */
   note?: ReactNode;
   /** What stands under the chart and its table alike, such as the rows listed apart from both. */
@@ -97,7 +99,7 @@ export interface ChartCardProps {
   children: ReactNode;
 }
 
-export function ChartCard({ title, subtitle, table, legend = [], note, footer, initialView = 'chart', children }: ChartCardProps) {
+export function ChartCard({ title, subtitle, table, legend = [], everySeries, note, footer, initialView = 'chart', children }: ChartCardProps) {
   const [view, setView] = useState<ChartView>(initialView);
   const captionRef = useRef<HTMLTableCaptionElement>(null);
   const chosen = useRef(false);
@@ -119,7 +121,7 @@ export function ChartCard({ title, subtitle, table, legend = [], note, footer, i
       </BoxHeader>
       <div className="space-y-3 px-4 py-3">
         {view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}
-        <Legend entries={legend} />
+        <Legend entries={legend} everySeries={everySeries} />
         {footer}
         {note && <p className="text-xs text-fg-muted">{note}</p>}
       </div>

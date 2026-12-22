@@ -1,7 +1,7 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread } from '../../api/index.ts';
+import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, statusLook } from '../../shared/index.ts';
 import type { BarListItem, ChartTable, ColumnCategory, HistogramBucket, LegendEntry, Series, StackedSegment, StatusSeries } from '../../ui/index.ts';
 import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
@@ -13,6 +13,8 @@ export interface CardModel {
   label: string;
   table: ChartTable;
   legend?: LegendEntry[];
+  /** Names every legend entry, however many. */
+  everySeries?: boolean;
   /** What the card's figures rest on: "12 measured runs". */
   basis?: string;
   /** "<n> runs not measured", when the read counted rows it could not measure. */
@@ -49,10 +51,6 @@ export interface RatesModel extends CardModel {
   checks: { numerator: number; denominator: number; few?: string };
 }
 
-/** Models drawn as their own series; the rest are summed into "other models". */
-export const TOP_MODELS = 3;
-const OTHER_MODELS = 'other models';
-
 export const noDataText = (period: InsightPeriod) => `No data ${periodPhrase(period)}`;
 
 export const notMeasuredNote = (count: number, noun = 'run', many = `${noun}s`) => (count > 0 ? `${plural(count, noun, many)} not measured` : undefined);
@@ -77,6 +75,10 @@ const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks w
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
 const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'tasks with measured runs', few: TOO_FEW };
 const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };
+const FEATURE_BRANCHES: BasisWords = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
+const WAITING_ITEMS: BasisWords = { one: 'item waiting now', many: 'items waiting now', few: TOO_FEW };
+const ISSUE_CHANGES: BasisWords = { one: 'opening or closing', many: 'openings and closings', few: TOO_FEW };
+const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', many: 'closed issues with measured runs', few: TOO_FEW };
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: 'few reviewed' };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: 'few check runs' };
 
@@ -130,25 +132,17 @@ export interface TokensModel extends ColumnModel {
 
 const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
 
-/** Tokens of one kind over time, stacked by model; the models rank by output tokens on every card, so each keeps its pattern. */
+/** Tokens of one kind over time, stacked by model, each model a series of its own; the models rank by output tokens on every card, so each keeps its pattern. */
 export function tokensChart(read: InsightTokens, period: InsightPeriod, measure: TokenMeasure = LEAD_TOKEN_MEASURE): TokensModel {
   const totalOf = (kind: TokenMeasure, model?: string) => sum(read.buckets.flatMap((b) => b.models.filter((m) => model === undefined || m.model === model).map((m) => m[kind])));
   const models = [...new Set(read.buckets.flatMap((b) => b.models.map((m) => m.model)))];
   const outputOf = new Map(models.map((model) => [model, totalOf(LEAD_TOKEN_MEASURE, model)]));
   const ranked = models.sort((a, b) => outputOf.get(b)! - outputOf.get(a)! || a.localeCompare(b));
-  const shownModels = ranked.length > TOP_MODELS + 1 ? ranked.slice(0, TOP_MODELS) : ranked;
-  const shown = new Set(shownModels);
-  const series: Series[] = shownModels.map((model) => ({ key: `model:${model}`, label: model }));
-  const legend: LegendEntry[] = shownModels.map((model, i) => ({ series: series[i]!, value: shortCount(totalOf(measure, model)) }));
-  if (shown.size < ranked.length) {
-    const other: Series = { key: 'other', label: OTHER_MODELS, other: true };
-    series.push(other);
-    legend.push({ series: other, value: shortCount(sum(ranked.filter((model) => !shown.has(model)).map((model) => totalOf(measure, model)))) });
-  }
-  const keyOf = (model: string) => (shown.has(model) ? `model:${model}` : 'other');
+  const keyOf = (model: string) => `model:${model}`;
+  const series: Series[] = ranked.map((model) => ({ key: keyOf(model), label: model }));
+  const legend: LegendEntry[] = ranked.map((model, i) => ({ series: series[i]!, value: shortCount(totalOf(measure, model)) }));
   const categories = read.buckets.map((b) => {
-    const values: Record<string, number> = {};
-    for (const m of b.models) values[keyOf(m.model)] = (values[keyOf(m.model)] ?? 0) + m[measure];
+    const values = Object.fromEntries(b.models.map((m) => [keyOf(m.model), m[measure]]));
     const notMeasured = b.runs + b.sessions === 0 && b.notMeasured + b.sessionsNotMeasured > 0;
     return { ...bucketColumn(b), values, ...(notMeasured ? { notMeasured } : {}), ...(b.runs + b.sessions > 0 ? { basis: `column on ${measuredUnitWords(b, read.minSample)}` } : {}) };
   });
@@ -161,6 +155,7 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, measure:
     series,
     categories,
     legend,
+    everySeries: true,
     others: TOKEN_MEASURES.filter((t) => t.measure !== measure).map((t) => ({ title: t.title, value: shortCount(totalOf(t.measure)) })),
     empty: total === 0,
     emptyText: read.runs + read.sessions > 0 ? `0 ${words} ${periodPhrase(period)}` : undefined,
@@ -469,6 +464,121 @@ export function gateRefusals(read: InsightQuality): GateRefusalsModel {
     table: { columns: ['Gate', 'Reason', 'Refusals'], rows: reasons.rows.map((r) => [gateWord(r.gate), r.reason, r.count]) },
     basis: `${refused > 0 ? `${measuredWords(refused, REFUSALS, read.minSample)}, of ` : ''}${plural(decisions, 'gate decision')}`,
     note: joined(notMeasured > 0 ? `${plural(notMeasured, 'gate decision')} not answered` : undefined, withoutRepo > 0 ? `${plural(withoutRepo, 'refusal')} that ${withoutRepo === 1 ? 'names' : 'name'} no repo left out` : undefined),
+  };
+}
+
+export interface LeadTimeModel extends ListedModel {
+  /** Each stretch's median and what it rests on, in words. */
+  medians: { title: string; value: string; basis: string }[];
+}
+
+/** Each feature branch's time from its first task to its pull request, longest first, linked to its tasks, and the medians of that stretch and of the one to the merge. */
+export function leadTimes(read: InsightFlow): LeadTimeModel {
+  const { branches, count, lead, merge, notMeasured, mergeNotRecorded } = read.leadTime;
+  const median = (title: string, { medianMs, measured }: typeof lead) => ({ title, value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
+  const mergeWords = (b: (typeof branches.rows)[number]) => (b.mergeMs !== null ? `${durationWords(b.mergeMs)} to the merge` : b.merged ? 'merged, time not recorded' : 'not merged');
+  const medians = [median('First task to pull request', lead), median('Pull request to merge', merge)];
+  return {
+    medians,
+    items: branches.rows.map((b) => ({ key: b.id, label: b.name, value: b.leadMs!, href: hrefFor('feature', b.id), basis: mergeWords(b) })),
+    more: moreWords(branches.more, 'feature branch', 'feature branches'),
+    empty: count === 0,
+    label: count === 0 ? 'No feature branch opened a pull request or merged' : `${medians.map((m) => `${m.title}: ${m.value}, ${m.basis}`).join('. ')}.`,
+    table: { columns: ['Feature branch', 'First task to pull request', 'Pull request to merge'], rows: branches.rows.map((b) => [b.name, durationWords(b.leadMs!), mergeWords(b)]) },
+    basis: measuredWords(count, FEATURE_BRANCHES, read.minSample),
+    note: joined(
+      notMeasured > 0 ? `${plural(notMeasured, 'feature branch', 'feature branches')} with no recorded start or opening not measured` : undefined,
+      mergeNotRecorded > 0 ? `${plural(mergeNotRecorded, 'merge time')} not measured: the record holds the time of a merge only when tmb made it` : undefined,
+    ),
+  };
+}
+
+export interface WaitingModel extends CardModel {
+  groups: { key: string; title: string; count: number; more?: string; items: { key: string; name: string; href: string; since: string; waited: string }[] }[];
+}
+
+const waitingHref = ({ kind, id }: WaitingItem) => (kind === 'pull_request' ? id : hrefFor(kind, id));
+
+/** What waits on the Human now by kind, oldest first, each kind with how many wait. */
+export function waitingOnHuman(read: InsightFlow): WaitingModel {
+  const { pullRequests, branches, issues, notMeasured } = read.waiting;
+  const group = (key: string, title: string, noun: string, many: string, { rows, more, count }: WaitingGroup) => ({
+    key,
+    title,
+    count,
+    more: moreWords(more, noun, many),
+    items: rows.map((item) => ({ key: `${item.kind}:${item.id}`, name: item.name, href: waitingHref(item), since: item.since, waited: `${item.atLeast ? 'at least ' : ''}${durationWords(item.waitedMs)}` })),
+  });
+  const groups = [
+    group('pull-requests', 'Pull requests to merge, their review passed', 'pull request', 'pull requests', pullRequests),
+    group('branches', 'Feature branches that passed review, with no pull request yet', 'feature branch', 'feature branches', branches),
+    group('issues', 'Issues marked for triage', 'issue', 'issues', issues),
+  ].filter((g) => g.count > 0);
+  const total = sum(groups.map((g) => g.count));
+  return {
+    groups,
+    empty: total === 0,
+    emptyText: 'Nothing waits on the Human now',
+    label: total === 0 ? 'Nothing waits on the Human now' : `Waiting now: ${groups.map((g) => `${g.title.toLowerCase()}, ${exactCount(g.count)}`).join('; ')}.`,
+    table: { columns: ['Waiting for', 'Name', 'Since', 'Waited'], rows: groups.flatMap((g) => g.items.map((item) => [g.title, item.name, item.since, item.waited])) },
+    basis: measuredWords(total, WAITING_ITEMS, read.minSample),
+    note: notMeasured > 0 ? `${plural(notMeasured, 'more item')} not measured: no commit or mark time to tell by` : undefined,
+  };
+}
+
+export interface BacklogModel extends ColumnModel {
+  /** The issues open at the end of each bucket, a chart of its own as they far outnumber those opened or closed in one. */
+  open: { label: string; title: string; series: Series[]; categories: ColumnCategory[] };
+}
+
+/** Issues opened beside issues closed in each bucket, and the open ones at its end. */
+export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogModel {
+  const { buckets, notMeasured } = read.backlog;
+  const held = buckets.filter((b) => b.open !== null);
+  const opened = sum(held.map((b) => b.opened!));
+  const closed = sum(held.map((b) => b.closed!));
+  const openNow = held.at(-1)?.open ?? 0;
+  const series: Series[] = [{ key: 'opened', label: 'opened' }, { key: 'closed', label: 'closed' }];
+  const columns = (values: (b: (typeof buckets)[number]) => Record<string, number>) => buckets.map((b) => ({ ...bucketColumn(b), ...(b.open === null ? { values: {}, notMeasured: true } : { values: values(b) }) }));
+  const unit = read.granularity;
+  const before = buckets.length - held.length;
+  return {
+    series,
+    categories: columns((b) => ({ opened: b.opened!, closed: b.closed! })),
+    legend: [{ series: series[0]!, value: exactCount(opened) }, { series: series[1]!, value: exactCount(closed) }],
+    open: {
+      title: `Open at the end of each ${unit}`,
+      label: `${plural(openNow, 'issue')} open at the end of the period.`,
+      series: [{ key: 'open', label: 'open' }],
+      categories: columns((b) => ({ open: b.open! })),
+    },
+    empty: opened + closed + openNow === 0,
+    subtitle: `Issues opened and closed ${perWords(unit)}, by when the record marked them closed`,
+    label: `${plural(opened, 'issue')} opened and ${exactCount(closed)} closed ${periodPhrase(period)}.`,
+    table: { columns: [GRANULARITY_NAME[unit], 'Opened', 'Closed', 'Open at the end'], rows: buckets.map((b) => [bucketCell(b), b.opened ?? NOT_MEASURED, b.closed ?? NOT_MEASURED, b.open ?? NOT_MEASURED]) },
+    basis: measuredWords(opened + closed, ISSUE_CHANGES, read.minSample),
+    note: joined(before > 0 ? `${plural(before, unit)} before the record held issues not measured` : undefined, notMeasured > 0 ? `${plural(notMeasured, 'issue')} recorded as closed already not measured` : undefined),
+  };
+}
+
+/** The output tokens of each closed issue's runs as a histogram, the median marked. */
+export function issueTokens(read: InsightFlow): HistogramModel {
+  const { count, p50, buckets, notMeasured, withoutRuns, runsNotMeasured } = read.issueTokens;
+  const leftOut = notMeasured + withoutRuns;
+  const none = 'No closed issue has a measured run';
+  return {
+    buckets,
+    markers: p50 === null ? [] : [{ label: 'median', value: p50 }],
+    empty: count === 0,
+    emptyText: leftOut > 0 ? `Not measured: ${none.charAt(0).toLowerCase()}${none.slice(1)}` : undefined,
+    label: p50 === null ? none : `${shortCount(p50)} output tokens per closed issue at the median, over ${sampleWords(count, MEASURED_ISSUES, read.minSample)}.`,
+    table: { columns: ['From', 'To', 'Issues'], rows: buckets.map((b) => [Math.round(b.from), Math.round(b.to), b.count]) },
+    basis: measuredWords(count, MEASURED_ISSUES, read.minSample),
+    note: joined(
+      notMeasured > 0 ? `${plural(notMeasured, 'closed issue')} left out: none of ${notMeasured === 1 ? 'its' : 'their'} runs is measured` : undefined,
+      withoutRuns > 0 ? `${plural(withoutRuns, 'closed issue')} with no run left out` : undefined,
+      runsNotMeasured > 0 ? `${plural(runsNotMeasured, 'run')} of the issues counted not measured` : undefined,
+    ),
   };
 }
 

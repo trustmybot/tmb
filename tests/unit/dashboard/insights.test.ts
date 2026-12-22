@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { backlogOf, CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -360,4 +360,19 @@ test("a list holds up to its limit and counts the rest", () => {
   expect(listed(rows)).toEqual({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: 2 });
   expect(listed(rows.slice(0, OUTLIER_LIST_LIMIT)).more).toBe(0);
   expect(listed([])).toEqual({ rows: [], more: 0 });
+});
+
+describe("the backlog", () => {
+  const days = timeBuckets(["2026-12-19", "2026-12-20", "2026-12-21"], "day");
+
+  test("an issue opened before the period is open in it, and a reopened one is opened again", () => {
+    const opened = [{ day: "2026-12-01", state: "open" }] as const;
+    const reopened = [{ day: "2026-12-10", state: "open" }, { day: "2026-12-19", state: "closed" }, { day: "2026-12-21", state: "open" }] as const;
+    expect(backlogOf([opened, reopened], days, "2026-12-01").map((b) => [b.opened, b.closed, b.open])).toEqual([[0, 1, 1], [0, 0, 1], [1, 0, 2]]);
+  });
+
+  test("a bucket that ended before the record held an issue is not measured; the one it began in is", () => {
+    expect(backlogOf([[{ day: "2026-12-01", state: "open" }]], days, "2026-12-20").map((b) => b.open)).toEqual([null, 1, 1]);
+    expect(backlogOf([], days, null).map((b) => b.open)).toEqual([null, null, null]);
+  });
 });

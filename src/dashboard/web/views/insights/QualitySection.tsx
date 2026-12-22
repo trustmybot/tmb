@@ -21,13 +21,11 @@ import {
 import { IGNORED_FILTERS } from './filters.ts';
 import { dayWords, localToday } from './period.ts';
 import { type InsightScope, useInsight } from './reads.ts';
-import { Section } from './Section.tsx';
+import { More, Section } from './Section.tsx';
 
 const reviewCount = (value: number) => plural(value, 'review');
 const taskCount = (value: number) => plural(value, 'task');
 const startedWords = (instant: string) => dayWords(localToday(new Date(instant)));
-
-const More = ({ words }: { words?: string }) => (words === undefined ? null : <p className="text-xs text-fg-muted">{words}</p>);
 
 /** Each stopped run, linking to its task, or to itself on Runs & Gates when it has none. */
 export function StoppedRunList({ model }: { model: StoppedRunsModel }) {

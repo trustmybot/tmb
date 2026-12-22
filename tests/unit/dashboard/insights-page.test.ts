@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, DurationSpread, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, DurationSpread, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -26,6 +26,7 @@ const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeSection.tsx"));
 const { LatestRefusals, StoppedRunList } = await import(path.join(INSIGHTS, "QualitySection.tsx"));
+const { WaitingList } = await import(path.join(INSIGHTS, "FlowSection.tsx"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Column = { series: { key: string; label?: string; kind?: string; word?: string; icon?: unknown; tone?: string; other?: boolean }[]; categories: { key: string; label: string; values: Record<string, number>; axis?: { text: string; note?: string }; basis?: string; notMeasured?: boolean }[] };
@@ -296,11 +297,17 @@ describe("tokens over time", () => {
     expect(card(tokensRead(rows))).not.toContain("Planner sessions");
   });
 
-  test("past the top models the rest is one other series in the neutral grey", () => {
-    const many = tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models: ["a", "b", "c", "d", "e"].map((model, i) => tokens(model, 0, 100 - i)) }]);
+  test("every model is a series and a legend entry of its own, however many, and none is folded into other models", () => {
+    const MODELS = Array.from({ length: 10 }, (_, i) => `model-${i}`);
+    const many = tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models: MODELS.map((model, i) => tokens(model, 0, 100 - i)) }]);
     const m: Column & Card = map.tokensChart(many, { preset: "7" });
-    expect(m.series.map((x) => [x.label, x.other ?? false])).toEqual([["a", false], ["b", false], ["c", false], ["other models", true]]);
-    expect(m.categories[0]!.values).toEqual({ "model:a": 100, "model:b": 99, "model:c": 98, other: 97 + 96 });
+    expect(m.series.map((x) => x.label)).toEqual(MODELS);
+    expect(m.categories[0]!.values).toEqual(Object.fromEntries(MODELS.map((model, i) => [`model:${model}`, 100 - i])));
+    const card = renderToStaticMarkup(
+      createElement(InsightCard, { title: "Output tokens", subtitle: "", q: { refetch: () => undefined, error: null, data: many }, scope: { period: { preset: "7" }, filters: { role: [], model: [], effort: [] }, today: "2026-12-21" }, model: (data: InsightTokens) => map.tokensChart(data, { preset: "7" }), children: () => null }),
+    );
+    expect([...card.matchAll(/data-series="model:([^"]+)"/g)].map((x) => x[1])).toEqual(MODELS);
+    expect(card).not.toContain("other models");
   });
 
   test("a range with no runs is empty with no note; measured runs that used none of a kind say 0, not no data", () => {
@@ -588,6 +595,78 @@ const outcomes: InsightOutcomes = {
   notMeasured: 1,
   stopCauseNotMeasured: 0,
 };
+
+describe("flow", () => {
+  const nothing = { rows: [], more: 0, count: 0 };
+  const read = (part: Partial<InsightFlow>): InsightFlow => ({
+    ...byDay,
+    leadTime: { branches: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0 }, merge: { medianMs: null, measured: 0 }, notMeasured: 0, mergeNotRecorded: 0 },
+    waiting: { pullRequests: nothing, branches: nothing, issues: nothing, notMeasured: 0 },
+    backlog: { buckets: [], notMeasured: 0 },
+    issueTokens: { ...spread({}), withoutRuns: 0, runsNotMeasured: 0 },
+    ...part,
+  });
+  const HOUR = 3_600_000;
+
+  test("lead time links each branch, and says a merge with no recorded time is not measured, never zero", () => {
+    const m: Items & Card & { medians: { value: string; basis: string }[]; more?: string } = map.leadTimes(
+      read({
+        leadTime: {
+          branches: { rows: [{ id: "F1", name: "feat/slow", leadMs: 5 * HOUR, mergeMs: null, merged: true }, { id: "F2", name: "feat/quick", leadMs: HOUR, mergeMs: null, merged: false }], more: 1 },
+          count: 4,
+          lead: { medianMs: HOUR, measured: 3 },
+          merge: { medianMs: null, measured: 0 },
+          notMeasured: 1,
+          mergeNotRecorded: 2,
+        },
+      }),
+    );
+    expect(m.items).toMatchObject([{ label: "feat/slow", value: 5 * HOUR, href: "#/tasks?feature=F1", basis: "merged, time not recorded" }, { label: "feat/quick", basis: "not merged" }]);
+    expect(m.medians.map((x) => [x.value, x.basis])).toEqual([["1 h median", "on 3 feature branches, too few to compare"], ["not measured", "on 0 feature branches"]]);
+    expect(m.more).toBe("and 1 more feature branch");
+    expect(m.note).toBe("1 feature branch with no recorded start or opening not measured; 2 merge times not measured: the record holds the time of a merge only when tmb made it");
+    expect(map.leadTimes(read({})).empty).toBe(true);
+  });
+
+  test("what waits is grouped by kind with its count, and with nothing waiting the card says so", () => {
+    const item = { since: "2026-12-20T12:00:00.000Z", waitedMs: 26 * HOUR, atLeast: false };
+    const m = map.waitingOnHuman(
+      read({
+        waiting: {
+          pullRequests: { rows: [{ ...item, kind: "pull_request", id: "https://github.com/o/r/pull/1", name: "https://github.com/o/r/pull/1" }], more: 0, count: 1 },
+          branches: nothing,
+          issues: { rows: [{ ...item, kind: "issue", id: "I1", name: "Sort me", atLeast: true }], more: 11, count: 12 },
+          notMeasured: 0,
+        },
+      }),
+    );
+    expect(m.groups.map((g: { key: string; count: number; more?: string }) => [g.key, g.count, g.more])).toEqual([["pull-requests", 1, undefined], ["issues", 12, "and 11 more issues"]]);
+    expect(m.basis).toBe("13 items waiting now");
+    const markup = renderToStaticMarkup(createElement(WaitingList, { model: m }));
+    expect(markup).toContain('href="https://github.com/o/r/pull/1"');
+    expect(markup).toContain('href="#/issues/I1"');
+    expect(textOf(markup, " ")).toContain("at least 26 h");
+    expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on the Human now" });
+  });
+
+  test("a bucket before the record held issues is not measured, never drawn as zero", () => {
+    const buckets = [{ ...day("2026-12-19"), opened: null, closed: null, open: null }, { ...day("2026-12-20"), opened: 3, closed: 1, open: 2 }, { ...day("2026-12-21"), opened: 0, closed: 0, open: 2 }];
+    const m: Column & Card & { open: Column } = map.backlogTrend(read({ backlog: { buckets, notMeasured: 1 } }), { preset: "7" });
+    expect(m.categories.map((c) => [c.notMeasured ?? false, c.values])).toEqual([[true, {}], [false, { opened: 3, closed: 1 }], [false, { opened: 0, closed: 0 }]]);
+    expect(m.open.categories.map((c) => c.values)).toEqual([{}, { open: 2 }, { open: 2 }]);
+    expect(m.table.rows[0]).toEqual(["2026-12-19", "not measured", "not measured", "not measured"]);
+    expect(m.basis).toBe("4 openings and closings, too few to compare");
+    expect(m.note).toBe("1 day before the record held issues not measured; 1 issue recorded as closed already not measured");
+  });
+
+  test("tokens per closed issue mark the median, and issues none of whose runs is measured are counted apart", () => {
+    const m = map.issueTokens(read({ issueTokens: { ...spread({ count: 2, p50: 300, p95: 900, max: 900, buckets: [{ from: 300, to: 900, count: 2 }], notMeasured: 1 }), withoutRuns: 4, runsNotMeasured: 0 } }));
+    expect(m.markers).toEqual([{ label: "median", value: 300 }]);
+    expect(m.basis).toBe("2 closed issues with measured runs, too few to compare");
+    expect(m.note).toBe("1 closed issue left out: none of its runs is measured; 4 closed issues with no run left out");
+    expect(map.issueTokens(read({ issueTokens: { ...spread({ notMeasured: 1 }), withoutRuns: 0, runsNotMeasured: 0 } }))).toMatchObject({ empty: true, emptyText: "Not measured: no closed issue has a measured run" });
+  });
+});
 
 describe("outcomes", () => {
   test("runs over time stacked as finished and stopped, each a status series with its icon and word", () => {

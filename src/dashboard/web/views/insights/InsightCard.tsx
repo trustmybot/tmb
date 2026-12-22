@@ -116,6 +116,7 @@ export function InsightCard<T, M extends CardModel>({
       subtitle={shownSubtitle}
       table={m.table}
       legend={m.legend}
+      everySeries={m.everySeries}
       footer={footer?.(m)}
       note={m.basis || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
     >

@@ -35,7 +35,7 @@ export function TokensCard({ scope, measure = LEAD_TOKEN_MEASURE, action }: { sc
       action={action}
       footer={measure === LEAD_TOKEN_MEASURE ? (m) => <OtherTokens others={m.others} /> : undefined}
     >
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={shortCount} tipFormat={exactCount} />}
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={shortCount} tipFormat={exactCount} everySeries />}
     </InsightCard>
   );
 }

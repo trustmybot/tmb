@@ -235,6 +235,20 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(markup).toMatch(/data-segment="other"[^]*?>other<[^]*?>3 \(30%\)</);
   });
 
+  test("asked for every series, a chart and its legend name each one, no two with the same fill, and fold none", () => {
+    const count = MAX_LEGEND_ENTRIES * 3;
+    const many: Series[] = Array.from({ length: count }, (_, i) => ({ key: `s${i}`, label: `model ${i}` }));
+    const fills = (markup: string) => new Set([...markup.matchAll(/<pattern[^>]*?data-pattern="([^"]+)"(?: data-pattern-scale="(\d+)")?/g)].map((m) => `${m[1]} ${m[2] ?? 1}`));
+    const chart = html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values: Object.fromEntries(many.map((s) => [s.key, 1])) }], everySeries: true }));
+    expect(fills(chart).size).toBe(count);
+    expect(chart).toContain(`aria-label="Dec 1, model ${count - 1}: 1"`);
+    expect(chart).not.toContain("other");
+    const legend = html(createElement(Legend, { entries: many.map((series) => ({ series })), everySeries: true }));
+    expect(legend.match(/data-series=/g)).toHaveLength(count);
+    expect(fills(legend).size).toBe(count);
+    expect(legend).not.toContain("more");
+  });
+
   test("two series of one chart differ in the markup by their pattern and their legend word", () => {
     const markup = html(createElement(Legend, { entries: [{ series: MODELS[0]!, value: "10" }, { series: MODELS[1]!, value: "20" }] }));
     expect(markup).toMatch(/data-series="opus"[^]*?data-swatch="solid"[^]*?data-pattern="solid"[^]*?>opus<[^]*?>10</);
