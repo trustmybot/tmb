@@ -117,6 +117,21 @@ flowchart LR
 - **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
 - **Edge case 3.** The Human turns issue sync off. No listener starts.
 
+### Failed checks are read attempt by attempt
+
+**Whenever the syncer asks for the details of a pull request tmb opened, it also asks which checks failed on each of its commits, and keeps every failed attempt as a [`failed_checks`](#failed_checks) row.** The details hold only the checks' latest result, so without this a failure that a rerun or a new push replaced leaves no trace.
+
+- **What counts.** A check run that failed, timed out, failed to start or asked for action, and a commit status that is a failure or an error. A canceled or skipped run does not count, nor does `tmb/review`, tmb's own mark of the local review.
+- **What it costs.** One query for each pull request, and one more for each list that goes on: about 21 rate-limit points for 100 commits. A poll asks about at most 10 pull requests and leaves the rest to the next poll.
+- **When it fails.** The ask runs after the lists and the details are kept, so it never costs either. What was read is recorded, and the pull request waits in the `failed_checks` row of `sync_state` for the next poll. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
+- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion and link.
+
+- **Example.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
+- **Edge case 1.** A force-push removes a commit before the first read. Its failures are never seen.
+- **Edge case 2.** GitHub gives only the latest state of a commit status. A status that failed and passed again on the same commit between two reads is not seen.
+- **Edge case 3.** A pull request that ended before the upgrade to version 46 is not read again.
+- **Edge case 4.** The planner is told that checks failed before their ask ends. The line then names none of them.
+
 ### Prices are copied once a day
 
 **A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-an-estimate-at-list-prices) that used its model again.
@@ -502,14 +517,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 45` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 46` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -532,7 +547,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -569,6 +584,7 @@ erDiagram
     issues ||--o{ issue_links : "from"
     issues ||--o{ issue_links : "to"
     pull_requests |o--o{ comments : "has"
+    pull_requests ||--o{ failed_checks : "failed"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
@@ -596,7 +612,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -779,6 +795,25 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 
 - **Example.** tmb opens a pull request and makes its row, linked to the feature branch, with no author and no remote id. The next poll finds the row by `url` and fills in its remote id. The Human merges it in the browser: an update made by tmb, from the syncer.
 - **Edge case.** A contributor opens a pull request from their fork. The row has their account as `author`, their fork as `head_remote`, and no task.
+
+#### `failed_checks`
+
+One row per failed attempt of a check on a pull request tmb opened for a feature branch or a task (trustmybot/tmb#864), written by the syncer. Rows are only added: they stay when the pull request later passes, so a task can name the check it fixes. Record kind `failed_check`, with no `updated` event. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
+| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing |
+| `name` | TEXT | NOT NULL | The check's name, in the remote's words |
+| `head_commit` | TEXT | NOT NULL | The commit it ran on |
+| `conclusion` | TEXT | NOT NULL | The remote's word in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)) |
+| `ended_at` | TEXT | nullable | When it ended. For a commit status, when it was set. NULL when the remote names no time |
+| `url` | TEXT | nullable | Its page. NULL when the remote gives no web address |
+| `created_by`, `created_at` | TEXT | NOT NULL |  |
+
+- **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
+- **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the pull request read first.
 
 #### `features`
 
@@ -1038,12 +1073,12 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row. Or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
 | `synced_at`, `full_pass_at` | TEXT | nullable | When the last poll ended and the last full pass started, so a reader knows how old the copy is |
-| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume` |
+| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume`. On the `failed_checks` row, it holds back only that ask |
 | `claimed_by`, `claim_until` | TEXT | nullable | The short claim one syncer holds, which runs out by itself |
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
@@ -1176,6 +1211,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 | `idx_milestones_title` | `milestones` | `repo_id, title` | yes |
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
+| `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |

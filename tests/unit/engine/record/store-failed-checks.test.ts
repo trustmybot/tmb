@@ -1,0 +1,85 @@
+// The failed checks of tmb's own pull requests (trustmybot/tmb#864): rows only added, found by the attempt's
+// remote id, read by id and by pull request. A version-45 record opens at 46 unchanged, with an empty table.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { type NewFailedCheck, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { HUMAN, dbPath, downgradeFailedChecksToV45, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const check = (remoteId: string, fields: Partial<NewFailedCheck> = {}): NewFailedCheck => ({
+  remoteId,
+  name: "test",
+  headCommit: "aaa1111",
+  conclusion: "failure",
+  endedAt: "2026-12-21T10:00:00Z",
+  url: "https://github.com/o/r/actions/runs/1",
+  ...fields,
+});
+const pullRequest = (s: Store, number: number): string =>
+  s.mirror.createMirrored(SYNCER, "pull_request", { url: `https://github.com/o/r/pull/${number}`, repo_id: s.mirror.repoId(SYNCER, "."), state: "open", remote: "github.com/o/r", remote_id: `P${number}` });
+
+describe("failed checks", () => {
+  test("each attempt is its own row, read by id and by pull request, and one already held writes nothing", () => {
+    const s = (store = openTestStore());
+    const [first, second] = [pullRequest(s, 1), pullRequest(s, 2)];
+    expect(s.recordFailedChecks(SYNCER, first, [check("CR1"), check("CR2"), check("CR3", { headCommit: "bbb2222", conclusion: "timed_out", endedAt: null, url: null })])).toBe(3);
+    expect(s.recordFailedChecks(SYNCER, second, [check("CR4", { name: "lint" })])).toBe(1);
+
+    const held = s.listFailedChecks(first);
+    expect(held.map((each) => each.remoteId)).toEqual(["CR1", "CR2", "CR3"]);
+    expect(held[2]).toMatchObject({ pullRequestId: first, name: "test", headCommit: "bbb2222", conclusion: "timed_out", endedAt: null, url: null, createdBy: SYNCER });
+    expect(s.listFailedChecks(first, "aaa1111").map((each) => each.remoteId)).toEqual(["CR1", "CR2"]);
+    expect(s.getFailedCheck(held[0]!.id)).toEqual(held[0]!);
+    expect(s.getFailedCheck("01MAFG9WFZ5FGJYHVSPT5Q06W4")).toBeNull();
+
+    const newest = s.newestEventId();
+    expect(s.recordFailedChecks(SYNCER, first, [check("CR1"), check("CR2")])).toBe(0);
+    expect(s.recordFailedChecks(SYNCER, first, [])).toBe(0);
+    expect(s.newestEventId()).toBe(newest);
+  });
+
+  test("the rows stay when the pull request passes, and a rebuild from the events gives them back", () => {
+    const s = (store = openTestStore());
+    const id = pullRequest(s, 1);
+    s.recordFailedChecks(SYNCER, id, [check("CR1")]);
+    s.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "success", state: "merged" });
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+    expect(s.listFailedChecks(id)).toHaveLength(1);
+  });
+});
+
+test("a v45 record opens at v46 with every row and event unchanged and no failed check, and takes one", () => {
+  expect(SCHEMA_VERSION).toBe(46);
+  const current = openTestStore();
+  current.createIssue(HUMAN, { title: "local" });
+  const id = pullRequest(current, 1);
+  current.close();
+  const db = new Database(dbPath);
+  try {
+    downgradeFailedChecksToV45(db);
+    db.run("PRAGMA user_version = 45");
+  } finally {
+    db.close();
+  }
+  const read = (each: Database) => ({ rows: snapshot(each), events: each.query("SELECT * FROM events ORDER BY id").all() });
+  const before = peek(read);
+  expect(before.rows).not.toHaveProperty("failed_checks");
+
+  const result = openStore(dbPath, { create: false });
+  if (!result.ok) throw result.error;
+  const s = (store = result.store);
+  peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 46 }));
+  expect(peek(read)).toEqual({ rows: { ...before.rows, failed_checks: [] }, events: before.events });
+  expect(s.recordFailedChecks(SYNCER, id, [check("CR1")])).toBe(1);
+});

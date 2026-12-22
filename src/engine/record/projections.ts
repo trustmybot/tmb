@@ -30,6 +30,7 @@ export const RECORD_KINDS = [
   "issue_link",
   "doc",
   "extension",
+  "failed_check",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -212,6 +213,14 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },
+  },
+  // One failed attempt of a check on a pull request (trustmybot/tmb#864): it is only ever added.
+  failed_check: {
+    table: "failed_checks",
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url"],
+    updatable: [],
+    hasUpdatedAt: false,
+    searchable: false,
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {

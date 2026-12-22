@@ -341,6 +341,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:table.extensions |  |  |
 | term:table.comments |  |  |
 | term:table.pull_requests | `pull_requests` |  |
+| term:failed_checks | failed_checks |  |
 | term:table.features |  |  |
 | term:table.tasks |  |  |
 | term:table.sessions |  |  |

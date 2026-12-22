@@ -71,7 +71,10 @@ export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} ORDE
 
 export function snapshot(db: Database): Record<string, unknown[]> {
   const tables: Record<string, unknown[]> = {};
-  for (const table of PROJECTION_TABLES) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+  for (const table of PROJECTION_TABLES) {
+    // A record turned back into an older version has no table a later one adds.
+    if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== null) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+  }
   // An upgrade from before version 43 sets each local issue's status from its tasks as they are then, which a
   // record built at the current version need not equal; store-issue-status-upgrade.test.ts compares it.
   for (const row of tables.issues as Record<string, unknown>[]) delete row.status;
@@ -99,12 +102,19 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database back into what version 45 stored: no failed checks, in rows or in events. The caller sets the user_version. */
+export function downgradeFailedChecksToV45(db: Database): void {
+  db.run("DROP TABLE failed_checks");
+  rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'failed_check'"));
+}
+
 /**
  * Turns a current database back into what version 44 stored: no issue fields, pull request labels,
  * assignees or milestone, or session areas, in the rows or in the events that wrote them. The caller
  * sets the user_version.
  */
 export function downgradeRequiredReadsToV44(db: Database): void {
+  downgradeFailedChecksToV45(db);
   db.run("ALTER TABLE issues DROP COLUMN fields");
   for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
   db.run("ALTER TABLE sessions DROP COLUMN areas");

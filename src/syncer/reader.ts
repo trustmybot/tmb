@@ -31,7 +31,8 @@ export type ReadOptions = {
 /** The resume mark of an issues list whose import of the open issues alone is not finished. */
 const OPEN_IMPORT = "open";
 
-type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
+/** Why the remote gave no answer, with the wait it asked for. */
+export type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
 type Raw = Record<string, any>;
 
 export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
@@ -237,7 +238,7 @@ async function readNewestFirst(
 }
 
 /** Why an answer is no good, or null when it is one. */
-function refusalOf(answer: Answer, repo: Repo, now: Date): Refusal | null {
+export function refusalOf(answer: Answer, repo: Repo, now: Date): Refusal | null {
   const github = isGithubHost(repo.host);
   if (!answer.sent) {
     if (answer.why === "no_network" || github) return { cannot: answer.why, why: answer.said, waitUntil: null };
@@ -384,6 +385,21 @@ function splitAsksMax(size: number): number {
   return size <= 1 ? 0 : 2 * Math.ceil(Math.log2(size));
 }
 
+/** A GraphQL answer's JSON, null when it is not JSON, with its errors, what they say in short, and the wait when one is a rate limit. */
+export function graphqlBody(answer: Extract<Answer, { sent: true }>, now: Date): { body: Raw | null; errors: Raw[]; said: string; limited: Refusal | null } {
+  let body: Raw | null;
+  try {
+    body = JSON.parse(answer.body) as Raw;
+  } catch {
+    body = null;
+  }
+  const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
+  const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
+  if (!errors.some((error) => error?.type === "RATE_LIMITED")) return { body, errors, said, limited: null };
+  const waitUntil = waitAsked({ ...answer, status: 403, headers: { "x-ratelimit-remaining": "0", ...answer.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
+  return { body, errors, said, limited: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil } };
+}
+
 /**
  * The nodes of a GraphQL answer. GraphQL answers 200 even for an error: a rate limit is a wait,
  * an id the remote no longer has is a null node beside a NOT_FOUND error, and an answer with no
@@ -393,20 +409,10 @@ function splitAsksMax(size: number): number {
  * path into `nodes`; a timeout or a query too large names none.
  */
 function graphqlNodes(answer: Extract<Answer, { sent: true }>, now: Date): { nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean; lacksLinkFields: boolean } {
-  let body: Raw | null;
-  try {
-    body = JSON.parse(answer.body) as Raw;
-  } catch {
-    body = null;
-  }
-  const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
-  if (errors.some((error) => error?.type === "RATE_LIMITED")) {
-    const waitUntil = waitAsked({ ...answer, status: 403, headers: { "x-ratelimit-remaining": "0", ...answer.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
-    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, whole: false, namesNode: false, lacksLinkFields: false };
-  }
+  const { body, errors, said, limited } = graphqlBody(answer, now);
+  if (limited !== null) return { refusal: limited, whole: false, namesNode: false, lacksLinkFields: false };
   const nodes = body?.data?.nodes;
   if (!Array.isArray(nodes)) {
-    const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
     const whole = body !== null && typeof body === "object" && !Array.isArray(body);
     const namesNode = errors.some((error) => error?.type === "NOT_FOUND" || error?.type === "FORBIDDEN" || (Array.isArray(error?.path) && error.path[0] === "nodes"));
     return { refusal: { cannot: "failed", why: `the remote's GraphQL answer held no nodes${said === "" ? "" : `: ${said}`}`, waitUntil: null }, whole, namesNode, lacksLinkFields: lacksIssueLinkFields(errors) };

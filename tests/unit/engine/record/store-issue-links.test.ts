@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.

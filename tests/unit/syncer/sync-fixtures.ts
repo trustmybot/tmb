@@ -48,12 +48,22 @@ export function recordedAsk(answers: [string, Recording][]): { ask: Ask; asked: 
  */
 export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = {}): (request: Request) => Answer {
   return (request) => {
+    // The ask for one pull request's failed checks names it by `id`; here none has any.
+    if (typeof request.graphql?.variables.id === "string") return failedChecksAnswer([]);
     const ids = (request.graphql?.variables.ids ?? []) as string[];
     const answered = ids.map((id) => (id in nodes ? { id, ...nodes[id] } : null));
     const errors = ids.filter((id) => !(id in nodes)).map((id) => ({ type: "NOT_FOUND", message: `Could not resolve to a node with the global id of '${id}'` }));
     return { sent: true, status: 200, headers: {}, body: JSON.stringify(errors.length === 0 ? { data: { nodes: answered } } : { data: { nodes: answered }, errors }) };
   };
 }
+
+/** The remote's answer to the ask for a pull request's failed checks: its commits, each in GitHub's GraphQL shape. */
+export const failedChecksAnswer = (commits: Record<string, unknown>[], more: Record<string, unknown> = {}): Answer => ({
+  sent: true,
+  status: 200,
+  headers: {},
+  body: JSON.stringify({ data: { node: { commits: { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes: commits.map((commit) => ({ commit })) } } }, ...more }),
+});
 
 /** An issue node as GitHub's GraphQL gives it: closed by `closer`, or open when null. */
 export const issueNode = (closer: string | null) =>

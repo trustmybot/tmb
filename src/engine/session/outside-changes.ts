@@ -14,14 +14,18 @@ const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request"];
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
 const TEXT_MAX = 80;
+/** A link is quoted whole up to this length: cut short, it opens nothing. */
+const LINK_MAX = 300;
+/** The most failed checks one line names, the newest; the rest are counted. */
+const FAILED_CHECKS_MAX = 10;
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
 
 /** Text from the record on one line, cut short and quoted, so it cannot forge a heading or a line of this list. */
-function quoted(text: unknown): string {
+function quoted(text: unknown, max: number = TEXT_MAX): string {
   const flat = String(text ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const chars = Array.from(flat);
-  return JSON.stringify(chars.length <= TEXT_MAX ? flat : `${chars.slice(0, TEXT_MAX - 1).join("")}…`);
+  return JSON.stringify(chars.length <= max ? flat : `${chars.slice(0, max - 1).join("")}…`);
 }
 
 function who(actor: Actor): string {
@@ -101,9 +105,25 @@ function finishedChecks(store: Store, event: StoredEvent): boolean {
   return pullRequest !== null && (typeof pullRequest.feature_id === "string" || typeof pullRequest.task_id === "string");
 }
 
-/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, and when. */
+/** The pull request's head commit as of one of its events: the last one an event up to it set; null when none did. */
+function headCommitAt(store: Store, event: StoredEvent): string | null {
+  const setting = store.history(event.recordId).filter((each) => each.id <= event.id && typeof each.data.head_commit === "string");
+  return (setting.at(-1)?.data.head_commit as string | undefined) ?? null;
+}
+
+/** The failed checks the record holds on the event's head commit, each with its record id, name, conclusion and link; empty when none is read yet. */
+function failedChecksNamed(store: Store, event: StoredEvent): string {
+  const head = headCommitAt(store, event);
+  const failed = head === null ? [] : store.listFailedChecks(event.recordId, head);
+  if (failed.length === 0) return "";
+  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `failed check ${check.id} ${quoted(check.name)}: ${quoted(check.conclusion)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}`);
+  if (failed.length > named.length) named.push(`and ${failed.length - named.length} earlier`);
+  return ` (${named.join("; ")})`;
+}
+
+/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, each failed check, and when. */
 function checksLine(store: Store, event: StoredEvent): string {
-  const result = event.data.checks === "success" ? "checks passed" : `checks failed: ${quoted(event.data.checks)}`;
+  const result = event.data.checks === "success" ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event)}`;
   return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}`;
 }
 

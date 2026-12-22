@@ -23,6 +23,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
+import { askFailedChecks } from "./failed-checks.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
@@ -342,6 +343,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askLater, clock);
+    await askFailedChecks({ store, repo, ask, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold, ...missedBefore]), retryMissed: true, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
@@ -363,7 +365,8 @@ export type PullRequestFold = { ok: true; state: "open" | "closed" | "merged" } 
  * fold and details step do, for a listener's event: the pull request itself, then the batched ask
  * for it, every time, since a finished check suite or a review moves no list. It skips the floor,
  * since an event is new news, but never the remote's wait, on the lists or on the details row.
- * What the batched ask missed is kept on the details row, so the next poll asks again. Never throws.
+ * What the batched ask missed is kept on the details row, so the next poll asks again. Last it asks
+ * for the pull request's failed checks, as a poll does. Never throws.
  */
 export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; openOnly?: boolean; issueWriter?: RemoteIssueWriter } = {}): Promise<PullRequestFold> {
   const clock = options.now ?? (() => new Date());
@@ -395,6 +398,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
+    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], retryMissed: false, clock });
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };
@@ -459,6 +463,9 @@ async function askAfterFold(
   const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW);
   keepDetails(store, remote, row, asking, details, iso(clock()));
 }
+
+/** The remote ids of the pull requests among the items the batched ask is for. */
+const pullRequestIds = (entries: readonly DetailsWanted[]): string[] => entries.filter((entry) => entry.kind === "pull_request").map((entry) => entry.remoteId);
 
 /** The items wanted, each once, in their first order; an item any entry closes keeps that close. */
 function mergeWanted(entries: readonly DetailsWanted[]): DetailsWanted[] {

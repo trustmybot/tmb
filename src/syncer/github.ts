@@ -1,6 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { ISSUE_STATUSES, type IssueStatus } from "../engine/index.ts";
+import { ISSUE_STATUSES, type IssueStatus, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
 import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -285,3 +285,50 @@ export function toDetails(node: unknown): RemoteDetails | null {
     checks: word(head?.commit?.statusCheckRollup?.state),
   };
 }
+
+/**
+ * How a check that failed ended, in the record's lowercase words: a check run's conclusions, then `error`, which
+ * only a commit status has, as it has `failure`. A canceled, skipped or neutral run is no failure.
+ */
+export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure", "action_required", "error"] as const;
+const STATUS_ONLY = "error";
+
+/** Every failed attempt of a suite's check runs, not only each check's latest. */
+const FAILED_RUNS = `filterBy: {checkType: ALL, conclusions: [${FAILED_CONCLUSIONS.filter((one) => one !== STATUS_ONLY).join(", ").toUpperCase()}]}`;
+const RUN_FIELDS = "pageInfo { hasNextPage endCursor } nodes { id name conclusion completedAt detailsUrl }";
+const SUITE_FIELDS = `pageInfo { hasNextPage endCursor } nodes { id checkRuns(first: 20, ${FAILED_RUNS}) { ${RUN_FIELDS} } }`;
+
+/**
+ * One pull request's failed checks on each of its commits, newest 100 commits first, then the older ones by
+ * `before`. One pull request a query: GitHub counts about 21 rate-limit points for each 100 commits.
+ */
+export const FAILED_CHECKS_QUERY = `query($id: ID!, $before: String) {
+  node(id: $id) {
+    ... on PullRequest {
+      commits(last: 100, before: $before) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${SUITE_FIELDS} } } }
+      }
+    }
+  }
+}`;
+/** The check suites of one commit past the first page. */
+export const MORE_SUITES_QUERY = `query($id: ID!, $after: String) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${SUITE_FIELDS} } } } }`;
+/** The failed check runs of one check suite past the first page. */
+export const MORE_RUNS_QUERY = `query($id: ID!, $after: String) { node(id: $id) { ... on CheckSuite { checkRuns(first: 100, after: $after, ${FAILED_RUNS}) { ${RUN_FIELDS} } } } }`;
+
+const webLink = (value: unknown): string | null => (typeof value === "string" && /^https?:\/\//i.test(value) ? value : null);
+
+/** A failed attempt as the record keeps it; null for one that did not fail, or that names no id or commit. */
+function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unknown, endedAt: unknown, url: unknown): NewFailedCheck | null {
+  const conclusion = word(ended);
+  if (conclusion === null || !(FAILED_CONCLUSIONS as readonly string[]).includes(conclusion) || text(id) === "" || headCommit === "") return null;
+  return { remoteId: text(id), name: text(name), headCommit, conclusion, endedAt: textOrNull(endedAt), url: webLink(url) };
+}
+
+/** A check run on `headCommit` as a failed check, or null when it did not fail. */
+export const runAsFailedCheck = (run: Json | null, headCommit: string): NewFailedCheck | null => failedCheck(run?.id, run?.name, headCommit, run?.conclusion, run?.completedAt, run?.detailsUrl);
+
+/** A commit status on `headCommit` as a failed check, or null when it did not fail or is tmb's own mark of the local review, which the record holds already. */
+export const statusAsFailedCheck = (status: Json | null, headCommit: string): NewFailedCheck | null =>
+  status?.context === MARK_CONTEXT ? null : failedCheck(status?.id, status?.context, headCommit, status?.state, status?.createdAt, status?.targetUrl);
