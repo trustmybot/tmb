@@ -82,6 +82,7 @@ function remoteNow(issue: Partial<Changes["issues"][number]> = {}): Changes {
         type: null,
         labels: [],
         assignees: [],
+        fields: null,
         milestoneRemoteId: "M1",
         ...issue,
       },

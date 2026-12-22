@@ -244,7 +244,7 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Type:** object with the keys `assignees`, `labels`, `type`, `fields`, `projects`, `milestone`, `relationships`, `development`, any of them left out. Each takes `true` or `false`; `labels` also a non-empty list of label groups, `fields` also a non-empty list of field names
 - **Default:** unset: nothing is required
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. These settings are stored and shown; checking an issue or a pull request against them is planned.
+- **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. tmb names what an issue or a pull request lacks of them and refuses nothing ([ISSUES.md](ISSUES.md#what-the-repo-requires)).
 
 ```toml
 [repo_defaults]

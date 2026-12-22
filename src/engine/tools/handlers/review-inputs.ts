@@ -122,6 +122,8 @@ export type FeaturePrResult = {
   push: string;
   /** Whether the base branch's protection requires the mark; null when not known or origin is no GitHub repository. */
   markRequired: boolean | null;
+  /** What the pull request lacks of what the repo requires; left out when nothing. */
+  lacks?: string[];
 };
 /** A feature branch's pull request as feature_merge squash-merged it (trustmybot/tmb#570). */
 export type FeatureMergeResult = {

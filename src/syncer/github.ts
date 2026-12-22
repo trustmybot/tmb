@@ -105,6 +105,24 @@ export function githubStatusName(status: IssueStatus): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+/**
+ * An issue's fields by name, each value as text: a single select's option name, a multi-select's
+ * names joined with ", ", any other value as written. A blank value is left out. Null when the answer
+ * has no `issue_field_values`, as from an older GitHub Enterprise Server.
+ */
+function fieldValues(values: unknown): Record<string, string> | null {
+  if (!Array.isArray(values)) return null;
+  const optionName = (option: unknown): string => (typeof option === "string" ? option : text((option as Json | null)?.name));
+  const valueOf = (entry: Json): string => {
+    if (textOrNull(entry.single_select_option?.name) !== null) return entry.single_select_option.name;
+    const many = Array.isArray(entry.multi_select_options) ? entry.multi_select_options : Array.isArray(entry.value) ? entry.value : null;
+    if (many !== null) return many.map(optionName).filter((name: string) => name !== "").join(", ");
+    return entry.value === null || entry.value === undefined ? "" : String(entry.value);
+  };
+  const read = (values as Json[]).map((entry): [string, string] => [text(entry?.issue_field_name), entry ? valueOf(entry) : ""]);
+  return Object.fromEntries(read.filter(([name, value]) => name !== "" && value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)));
+}
+
 export function toIssue(raw: Json, remote: string): RemoteIssue {
   return {
     ...base(raw, remote, raw.user),
@@ -117,6 +135,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
     assignees: names(raw.assignees, "login"),
+    fields: fieldValues(raw.issue_field_values),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
   };
 }

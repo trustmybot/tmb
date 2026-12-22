@@ -1,0 +1,114 @@
+// What the record's issues and pull requests lack of what their repos require, as tool answers and the
+// planner's session start name it. Nothing is refused here.
+import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
+import { readSettings, requiredOf, type RequiredInForce, type Settings } from "../workspace/index.ts";
+import { lacking, type RequiredFacts } from "./lacks.ts";
+import { oneLineText } from "./project-map.ts";
+
+export const MISSING_REQUIRED_HEADING = "Missing what the project requires:";
+/** The most items the session start names one by one. */
+export const MISSING_REQUIRED_MAX = 10;
+
+const list = (column: string | number | null | undefined): string[] | null => (typeof column === "string" ? (JSON.parse(column) as string[]) : null);
+const ISSUE_NUMBER = /\/issues\/(\d+)$/;
+
+function issueFacts(store: Store, row: MirroredRow): RequiredFacts {
+  const mirrored = row.remote_id !== null;
+  const linked = (store.getIssue(row.id)?.links ?? []).some((link) => link.kind === "parent" || link.kind === "blocked_by");
+  const done = row.status === "done" || (row.state === "closed" && row.state_reason === "completed");
+  const number = ISSUE_NUMBER.exec(String(row.remote_url ?? ""))?.[1];
+  return {
+    assignees: list(row.assignees),
+    labels: list(row.labels),
+    type: typeof row.type === "string" && row.type.trim() !== "",
+    fields: mirrored && typeof row.fields === "string" ? (JSON.parse(row.fields) as Record<string, string>) : null,
+    milestone: row.milestone_id !== null,
+    relationships: linked ? true : mirrored && store.detailsPending(String(row.remote_id)) ? null : false,
+    development: done ? store.hasDevelopment(row.id, String(row.repo_id), number === undefined ? null : Number(number)) : null,
+  };
+}
+
+/** A pull request's labels are null until the sync reads it, and its assignees and milestone with them. */
+function pullRequestFacts(store: Store, row: MirroredRow): RequiredFacts {
+  const read = typeof row.labels === "string";
+  const closesRead = row.remote_id !== null && !store.detailsPending(String(row.remote_id));
+  return {
+    assignees: list(row.assignees),
+    labels: list(row.labels),
+    type: null,
+    fields: null,
+    milestone: read ? row.milestone_id !== null : null,
+    relationships: null,
+    development: closesRead ? (list(row.closes)?.length ?? 0) > 0 : null,
+  };
+}
+
+const requiredFor = (store: Store, settings: Settings, row: MirroredRow): RequiredInForce => requiredOf(settings, store.repoNameById(String(row.repo_id)));
+
+/** What an issue lacks; empty when it lacks nothing or the record does not hold it. */
+export function issueLacks(store: Store, id: string): string[] {
+  const row = store.mirror.rowOf("issue", id);
+  return row === null ? [] : lacking(requiredFor(store, readSettings(store), row), issueFacts(store, row));
+}
+
+/** What the pull request at this address lacks, as the record has read it. */
+export function pullRequestLacks(store: Store, url: string): string[] {
+  const row = store.mirror.pullRequestAt(url);
+  return row === null ? [] : lacking(requiredFor(store, readSettings(store), row), pullRequestFacts(store, row));
+}
+
+/** What a pull request tmb has just opened in `repo` lacks: it has no label, assignee or milestone yet. */
+export function openedPullRequestLacks(store: Store, repo: string | null): string[] {
+  return lacking(requiredOf(readSettings(store), repo), { assignees: [], labels: [], type: null, fields: null, milestone: false, relationships: null, development: null });
+}
+
+type Gap = { opened: string; name: string; lacks: string[] };
+
+/** Every open issue and open pull request that lacks something, newest first. */
+function gaps(store: Store, settings: Settings): Gap[] {
+  const found: Gap[] = [];
+  const add = (opened: string, name: () => string, lacks: string[]) => {
+    if (lacks.length > 0) found.push({ opened, name: name(), lacks });
+  };
+  for (const issue of store.listIssues({ state: "open" })) {
+    const row = store.mirror.rowOf("issue", issue.id)!;
+    if (row.remote_gone_at !== null) continue;
+    const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
+    add(String(row.remote_created_at ?? row.created_at), () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, settings, row), issueFacts(store, row)));
+  }
+  for (const pullRequest of store.openPullRequests()) {
+    const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
+    add(pullRequest.createdAt, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, settings, row), pullRequestFacts(store, row)));
+  }
+  return found.sort((a, b) => b.opened.localeCompare(a.opened));
+}
+
+/** Text written by others, on one line, cut short and quoted, so it cannot forge a heading or a line of a list. */
+const quoted = (text: string): string => JSON.stringify(clip(oneLineText(text)));
+
+/** A pull request by its feature branch, else its title, else its task's title. */
+function pullRequestTitle(store: Store, row: MirroredRow, title: string | null): string {
+  const task = typeof row.task_id === "string" ? store.getTask(row.task_id) : null;
+  const featureId = typeof row.feature_id === "string" ? row.feature_id : (task?.featureId ?? null);
+  const feature = featureId === null ? null : store.getFeature(featureId);
+  return quoted(feature?.name ?? title ?? task?.title ?? "");
+}
+
+/**
+ * The session start's section, at a given list size: at most MISSING_REQUIRED_MAX lines. The record is
+ * read once. Empty when no repo requires anything or nothing is missing.
+ */
+export function missingRequiredSection(store: Store): (size: number) => string {
+  const settings = readSettings(store);
+  const required = [null, ...Object.keys(settings.repos ?? {})].map((repo) => requiredOf(settings, repo));
+  if (!required.some((repo) => Object.values(repo).some((value) => value !== false))) return () => "";
+  const found = gaps(store, settings);
+  if (found.length === 0) return () => "";
+  const unchecked = required.some((repo) => repo.projects) ? "\nprojects is required too, and tmb does not check it." : "";
+  return (size) => {
+    const max = Math.min(MISSING_REQUIRED_MAX, size);
+    const lines = found.slice(0, max).map((gap) => `- ${gap.name}: ${gap.lacks.join(", ")}`);
+    if (found.length > max) lines.push(`- …and ${found.length - max} more`);
+    return `${MISSING_REQUIRED_HEADING}\n\n${lines.join("\n")}${unchecked}`;
+  };
+}

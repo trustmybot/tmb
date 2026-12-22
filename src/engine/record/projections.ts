@@ -77,7 +77,7 @@ type RecordShape = {
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` and `state` with its `state_reason`, which the record sets with them. */
-const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "milestone_id", "type", "labels", "assignees", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
+const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -207,8 +207,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "review_decision", "checks", "labels", "assignees", "milestone_id", ...REMOTE_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "review_decision", "checks", "labels", "assignees", "milestone_id", ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },

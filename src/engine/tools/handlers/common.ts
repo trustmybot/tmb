@@ -195,3 +195,6 @@ export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
   const doc = task.docId === null ? null : store.getDoc(task.docId);
   return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
 }
+
+/** `lacks` as an answer holds it: left out when nothing is lacked. */
+export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.length === 0 ? {} : { lacks });

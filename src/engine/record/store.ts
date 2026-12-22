@@ -44,6 +44,7 @@ import {
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
+import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -162,6 +163,11 @@ export class Store {
   }
 
   /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
+  repoNameById(repoId: string): string | null { return repoNameById(this.log, repoId); }
+  openPullRequests(): OpenPullRequest[] { return openPullRequests(this.log); }
+  detailsPending(remoteId: string): boolean { return detailsPending(this.log, remoteId); }
+  hasDevelopment(issueId: string, repoId: string, number: number | null): boolean { return hasDevelopment(this.log, issueId, repoId, number); }
+
   ungatedMergedPullRequests(): UngatedPullRequest[] {
     return ungatedMergedPullRequests(this.log);
   }

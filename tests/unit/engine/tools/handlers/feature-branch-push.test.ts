@@ -153,6 +153,7 @@ describe("feature_pr while a task on the branch is open", () => {
     const pullRequests = fakePullRequests();
     const result = await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: ` ${NEEDER} ` });
     expect(result.url).toBe("https://github.com/o/r/pull/1");
+    expect(result).not.toHaveProperty("lacks");
     const args = pullRequests.calls[0]!;
     expect(args[args.indexOf("--body") + 1]).toContain(`Opened before the topic is done: ${NEEDER} needs this code now.`);
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open" });
@@ -177,6 +178,15 @@ describe("feature_pr while a task on the branch is open", () => {
     expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context())).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "approved", needed_by: NEEDER });
+  });
+
+  test("with `required` set, feature_pr names what the pull request it just opened lacks, and opens it anyway", async () => {
+    addOrigin();
+    startTask(["src/c"]);
+    waive();
+    writeSetting(store, HUMAN, "required", { assignees: true, labels: ["area"], type: true, fields: true, projects: true, milestone: true, relationships: true, development: true });
+    const result = await new FeatureReviewService(store, PLANNER, context(), fakePullRequests()).pr({ feature: FEATURE, title: "The goal", needed_by: NEEDER });
+    expect(result).toMatchObject({ url: "https://github.com/o/r/pull/1", lacks: ["assignee", "area label", "milestone"] });
   });
 
   test("with every task done, the pull request opens without needed_by", async () => {

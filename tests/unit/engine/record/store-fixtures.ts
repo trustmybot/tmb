@@ -84,10 +84,26 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 43 stored: no issue fields, pull request labels,
+ * assignees or milestone, or session areas, in the rows or in the events that wrote them. The caller
+ * sets the user_version.
+ */
+export function downgradeRequiredReadsToV43(db: Database): void {
+  db.run("ALTER TABLE issues DROP COLUMN fields");
+  for (const column of ["labels", "assignees", "milestone_id"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
+  db.run("ALTER TABLE sessions DROP COLUMN areas");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.fields') WHERE record_kind = 'issue'");
+    db.run("UPDATE events SET data = json_remove(data, '$.labels', '$.assignees', '$.milestone_id') WHERE record_kind = 'pull_request'");
+  });
+}
+
+/**
  * Turns a current database back into what version 42 stored: an issue has no `status`, in its row or in the
  * events that wrote it, and the events that only set a status are gone. The caller sets the user_version.
  */
 export function downgradeIssueStatusToV42(db: Database): void {
+  downgradeRequiredReadsToV43(db);
   db.run("ALTER TABLE issues DROP COLUMN status");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");

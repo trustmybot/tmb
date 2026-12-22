@@ -226,7 +226,10 @@ describe("truest mode", () => {
       };
       const task = await inReview();
       review(task.id, task.sha, "pass");
-      await new TruestService(store, PLANNER, context(), pullRequests).pr({ id: task.id, title: "x", body: "What it does." });
+      writeSetting(store, HUMAN, "required", { labels: true, type: true });
+      const opened = await new TruestService(store, PLANNER, context(), pullRequests).pr({ id: task.id, title: "x", body: "What it does." });
+      expect(opened.lacks).toEqual(["label"]);
+      expect(store.getTask(task.id)!.prUrl).toBe("https://github.com/o/r/pull/6");
       const parts = bodies[0]!.split("\n\n");
       expect(parts.slice(0, 2)).toEqual(["What it does.", "Merge with: merge commit (GitHub Flow)."]);
       expect(parts[2]).toStartWith("Reviewed by the tmb reviewer: pass at");

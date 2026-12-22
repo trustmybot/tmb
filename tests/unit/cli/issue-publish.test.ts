@@ -148,7 +148,7 @@ describe("tmb issue publish, once the Human typed yes", () => {
     const issue = { remote: REMOTE, remoteId: "I_7", remoteUpdatedAt: at, gone: false, url: URL7, author: "octocat", createdAt: at, number: 7, title: "Publish me", body: "the body" };
     new Folder(store, ".").fold({
       milestones: [],
-      issues: [{ ...issue, state: "open", stateReason: null, status: null, type: null, labels: ["theme/regression", "status/triage"], assignees: ["octocat"], milestoneRemoteId: null }],
+      issues: [{ ...issue, state: "open", stateReason: null, status: null, type: null, labels: ["theme/regression", "status/triage"], assignees: ["octocat"], fields: null, milestoneRemoteId: null }],
       comments: [],
       pullRequests: [],
     });

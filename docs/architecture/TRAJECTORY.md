@@ -445,7 +445,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 43` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 44` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -572,6 +572,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
 | `labels` | TEXT | NOT NULL | A JSON list of free labels. Default `'[]'`. Set in the record or mirrored from the remote |  |
+| `fields` | TEXT | nullable | A JSON object of GitHub issue field name to value as text: a single select's option name, a multi-select's names joined with ", ". CHECK valid JSON when set. NULL for a local issue, and on a mirrored one not read yet or whose remote answers no fields |  |
 | `assignees` | TEXT | NOT NULL | A JSON list of remote accounts. Default `'[]'`. Set in the record or mirrored from the remote |  |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it belongs to, given when it is made and kept: a mirrored issue names the repo the syncer polls; a local issue the repo issue_create names, else the record's only `repos` row, else the project folder's (`.`), made for it when the record holds none; in a record of several repos issue_create refuses an issue that names none. issue_update's `repo` takes only the repo the issue names. The upgrade to version 30 filled an older issue that named none by the rules of then, in order: a mirrored issue its remote's repo, else the record's only repo when it holds exactly one, else the repo of its oldest task that names one, each by one `updated` event stamped at the issue's own last change. The upgrade to version 39 gives every issue still naming none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the issue's own last change, and makes the column NOT NULL (trustmybot/tmb#466) |  |
 | `remote_url` | TEXT | nullable | Its address on the remote. UNIQUE |  |
@@ -710,6 +711,8 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `state` | TEXT | NOT NULL | `open`, `merged` or `closed` |
 | `draft` | INTEGER | NOT NULL | 1 while it is a draft. Default 0 |
 | `head_commit` | TEXT | nullable | The commit at its tip when last seen |
+| `labels`, `assignees` | TEXT | nullable | JSON lists of its labels and of the remote accounts it is assigned to. NULL until the syncer reads it |
+| `milestone_id` | TEXT | nullable | FK → `milestones.id`. Its milestone, read with `labels`: NULL while `labels` is NULL means not read yet, else that it has none |
 | `review_decision`, `checks` | TEXT | nullable | The remote's review decision and the result of the checks on its head commit, when last seen, in the remote's words in lowercase: such as `approved`, `changes_requested` or `review_required`, and `success`, `failure` or `pending`. NULL when the remote gives none |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
@@ -777,6 +780,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
+| `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns. Nothing writes it yet |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
@@ -1023,8 +1027,10 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state, and a misspelt name cannot make a second one |
 | Relationships: parent, blocked by, duplicate | `issue_links` | The order of work depends on them |
 | Assignees | `issues.assignees` | On a shared repo the planner does not take work assigned to someone else |
+| Issue fields | `issues.fields` | A repo may require one, so tmb names the ones an issue lacks. A GitHub Enterprise Server too old to answer them leaves the column NULL |
 | Projects | Left out | A board is a view, and the dashboard is tmb's |
-| Status, effort, start and target dates | Left out | State comes from tasks, effort belongs to a run, and the record holds no schedule |
+| Status | `issues.status` | GitHub's words for where the issue stands ([ISSUES.md](ISSUES.md#an-issues-status)) |
+| Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record holds no schedule. As issue fields they are kept in `issues.fields` like any other |
 | "Relates to" | Left out | It changes no order of work |
 
 ### Proposed and left out

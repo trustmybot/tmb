@@ -318,6 +318,16 @@ export class Folder {
     return remoteId === null ? null : (this.store.mirror.findMirrored("milestone", remoteId)?.id ?? null);
   }
 
+  /**
+   * A pull request's labels, assignees and milestone. All three are left as they are while its
+   * milestone is not held yet, so it never reads as having none.
+   */
+  private sidebarColumns(pullRequest: RemotePullRequest): Record<string, unknown> {
+    const milestoneId = this.milestoneId(pullRequest.milestoneRemoteId);
+    if (pullRequest.milestoneRemoteId !== null && milestoneId === null) return {};
+    return { labels: pullRequest.labels, assignees: pullRequest.assignees, milestone_id: milestoneId };
+  }
+
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
@@ -355,6 +365,7 @@ export class Folder {
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,
+      ...(issue.fields === null ? {} : { fields: issue.fields }),
       milestone_id: this.milestoneId(issue.milestoneRemoteId),
       remote_url: issue.url,
       ...openedOnRemote(issue),
@@ -415,6 +426,7 @@ export class Folder {
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
         ...(details === undefined ? {} : detailColumns(details)),
+        ...this.sidebarColumns(pullRequest),
         ...remoteColumns(pullRequest),
       },
       {
