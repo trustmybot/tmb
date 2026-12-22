@@ -177,7 +177,7 @@ Four of them say what issues and pull requests carry, each set for every repo an
 The following example shows what `tmb init` writes for Claude Code. Other [host adapters](../architecture/ADAPTERS.md) use their own files.
 
 - Creates the project's record, `.tmb/trajectory.db`, which holds issues, notes and decisions.
-- Registers tmb's tool server in the project's `.mcp.json` as `tmb`, keeping any other servers. It enables the server in `.claude/settings.local.json` so Claude Code loads it without asking.
+- Registers tmb's tool server as `tmb`, keeping any other servers: in a git repo in your private Claude Code config, so nothing shows in the repo, and in a workspace folder that is no repo in its own `.mcp.json` ([where Claude Code finds it](../architecture/ADAPTERS.md#where-claude-code-finds-the-tool-server)).
 - Adds seven hooks to `.claude/settings.local.json`, the project settings file that is yours alone, and keeps everything else in that file:
   - Two SessionStart hooks start each session. `tmb hook session-start-role` gives the role this host was set up with, the planner unless you chose the reviewer. `tmb hook session-start` gives the open work from the record. They are two because Claude Code caps the text one hook may add.
   - A PreToolUse hook runs `tmb hook pre-tool-use` before Claude Code starts a subagent, or reads a task's brief or closes a task through tmb's tools. tmb judges no file write and reads no shell command.
@@ -189,7 +189,7 @@ The following example shows what `tmb init` writes for Claude Code. Other [host 
 - Writes two agent files in `.claude/agents/`, marked as tmb's: `worker.md`, the worker that carries out one task, and `reviewer.md`, the reviewer that judges a finished change. The reviewer gets no tool that edits files, and keeps its shell to run checks. Both get tmb's tools.
 - Writes tmb's own skills in `.claude/skills/`, one folder each, marked as tmb's. A role loads one when its trigger fires.
 - Never overwrites an agent file in `.claude/agents/` that tmb did not write, nor one of its own that you edited since tmb wrote it.
-- In a git work tree, keeps what it writes out of git with lines in the repo's `.git/info/exclude`, and never edits `.gitignore`: `.tmb/`, `.claude/settings.local.json`, each agent file and skill folder of tmb's, and `.mcp.json` if init created that file. It says so in one line per host. With `tmb_files = "shared"` in `.tmb/config.toml`, the agent files and skill folders get no line, and lines added earlier are taken out, so git shows them; the rest stay hidden, and going back to `private` names any of them git tracks with the `git rm --cached` command that stops tracking them, which tmb never runs ([CONFIG.md](../architecture/CONFIG.md#tmb_files)). A path git already ignores or tracks gets no line, and nothing else in `.claude/` does, so a file you add there still shows in `git status`. A project an earlier tmb set up, whose lines are in `.gitignore`, gets the missing ones in `.git/info/exclude` the next time tmb refreshes its files, and its `.gitignore` stays as it is.
+- In a git work tree, keeps what it writes out of git with lines in the repo's `.git/info/exclude`, and never edits `.gitignore`: `.tmb/`, `.claude/settings.local.json`, and each agent file and skill folder of tmb's. It says so in one line per host. With `tmb_files = "shared"` in `.tmb/config.toml`, the agent files and skill folders get no line, and lines added earlier are taken out, so git shows them; the rest stay hidden, and going back to `private` names any of them git tracks with the `git rm --cached` command that stops tracking them, which tmb never runs ([CONFIG.md](../architecture/CONFIG.md#tmb_files)). A path git already ignores or tracks gets no line, and nothing else in `.claude/` does, so a file you add there still shows in `git status`. A project an earlier tmb set up, whose lines are in `.gitignore`, gets the missing ones in `.git/info/exclude` the next time tmb refreshes its files, and its `.gitignore` stays as it is.
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
@@ -273,7 +273,7 @@ For more information, try 'tmb --help'.
 | Runs that ended in the last 30 days with no cost or no duration, and main sessions that ended with no cost, counted by reason. A run whose agent never started is left out. Older ones never warn: they are one figure in the details | Shown only |
 | Token prices last copied over 7 days ago, or never after a failed try, and why; nothing is printed otherwise | `tmb sync prices` |
 | Tasks that name no repo in a multi-repo workspace, made before the project became one | `tmb init` again |
-| Worktrees of the project's repos, wherever they sit, that the host's files do not wire, so a session there runs without tmb's hooks or tool server: a count and the first few. A repo's main folder and a task's worktree are left out | Shown only |
+| Worktrees of the project's repos, wherever they sit, that the host's files do not wire, so a session there runs without tmb's hooks, its tool server or both: a count and the first few. A repo's main folder and a task's worktree are left out | Shown only |
 
 - **It never deletes without your yes**, and never touches a file tmb did not write.
 - **It runs with a broken record.** Every check that does not need the record still runs, and the ones that do say why they were skipped. A record an older tmb wrote is upgraded by the next tmb command, not by doctor.
@@ -447,7 +447,7 @@ It removes only what `tmb init` added:
 
 - tmb's hooks, keeping your own hooks and settings.
 - The agent files tmb wrote in `.claude/agents/`, keeping any you wrote.
-- The tool server's entry and its enabled line.
+- The tool server's entry, from your private Claude Code config and from `.mcp.json`, and its enabled line.
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.
 - git's pre-push hook, if tmb wrote it.
 

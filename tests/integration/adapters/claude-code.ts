@@ -1,10 +1,10 @@
 // Claude Code for the shared adapter tests: hooks in .claude/settings.local.json, the tool
-// server in .mcp.json, JSON on stdin and hookSpecificOutput on stdout.
+// server in the user's .claude.json, JSON on stdin and hookSpecificOutput on stdout.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
 import { isTmbHookCommand } from "../../../src/adapters/claude-code/settings.ts";
-import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { fakeClaudeFolder, privateTmbEntry } from "../../lib/fake-host.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
 
 const SETTINGS = path.join(".claude", "settings.local.json");
@@ -111,7 +111,7 @@ export const claudeCodeHarness: HostHarness = {
   },
 
   toolServer(project) {
-    const entry = readJson<{ mcpServers: Record<string, { command: string; args: string[] }> }>(path.join(project, ".mcp.json")).mcpServers.tmb!;
+    const entry = privateTmbEntry(project)!;
     return { command: entry.command, args: entry.args };
   },
 };

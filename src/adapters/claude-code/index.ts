@@ -1,19 +1,19 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
 import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
-import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
+import { ToolServer } from "./tool-server.ts";
 import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
@@ -22,7 +22,7 @@ registerHostModels(HOST_ID, { readsOldRoleModels: true });
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type ClaudeCodeParts = {
-  readonly toolServer: McpJsonFile;
+  readonly toolServer: ToolServer;
   readonly settings: SettingsFile;
   readonly roleFiles: RoleFiles;
   readonly skillFiles: SkillFiles;
@@ -34,7 +34,7 @@ export type ClaudeCodeParts = {
 export function defaultParts(): ClaudeCodeParts {
   const settings = new SettingsFile();
   return {
-    toolServer: new McpJsonFile(),
+    toolServer: new ToolServer(),
     settings,
     roleFiles: new RoleFiles(),
     skillFiles: new SkillFiles(),
@@ -134,14 +134,21 @@ export class ClaudeCodeAdapter implements HostAdapter {
     const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
 
     const server = toolServer.register(projectDir, tmbCommand);
-    const mcpFile = shown(projectDir, server.file);
-    if (!server.changed) lines.push(`${mcpFile} already registers the tmb tool server; nothing to add.`);
-    else lines.push(server.created ? `Created ${mcpFile} with the tmb tool server.` : `Registered the tmb tool server in ${mcpFile}.`);
+    const listing = toolServer.listing(projectDir);
+    const isPrivate = listing !== "listed";
+    const serverFile = isPrivate ? server.file : shown(projectDir, server.file);
+    if (!server.changed) lines.push(`${serverFile} already registers the tmb tool server; nothing to add.`);
+    else lines.push(server.created ? `Created ${serverFile} with the tmb tool server.` : `Registered the tmb tool server in ${serverFile}${isPrivate ? ", for this repo and you alone" : ""}.`);
+    if (server.oldEntry === "kept, as git holds it") lines.push(`${FILES.mcpJson} in git has a tmb tool server of its own, so it was left as it is; Claude Code uses the private one first, and there is nothing to change.`);
+    else if (server.oldEntry !== "none") lines.push(server.oldEntry === "file deleted" ? `Removed the earlier tmb tool server and the now-empty ${FILES.mcpJson}.` : `Removed the earlier tmb tool server from ${FILES.mcpJson}.`);
+    // A .mcp.json that is no longer tmb's must show to git again, for a file the Human writes there later.
+    if (isPrivate && !toolServer.tmbMade(projectDir)) releaseFromGit(projectDir, [{ path: toolServer.path(projectDir) }]);
 
-    const installed = settings.install(projectDir, tmbCommand);
+    const installed = settings.install(projectDir, tmbCommand, listing);
     const file = shown(projectDir, installed.settingsFile);
+    if (installed.serverDisabled) lines.push(`Took the tmb tool server off the enabled ${FILES.mcpJson} servers in ${file}: the private one needs no such line.`);
+    if (!isPrivate) lines.push(installed.serverEnabled ? `Enabled the tmb tool server in ${file}.` : `${file} already enables the tmb tool server; nothing to add.`);
     lines.push(
-      installed.serverEnabled ? `Enabled the tmb tool server in ${file}.` : `${file} already enables the tmb tool server; nothing to add.`,
       installed.hooksAdded.length > 0 ? `Added ${hooksNamed(installed.hooksAdded)} to ${file}.` : `${file} already has tmb's hooks; nothing to add.`,
     );
     if (installed.hooksRemoved.length > 0) lines.push(`Removed tmb's hooks this version no longer wires under ${listed(installed.hooksRemoved)} from ${file}.`);
@@ -191,8 +198,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
     const server = toolServer.unregister(projectDir);
     const mcpFile = shown(projectDir, server.file);
-    if (!server.removed) lines.push(`No tmb tool server found in ${mcpFile}; nothing to remove.`);
-    else lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${mcpFile}.` : `Removed the tmb tool server from ${mcpFile}.`);
+    if (server.privateFile !== null) lines.push(`Removed the tmb tool server from ${server.privateFile}.`);
+    else if (!server.removed) lines.push(`No tmb tool server found in ${mcpFile}; nothing to remove.`);
+    if (server.removed) lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${mcpFile}.` : `Removed the tmb tool server from ${mcpFile}.`);
 
     // Role and skill files go first, so the settings file's removal can drop a folder they leave empty.
     lines.push(...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir), ...this.parts.worktreeLinks.set(projectDir, []));
@@ -222,10 +230,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   wiringGaps(projectDir: string, tmbCommand: readonly string[], sharedFolders: readonly string[] = []): string[] {
     const { toolServer, settings, roleFiles, skillFiles, worktreeLinks } = this.parts;
-    const server = toolServer.gap(projectDir, tmbCommand);
     return [
-      ...(server === null ? [] : [server]),
-      ...settings.gaps(projectDir, tmbCommand),
+      ...toolServer.gaps(projectDir, tmbCommand),
+      ...settings.gaps(projectDir, tmbCommand, toolServer.listing(projectDir)),
       ...worktreeLinks.gaps(projectDir, sharedFolders),
       ...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)),
       ...skillFiles.gaps(projectDir, SKILLS),

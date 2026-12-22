@@ -6,8 +6,9 @@ import path from "node:path";
 import { adapter, settingsFile, toolServer } from "../../../../src/adapters/claude-code/index.ts";
 import { openProjectStore, plannerRole, projectDbPath, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { excludeLines } from "../../../lib/git.ts";
+import { privateTmbEntry, userConfigFile } from "../../../lib/fake-host.ts";
 import { CLI_ENTRY } from "../../../lib/paths.ts";
-import { BINARY, gitInit, project, SOURCE, useTempProject } from "./adapter-fixture.ts";
+import { BINARY, EXE, gitInit, project, SOURCE, useTempProject } from "./adapter-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -27,8 +28,10 @@ describe("adapter setup and remove", () => {
     expect(first.join("\n")).toContain("Created the record at");
     expect(existsSync(projectDbPath(project))).toBe(true);
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
-    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.mcp.json", "/.claude/settings.local.json"]));
-    const files = [toolServer.path(project), settingsFile.path(project), path.join(project, ".git", "info", "exclude")];
+    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.claude/settings.local.json"]));
+    expect(privateTmbEntry(project)).toMatchObject({ command: EXE, args: ["mcp", "--host", "claude-code"] });
+    expect(existsSync(toolServer.path(project))).toBe(false);
+    const files = [userConfigFile(), settingsFile.path(project), path.join(project, ".git", "info", "exclude")];
     const before = files.map((file) => readFileSync(file, "utf8"));
 
     const second = adapter.setup(project, BINARY);
@@ -118,7 +121,7 @@ describe("the variables a check must not inherit", () => {
 });
 
 describe("tmb's own files (trustmybot/tmb#303)", () => {
-  test("none before setup; after it, the agent and skill files, .mcp.json tmb made and the settings file", () => {
+  test("none before setup; after it, the agent and skill files and the settings file", () => {
     gitInit(project);
     expect(adapter.ownFiles(project)).toEqual([]);
     adapter.setup(project, BINARY);
@@ -126,12 +129,17 @@ describe("tmb's own files (trustmybot/tmb#303)", () => {
     expect(own).toContain(".claude/agents/reviewer.md");
     expect(own).toContain(".claude/agents/worker.md");
     expect(own.some((file) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file))).toBe(true);
-    expect(own).toContain(".mcp.json");
+    expect(own).not.toContain(".mcp.json");
     expect(own).toContain(".claude/settings.local.json");
     // Each file tmb keeps out of git is one of its own files, or the folder of one, so its exclude lines come from this list.
     const ignored = excludeLines(project).map((line) => line.replace(/^\//, "").replace(/\/$/, ""));
     expect(ignored.filter((line) => line !== ".tmb").every((line) => own.some((file) => file === line || file.startsWith(`${line}/`)))).toBe(true);
     expect(own.every((file) => existsSync(path.join(project, file)))).toBe(true);
+  });
+
+  test("a workspace folder's own files name the .mcp.json tmb made there", () => {
+    adapter.setup(project, BINARY);
+    expect(adapter.ownFiles(project)).toContain(".mcp.json");
   });
 
   test("a .mcp.json the Human made and an agent file that is not tmb's are not tmb's", () => {

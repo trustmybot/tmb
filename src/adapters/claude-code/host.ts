@@ -12,6 +12,9 @@ export const RECONNECT_TOOL_SERVER = "run `/mcp`, then Reconnect on tmb";
 /** tmb's key among the project's tool servers, and the prefix Claude Code gives tmb's tools. */
 export const SERVER_KEY = "tmb";
 
+/** The user's own config file, in the folder CLAUDE_CONFIG_DIR names or in the user's home folder: each repo's private tool servers are in it. */
+export const USER_CONFIG_FILE = ".claude.json";
+
 export const FILES = {
   /** Project-scoped tool servers. */
   mcpJson: ".mcp.json",

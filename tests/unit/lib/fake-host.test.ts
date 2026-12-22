@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { antigravityNotInstalledFolder, codexNotInstalledFolder } from "../../lib/fake-host.ts";
+import { antigravityNotInstalledFolder, codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,6 +30,21 @@ describe("codexNotInstalledFolder", () => {
       expect(existsSync(path.join(folder, "codex"))).toBe(true);
       expect(existsSync(path.join(folder, "codex.cmd"))).toBe(false);
     }
+  });
+});
+
+describe("fakeClaudeFolder", () => {
+  test("on Windows it writes claude.cmd beside the POSIX script, and both start the same fake", () => {
+    const windows = fakeClaudeFolder(path.join(dir, "win32"), "win32");
+    for (const name of ["claude", "claude.cmd"]) expect(readFileSync(path.join(windows, name), "utf8")).toContain("fake-claude.ts");
+    expect(existsSync(path.join(fakeClaudeFolder(path.join(dir, "linux"), "linux"), "claude.cmd"))).toBe(false);
+  });
+});
+
+describe("the test setup", () => {
+  test("puts the fake claude first on PATH, with a config folder of the tests' own", () => {
+    expect(readFileSync(Bun.which("claude", { PATH: process.env.PATH! })!, "utf8")).toContain("fake-claude.ts");
+    expect(process.env.CLAUDE_CONFIG_DIR).toStartWith(path.join(tmpdir(), "tmb-test-claude-"));
   });
 });
 
