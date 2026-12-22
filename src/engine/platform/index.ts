@@ -7,4 +7,5 @@ export { bareIdRefusal, createIdFactory, findBareIds, isId, newId } from "./ids.
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME, TEST_FLAG_ENV } from "./project-dir.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";
 export { version, versionLine } from "./version.ts";
+export { notWritableParts, unwritableOf } from "./writable.ts";
 export { githubGuardsOf, type GithubGuards, type GithubGuardReader } from "./github-guards.ts";

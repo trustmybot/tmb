@@ -1,9 +1,8 @@
 // A repo whose code graph cannot be built: the one line its lookups, task starts and review briefs
 // refuse with. code-graph is a must-have, so they stop; issues, notes and other repos keep working.
 import { Database } from "bun:sqlite";
-import { accessSync, constants, existsSync } from "node:fs";
-import path from "node:path";
-import { HandlerError, runningName } from "../platform/index.ts";
+import { existsSync } from "node:fs";
+import { HandlerError, notWritableParts, runningName, unwritableOf } from "../platform/index.ts";
 import { GRAPH_SCHEMA_VERSION, graphDbPath, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
 
 /** The refusal of a repo whose graph cannot be built; `reason` and `fix` are its two parts, the message the whole line. */
@@ -57,21 +56,14 @@ export function readFault(projectDir: string, repo: string | null, error: unknow
 }
 
 function notWritable(repo: string | null, target: string, said: string): GraphUnusable {
-  return new GraphUnusable(repo, `${target} is not writable (${said})`, `make it writable, as with \`chmod u+w ${target}\``);
+  const { reason, fix } = notWritableParts(target, said);
+  return new GraphUnusable(repo, reason, fix);
 }
 
 /** The refusal of a graph whose file, or its folder, is read-only; else null. */
 function readOnlyFault(projectDir: string, repo: string | null): GraphUnusable | null {
-  const file = graphDbPath(projectDir, repo);
-  for (const target of [path.dirname(file), ...filesOf(file)]) {
-    if (!existsSync(target)) continue;
-    try {
-      accessSync(target, constants.W_OK);
-    } catch (error) {
-      return notWritable(repo, target, oneLine(error));
-    }
-  }
-  return null;
+  const found = unwritableOf(graphDbPath(projectDir, repo));
+  return found === null ? null : notWritable(repo, found.target, oneLine(found.error));
 }
 
 /**

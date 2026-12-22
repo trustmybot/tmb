@@ -430,7 +430,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 |---|---|---|
 | Channel | `dev`, `rc`, `stable` | `src/engine/platform/program.ts` |
 | Operation refusal code | `invalid_input`, `not_found`, `refused` | `src/engine/tools/errors.ts` |
-| Why the record did not open | `missing`, `unreadable`, `newer` | `src/engine/record/open.ts` |
+| Why the record did not open | `missing`, `unreadable`, `unwritable`, `newer` | `src/engine/record/open.ts` |
 | `tmb doctor` check status | `ok`, `warn`, `fail` | `src/cli/commands/doctor/types.ts` |
 | Feedback program setting | `on`, `off` | `src/engine/feedback/setting.ts` |
 

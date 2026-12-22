@@ -154,7 +154,7 @@ flowchart TD
 
 | Case | Result |
 |---|---|
-| **A record tmb cannot read** | Closed. A record that is damaged, empty, or reshaped by a newer tmb denies every agent start and push. The deny names the cause and the way out. |
+| **A record tmb cannot read** | Closed. A record that is damaged, empty, reshaped by a newer tmb, or not writable where opening it needs a write, denies every agent start and push. The deny names the cause and the way out. |
 | **A decision tmb cannot record** | Closed: it denies. |
 | **A push hook that fails** | Closed: it refuses the push. |
 | **No record** | Open: it allows, and nothing is recorded. A project tmb was never set up in is not tmb's to gate. A push hook left in such a repo lets the push go and says so in one line. |

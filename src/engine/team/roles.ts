@@ -123,7 +123,7 @@ export function projectSubagentRoles(projectDir: string, host: string): Subagent
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {
     if (opened.error.failure === "missing") return [...SUBAGENT_ROLES];
-    throw new Error(`tmb cannot read the record for its roles: ${opened.error.message}`);
+    throw new Error(`tmb cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the record for its roles: ${opened.error.message}`);
   }
   try {
     return subagentRolesOf(opened.store, host);

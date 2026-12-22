@@ -11,7 +11,7 @@ import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, o
 import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
-import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/index.ts";
+import { type Actor, CLOSED, MERGED, type Store, type StoreOpenError, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
@@ -112,10 +112,15 @@ function startedSession(store: Store, host: string | undefined, hostSessionId: s
   }
 }
 
+/** The session start's line for a record that did not open; one tmb may not write is not called unread. */
+function unopenedLine(error: StoreOpenError): string {
+  return `tmb could not ${error.failure === "unwritable" ? "open" : "read"} the record: ${oneLine(error)}`;
+}
+
 /** The reviewer host's state: the branches waiting for review. Opens its session and its run, so the verdict it records has one. Never throws. */
 function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined): string {
   const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return `tmb could not read the record: ${oneLine(opened.error)}`;
+  if (!opened.ok) return unopenedLine(opened.error);
   try {
     const session = startedSession(opened.store, host, hostSessionId);
     const state = awaitingReview(opened.store, projectDir);
@@ -389,7 +394,7 @@ class SessionStart {
   private recordStates(sizes: readonly ListSizes[]): string[] {
     const { projectDir, host, hostSessionId } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return [opened.error.failure === "missing" ? "" : `tmb could not read the record: ${oneLine(opened.error)}`];
+    if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
     try {
       const session = startedSession(opened.store, host, hostSessionId);
       this.openedSession = session;

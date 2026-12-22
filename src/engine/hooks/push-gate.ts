@@ -156,7 +156,7 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
     if (opened.error.failure === "missing") {
       return { decision: "allow", reason: `${NO_RECORD} in ${projectDir}, so the push gate judged nothing; run \`${runningName()} init\` there, or \`${runningName()} remove\` to take the hook away` };
     }
-    return denied(remote, `tmb cannot read the project's record, so it allows nothing: ${opened.error.message}`);
+    return denied(remote, `tmb cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the project's record, so it allows nothing: ${opened.error.message}`);
   }
   const store = opened.store;
   try {

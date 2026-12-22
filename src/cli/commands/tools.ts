@@ -106,7 +106,15 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
       }
       languages = [named];
     } else {
-      const indexed = projectLanguages(projectRootOf(this.context.cwd()), (problem) => {
+      const projectDir = projectRootOf(this.context.cwd());
+      // A record tmb may not write says nothing of what is indexed, so it is named instead.
+      const opened = openProjectStore(projectDir, { create: false });
+      if (opened.ok) opened.store.close();
+      else if (opened.error.failure === "unwritable") {
+        output.err(cannotOpenLine(projectDir, opened.error));
+        return 1;
+      }
+      const indexed = projectLanguages(projectDir, (problem) => {
         output.err(`tmb tools: ${problem.message}`);
         unusable = true;
       });

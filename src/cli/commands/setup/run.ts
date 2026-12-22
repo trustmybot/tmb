@@ -35,7 +35,7 @@ export abstract class SetupRun {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) {
       if (opened.error.failure === "missing") return null;
-      throw new SetupError(`cannot read the record: ${opened.error.message}`);
+      throw new SetupError(`cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the record: ${opened.error.message}`);
     }
     try {
       return readSettings(opened.store);

@@ -77,6 +77,15 @@ const sessionStart = (dir: string): string => {
 
 const count = (text: string, part: string): number => text.split(part).length - 1;
 
+/** Leaves a database as Linux leaves it after its last close: all of it in the file, no -wal or -shm. */
+function dropSideFiles(file: string): void {
+  const db = new Database(file);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+  rmSync(`${file}-wal`, { force: true });
+  rmSync(`${file}-shm`, { force: true });
+}
+
 describe("a workspace with one damaged graph", () => {
   function workspace(): string {
     const root = path.join(scratch, "workspace");
@@ -150,6 +159,9 @@ describe("a graph that cannot be used", () => {
   ] as const) {
     test(`${name}: index, doctor and the session start say the lookups' line and fix`, () => {
       const dir = project();
+      // Held open, so the record keeps its side files and opens in a read-only folder on every system.
+      const record = new Database(path.join(dir, ".tmb/trajectory.db"));
+      record.query("PRAGMA user_version").get();
       chmodSync(path.join(dir, target), mode);
       const line = `${PREFIX}${path.join(dir, target)} is not writable`;
       const fix = `\`chmod u+w ${path.join(dir, target)}\``;
@@ -164,8 +176,35 @@ describe("a graph that cannot be used", () => {
       const session = sessionStart(dir);
       expect(count(session, line)).toBe(1);
       expect(session).toContain(fix);
+      record.close();
     });
   }
+
+  test("a read-only folder with no side files: each command and the session start name the folder, never an unreadable record", () => {
+    const dir = project();
+    const folder = path.join(dir, ".tmb");
+    dropSideFiles(path.join(folder, "trajectory.db"));
+    chmodSync(folder, 0o555);
+    const line = `${folder} is not writable (`;
+    const fix = `\`chmod u+w ${folder}\``;
+    const never = /not a readable|cannot be read|could not read|cannot read|[Mm]ove (it|the record)/;
+    for (const args of [["index"], ["tools"], ["tools", "install"], ["config"], ["issue", "list"]]) {
+      const result = tmb(dir, ...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toStartWith(`tmb: cannot use the record: ${line}`);
+      expect(result.stderr).toContain(fix);
+      expect(result.stderr).not.toMatch(never);
+    }
+    const doctor = tmb(dir, "doctor");
+    expect(doctor.status).toBe(1);
+    expect(doctor.stdout).toContain(line);
+    expect(doctor.stdout).toContain(fix);
+    expect(doctor.stdout).not.toMatch(never);
+    const session = sessionStart(dir);
+    expect(session).toContain(line);
+    expect(session).toContain(fix);
+    expect(session).not.toMatch(never);
+  });
 
   test("a healthy graph whose side files are gone is not reported", () => {
     const dir = project();
