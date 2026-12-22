@@ -84,6 +84,16 @@ describe("Codex", () => {
     expect(codexActivity(target(SESSION), { HOME: "/nowhere", CODEX_HOME: path.join(home, ".codex") })).toEqual(EARLY);
   });
 
+  test("reads the day folders once for the lookups made without a pause, and again for the next ones", async () => {
+    const later = "019b4c2e-1111-7d30-a8e1-3c4d5e6f7a8b";
+    expect(codexActivity(target(SESSION), { HOME: home })).toEqual(EARLY);
+    written(LATE, ".codex", "sessions", "2026", "12", "02", `rollout-2026-12-02T09-00-00-${later}.jsonl`);
+    expect(codexActivity(target(SESSION, later), { HOME: home })).toBeNull();
+    expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(LATE);
+    await Promise.resolve();
+    expect(codexActivity(target(SESSION, later), { HOME: home })).toEqual(LATE);
+  });
+
   test("gives null when no rollout names the thread", () => {
     expect(codexActivity(target(SESSION, "019b4c2e-0000-7d30-a8e1-3c4d5e6f7a8b"), { HOME: home })).toBeNull();
     expect(codexActivity(target(SESSION, THREAD), { HOME: path.join(home, "none") })).toBeNull();

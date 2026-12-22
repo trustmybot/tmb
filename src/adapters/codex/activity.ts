@@ -13,23 +13,36 @@ const datedFolders = (dir: string): string[] =>
     .sort()
     .reverse();
 
-/** The thread's rollout, looked for from the newest day back; null when Codex keeps none here. */
-function rolloutOf(sessions: string, threadId: string): string | null {
-  for (const year of datedFolders(sessions)) {
-    for (const month of datedFolders(year)) {
-      for (const day of datedFolders(month)) {
-        const found = entriesIn(day).find((entry) => entry.name.startsWith("rollout-") && entry.name.endsWith(`-${threadId}.jsonl`));
-        if (found !== undefined) return path.join(day, found.name);
-      }
-    }
+type Rollout = { name: string; file: string };
+
+/** Every rollout under the sessions folder, newest day first. */
+function rolloutsIn(sessions: string): Rollout[] {
+  const days = datedFolders(sessions).flatMap(datedFolders).flatMap(datedFolders);
+  return days.flatMap((day) => entriesIn(day).filter((entry) => entry.name.startsWith("rollout-")).map((entry) => ({ name: entry.name, file: path.join(day, entry.name) })));
+}
+
+/** The rollouts read last, and the folder they are in; null between two reads of the record. */
+let listed: { sessions: string; rollouts: Rollout[] } | null = null;
+
+/**
+ * The rollouts, with the day folders read once for all the lookups of one read of the record: a run
+ * list, tmb doctor and a session start each judge their runs and sessions without a pause. The list is
+ * dropped when that read ends, so a tool server, which lives for hours, sees the threads started since.
+ */
+function rolloutsOnce(sessions: string): Rollout[] {
+  if (listed?.sessions !== sessions) {
+    listed = { sessions, rollouts: rolloutsIn(sessions) };
+    queueMicrotask(() => {
+      listed = null;
+    });
   }
-  return null;
+  return listed.rollouts;
 }
 
 /** The time of the subagent's thread, or of the session's own thread for no subagent; null when no rollout is found. */
 export function lastActivityOf({ hostSessionId, hostAgentId }: ActivityTarget, env: HostEnv = process.env): Date | null {
   const threadId = hostAgentId ?? hostSessionId;
   if (!isFileNameId(threadId)) return null;
-  const rollout = rolloutOf(path.join(hostFolder(env, "CODEX_HOME", ".codex"), "sessions"), threadId);
-  return rollout === null ? null : lastWrite([rollout]);
+  const rollout = rolloutsOnce(path.join(hostFolder(env, "CODEX_HOME", ".codex"), "sessions")).find(({ name }) => name.endsWith(`-${threadId}.jsonl`));
+  return rollout === undefined ? null : lastWrite([rollout.file]);
 }
