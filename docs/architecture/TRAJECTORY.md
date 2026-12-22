@@ -889,6 +889,18 @@ remote run ID, attempt and head commit together identify a failure. Repeated pol
 the local ID without writing another event; later passing checks do not remove failures.
 The rows are rebuilt from their created events. Older records start with no rows.
 
+The syncer reads check runs with `filter=all` for each commit GitHub lists on an open
+pull request, including earlier commits and reruns. It also reads a pull request on a
+focused refresh or when it closes. The aggregate `checks` field still comes from the
+head commit's status rollup. An independent sync state row resumes the check scan
+after at most 12 requests per poll; a failed read retains its cursor and a rate limit
+holds subsequent reads until the requested wait ends. Historical closed pull requests
+first encountered during import are not scanned. GitHub's pull request commits endpoint
+limits results to 250 commits; inaccessible or force pushed commits that GitHub no longer
+lists cannot be recovered. Check runs must have a conclusion, end time, name, URL and
+head SHA to be recorded. Commit lists can change during a scan; a later scan of an open
+pull request starts again from the beginning.
+
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | | |

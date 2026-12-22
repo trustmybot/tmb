@@ -24,6 +24,7 @@ import {
   workspaceRepos,
 } from "../engine/index.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
+import { type CheckTarget, refreshFailedChecks } from "./failed-checks.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
@@ -112,6 +113,7 @@ export function missedOf(row: SyncRow | undefined): DetailsWanted[] {
 export function keptOf(rows: readonly SyncRow[]): Kept {
   const kept: Kept = { lists: {}, notBefore: null, waitUntil: null };
   for (const row of rows) {
+    if (row.list === "failed_checks" && row.waitUntil !== null && (kept.waitUntil === null || row.waitUntil > kept.waitUntil)) kept.waitUntil = row.waitUntil;
     // Only a list's own wait holds the lists back; the batched ask's row holds back only that ask.
     if (!(LISTS as readonly string[]).includes(row.list)) continue;
     kept.lists[row.list as ListName] = { tag: row.tag, since: row.since, resume: row.resume };
@@ -296,6 +298,12 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   }
 
   const folder = new Folder(store, path, openOnly);
+  const closingChecks: CheckTarget[] = [];
+  for (const pr of answer.pullRequests) {
+    if (pr.state === "open") continue;
+    const held = store.mirror.findMirrored("pull_request", pr.remoteId);
+    if (held?.state === "open") closingChecks.push({ id: held.id, number: pr.number });
+  }
   const detailsRow = byList.get(DETAILS_ROW);
   const askFor = detailsAsker(repo, ask, detailsRow, clock);
   const missedBefore = missedOf(detailsRow);
@@ -322,7 +330,18 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
+  const refreshChecks = async () => {
+    if (subset && !options.lists?.includes("pull_requests")) return;
+    const openChecks = store.mirror.presentMirrored("pull_request", remote)
+      .filter((pr) => pr.state === "open" && pr.url !== null)
+      .flatMap((pr) => {
+        const number = numberInUrl(pr.url!);
+        return number === null ? [] : [{ id: pr.id, number }];
+      });
+    await refreshFailedChecks({ store, repo, ask, targets: [...closingChecks, ...openChecks], priority: closingChecks, restart: closingChecks, now: clock });
+  };
   if (subset) {
+    await refreshChecks();
     for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
   }
@@ -348,6 +367,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     return { repo: path, remote, ok: false, cannot: "failed", why: failed };
   }
   // The claim is given back, and its end stays as the floor.
+  await refreshChecks();
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
   // recorded, so the session start must not say it was unread; the refusal stays in lastError.
@@ -395,6 +415,11 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
+    const mirrored = store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? store.mirror.pullRequestAt(pullRequest.url);
+    if (mirrored !== null) {
+      const target = { id: mirrored.id, number };
+      await refreshFailedChecks({ store, repo, ask, targets: [target], priority: [target], now: clock });
+    }
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };

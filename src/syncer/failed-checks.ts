@@ -1,0 +1,128 @@
+import { emptySyncRow, type Store } from "../engine/index.ts";
+import { syncerActor } from "./fold.ts";
+import { type Repo, remoteName } from "./github.ts";
+import { type Ask, nextPage, waitAsked } from "./transport.ts";
+
+const CHECKS_ROW = "failed_checks";
+const REQUESTS_PER_POLL = 12;
+const FAILURES = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);
+
+type Target = {
+  id: string;
+  number: number;
+  commitPage: number;
+  commitIndex: number;
+  checkPage: number;
+};
+
+export type CheckTarget = Pick<Target, "id" | "number">;
+
+/** Resume each PR independently; completed open PRs can be added again on the next poll. */
+export async function refreshFailedChecks(options: {
+  store: Store;
+  repo: Repo;
+  ask: Ask;
+  targets: readonly CheckTarget[];
+  priority?: readonly CheckTarget[];
+  restart?: readonly CheckTarget[];
+  now: () => Date;
+}): Promise<void> {
+  const { store, repo, ask, targets, now } = options;
+  const remote = remoteName(repo);
+  const rows = store.mirror.syncRows(remote);
+  const row = rows.find((entry) => entry.list === CHECKS_ROW) ?? emptySyncRow(remote, CHECKS_ROW);
+  let queue: Target[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.resume ?? "[]");
+    if (Array.isArray(parsed)) queue = parsed.filter((entry): entry is Target =>
+      typeof entry?.id === "string" && Number.isSafeInteger(entry.number) && entry.number > 0 &&
+      Number.isSafeInteger(entry.commitPage) && entry.commitPage > 0 &&
+      Number.isSafeInteger(entry.commitIndex) && entry.commitIndex >= 0 &&
+      Number.isSafeInteger(entry.checkPage) && entry.checkPage > 0);
+  } catch {}
+  const queued = new Set(queue.map((entry) => entry.id));
+  for (const target of targets) {
+    if (queued.has(target.id)) continue;
+    queue.push({ ...target, commitPage: 1, commitIndex: 0, checkPage: 1 });
+    queued.add(target.id);
+  }
+  const restart = new Set(options.restart?.map((target) => target.id));
+  for (const target of queue) {
+    if (restart.has(target.id)) Object.assign(target, { commitPage: 1, commitIndex: 0, checkPage: 1 });
+  }
+  if (queue.length === 0) return;
+  const priority = new Set(options.priority?.map((target) => target.id));
+  queue = [...queue.filter((target) => priority.has(target.id)), ...queue.filter((target) => !priority.has(target.id))];
+  const wait = rows.flatMap((entry) => entry.waitUntil === null ? [] : [entry.waitUntil]).sort().at(-1) ?? null;
+  if (wait !== null && Date.parse(wait) > now().getTime()) {
+    store.mirror.putSyncRow({ ...row, resume: JSON.stringify(queue), waitUntil: wait });
+    return;
+  }
+
+  let remaining = REQUESTS_PER_POLL;
+  let waitUntil: string | null = null;
+  let error: string | null = null;
+  const get = async (path: string): Promise<{ body: any; next: boolean } | null> => {
+    if (remaining === 0) return null;
+    remaining--;
+    try {
+      const answer = await ask({ host: repo.host, path });
+      if (!answer.sent) { error = answer.said; return null; }
+      waitUntil = waitAsked(answer, now());
+      if (answer.status !== 200) { error = `check read returned HTTP ${answer.status}`; return null; }
+      return { body: JSON.parse(answer.body), next: nextPage(answer.headers) !== null };
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+      return null;
+    }
+  };
+  const root = `repos/${repo.owner}/${repo.name}`;
+  while (queue.length > 0 && remaining > 0) {
+    const target = queue[0]!;
+    const commits = await get(`${root}/pulls/${target.number}/commits?per_page=100&page=${target.commitPage}`);
+    if (commits === null || !Array.isArray(commits.body)) {
+      error ??= "invalid pull request commits response";
+      if (waitUntil === null) queue.push(queue.shift()!);
+      break;
+    }
+    if (target.commitIndex >= commits.body.length) {
+      if (commits.next) { target.commitPage++; target.commitIndex = 0; continue; }
+      queue.shift();
+      continue;
+    }
+    const sha = commits.body[target.commitIndex]?.sha;
+    if (typeof sha !== "string" || !sha) { error = "commit has no SHA"; break; }
+    const checks = await get(`${root}/commits/${encodeURIComponent(sha)}/check-runs?filter=all&per_page=100&page=${target.checkPage}`);
+    if (checks === null || !Array.isArray(checks.body?.check_runs)) {
+      error ??= "invalid check runs response";
+      if (waitUntil === null) queue.push(queue.shift()!);
+      break;
+    }
+    for (const run of checks.body.check_runs) {
+      const conclusion = typeof run?.conclusion === "string" ? run.conclusion.toLowerCase() : "";
+      if (!FAILURES.has(conclusion) || !Number.isSafeInteger(run.id) ||
+        [run.completed_at, run.name, run.html_url, run.head_sha].some((value) => typeof value !== "string" || !value.trim())) continue;
+      store.ingestFailedPullRequestCheck(syncerActor(null), {
+        pullRequestId: target.id,
+        remoteRunId: String(run.id),
+        attempt: Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1,
+        headCommit: run.head_sha,
+        name: run.name,
+        conclusion,
+        endedAt: run.completed_at,
+        url: run.html_url,
+      });
+    }
+    if (checks.next) target.checkPage++;
+    else {
+      target.checkPage = 1;
+      target.commitIndex++;
+      if (target.commitIndex >= commits.body.length) {
+        if (commits.next) { target.commitPage++; target.commitIndex = 0; }
+        else queue.shift();
+      }
+    }
+    if (queue[0] === target) queue.push(queue.shift()!);
+  }
+  store.mirror.putSyncRow({ ...row, resume: JSON.stringify(queue), syncedAt: error === null ? now().toISOString() : row.syncedAt, waitUntil, lastError: error, claimedBy: null, claimUntil: null });
+}

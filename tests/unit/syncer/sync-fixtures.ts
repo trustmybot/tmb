@@ -75,6 +75,7 @@ export function pullRequestNode(fields: { state?: "OPEN" | "MERGED" | "CLOSED"; 
 export const noDetails = 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"data":{"nodes":[]}}';
 
 export const everyList = (): [string, string][] => [
+  ["/commits?", 'HTTP/2.0 200 OK\r\n\r\n[]'],
   ["graphql", noDetails],
   ["/issues/comments", onePage(recorded("comments"))],
   ["/pulls/comments", recorded("review")],
@@ -84,7 +85,10 @@ export const everyList = (): [string, string][] => [
 ];
 
 /** Every list answers "not modified", as the remote does for a tag when nothing changed. */
-export const nothingChanged = (): [string, string][] => [["repos/", recorded("not-modified")]];
+export const nothingChanged = (): [string, string][] => [
+  ["/commits?", 'HTTP/2.0 200 OK\r\n\r\n[]'],
+  ["repos/", recorded("not-modified")],
+];
 
 export const item = (remoteId: string, url: string, at = "2026-11-26T00:00:00Z") => ({ remote: REMOTE, remoteId, remoteUpdatedAt: at, gone: false, url, author: "octocat", authorAssociation: "COLLABORATOR", createdAt: at });
 
