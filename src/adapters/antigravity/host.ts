@@ -68,6 +68,9 @@ export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
 export const INHERIT_MODEL = "inherit";
 
+/** The agy model a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers. */
+export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
+
 /**
  * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
  * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
