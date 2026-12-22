@@ -25,37 +25,46 @@ describe("retired and unknown config keys", () => {
     expect(findings[0]!.summary).toContain("retired key host: replaced by host_roles");
     expect(findings[0]!.summary).toContain("host_roles names every host set up");
     expect(findings[0]!.fix!.apply).toBeDefined();
+    expect(findings[0]!.fix!.confirm).toBe(false);
   });
 
-  test("--fix removes the retired key after a yes, keeping every other line and comment", async () => {
+  test("--fix removes the retired key without asking, keeping every other line and comment", async () => {
     const before = readFileSync(file(), "utf8");
     writeFileSync(file(), `# my note\nhost = "claude-code" # old\n${before}`);
-    const { ask } = answering("y");
+    const { ask, asked } = answering();
     await runDoctorCommand(["--fix"], env(), io(ask).io);
+    expect(asked).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe(`# my note\n${before}`);
     expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
   });
 
-  test("--fix folds the host into host_roles when it lacks it, in a [host_roles] table or in dotted lines", async () => {
+  test("--fix folds the host into host_roles without asking, in a [host_roles] table or in dotted lines", async () => {
     writeFileSync(file(), 'host = "codex"\n[host_roles]\nclaude-code = "planner"\n');
-    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    const first = answering();
+    await runDoctorCommand(["--fix"], env(), io(first.ask).io);
+    expect(first.asked).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe('[host_roles]\ncodex = "planner"\nclaude-code = "planner"\n');
 
     writeFileSync(file(), 'host = "codex"\nhost_roles.claude-code = "reviewer"\nbase_branch = "main"\n');
-    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    const second = answering();
+    await runDoctorCommand(["--fix"], env(), io(second.ask).io);
+    expect(second.asked).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe('host_roles.claude-code = "reviewer"\nhost_roles.codex = "planner"\nbase_branch = "main"\n');
     expect(readProjectSettings(project).host_roles).toEqual({ codex: "planner", "claude-code": "reviewer" });
 
     writeFileSync(file(), 'host = "codex"\nbase_branch = "main"\n');
-    await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
+    const third = answering();
+    await runDoctorCommand(["--fix"], env(), io(third.ask).io);
+    expect(third.asked).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe('host_roles.codex = "planner"\nbase_branch = "main"\n');
   });
 
-  test("a no to --fix leaves the file as it was", async () => {
-    const text = `host = "claude-code"\n${readFileSync(file(), "utf8")}`;
-    writeFileSync(file(), text);
-    await runDoctorCommand(["--fix"], env(), io(answering("n").ask).io);
-    expect(readFileSync(file(), "utf8")).toBe(text);
+  test("--fix removes the retired key with no terminal when no other fix needs confirmation", async () => {
+    const before = readFileSync(file(), "utf8");
+    writeFileSync(file(), `host = "claude-code"\n${before}`);
+    await runDoctorCommand(["--fix"], env(), io(null).io);
+    expect(readFileSync(file(), "utf8")).toBe(before);
+    expect(keysFindings().map((finding) => finding.status)).toEqual(["ok"]);
   });
 
   test("an unknown key is reported apart and --fix never removes it", async () => {

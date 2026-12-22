@@ -249,7 +249,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 
 ## Retired keys
 
-**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes it after the Human's yes, keeping every other line and comment, after folding its value into the replacement when it has one. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
+**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the Human's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
 
 | Key | Replaced by | Why |
 |---|---|---|

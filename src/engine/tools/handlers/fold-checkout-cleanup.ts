@@ -10,6 +10,9 @@ import { ABANDONED, DONE, TRUEST } from "./common.ts";
 import { branchRef } from "./fold.ts";
 import { WORKTREES_DIR } from "./task-brief.ts";
 
+/** Why tmb will not remove a task's checkout, and what settles it. */
+export type CheckoutBlocker = { reason: string; settle: string };
+
 /** What cleaning up a closed task's checkout did: what it kept and why, and what it dropped. */
 export type CheckoutCleanup = {
   /** What could not be removed and why, one line each; the task stays closed. */
@@ -72,26 +75,74 @@ export function listedWorktrees(projectDir: string): Map<string, { locked: boole
   return listed;
 }
 
+function forceRemoveCommand(worktree: string, branch: string | null): string {
+  return `git worktree remove --force ${worktree}${branch === null ? "" : ` && git branch -D ${branch}`}`;
+}
+
 /** Why the worktree stays, or how to remove it: with `force` when files git ignores are left in it. */
-function keepOrRemove(projectDir: string, worktree: string, branch: string | null): { kept: string } | { force: boolean; ignored: string[] } {
-  if (realPath(worktree) === realPath(projectDir)) return { kept: `the worktree ${worktree} is the project's main folder, which tmb never removes` };
+function keepOrRemove(projectDir: string, worktree: string, branch: string | null): { kept: string; blocker: CheckoutBlocker } | { force: boolean; ignored: string[] } {
+  if (realPath(worktree) === realPath(projectDir)) {
+    const reason = `the worktree ${worktree} is the project's main folder, which tmb never removes`;
+    const settle = branch === null ? "leave the main folder as it is" : `leave the main folder as it is; delete the branch with: git branch -D ${branch}`;
+    return { kept: reason, blocker: { reason, settle } };
+  }
   const listed = listedWorktrees(projectDir).get(realPath(worktree));
   if (listed === undefined) return { force: false, ignored: [] };
   const withBranch = branch === null ? "" : ` and the branch ${branch}`;
-  if (listed.locked) return { kept: `the worktree ${worktree}${withBranch} were kept: the host locked the worktree, so it may still be in use; tmb tries again at a session start with no task open` };
+  if (listed.locked) {
+    return {
+      kept: `the worktree ${worktree}${withBranch} were kept: the host locked the worktree, so it may still be in use; tmb tries again at a session start with no task open`,
+      blocker: {
+        reason: "the host locked the worktree, so it may still be in use",
+        settle: `unlock it with \`git worktree unlock ${worktree}\` or wait for a session start with no task open`,
+      },
+    };
+  }
   const files = worktreeFiles(worktree);
   if (files === null) return { force: false, ignored: [] };
-  if (files.changed.length > 0) return { kept: `the worktree ${worktree}${withBranch} were kept: it has changes that are not committed: ${named(files.changed)}` };
+  if (files.changed.length > 0) {
+    const command = forceRemoveCommand(worktree, branch);
+    return {
+      kept: `the worktree ${worktree}${withBranch} were kept: it has changes that are not committed: ${named(files.changed)}`,
+      blocker: {
+        reason: `it has changes that are not committed: ${named(files.changed)}`,
+        settle: `commit or discard them in ${worktree}, or remove with: ${command}`,
+      },
+    };
+  }
   if (files.untracked.length > 0) {
-    const command = `git worktree remove --force ${worktree}${branch === null ? "" : ` && git branch -D ${branch}`}`;
+    const command = forceRemoveCommand(worktree, branch);
+    const branchNote = branch === null ? "" : `. A commit made in that worktree stays on the branch ${branch} and is not folded into the feature branch`;
     return {
       kept:
         `the worktree ${worktree}${withBranch} were kept: it holds files git does not ignore, which may be work nobody committed: ${named(files.untracked)}. ` +
-        `Ignore them or remove them, or remove the worktree with: ${command}` +
-        (branch === null ? "" : `. A commit made in that worktree stays on the branch ${branch} and is not folded into the feature branch`),
+        `Ignore them or remove them, or remove the worktree with: ${command}${branchNote}`,
+      blocker: {
+        reason: `it holds files git does not ignore, which may be work nobody committed: ${named(files.untracked)}`,
+        settle: `ignore or remove them, or remove with: ${command}${branchNote}`,
+      },
     };
   }
   return { force: files.ignored.length > 0, ignored: files.ignored };
+}
+
+/**
+ * Read-only pre-check for `removeTaskCheckout`: returns what blocks removal and what settles it,
+ * or null when `removeTaskCheckout` would remove the checkout.
+ */
+export function taskCheckoutBlocker(store: Store, task: Task, projectDir: string, worktree: string, branch: string | null): CheckoutBlocker | null {
+  const leftAlone = checkoutLeftAlone(store, task);
+  if (leftAlone !== null) return { reason: leftAlone, settle: "remove it by hand if you no longer need it" };
+  const heldPastFold = branch !== null && task.state === DONE ? heldPastCommit(projectDir, branch, task.commitSha) : 0;
+  if (heldPastFold !== 0) {
+    const { held, command } = pastFoldParts(projectDir, worktree, branch!, task, heldPastFold);
+    return {
+      reason: `the branch holds ${held}, not folded into the feature branch`,
+      settle: `carry them into a task, or delete them with: ${command}`,
+    };
+  }
+  const decision = keepOrRemove(projectDir, worktree, branch);
+  return "blocker" in decision ? decision.blocker : null;
 }
 
 /**
@@ -125,15 +176,20 @@ function heldPastCommit(projectDir: string, branch: string, commit: string | nul
   return Number.isNaN(count) ? null : count;
 }
 
-/** Why a done task's branch and worktree stay: commits made there after the close, which no fold carried. */
-function keptPastFold(projectDir: string, worktree: string, branch: string, task: Task, count: number | null): string {
+function pastFoldParts(projectDir: string, worktree: string, branch: string, task: Task, count: number | null): { held: string; listed: boolean; command: string } {
   const held =
     count === null
       ? `commits tmb cannot compare with the task's commit ${task.commitSha ?? "(none recorded)"}`
       : `${count} commit${count === 1 ? "" : "s"} past the task's commit ${task.commitSha}`;
   const listed = listedWorktrees(projectDir).has(realPath(worktree));
-  const what = listed ? `the worktree ${worktree} and the branch ${branch} were` : `the branch ${branch} was`;
   const command = `${listed ? `git worktree remove --force ${worktree} && ` : ""}git branch -D ${branch}`;
+  return { held, listed, command };
+}
+
+/** Why a done task's branch and worktree stay: commits made there after the close, which no fold carried. */
+function keptPastFold(projectDir: string, worktree: string, branch: string, task: Task, count: number | null): string {
+  const { held, listed, command } = pastFoldParts(projectDir, worktree, branch, task, count);
+  const what = listed ? `the worktree ${worktree} and the branch ${branch} were` : `the branch ${branch} was`;
   return `${what} kept: the branch holds ${held}, not folded into the feature branch. Carry them into a task, or delete them with: ${command}`;
 }
 

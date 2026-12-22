@@ -30,6 +30,7 @@ export function retiredKeysCheck(projectDir: string): Finding[] {
         fix: {
           say: `\`tmb doctor --fix\` removes ${retired.key} from the file${retired.replacement === null ? "" : ` and keeps its value in ${retired.replacement}`}, or delete the line by hand`,
           ask: `Remove the retired key ${retired.key} from ${file}${retired.replacement === null ? "" : `, keeping its value in ${retired.replacement}`}?`,
+          ...(retired.replacement === null ? {} : { confirm: false }),
           apply: () => {
             const current = configFileText(folder);
             if (current === null) return `${file} is gone: nothing to remove.`;

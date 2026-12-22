@@ -11,9 +11,10 @@ export type Scope = "machine" | "project";
 
 /**
  * How a finding is fixed. `say` is the command or the step, as the Human reads it. `apply`, when
- * set, is what `tmb doctor --fix` does after the Human's yes to `ask`; it returns what it did.
+ * set, is what `tmb doctor --fix` does after the Human's yes to `ask` (or without asking when
+ * `confirm` is `false`, for fixes that delete nothing); it returns what it did.
  */
-export type Fix = { say: string; ask?: string; apply?: () => string };
+export type Fix = { say: string; ask?: string; confirm?: boolean; apply?: () => string };
 
 export type Finding = {
   /** The check's name, the same for every finding it gives. */
