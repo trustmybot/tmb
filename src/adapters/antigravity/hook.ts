@@ -162,6 +162,7 @@ export class AntigravityHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
+      activity: run.activity,
       texts: { withRole: true, hostNote: `${CALL_TOOLS_NOTE}\n\n${START_SUBAGENT_NOTE}` },
       hostSessionId: hostSessionIdOf(input),
     });

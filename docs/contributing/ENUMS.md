@@ -310,7 +310,7 @@ The engine checks it.
 | `worker-in-folder` | A worker names its task from the folder it works in |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
 
-The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting.
+The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.
 
 ### `review_marks.kind` and `review_marks.state` — review marks
 
@@ -433,6 +433,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 | Why the record did not open | `missing`, `unreadable`, `newer` | `src/engine/record/open.ts` |
 | `tmb doctor` check status | `ok`, `warn`, `fail` | `src/cli/commands/doctor/types.ts` |
 | Feedback program setting | `on`, `off` | `src/engine/feedback/setting.ts` |
+| Stall judgment | `slow`, `quiet`, `unknown` | `src/engine/session/stalled-runs.ts` |
 
 ## How to add a new ENUM value
 

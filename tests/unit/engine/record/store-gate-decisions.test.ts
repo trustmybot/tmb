@@ -200,7 +200,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       if (!opened.ok) throw opened.error;
       try {
         const asked = Date.parse(guard!.createdAt);
-        const named = (minutes: number) => unfinishedWork(opened.store, new Date(asked + minutes * 60_000)).filter((line) => line.startsWith("gate decision"));
+        const named = (minutes: number) => unfinishedWork(opened.store, { now: new Date(asked + minutes * 60_000) }).filter((line) => line.startsWith("gate decision"));
         expect(named(9)).toEqual([]);
         expect(named(10)).toEqual([]);
         expect(named(11)).toEqual([`gate decision ${guard!.id} for before-agent-start has been pending since ${guard!.createdAt} and was never answered`]);

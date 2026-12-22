@@ -216,6 +216,13 @@ export class SessionRepository {
     return (this.log.db.query("SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id").all() as SessionRow[]).map(toSession);
   }
 
+  /** How many sessions ended with no cost, from `since` on and before it. */
+  endedWithoutCost(since: string): { recent: number; older: number } {
+    return this.log.db
+      .query("SELECT coalesce(sum(ended_at >= ?1), 0) AS recent, coalesce(sum(ended_at < ?1), 0) AS older FROM sessions WHERE ended_at IS NOT NULL AND cost IS NULL")
+      .get(since) as { recent: number; older: number };
+  }
+
   /** The session the task was made in (its session_id); null when it names none or the task is unknown. */
   sessionOfTask(taskId: string): Session | null {
     const row = this.log.db.query("SELECT sessions.* FROM tasks JOIN sessions ON sessions.id = tasks.session_id WHERE tasks.id = ?").get(taskId) as SessionRow | null;

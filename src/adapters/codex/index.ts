@@ -3,9 +3,10 @@
 // tmb's subagent roles to .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, ignoreInGit, keptRecordLine, listed, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import { lastActivityOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
@@ -202,6 +203,11 @@ export class CodexAdapter implements HostAdapter {
 
   sessionId(stdinText: string): string | null {
     return this.parts.hooks.sessionIdOf(stdinText);
+  }
+
+  /** The last write of the thread's rollout. */
+  lastActivity(target: ActivityTarget): Date | null {
+    return lastActivityOf(target);
   }
 
   /** SessionStart starts it; UserPromptSubmit and PreToolUse renew it; SessionEnd stops it; a 30-minute lease. */

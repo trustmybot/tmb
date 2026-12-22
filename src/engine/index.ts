@@ -3,7 +3,7 @@ import type { ModelUsage } from "./record/index.ts";
 import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/index.ts";
 import { openProjectStore } from "./workspace/index.ts";
 import { type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
-import { plannerTurnContext } from "./session/index.ts";
+import { type ActivityProbe, plannerTurnContext } from "./session/index.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -18,7 +18,7 @@ import { plannerTurnContext } from "./session/index.ts";
  * nothing and takes no change the planner is still to be told of.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
@@ -69,7 +69,7 @@ function sessionEnd(projectDir: string, host: string, hostSessionId: string | un
 export function handleEvent(event: EngineEvent): EngineAnswer {
   switch (event.type) {
     case "session-start":
-      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId) };
+      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId, event.activity) };
     case "session-role":
       return { context: sessionRole(event.projectDir, event.host) };
     case "planner-turn":
@@ -113,6 +113,8 @@ export {
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
+export { type ActivityProbe, type ActivitySource, type ActivityTarget, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
+export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";

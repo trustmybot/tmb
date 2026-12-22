@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { QuestionUi } from "../session/index.ts";
+import type { ActivityProbe, QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -155,6 +155,8 @@ export class ToolSession {
     private readonly hostSessionOf?: (meta: unknown) => string | null,
     /** The host's `task_name` for a start of a worker or reviewer: the command line hands it the adapter's. */
     private readonly spawnName?: SpawnNamer,
+    /** When a host's agent last did something: the command line hands it the adapters'. */
+    private readonly activity?: ActivityProbe,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -229,6 +231,7 @@ export class ToolSession {
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
+        activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -324,6 +327,8 @@ export async function serveTools(options: {
   hostCheckVariables?: readonly string[];
   /** The host's `task_name` for a start of a worker or reviewer, which its adapter encodes; none when not given. */
   spawnName?: SpawnNamer;
+  /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
+  activity?: ActivityProbe;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -342,6 +347,7 @@ export async function serveTools(options: {
     options.hostCheckVariables,
     options.hostSessionOf,
     options.spawnName,
+    options.activity,
   );
   // serveStdio may build more than one server for a connection while it settles the protocol
   // revision, so each is built here; all answer from the one session.

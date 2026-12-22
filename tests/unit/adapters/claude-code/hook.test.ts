@@ -168,7 +168,7 @@ describe("hook pre-tool-use", () => {
       const a = openTask("a");
       const b = openTask("b");
       expect(call("mcp__tmb__task_brief", a.id, b.worktree)).toBe("");
-      expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree });
+      expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, hostAgentId: "a1" });
     });
 
     test("lets task_brief and task_close go on when the record cannot be read", () => {
@@ -264,7 +264,7 @@ describe("hook subagent-stop", () => {
     expect(adapter.answerHook("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
     const [recorded] = gateDecisions();
     expect(recorded!.createdBy).toEqual({ kind: "agent", role: "reviewer", host: "claude-code" });
-    expect(JSON.parse(recorded!.event)).toEqual({ type: "after-agent-stop", role: "reviewer", action: "reviewer" });
+    expect(JSON.parse(recorded!.event)).toEqual({ type: "after-agent-stop", role: "reviewer", action: "reviewer", hostAgentId: "a1" });
   });
 
   test("answers nothing even when the record cannot be read", () => {
@@ -386,7 +386,7 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(0);
     expect(preToolUse("mcp__tmb__feature_review", { feature: "feat/goal" }, REVIEWER)).toBe("");
     expect(withStore((store) => store.openRuns("reviewer").map((run) => run.id))).toEqual([runId]);
-    expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review" });
+    expect(JSON.parse(gateDecisions().at(-1)!.event)).toEqual({ type: "agent-tool-call", role: "reviewer", action: "mcp__tmb__feature_review", hostAgentId: "r-1" });
 
     withStore((store) => store.appendReview(planner, { featureId, commitSha: "c".repeat(40), verdict: "pass", runId }));
     expect(subagentStop(transcript(message("msg-1", 10), message("msg-2", 5)))).toBe("");

@@ -117,6 +117,7 @@ export class CodexHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
+      activity: run.activity,
       texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
       hostSessionId: hostSessionIdOf(input),
     });

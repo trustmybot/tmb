@@ -49,7 +49,8 @@ import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-reque
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import type { UsualDuration } from "./run-durations.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ModelUsage } from "./usage.ts";
@@ -273,6 +274,7 @@ export class Store {
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
   // --- tasks and feature branches -------------------------------------------------------
@@ -311,7 +313,10 @@ export class Store {
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
-  runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }
+  measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } { return this.runs.measureGaps(since); }
+  runOpenSince(run: Run): string { return this.runs.runOpenSince(run); }
+  usualDuration(role: RoleName, now: Date): UsualDuration { return this.runs.usualDuration(role, now); }
+  runningAgentId(run: Run): string | null { return this.runs.runningAgentId(run); }
   tasksWithRuns(): Set<string> { return this.runs.tasksWithRuns(); }
   appendCheckRun(actor: Actor, check: NewCheckRun): string { return this.runs.appendCheckRun(actor, check); }
   endCheckRun(actor: Actor, id: string, end: CheckRunEnd): void { this.runs.endCheckRun(actor, id, end); }

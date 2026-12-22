@@ -1,10 +1,10 @@
 // trustmybot/tmb#160: `tmb doctor`'s checks of the project. Each check here is broken once and found.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
-import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { exitCode, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { settingsCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
@@ -176,12 +176,15 @@ describe("the project", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
       store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "in_progress" });
-      store.appendRun(PLANNER, { role: "worker" });
+      store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" });
+      store.appendRun(PLANNER, { role: "reviewer", startedAt: "2026-11-20T09:45:00.000Z" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("warn");
     expect(work!.details!.some((line) => line.includes('"never run" is in progress and no agent run is on it'))).toBe(true);
-    expect(work!.details!.some((line) => line.includes("(worker)") && line.includes("has no end"))).toBe(true);
+    expect(work!.details!.some((line) => line.includes("(worker) has run 2 h, past 30 min") && line.includes("unknown"))).toBe(true);
+    // Under its threshold a run is running normally, so it is not named.
+    expect(work!.details!.some((line) => line.includes("(reviewer)"))).toBe(false);
     expect(work!.fix!.apply).toBeUndefined();
   });
 
@@ -199,7 +202,36 @@ describe("the project", () => {
     withStore(project, (store) => store.endSession("claude-code", "still-open"));
     const [done] = of(runChecks(env()), "unfinished work");
     expect(done!.status).toBe("ok");
-    expect(done!.summary).toBe("every run and session has an end, and every open code task has a run");
+    expect(done!.summary).toBe("every open run is within its role's usual time, every session has an end or is active, and every open code task has a run");
+  });
+
+  test("a session its host shows active in the last 30 minutes is left out; one written to before that is named", () => {
+    withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "in-use", role: "planner" }));
+    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "in-use.jsonl");
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    writeFileSync(transcript, "");
+    const at = (time: string) => {
+      utimesSync(transcript, new Date(time), new Date(time));
+      return of(runChecks(env()), "unfinished work")[0]!;
+    };
+    expect(at("2026-11-20T09:31:00Z").status).toBe("ok");
+    expect(at("2026-11-20T09:30:00Z").details![0]).toStartWith("session in-use ");
+  });
+
+  test("a slow run is named by doctor and not counted at the session start", () => {
+    withStore(project, (store) => {
+      const session = store.openSession({ host: "claude-code", hostSessionId: "s1", role: "planner" });
+      const actor = { ...PLANNER, session };
+      store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }), "a1");
+    });
+    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "s1", "subagents", "agent-a1.jsonl");
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    writeFileSync(transcript, "");
+    utimesSync(transcript, new Date("2026-11-20T09:50:00Z"), new Date("2026-11-20T09:50:00Z"));
+    expect(of(runChecks(env()), "unfinished work")[0]!.details).toEqual([expect.stringContaining("slow, last active 2026-11-20T09:50:00.000Z")]);
+    const line = sessionStartLine(env());
+    utimesSync(transcript, new Date("2026-11-20T09:00:00Z"), new Date("2026-11-20T09:00:00Z"));
+    expect(sessionStartLine(env())).not.toBe(line);
   });
 
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {

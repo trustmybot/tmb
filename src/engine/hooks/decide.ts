@@ -132,7 +132,7 @@ function existingSession(store: Store, event: TmbEvent): string | null {
 }
 
 function recordedEvent(event: TmbEvent): string {
-  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action, ...(event.closing === true ? { closing: true } : {}) });
+  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action, ...(event.closing === true ? { closing: true } : {}), ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }) });
 }
 
 /** What a stop names of its run, in words: its task, its feature branch, or both. */

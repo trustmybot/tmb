@@ -428,7 +428,7 @@ tmb has no watcher of stuck work and no timer that ends it: besides the session 
 
 ```mermaid
 flowchart TD
-    A["A session start, or the health check"] --> B["List runs and check runs with a start and no end<br/>and code tasks in progress with no run"]
+    A["A session start, or the health check"] --> B["List runs past their role's usual time, check runs with a start and no end<br/>and code tasks in progress with no run"]
     B --> C["Named to the planner in one line, and listed in full, with each open session, by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
@@ -436,10 +436,24 @@ flowchart TD
     D --> G[Abandon the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, the line of a task in progress names the session its run is in.
-- **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
+- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the session its run is in.
+- **One rule for "never ended".** A run with a start and no end. The planner's list of stale runs holds every one of them.
+- **One rule for "may have stalled".** A run with no end that has run longer than its role's threshold. The threshold is the 75th percentile (p75) of how long the role's finished runs of the last 30 days took, read from the project's own record. Runs that ended stopped are left out, because many are closed days later. A run reopened after a stop counts from its reopening. A run under its threshold is running normally, and nothing names it as stuck.
+- **Each such run gets a judgment,** from when its host last saw its subagent do something ([ADAPTERS.md](ADAPTERS.md#when-an-agent-last-did-something)):
+
+  | Judgment | When |
+  |---|---|
+  | `slow` | Active less than 30 minutes ago: alive, past its usual time |
+  | `quiet` | Nothing for 30 minutes or more, or its host session ended in the record |
+  | `unknown` | The host cannot tell |
+
+  The list of stale runs gives each one's judgment, how long it has run, its threshold and its last activity. The health check says the same in one line per run. The planner's session start names the quiet and unknown ones in its open work, at most five and then a count; a slow run is alive, so there is nothing to decide.
+  - **Example.** A project's last 40 finished worker runs have a p75 of 25 minutes. A worker has run for 3 h 20 min and its host last saw it write 95 minutes ago: it is `quiet`. One that has run for 40 minutes and wrote 2 minutes ago is `slow`. One that has run for 20 minutes is not named.
+  - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 30 minutes.
+  - **Edge case 2.** A worker waits an hour on a long build and writes nothing. It is `quiet` and it is working: a judgment is not a fact, so tmb never ends a run for it.
+  - **Edge case 3.** The host cannot tell, or the record names no subagent for the run. It is `unknown`, and the planner reads the task's trail instead.
 - **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
-- **Last activity needs no heartbeat.** It is the newest record under the run.
+- **Last activity needs no heartbeat.** The host is asked when a list is read; nothing polls.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 
 ## 11. One database file per project
@@ -473,7 +487,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | Question | Where the answer is |
 |---|---|
-| What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and code tasks in progress with no run |
+| What is stuck? | `tmb doctor`: runs past their role's usual time, sessions and check runs with a start and no end, and code tasks in progress with no run |
 | Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |

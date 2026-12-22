@@ -179,7 +179,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 - **Example 1.** A check fails at close. The close is refused and names the check. The worker fixes and closes again.
 - **Example 2.** A feature branch fails its review. The planner starts one fix task per root cause, naming each blocking finding it covers, and the new tip is reviewed again.
 - **Example 3.** The approach is wrong. The planner abandons the task with a reason, on its own call or on the Human's ask, and a new task names the one it replaces.
-- **Edge case.** A run started and never ended. No timer ends it. It is named at the next session start and by the health check, and the planner decides.
+- **Edge case.** A run started and never ended. No timer ends it. Once it is past its role's usual time, the next session start and the health check name it with a judgment, and the planner decides ([Debugging a stuck task](#debugging-a-stuck-task)).
 
 **Nothing waits on the Human** except what the Human decides: a waiver, the branching strategy, the merge, lifting a freeze, and a change of intent or scope.
 
@@ -211,7 +211,7 @@ Every failure and its path, in the order a task meets them:
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
 | Wrong approach, or nobody will finish | The planner abandons the task with a reason, on its own call or on the Human's ask; a new task names the one it replaces |
 | Nobody will merge the feature branch | The branch is abandoned with a reason and kept in git |
-| A run started and never ended | Named at the next session start and by the health check; the planner decides |
+| A run started and never ended | Past its role's usual time, named with a judgment at the next session start and by the health check; the planner decides ([Debugging a stuck task](#debugging-a-stuck-task)) |
 
 ## 3.5 Pull request comment triage
 
@@ -321,7 +321,8 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **tmb has no watcher, so a stuck task is found at the next session start or by `tmb doctor`** ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 
-- **Example 1.** A task is in progress and nothing works on it. `tmb doctor` lists runs with no end and code tasks in progress with no run. The planner resumes the task or abandons it.
+- **Example 1.** A task is in progress and nothing works on it. `tmb doctor` lists runs past their role's usual time and code tasks in progress with no run. The planner resumes the task or abandons it.
+- **What the planner does with a run's judgment** ([how it is made](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). `slow`: wait. `quiet`: read the task's trail, then close the task or start a worker again, with a reason. `unknown`: read the task's trail before deciding.
 - **Example 2.** The session start checks each task in progress, in review, approved or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it; for a task on its own branch whose pull request is open, information only), the worktree or branch is gone (reopen it, or abandon it with `task_abandon`), or tmb's version or the branching strategy changed (information). `tmb doctor` gives the same lines. It changes no task. An approved task has no worktree by design, since `task_pr` removes it, so an approved task's missing worktree is no finding.
 - **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, a mechanical defect on a doc line the commit wrote, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
