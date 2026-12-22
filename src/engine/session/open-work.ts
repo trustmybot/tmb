@@ -3,22 +3,39 @@
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
-import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
+import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
+import { inAreas, labelReader } from "./areas.ts";
+import { oneLineText } from "./project-map.ts";
 import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
 export const OPEN_WORK_HEADING = "## Open work in the record";
 export const OPEN_WORK_MAX = 20;
 
-/** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. */
-export function openWork(store: Store, max: number, tipOf: FeatureTips = memoisedTipOf(store)): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
+/** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. A session that owns `areas` is given their open issues first. */
+export function openWork(store: Store, max: number, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []): string {
+  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max, areas)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
 }
 
-function openIssues(store: Store, max: number): string {
+function openIssues(store: Store, max: number, areas: readonly string[]): string {
   // The store lists issues by when each was opened on its remote (in the record, for a local one), so the newest come last.
   const open = store.listIssues({ state: "open" }).reverse();
-  if (open.length === 0) return "No open issues.";
+  if (areas.length === 0) return open.length === 0 ? "No open issues." : issueList(store, max, open);
+  const counted = labelReader(store, readSettings(store));
+  const owned = open.filter((issue) => {
+    const repoId = String(store.mirror.rowOf("issue", issue.id)!.repo_id);
+    return inAreas(counted(repoId, issue.labels), counted(repoId, areas));
+  });
+  const others = open.length - owned.length;
+  const parts = [
+    `This session owns ${areas.map(oneLineText).join(", ")}. Start from its open issues below. File a problem outside it under its own area, and leave it to that area's session.`,
+    owned.length === 0 ? "No open issues in its areas." : issueList(store, max, owned),
+    ...(others === 0 ? [] : [`${others} other open issue${others === 1 ? "" : "s"}; issue_list shows them.`]),
+  ];
+  return parts.join("\n\n");
+}
+
+function issueList(store: Store, max: number, open: readonly IssueSummary[]): string {
   const { account } = readSettings(store);
   const lines = open.slice(0, max).map((issue) => {
     const decision = store.newestDecision(issue.id);

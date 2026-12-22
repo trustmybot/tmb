@@ -36,12 +36,14 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, settings: Sett
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
   const others = empty.filter((name) => name !== "branching_strategy");
   if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
-  const labels = labelListInForce(settings);
-  if (labels.problem !== null) {
+  const ownLists = Object.entries(settings.repos ?? {}).filter(([, policy]) => policy.labels !== undefined).map(([repo]) => repo);
+  for (const repo of [null, ...ownLists]) {
+    const { problem } = labelListInForce(settings, repo);
+    if (problem === null) continue;
     findings.push(finding("settings", {
       status: "warn",
-      summary: `the labels in the config file fail the rules, so tmb uses its default list: ${labels.problem}`,
-      fix: { say: `fix labels in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
+      summary: `the labels ${repo === null ? "" : `of the repo ${repo} `}in the config file fail the rules, so tmb uses its default list: ${problem}`,
+      fix: { say: `fix ${repo === null ? "labels" : `repos.${JSON.stringify(repo)}.labels`} in ${configFilePath(path.join(projectDir, PROJECT_DIR_NAME))}, or ask the Human to` },
     }));
   }
   if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));

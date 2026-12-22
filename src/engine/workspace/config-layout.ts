@@ -34,7 +34,6 @@ function optionsComment(name: SettingName): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Issues", names: ["issue_sync", "account"] },
-  { heading: "Labels", names: ["labels"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "role_models"] },
 ];
 

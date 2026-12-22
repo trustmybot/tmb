@@ -219,3 +219,29 @@ describe("settings_set role_models", () => {
     expect(readSettings(store).role_models).toBeNull();
   });
 });
+
+describe("settings_set of what a new issue and pull request must carry", () => {
+  test("stores types, fields and required, and settings_get shows them as stored", () => {
+    const given = { types: { Bug: "Broken." }, fields: { "Start date": [] }, required: { type: true, labels: ["theme"] } };
+    const set = settingsSet(store, PLANNER, given, context());
+    expect(set.changed).toEqual(["types", "fields", "required"]);
+    expect(set.settings).toMatchObject(given);
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject(given);
+  });
+
+  test("a repo takes its own, and its labels list leaves settings_get's labels the default", () => {
+    writeSetting(store, { kind: "human" }, "repos", { web: { base_branch: "main" } });
+    const labels = { groups: { kind: { labels: { "kind/page": "A page." } } } };
+    const policy = { base_branch: "main", labels, types: { Page: "A page." }, fields: { Priority: ["High"] }, required: { assignees: true } };
+    const set = settingsSet(store, PLANNER, { repos: { web: policy } }, context());
+    expect(set.settings.repos).toEqual({ web: policy });
+    expect(set.labels.default).toBe(true);
+  });
+
+  test("a required value of another shape is refused as invalid input, naming the key", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { required: { projects: ["x"] } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("required.projects takes true or false");
+    expect(readSettings(store).required).toBeNull();
+  });
+});

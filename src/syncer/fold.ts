@@ -30,7 +30,7 @@ function remoteColumns(item: RemoteItem): Record<string, unknown> {
   return { remote: item.remote, remote_id: item.remoteId, remote_updated_at: item.remoteUpdatedAt, remote_gone_at: null };
 }
 
-/** When the remote says an issue or a comment was opened; a row brought in before the column gets it at its next fold. */
+/** When the remote says an issue, a comment or a pull request was opened; a row brought in before the column gets it at its next fold. */
 const openedOnRemote = (item: RemoteItem): Record<string, unknown> => (item.createdAt === "" ? {} : { remote_created_at: item.createdAt });
 
 /** The columns of `next` that differ from the held row; the remote's time alone is no change. */
@@ -48,7 +48,7 @@ function differences(held: MirroredRow, next: Record<string, unknown>): Record<s
 /** A pull request's columns the batched ask fills, in the record's shapes; a field it did not ask for is left out. */
 function detailColumns(details: RemoteDetails): Record<string, unknown> {
   const columns: Record<string, unknown> = {};
-  if (details.closes !== undefined) columns.closes = details.closes;
+  if (details.closes !== undefined) Object.assign(columns, { closes: details.closes, closes_read: true });
   if (details.reviewDecision !== undefined) columns.review_decision = details.reviewDecision;
   if (details.checks !== undefined) columns.checks = details.checks;
   return columns;
@@ -123,7 +123,8 @@ export class Folder {
    * `afterFold` is asked once the lists are folded and kept, and filled in by `settle`: a pull
    * request the record does not hold yet, for its closes, review decision and checks, and an issue
    * the record does not hold yet, for its parent and blocked-by links. So a first import folds every
-   * list before it asks anything. An item the list showed unchanged is not asked for.
+   * list before it asks anything. An item the list showed unchanged is not asked for,
+   * but an open pull request held from before the record read its labels and closing list.
    */
   wanted(changes: Changes): { beforeFold: DetailsWanted[]; afterFold: DetailsWanted[] } {
     const beforeFold: DetailsWanted[] = [];
@@ -143,7 +144,9 @@ export class Folder {
         afterFold.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: false });
         continue;
       }
-      if (held.remote_updated_at === pullRequest.remoteUpdatedAt) continue;
+      // An open row held from before its labels were read has no closing list read either: asked once, though unchanged.
+      const unread = pullRequest.state === "open" && held.labels === null && held.closes_read === null;
+      if (held.remote_updated_at === pullRequest.remoteUpdatedAt && !unread) continue;
       beforeFold.push({ kind: "pull_request", remoteId: pullRequest.remoteId, close: held.state !== pullRequest.state && pullRequest.state !== "open" });
     }
     return { beforeFold, afterFold };
@@ -318,6 +321,16 @@ export class Folder {
     return remoteId === null ? null : (this.store.mirror.findMirrored("milestone", remoteId)?.id ?? null);
   }
 
+  /**
+   * A pull request's labels, assignees and milestone. All three are left as they are while its
+   * milestone is not held yet, so it never reads as having none.
+   */
+  private sidebarColumns(pullRequest: RemotePullRequest): Record<string, unknown> {
+    const milestoneId = this.milestoneId(pullRequest.milestoneRemoteId);
+    if (pullRequest.milestoneRemoteId !== null && milestoneId === null) return {};
+    return { labels: pullRequest.labels, assignees: pullRequest.assignees, milestone_id: milestoneId };
+  }
+
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
@@ -355,6 +368,7 @@ export class Folder {
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,
+      ...(issue.fields === null ? {} : { fields: issue.fields }),
       milestone_id: this.milestoneId(issue.milestoneRemoteId),
       remote_url: issue.url,
       ...openedOnRemote(issue),
@@ -404,6 +418,8 @@ export class Folder {
     const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
     const taskId = held !== null && held.task_id !== null ? String(held.task_id) : opener.taskId;
     const details = this.details.get(pullRequest.remoteId);
+    // A closing list read before this change no longer stands unless it was read again.
+    const stale = held?.closes_read === 1 && held.remote_updated_at !== pullRequest.remoteUpdatedAt && details?.closes === undefined;
     this.put(
       "pull_request",
       pullRequest,
@@ -414,7 +430,10 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
+        ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
+        ...this.sidebarColumns(pullRequest),
+        ...openedOnRemote(pullRequest),
         ...remoteColumns(pullRequest),
       },
       {

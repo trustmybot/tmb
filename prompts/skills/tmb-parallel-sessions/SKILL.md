@@ -52,6 +52,7 @@ Call MCP tool: `issue_note`
 Parameters: issue_id (from Step 1), kind `decision`, body (its session, the other issues in it, and the overlaps that touch it)
 Wait for: the decision on the issue, so every session reads the split from the record.
 The Human starts the sessions. In each, the planner plans its issues with the tmb-planning skill.
+When the Human gives a session an area ("you own Dashboard"), record it there with `settings_set` and `session_areas`, such as `["area/dashboard"]`. Start from that area's open issues, and file what belongs elsewhere under that area's label instead of doing it.
 
 ## Examples
 

@@ -106,8 +106,8 @@ test("the copy's state is empty before the first try, then what was last noted, 
   expect(s.newestEventId()).toBeNull();
 });
 
-test("a v43 record opens at v44 with every row and event kept, and a rebuild leaves the copied prices in place", () => {
-  expect(SCHEMA_VERSION).toBe(44);
+test("a v43 record opens at v45 with every row and event kept, and a rebuild leaves the copied prices in place", () => {
+  expect(SCHEMA_VERSION).toBe(45);
   const current = openTestStore();
   openSplitSession(current, "a");
   const taskId = current.appendTask(PLANNER, { issueId: current.createIssue(HUMAN, { title: "Goal" }), title: "Work" });
@@ -128,9 +128,15 @@ test("a v43 record opens at v44 with every row and event kept, and a rebuild lea
   if (!result.ok) throw result.error;
   const s = (store = result.store);
   const withAmount = (rows: unknown[]) => rows.map((row) => ({ ...(row as object), amount: null }));
-  const upgraded = { ...before.rows, runs: withAmount(before.rows.runs!), sessions: withAmount(before.rows.sessions!) };
+  // The step after the prices' one adds what an item carries, unread.
+  const upgraded = {
+    ...before.rows,
+    issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null })),
+    runs: withAmount(before.rows.runs!),
+    sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),
+  };
   peek((now) => {
-    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 44 });
+    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
     expect(snapshot(now)).toEqual(upgraded);
     expect(events(now)).toEqual(before.events);
   });

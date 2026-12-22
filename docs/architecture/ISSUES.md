@@ -6,7 +6,7 @@ How a project's issue board stays searchable when agents file most of its issues
 
 An issue in tmb's record is a goal with a title, a body, a state of open or closed, a [status](#an-issues-status), one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
-**Built** (trustmybot/tmb#417): the label list as a setting, tmb's default list, the check of an issue's labels against it, the triage mark, area labels from the code graph, and an area inferred from the paths an issue names. **Built** (trustmybot/tmb#402): type, priority, labels, assignees and links on an issue, set through issue_create and issue_update, with the label check on both ([how fields and labels are applied](#how-fields-and-labels-are-applied)), and the syncer mirrors the type, labels and assignees, and an issue's parent and blocked_by links (trustmybot/tmb#70). **Deferred:** the syncer reading the priority (trustmybot/tmb#402). GitHub has no built-in issue priority, only a Projects field, which tmb leaves out, so where the priority comes from is the Human's call. The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+**Built** (trustmybot/tmb#417): the label list as a setting, tmb's default list, the check of an issue's labels against it, the triage mark, area labels from the code graph, and an area inferred from the paths an issue names. **Built** (trustmybot/tmb#402): type, priority, labels, assignees and links on an issue, set through issue_create and issue_update, with the label check on both ([how fields and labels are applied](#how-fields-and-labels-are-applied)), and the syncer mirrors the type, labels and assignees, and an issue's parent and blocked_by links (trustmybot/tmb#70). **Deferred:** the syncer reading the priority into `issues.priority` (trustmybot/tmb#402). GitHub's priority is an issue field of the organization, not a Projects field: the syncer keeps it with the other issue fields in `issues.fields`. The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 
 ```mermaid
 flowchart LR
@@ -75,6 +75,24 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 
 **issue_get and `tmb issue show` show delivery apart from outcomes** (IP-4, IP-14). Delivery is the issue's task counts by state and whether its work is merged; outcomes are the section's items, each met, unmet, removed or blocked (unmet while a live blocked_by link points at an open issue), with the item's own text as its evidence, or `no evidence given`. The states are the checkboxes recorded in the body, not verified product acceptance, and issue_get's `outcomesRecorded` and `tmb issue show`'s Outcomes heading say so. One next action follows; for unmet outcomes it asks to check the evidence for each, then tick it with that evidence or get the Human's recorded removal, never to tick or strike alone. A finished task count is never acceptance: with no section the outcomes read `no required outcomes listed; acceptance is the Human's`, and merged work with unmet outcomes says the issue is not accepted. The read writes nothing.
 
+## What the repo requires
+
+A repo's `required` setting ([CONFIG.md](CONFIG.md#required)) names what a new issue and pull request must carry. tmb refuses nothing for it: it names what is missing to the planner, in GitHub's words and the setting's key order, such as `["area label", "type", "Priority", "milestone"]`.
+
+| Required | Missing when |
+|---|---|
+| `assignees`, `type`, `milestone` | There is none |
+| `labels` | `true`: there is no label. A list: no label `<group>/…` of a named group, as `<group> label` |
+| `fields` | `true`: there is no issue field. A list: a named field has no value, matched ignoring case |
+| `relationships` | The issue has no parent, sub-issue, blocked-by or blocking link |
+| `development` | A pull request closes no issue. An issue closed as done has no pull request that closes it and no finished task |
+
+A value tmb has not read or cannot read is never named: a column still NULL, fields on a local issue, type, fields and relationships on a pull request, closed issues and links the syncer still owes a batched ask for, and projects, which tmb does not read.
+
+- **Where it shows.** `lacks` on the answers of issue_create, issue_update and issue_get, only when not empty. On feature_pr and task_pr, which open a pull request with no label, assignee or milestone. At the planner's session start, after the open work: each open issue and open pull request that lacks something, newest first, at most 10.
+- **Example.** A repo requires `type` and a `theme` label. issue_create with neither answers with `lacks: ["theme label", "type"]`, and the issue is recorded.
+- **Edge case.** `required.projects = true` alone names nothing; a session start that lists other gaps says projects is not checked.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.
@@ -82,12 +100,12 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 | Fact | Per issue | In the record | On GitHub |
 |---|---|---|---|
 | Type: what kind of work | At most one | A field of the issue | The issue type |
-| Priority: how soon | At most one | A field of the issue | A separate Projects field, if configured |
+| Priority: how soon | At most one | A field of the issue | The organization's issue field `Priority`, where it has one |
 | Milestone: which body of work | At most one | A field of the issue | The milestone |
 | Everything else worth a search | See [the label groups](#the-label-groups) | Labels | Labels |
 
 - **Example 1.** The planner files a bug it rates high. The issue's type is bug and its priority is high. It carries no label for either.
-- **Example 2.** The Human changes a Priority field in GitHub Projects. The record keeps its local value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
+- **Example 2.** The Human changes the issue's `Priority` field on GitHub. The record keeps its local value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
@@ -122,7 +140,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 ## The list is a setting
 
-**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). tmb ships a default list, so a new project can file and find issues from its first session.
+**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). A repo of a workspace may set its own list, which replaces the default whole, and its issues are checked against it. tmb ships a default list, so a new project can file and find issues from its first session.
 
 **Built** (trustmybot/tmb#417): the `labels` setting, its rules on every write, the shipped default while it is unset, and one check of an issue's labels against the list. `settings_get` and `tmb config` show the list in force, marked as the default when unset. A hand-edited list that fails the rules is read as the default, and `tmb doctor` names it with the rule. **Built** (trustmybot/tmb#402): the check runs on issue_create and issue_update ([how fields and labels are applied](#how-fields-and-labels-are-applied)).
 
@@ -136,6 +154,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
 - **Edge case 1.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
 - **Edge case 2.** A label the mapping leaves out stays on its issues and is ignored by the rules.
+- **Edge case 3.** A mapped label counts as its target wherever an issue's or a pull request's area or missing label is read, such as for a session that owns the area. The label stored and shown is the project's own.
 - **Edge case 3.** The list is edited while issues carry a label it no longer has. The issues keep the label, and the next change to their labels is checked against the new list.
 
 **The record holds what each issue carries, never the list.** The list is a choice, so it is a setting. Which labels an issue has, and each change to them, is what happened, so it is in the record.

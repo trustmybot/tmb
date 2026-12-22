@@ -24,9 +24,9 @@ flowchart LR
 
 **An issue is opened through a form, and the forms are the one place the rules for a report live.** The forms are in `.github/ISSUE_TEMPLATE`: bug report, feature request, improvement and research.
 
-- **Example 1.** A reporter fills in the bug form. The form sets the issue type and adds `status/needs-triage`, because someone who cannot write to the repo cannot add labels. It asks for what `tmb --version` prints, which names the channel too.
-- **Example 2.** A maintainer finishes the labels by the rule in [LABELS.md](LABELS.md): sets the Priority field and the `area/` label, then removes `status/needs-triage` and sets the milestone. The area the reporter picked in the form is a guess.
-- **Example 3.** `tmb feedback` fills in the bug form as it stands on the default branch, so a change to the form changes what tmb reports. A workflow, `.github/workflows/feedback-labels.yml`, adds the form's labels to a report that `tmb feedback` filed through GitHub's CLI.
+- **Example 1.** A reporter fills in the bug form. The form sets the issue type and no label. It asks for what `tmb --version` prints, which names the channel too.
+- **Example 2.** A maintainer completes the issue by the rule in [LABELS.md](LABELS.md): the Priority field, the `area/` label and the milestone. The area the reporter picked in the form is a guess.
+- **Example 3.** `tmb feedback` fills in the bug form as it stands on the default branch, so a change to the form changes what tmb reports. A workflow, `.github/workflows/feedback-labels.yml`, adds the form's labels, if it names any, to a report that `tmb feedback` filed through GitHub's CLI.
 - **Edge case.** A form is edited. `tmb feedback` fills fields by their `id`, so a field may be added or removed, but one that stays keeps its `id`.
 - **Not an issue.** A security problem: see `SECURITY.md` at the root.
 

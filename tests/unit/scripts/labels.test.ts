@@ -86,7 +86,7 @@ describe("the labels file and LABELS.md", () => {
     const groups = Object.fromEntries(readLabelsFile().groups.map((group) => [group.name, group]));
     expect(groups.type).toBeUndefined();
     expect([groups.area!.atLeast, groups.area!.atMost]).toEqual([1, 1]);
-    expect(groups.status!.atMost).toBe(1);
+    expect(groups.status).toBeUndefined();
     expect([groups.theme!.atLeast, groups.theme!.atMost]).toEqual([null, null]);
   });
 });

@@ -11,7 +11,8 @@ import { bareIdRefusal, findBareIds, runGit, runningName } from "../../platform/
 import { requireNotFrozen } from "../../gates/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task, TaskMove } from "../../record/index.ts";
-import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST } from "./common.ts";
+import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts";
+import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST, lacksEntry } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
@@ -202,17 +203,22 @@ export class TruestService {
     // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
     const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), task.repo));
     let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", pullRequestHead(task.branch!, target), "--title", given.title, "--body", body], target);
+    let openedEarlier = false;
     if (!opened.ok) {
       // An earlier task_pr may have opened it before failing: that pull request is this task's.
       const existing = this.pullRequests.existing(dir, task.branch!, target, baseBranch);
-      if (existing !== null) opened = { ok: true, url: existing };
+      if (existing !== null) {
+        opened = { ok: true, url: existing };
+        openedEarlier = true;
+      }
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);
     // The task stays in review, with its worktree, while its pull request is open; it closes when the pull request merges (trustmybot/tmb#458).
     store.updateTask(actor, task.id, { prUrl: opened.url, prHeadCommit: commit, prHeadRemote: headRemoteOf(dir, target) });
     moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review", this.context.remoteIssues);
     const markRequired = markRequiredOn(dir, baseBranch);
-    return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired };
+    const lacks = openedEarlier ? pullRequestLacks(store, opened.url) : openedPullRequestLacks(store, task.repo);
+    return { task: task.id, url: opened.url, localMerge: null, base: baseBranch, branch: task.branch!, commit, coveredBy, rebasedOnto: onto, push: push.detail, cleanupProblems: [], cleanedUp: [], markRequired, ...lacksEntry(lacks) };
   }
 
   private requireInReview(id: string, doing: string): Task {

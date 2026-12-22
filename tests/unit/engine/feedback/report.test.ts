@@ -17,7 +17,8 @@ describe("the bug form", () => {
     const form = parseForm(builtInBugForm, "built-in copy");
     const ids = form.fields.map((field) => field.id);
     for (const id of KNOWN_FIELDS) expect(ids).toContain(id);
-    expect(form.labels.length).toBeGreaterThan(0);
+    // Triage is no label on the board (docs/contributing/LABELS.md).
+    expect(form.labels).toEqual([]);
   });
 
   test("is read from the default branch, and the built-in copy is used with the reason when it cannot be", async () => {

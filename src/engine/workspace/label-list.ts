@@ -33,19 +33,20 @@ export const DEFAULT_LABEL_LIST: LabelList = {
  */
 export type LabelListInForce = { list: LabelList; default: boolean; problem: string | null };
 
-export function labelListInForce(settings: Settings): LabelListInForce {
-  if (settings.labels === null) return { list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem: null };
+export function labelListInForce(settings: Settings, repo: string | null = null): LabelListInForce {
+  const set = (repo === null ? undefined : settings.repos?.[repo]?.labels) ?? settings.labels;
+  if (set === null) return { list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem: null };
   try {
-    return { list: validateSetting("labels", settings.labels), default: false, problem: null };
+    return { list: validateSetting("labels", set), default: false, problem: null };
   } catch (error) {
     if (error instanceof SettingError) return { list: structuredClone(DEFAULT_LABEL_LIST), default: true, problem: error.message };
     throw error;
   }
 }
 
-/** The project's label list in force: its `labels` setting, else tmb's default. */
-export function labelListOf(settings: Settings): LabelList {
-  return labelListInForce(settings).list;
+/** The label list in force for a repo: its own `labels`, else the default setting, else tmb's default. */
+export function labelListOf(settings: Settings, repo: string | null = null): LabelList {
+  return labelListInForce(settings, repo).list;
 }
 
 /** A code-graph area as its label needs it: the name after `area/`, and its purpose as the description. */

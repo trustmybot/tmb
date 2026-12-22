@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueCreate, issueList } from "../../../../../src/engine/tools/handlers/index.ts";
+import { HandlerError, issueCreate, issueList, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -121,4 +121,32 @@ describe("issue_create in a workspace of several repos", () => {
       expect(issueCount()).toBe(0);
     });
   }
+});
+
+describe("an issue's labels are checked against the list of its own repo", () => {
+  const listOf = (label: string) => ({ groups: { [label.split("/")[0]!]: { labels: { [label]: "A label." } } } });
+
+  beforeEach(() => {
+    writeSetting(store, HUMAN, "labels", listOf("theme/shared"));
+    writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", labels: listOf("kind/page") }, api: { base_branch: "dev" } });
+  });
+
+  test("on issue_create, a repo's own list replaces the default whole", () => {
+    expect(create({ title: "x", repo: "web", labels: ["kind/page"] }).labels).toContain("kind/page");
+    expect(refusal({ title: "x", repo: "web", labels: ["theme/shared"] }).message).toContain("theme/shared");
+    expect(create({ title: "x", repo: "api", labels: ["theme/shared"] }).labels).toContain("theme/shared");
+    expect(refusal({ title: "x", repo: "api", labels: ["kind/page"] }).message).toContain("kind/page");
+  });
+
+  test("on issue_create with no repo, the list is that of the record's only repo, which takes the issue", () => {
+    store.registerRepo(HUMAN, "web");
+    const issue = create({ title: "x", labels: ["kind/page"] });
+    expect(issue.repoId).toBe(store.findRepo("web")!);
+  });
+
+  test("on issue_update, the list is that of the issue's repo", async () => {
+    const issue = create({ title: "x", repo: "web" });
+    await issueUpdate(store, PLANNER, { id: issue.id, labels: ["kind/page"] }, { projectDir: workspace });
+    await expect(issueUpdate(store, PLANNER, { id: issue.id, labels: ["theme/shared"] }, { projectDir: workspace })).rejects.toThrow("theme/shared");
+  });
 });
