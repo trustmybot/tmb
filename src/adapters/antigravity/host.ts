@@ -68,6 +68,9 @@ export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
 export const INHERIT_MODEL = "inherit";
 
+/** The agy model a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers. */
+export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
+
 /**
  * An agent file's frontmatter keys. `subagent: true` and `mainAgent: false` keep the role a subagent, and
  * `tools` is always written: agy gives an agent file with no `tools` only a small read-only default set.
@@ -126,6 +129,13 @@ export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_
  * no session timeout a hook can read, so the lease is tmb's own guess, kept here in the adapter.
  */
 export const LISTENER_LEASE_MS = 30 * 60_000;
+
+/** The planner's line on calling tmb's tools, for its session start: agy lists a tool server's tools by name only, so a planner that looks for them among its own tools takes tmb for not connected. */
+export const CALL_TOOLS_NOTE =
+  `tmb's tools are not in your native tool list. Call each one with the ${MCP_TOOL} tool: \`${MCP_FIELDS.server}\` set to \`${SERVER_KEY}\`, ` +
+  `\`${MCP_FIELDS.tool}\` to the tool's name, such as \`issue_get\`, and \`${MCP_FIELDS.args}\` to its parameters. ` +
+  "For those, read the tool's schema file in the MCP folder your system prompt names. " +
+  "Never say tmb is not connected before such a call has failed; then quote the call's error.";
 
 /** The planner's line on starting a subagent in Antigravity, for its session start. */
 export const START_SUBAGENT_NOTE =

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
-import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import { FINISHED, handleEvent, OPEN_WORK_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, type Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -18,6 +18,11 @@ const FIXTURES = JSON.parse(readFileSync(path.join(import.meta.dir, "fixtures", 
 const FIXTURE_PROJECT = "/workspace/project";
 const ROOT = "07f3ccfe-cc3b-4716-9723-a1f35232b80e";
 const SUBAGENT = "03a43331-c922-4d29-a1fb-68fbcec0c83b";
+const TRANSCRIPT = path.join(import.meta.dir, "fixtures", "transcript.jsonl");
+const TRANSCRIPT_USAGE = [
+  { model: "gemini-4-neon-medium", inputTokens: 1500, outputTokens: 70, cacheReadTokens: 1000, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z" },
+  { model: "gemini-helium-low", inputTokens: 30, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:07.000Z", lastUsedAt: "2026-12-01T00:00:07.000Z" },
+];
 const RUN = { unattended: false };
 
 let project: string;
@@ -58,7 +63,7 @@ function payload(name: string, fields: Record<string, unknown> = {}): string {
 const spawnCall = (role: string, prompt: string) => ({ toolCall: { args: { Prompt: prompt, Role: role, TypeName: role }, id: "call_15652249895036747809", name: "invoke_subagent" } });
 const spawn = (role: string, prompt: string) => payload("preToolUseInvokeSubagent", spawnCall(role, prompt));
 const started = (role: string, extra: Record<string, unknown> = {}) => payload("postToolUseInvokeSubagent", { ...spawnCall(role, "Go."), ...extra });
-const subagentStop = () => payload("stopSubagent");
+const subagentStop = (fields: Record<string, unknown> = {}) => payload("stopSubagent", fields);
 const mcpCall = (tool: string, args: Record<string, unknown>, fixture = "preToolUseCallMcpToolSubagent", extra: Record<string, unknown> = {}) =>
   payload(fixture, { toolCall: { args: { Arguments: args, ServerName: "tmb", ToolName: tool }, id: "call_12945239569233692921", name: "call_mcp_tool" }, ...extra });
 const editCall = (tool: string, fixture = "preToolUseCallMcpToolSubagent") => payload(fixture, { toolCall: { args: { TargetFile: path.join(project, "a.txt") }, id: "call_1", name: tool } });
@@ -73,6 +78,16 @@ function openTask(): { id: string; worktree: string } {
   return { id, worktree };
 }
 
+/** A worker started on an open task, its run bound to the subagent's conversation. */
+function boundWorker(): { id: string; worktree: string } {
+  const task = openTask();
+  adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
+  adapter.answerHook("post-tool-use", started("worker"), RUN);
+  return task;
+}
+
+const boundRun = () => withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT));
+
 const decisions = () => withStore((store) => store.listGateDecisions());
 const lastEvent = () => JSON.parse(decisions().at(-1)!.event) as Record<string, unknown>;
 
@@ -86,6 +101,14 @@ describe("the session start", () => {
     expect(text).toContain(OPEN_WORK_HEADING);
     expect(text).toContain("call the invoke_subagent tool with `TypeName`");
     expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toMatchObject({ host: "antigravity", hostSessionId: ROOT, endedAt: null });
+  });
+
+  test("of the main agent says how to call tmb's tools, before how to start a subagent, and to call one before saying tmb is not connected", () => {
+    const answer = JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain"), RUN)) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
+    const text = answer.injectSteps[0]!.systemMessage.systemMessage;
+    expect(text).toContain("Call each one with the call_mcp_tool tool: `ServerName` set to `tmb`, `ToolName` to the tool's name, such as `issue_get`, and `Arguments`");
+    expect(text).toContain("Never say tmb is not connected before such a call has failed");
+    expect(text.indexOf("call_mcp_tool")).toBeLessThan(text.indexOf("call the invoke_subagent tool"));
   });
 
   test("of a subagent answers {} and opens no session of its own", () => {
@@ -120,7 +143,76 @@ describe("a subagent's start", () => {
     expect(withStore((store) => store.agentStoppedRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, cost: null });
   });
 
-  test("the main agent's Stop ends no run and records nothing", () => {
+  test("a subagent's final Stop ends its run with its transcript's tokens per model, its model and the usage source transcript", () => {
+    const task = boundWorker();
+    expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+  });
+
+  test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
+    boundWorker();
+    withStore((store) => store.endRun({ kind: "tmb", source: "lifecycle" }, boundRun()!.id, { outcome: FINISHED }));
+    const ended = boundRun()!;
+    expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
+    expect(boundRun()).toMatchObject({ id: ended.id, endedAt: ended.endedAt, outcome: FINISHED, cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+  });
+
+  test("a Stop with no readable transcript, or no path to one, ends the run as not measured", () => {
+    for (const transcriptPath of [path.join(import.meta.dir, "absent.jsonl"), undefined]) {
+      boundWorker();
+      expect(adapter.answerHook("stop", subagentStop({ transcriptPath }), RUN)).toBe("{}");
+      expect(boundRun()).toMatchObject({ endedAt: expect.any(String), cost: null, model: null, usageSource: "not_measured" });
+    }
+  });
+
+  test("a Stop with fullyIdle false leaves the run open, and the next one with fullyIdle true ends it", () => {
+    boundWorker();
+    const before = decisions().length;
+    expect(adapter.answerHook("stop", subagentStop({ fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
+    expect(boundRun()).toMatchObject({ endedAt: null, outcome: null, cost: null });
+    expect(decisions()).toHaveLength(before);
+
+    adapter.answerHook("stop", subagentStop({ fullyIdle: true, transcriptPath: TRANSCRIPT }), RUN);
+    expect(boundRun()).toMatchObject({ endedAt: expect.any(String), cost: TRANSCRIPT_USAGE });
+  });
+
+  test("a Stop that says nothing of fullyIdle ends the run", () => {
+    boundWorker();
+    adapter.answerHook("stop", subagentStop({ fullyIdle: undefined }), RUN);
+    expect(boundRun()!.endedAt).not.toBeNull();
+  });
+
+  test("the main agent's Stop saves its session's tokens whatever fullyIdle says, once per reading, and ends no run or session", () => {
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    boundWorker();
+    const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
+    const events = () => withStore((store) => store.history(session().id).length);
+    const unmeasured = events();
+    expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
+    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE });
+    expect(events()).toBe(unmeasured + 1);
+
+    for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
+      expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");
+    }
+    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE });
+    expect(events()).toBe(unmeasured + 1);
+    expect(boundRun()!.endedAt).toBeNull();
+  });
+
+  test("the main agent's Stop leaves a pending outside change for the next turn or session start to tell", () => {
+    const planned = withStore((store) => store.createIssue(PLANNER, { title: "Planned" }));
+    const pending = (tell: () => string) => {
+      withStore((store) => store.appendComment({ kind: "human" }, { issueId: planned, kind: "note", body: "Check the contrast." }));
+      adapter.answerHook("stop", payload("stopMain", { transcriptPath: TRANSCRIPT }), RUN);
+      expect(tell()).toContain(OUTSIDE_CHANGES_HEADING);
+    };
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    pending(() => handleEvent({ type: "planner-turn", projectDir: project, host: "antigravity" }).context);
+    pending(() => adapter.answerHook("session-start", payload("sessionStartMain"), RUN) as string);
+  });
+
+  test("the main agent's Stop ends no run and records no decision", () => {
     const task = openTask();
     adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
     const before = decisions().length;
@@ -132,8 +224,9 @@ describe("a subagent's start", () => {
   test("a stop of a subagent tmb saw no start of ends nothing", () => {
     const task = openTask();
     adapter.answerHook("pre-tool-use", spawn("worker", `task_id=${task.id}`), RUN);
-    expect(adapter.answerHook("stop", subagentStop(), RUN)).toBe("{}");
+    expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
     expect(withStore((store) => store.openRuns("worker"))).toHaveLength(1);
+    expect(withStore((store) => store.sessionOf("antigravity", ROOT)!.cost)).toBeNull();
   });
 
   test("a failed start, or a result that names no subagent, binds nothing and records no role", () => {
