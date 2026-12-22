@@ -94,6 +94,28 @@ export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<strin
   );
 }
 
+/** A list that follows the issue remote: each group, then the labels with no group, none of them edited here. */
+export function FollowedList({ data }: { data: ProjectLabels }) {
+  const { groups, other = {} } = data.list;
+  return (
+    <>
+      {Object.entries(groups).map(([group, { labels }]) => (
+        <Box key={group} data-label-group={group}>
+          <BoxHeader>
+            <h3 className="text-base font-semibold text-fg">{group}</h3>
+          </BoxHeader>
+          {Object.entries(labels).map(([name, description]) => (
+            <BoxRow key={name} data-label-row={name}>
+              <LabelText name={name} description={description} count={openIssues(data.open_issues[name] ?? 0)} />
+            </BoxRow>
+          ))}
+        </Box>
+      ))}
+      <UngroupedLabels labels={other} openIssuesBy={data.open_issues} />
+    </>
+  );
+}
+
 /** Why the save was refused, brought into view: Save is pressed from anywhere on the page. */
 function EntryRefusal({ message }: { message: string }) {
   const at = useRef<HTMLDivElement>(null);

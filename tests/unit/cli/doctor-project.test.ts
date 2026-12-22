@@ -147,7 +147,7 @@ describe("the project", () => {
 
   test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
     const settings = { ...Object.fromEntries(SETTING_NAMES.map((name) => [name, null])), branching_strategy: "feature-branch" } as Settings;
-    const ok = (repos: Settings["repos"]) => settingsCheck(env(), root, { ...settings, repos })[0]!;
+    const ok = (repos: Settings["repos"]) => withStore(root, (store) => settingsCheck(env(), root, store, { ...settings, repos })[0]!);
     const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
     expect(differ.status).toBe("ok");
     expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");

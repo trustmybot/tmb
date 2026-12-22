@@ -3,6 +3,8 @@
 import type { Store } from "../record/index.ts";
 import {
   DEFAULT_LABEL_LIST,
+  FROM_REMOTE,
+  type FromRemote,
   fieldsOf,
   keptListsOf,
   reposWithNoLabels,
@@ -39,6 +41,10 @@ function holds({ labels, types, fields }: RemoteLists): string {
   return [counted(labels.length, "label"), ...(types?.length ? [counted(types.length, "type")] : []), ...(fields?.length ? [counted(fields.length, "field")] : [])].join(", ");
 }
 
+/** The most groups, or names in one, the card gives. */
+const SHOWN = 4;
+const first = (names: readonly string[]): string => `${names.slice(0, SHOWN).join(", ")}${names.length > SHOWN ? ` and ${names.length - SHOWN} more` : ""}`;
+
 /** One line for each set of repos that hold the same lists, then one for the labels counted as tmb's triage mark. */
 function found(reads: readonly ListsRead[]): string[] {
   const groups: ListsRead[][] = [];
@@ -47,9 +53,12 @@ function found(reads: readonly ListsRead[]): string[] {
     if (same === undefined) groups.push([read]);
     else same.push(read);
   }
-  const lines = groups.map((group) => `${group.map((read) => read.repo ?? "this repo").join(", ")}: ${holds(group[0]!.lists)}`);
+  const shown = groups.slice(0, SHOWN);
+  const lines = shown.map((group) => `${first(group.map((read) => read.repo ?? "this repo"))}: ${holds(group[0]!.lists)}`);
+  const rest = reads.length - shown.flat().length;
+  if (rest > 0) lines.push(`${counted(rest, "more repo")} with other lists`);
   const triage = [...new Set(reads.flatMap((read) => Object.keys(read.converted.labels.mapping ?? {})))];
-  if (triage.length > 0) lines.push(`${triage.join(", ")} ${triage.length === 1 ? "counts" : "count"} as tmb's ${TRIAGE_LABEL}`);
+  if (triage.length > 0) lines.push(`${first(triage)} ${triage.length === 1 ? "counts" : "count"} as tmb's ${TRIAGE_LABEL}`);
   return lines;
 }
 
@@ -88,16 +97,16 @@ export function listsQuestion(reads: readonly ListsRead[]): Question | null {
 }
 
 /** The lists one repo is given: `labels` always, `types` and `fields` only where none is set yet. */
-export type ListsGiven = { repo: string | null; labels: RemoteSettings["labels"]; types?: NonNullable<RemoteSettings["types"]>; fields?: NonNullable<RemoteSettings["fields"]> };
+export type ListsGiven = { repo: string | null; labels: RemoteSettings["labels"] | FromRemote; types?: FromRemote; fields?: FromRemote };
 
-/** What a repo takes from its remote's lists: a list that was not read, or holds nothing, is left unset. */
+/** What a repo follows of its remote's lists: a list that was not read, or holds nothing, is left unset. */
 export function remoteListsOf(settings: Settings, { repo, converted }: ListsRead): ListsGiven {
-  const { labels, types, fields } = converted;
+  const { types, fields } = converted;
   return {
     repo,
-    labels,
-    ...(types !== null && Object.keys(types).length > 0 && typesOf(settings, repo) === null ? { types } : {}),
-    ...(fields !== null && Object.keys(fields).length > 0 && fieldsOf(settings, repo) === null ? { fields } : {}),
+    labels: FROM_REMOTE,
+    ...(types !== null && Object.keys(types).length > 0 && typesOf(settings, repo) === null ? { types: FROM_REMOTE } : {}),
+    ...(fields !== null && Object.keys(fields).length > 0 && fieldsOf(settings, repo) === null ? { fields: FROM_REMOTE } : {}),
   };
 }
 

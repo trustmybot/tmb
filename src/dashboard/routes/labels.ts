@@ -1,6 +1,6 @@
 // The Labels page's read and write: the project's label list in force, and the Human's edit of it,
 // written through the engine's own setting write, which checks it and keeps its history.
-import { type Actor, labelListInForce, readSettings, SettingError, type Store, workingRepos, workspaceRepos, writeSetting } from "../../engine/index.ts";
+import { type Actor, FROM_REMOTE, labelsInForce as listInForce, readSettings, SettingError, type Store, workingRepos, workspaceRepos, writeSetting } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { areaLabel, graphAreas } from "./issue-options.ts";
@@ -9,7 +9,7 @@ type GraphAreaLabel = { name: string; description: string; repos: string[] };
 
 export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries) {
   return {
-    ...inEnginesWords(() => labelListInForce(readSettings(store))),
+    ...inEnginesWords(() => listInForce(store, readSettings(store))),
     graph_areas: graphAreaLabels(store, projectDir),
     open_issues: queries.openIssuesByLabel(),
   };
@@ -20,7 +20,9 @@ export function saveLabels(store: Store, actor: Actor, body: Json): { changed: b
   if (body.list === undefined || body.read === undefined) throw new HttpError(400, "invalid_input", "send the whole label list as list, and the list the page read as read");
   return inEnginesWords(() =>
     store.transaction(() => {
-      if (!Bun.deepEquals(labelListInForce(readSettings(store)).list, body.read)) {
+      const settings = readSettings(store);
+      if (settings.labels === FROM_REMOTE) throw new HttpError(409, "stale", "the label list follows the remote, so this page does not change it");
+      if (!Bun.deepEquals(listInForce(store, settings).list, body.read)) {
         throw new HttpError(409, "stale", "the label list changed since this page read it; discard the draft to see the change");
       }
       return { changed: writeSetting(store, actor, "labels", body.list) };

@@ -1,6 +1,7 @@
 // A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
 // remote with GraphQL queries alone (the engine keeps the last read of each remote). Nothing here writes to the remote, and nothing here throws on a remote's answer.
-import { followRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
+import path from "node:path";
+import { keepRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
 import { GRAPHQL_PATH, type Repo } from "./github.ts";
 import { type Refusal, refusalOf } from "./reader.ts";
@@ -60,6 +61,8 @@ function pageOf(answer: Answer, repo: Repo, now: Date): Page {
 /** The nodes of one part, or null when it was not read whole: an error on it, or no list of nodes. */
 function nodesOf(repository: Raw, errors: readonly Raw[], part: Optional): Raw[] | null {
   if (errors.some((error) => Array.isArray(error?.path) && error.path[1] === part)) return null;
+  // A null with no error is the remote saying the repo has no issue types or fields.
+  if (repository[part] === null && part !== "milestones") return [];
   const nodes = repository[part]?.nodes;
   return Array.isArray(nodes) && nodes.every((node) => typeof node?.name === "string") ? nodes : null;
 }
@@ -128,24 +131,16 @@ export function readListsThroughGh(repoDir: string, issueRemote: string | null, 
 }
 
 /**
- * After a whole poll, reads the repo's lists where they are of use (listsReadDue) and puts what it
- * took in step with them, at most once in LISTS_EVERY_MS. A failed read or write changes nothing and never fails the poll. `path` is the
- * repo's workspace name, `.` for the project folder.
+ * After a whole poll, reads the remote's lists where they are of use (listsReadDue) and keeps the
+ * read, at most once in LISTS_EVERY_MS. No setting is written. A failed read changes nothing and never
+ * fails the poll.
  */
-export async function followLists(store: Store, path: string, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
-  const name = path === "." ? null : path;
+export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
   try {
-    if (!listsReadDue(store, remote, name, now)) return;
+    if (!listsReadDue(store, path.dirname(store.folder), remote, now)) return;
     const answer = await readRemoteLists({ repo, ask, now });
-    if (answer.ok) {
-      try {
-        followRemoteLists(store, syncerActor(null), remote, name, answer.lists, now);
-        return;
-      } catch {
-        // Lists the settings refuse, or a config file that does not parse: tried again in an hour.
-      }
-    }
-    listsReadFailed(store, remote, now);
+    if (answer.ok) keepRemoteLists(store, remote, answer.lists, now);
+    else listsReadFailed(store, remote, now);
   } catch {
     // The record would not take it; the poll stands.
   }

@@ -33,7 +33,7 @@ In a workspace, the workspace's branching strategy is the one most repos point t
 
 ### Step 4: Apply your values
 Call MCP tool: `settings_set`
-Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); in a workspace, only branching_strategy and `repos`, with each repo's base_branch, checks and shared_folders under `repos`. Where `recommended` holds labels, types or fields, a repo with tmb's own lists on the remote, pass them as they are, in a workspace in that repo's same `repos` entry
+Parameters: base_branch, checks, shared_folders (from Step 2), branching_strategy (from Step 3, when none was set); in a workspace, only branching_strategy and `repos`, with each repo's base_branch, checks and shared_folders under `repos`. Where `recommended` holds labels, types or fields, each `"remote"`, a repo with tmb's own lists on the remote, pass them as they are, in a workspace in that repo's same `repos` entry
 Wait for: the stored settings. Then install the dependencies in the main folder, so every task worktree has folders to link.
 
 ### Step 5: Ask the Human's questions

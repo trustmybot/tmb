@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_LABEL_LIST, fieldsOf, type LabelList, labelListInForce, labelListOf, readSettings, REQUIRED_KEYS, requiredOf, settingLines, typesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { DEFAULT_LABEL_LIST, fieldsOf, type LabelList, readSettings, REQUIRED_KEYS, requiredOf, settingLines, typesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { labelListInForce } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { configFilePath } from "../../../../src/engine/workspace/index.ts";
 
@@ -75,7 +76,7 @@ describe("a repo default and a repo's own", () => {
     const settings = readSettings(store);
     expect(requiredOf(settings, "web")).toEqual(NOTHING as never);
     expect([typesOf(settings, "web"), fieldsOf(settings, "web")]).toEqual([null, null]);
-    expect(labelListOf(settings, "web")).toEqual(DEFAULT_LABEL_LIST);
+    expect(labelListInForce(settings, "web").list).toEqual(DEFAULT_LABEL_LIST);
     expect(settingLines(settings).filter((line) => /^(issue types|issue fields|required)/.test(line))).toEqual([]);
   });
 
@@ -89,12 +90,12 @@ describe("a repo default and a repo's own", () => {
       api: { base_branch: "main" },
     });
     const settings = readSettings(store);
-    expect(labelListOf(settings, "web")).toEqual(WEB_LIST);
+    expect(labelListInForce(settings, "web").list).toEqual(WEB_LIST);
     expect(typesOf(settings, "web")).toEqual({ Page: "A page." });
     expect(fieldsOf(settings, "web")).toEqual({});
     expect(requiredOf(settings, "web")).toEqual({ ...NOTHING, assignees: true, labels: ["theme"], milestone: true } as never);
     for (const repo of ["api", null]) {
-      expect(labelListOf(settings, repo)).toEqual(DEFAULT_LIST);
+      expect(labelListInForce(settings, repo).list).toEqual(DEFAULT_LIST);
       expect(typesOf(settings, repo)).toEqual({ Bug: "Broken." });
       expect(fieldsOf(settings, repo)).toEqual({ Priority: ["High"] });
       expect(requiredOf(settings, repo)).toEqual({ ...NOTHING, type: true, labels: ["theme"], milestone: true } as never);

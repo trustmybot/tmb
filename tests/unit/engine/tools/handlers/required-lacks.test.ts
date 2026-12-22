@@ -189,3 +189,13 @@ test("a repo with no open milestone or issue type is never told an issue or a pu
   expect(pullRequestLacks(store, "https://github.com/o/r/pull/1")).toEqual(["assignee"]);
   expect(section()).not.toContain("milestone");
 });
+
+test("with issue sync off, no poll refreshes the kept lists, so the setting holds as it is", () => {
+  execFileSync("git", ["init", "-q", project]);
+  execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  require({ milestone: true });
+  keepRemoteLists(store, "github.com/o/r", { labels: [], types: null, fields: null, openMilestone: false });
+  expect(issueCreate(store, PLANNER, { title: "Read" }).lacks ?? []).toEqual([]);
+  writeSetting(store, HUMAN, "issue_sync", "off");
+  expect(issueCreate(store, PLANNER, { title: "Kept" }).lacks).toEqual(["milestone"]);
+});

@@ -1,7 +1,9 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
+import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
+import type { ListsInForce } from "./lists-in-force.ts";
 import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -34,11 +36,15 @@ function strategyText(strategy: BranchingStrategy): string {
   return `${WORKFLOW_PRESETS[strategy].name} (${strategy})`;
 }
 
-function typesText(types: IssueTypes): string {
+const FOLLOWS = "follows the remote";
+
+function typesText(types: IssueTypes | FromRemote): string {
+  if (types === FROM_REMOTE) return FOLLOWS;
   return Object.entries(types).map(([name, meaning]) => `${name} (${meaning})`).join(", ") || "(none)";
 }
 
-function fieldsText(fields: IssueFields): string {
+function fieldsText(fields: IssueFields | FromRemote): string {
+  if (fields === FROM_REMOTE) return FOLLOWS;
   return Object.entries(fields).map(([name, values]) => `${name}: ${values.length === 0 ? "any value" : values.join(", ")}`).join("; ") || "(none)";
 }
 
@@ -52,7 +58,9 @@ function requiredText(required: RequiredMetadata): string {
 }
 
 /** A label list in force in a line, saying so when it stands in for a set list that fails the rules. */
-function listInForceText({ list, default: isDefault, problem }: LabelListInForce): string {
+function listInForceText({ list, default: isDefault, problem, remote }: LabelListInForce): string {
+  if (remote === "read") return `${FOLLOWS}: ${labelListText(list)}`;
+  if (remote === "unread") return `${FOLLOWS}, not read yet, so tmb's default: ${labelListText(list)}`;
   const why = problem !== null ? " (tmb's default: the list set fails the rules)" : isDefault ? " (tmb's default, not set)" : "";
   return `${labelListText(list)}${why}`;
 }
@@ -75,7 +83,7 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
   const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
   const prTests = policy.pr_tests === undefined ? "" : `, pull request tests ${JSON.stringify(policy.pr_tests.command)}, report ${policy.pr_tests.report}`;
-  const labels = policy.labels === undefined ? "" : `, labels ${listInForceText(labelListInForce({ labels: policy.labels } as Settings))}`;
+  const labels = policy.labels === undefined ? "" : `, labels ${policy.labels === FROM_REMOTE ? FOLLOWS : listInForceText(labelListInForce({ labels: policy.labels } as Settings))}`;
   const types = policy.types === undefined ? "" : `, issue types ${typesText(policy.types)}`;
   const fields = policy.fields === undefined ? "" : `, issue fields ${fieldsText(policy.fields)}`;
   const required = policy.required === undefined ? "" : `, required ${requiredText(policy.required)}`;
@@ -93,15 +101,34 @@ export function labelListText(list: LabelList): string {
   return [...groups, ...(other.length === 0 ? [] : [`no group: ${other.join(", ")}`]), ...(mapping.length === 0 ? [] : [`mapping ${mapping.join(", ")}`])].join("; ");
 }
 
+/** A list that follows the remote, with what was read of it: in a workspace, the repos with nothing read. */
+function followedText(name: "labels" | "types" | "fields", settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string {
+  if (listsOf === undefined) return FOLLOWS;
+  if (settings.repos !== null) {
+    const unread = listRepos(settings).filter((repo) => listsOf(repo).unread.includes(name));
+    return `${FOLLOWS}, each repo its own${unread.length === 0 ? "" : `, not read yet for ${unread.join(", ")}`}`;
+  }
+  const lists = listsOf(null);
+  if (name === "labels") return listInForceText(lists.labels);
+  const read = lists[name];
+  if (read === null) return `${FOLLOWS}, not read yet`;
+  return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
+}
+
 /** One line per setting, as the command line shows them. */
-export function settingLines(settings: Settings): string[] {
+export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
   return SETTING_NAMES.map((name): string | null => {
     const value = settings[name];
+    if ((name === "labels" || name === "types" || name === "fields") && value === FROM_REMOTE) return `${LABELS[name]}: ${followedText(name, settings, listsOf)}`;
     if (name === "repos") {
       if (value === null) return null;
       const entries = Object.entries(value as RepoPolicies);
-      return `${LABELS[name]}: ${entries.length === 0 ? "(none found)" : entries.map(([repo, policy]) => repoPolicyLine(repo, policy, settings.branching_strategy)).join("; ")}`;
+      return `${LABELS[name]}: ${entries.length === 0 ? "(none found)" : entries.map(([repo, policy]) => {
+        const unread = policy.git === false || policy.exempt === true ? [] : (listsOf?.(repo).unread ?? []);
+        const note = unread.length === 0 ? "" : `, ${unread.join(", ")} not read from the remote yet, so tmb's default labels and no types or fields`;
+        return `${repoPolicyLine(repo, policy, settings.branching_strategy)}${note}`;
+      }).join("; ")}`;
     }
     if (name === "host_roles" && value !== null) {
       const entries = Object.entries(value as HostRoles);

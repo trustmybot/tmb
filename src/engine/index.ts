@@ -130,9 +130,9 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChosenVia, chooseBranchingStrategy, presetLabel } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
-export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
+export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
 export { type HostModelRules, registerHostModels } from "./workspace/index.ts";
-export { followRemoteLists, LISTS_EVERY_MS, listsReadDue, listsReadFailed, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW, type TakenLists } from "./workspace/index.ts";
+export { LISTS_EVERY_MS, listsReadDue, listsReadFailed, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
 export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";

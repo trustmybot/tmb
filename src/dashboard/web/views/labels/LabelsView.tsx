@@ -3,7 +3,7 @@ import { type ProjectLabels, useApi, useLabelsSave } from '../../api/index.ts';
 import { BackToIssues, Loading } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { carriedChanges, type Draft, duplicateOf, groupNames, isChanged, listOf, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } from './draft.ts';
-import { LabelGroup, type RowActions, UngroupedLabels } from './LabelGroup.tsx';
+import { FollowedList, LabelGroup, type RowActions, UngroupedLabels } from './LabelGroup.tsx';
 import { SaveBar } from './SaveBar.tsx';
 
 /** Why the last save was not made, and the entry it names, null when it names none. */
@@ -74,6 +74,18 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
       edit(withNewEntry(draft, id, group), [...open, id]);
     },
   };
+
+  if (data.remote !== undefined) {
+    return (
+      <>
+        <p className="max-w-prose text-sm text-fg-muted">
+          This list follows the remote, so it is read only here.
+          {data.remote === 'unread' && " It was not read yet, so tmb's default list is in force."}
+        </p>
+        <FollowedList data={data} />
+      </>
+    );
+  }
 
   return (
     <>

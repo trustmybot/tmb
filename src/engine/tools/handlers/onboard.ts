@@ -29,7 +29,6 @@ import {
   keepRemoteLists,
   keptListsOf,
   listsSource,
-  markTaken,
   type RemoteListsReader,
   readSettings,
   reposWithNoLabels,
@@ -117,7 +116,7 @@ function recommendedLists(settings: Settings, reads: readonly ListsRead[]): Pick
 /** What the planner does with the empty settings no question covers: apply its own values, the workflow among them. */
 function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): string {
   const lines: string[] = [];
-  if (lists) lines.push("Apply the lists in `recommended` with settings_set as they are: they are tmb's own, as the remote holds them.");
+  if (lists) lines.push("Apply the lists in `recommended` with settings_set as they are: they are tmb's own on the remote, so they follow it.");
   if (empty.some((name) => name !== "branching_strategy")) {
     lines.push(
       "Apply `recommended` with settings_set, changed where what you read of the project says otherwise, " +
@@ -256,7 +255,6 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
       const after = readSettings(store).role_models;
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
-      if (listsChanged) markTaken(store, actor, context.projectDir);
       const roleChanged = (role: string) => {
         const was = before?.[host]?.[role];
         const now = after?.[host]?.[role];

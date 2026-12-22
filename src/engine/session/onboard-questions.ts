@@ -7,7 +7,7 @@ import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
-import type { IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
+import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId } from "./onboard-question-ids.ts";
 import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
 import { issueSyncQuestion } from "./onboard-mode-questions.ts";
@@ -59,7 +59,7 @@ export function sessionQuestions(questionnaire: Questionnaire): Questionnaire {
 }
 
 /** The values tmb recommends for the settings that have no card in a session and are still empty. */
-export type OnboardRecommended = { base_branch?: string; checks?: string[]; labels?: LabelList; types?: IssueTypes; fields?: IssueFields; repos?: RepoPolicies };
+export type OnboardRecommended = { base_branch?: string; checks?: string[]; labels?: LabelList | FromRemote; types?: IssueTypes | FromRemote; fields?: IssueFields | FromRemote; repos?: RepoPolicies };
 
 /**
  * What tmb recommends for the empty settings a session shows no card for: the base branch git

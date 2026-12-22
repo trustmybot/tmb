@@ -42,7 +42,7 @@ import {
   checkIssueLabels,
   type LabelList,
   countedLabels,
-  labelListInForce,
+  labelsInForce,
   readSettings,
   resolveRepo,
   withGraphAreas,
@@ -683,7 +683,7 @@ export class IssueService {
    * names none. `area/tests` is always one, as tests is built in, even before the first index.
    */
   labelList(repo: GraphRepo): LabelList {
-    const { list } = labelListInForce(readSettings(this.store), "name" in repo ? repo.name : this.issueRepoName(repo.id));
+    const { list } = labelsInForce(this.store, readSettings(this.store), "name" in repo ? repo.name : this.issueRepoName(repo.id));
     return withGraphAreas(list, () => {
       const areas: AreaOfGraph[] = this.readGraph(repo, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);
       return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: TESTS_AREA_PURPOSE }, ...areas];

@@ -71,6 +71,11 @@ describe("the read", () => {
     expect(lists.types).toEqual([{ name: "Bug", description: "Broken." }]);
   });
 
+  test("reads a null with no error as the repo having none", async () => {
+    const lists = await listsOf(() => said({ data: { repository: repository(["a"], { issueTypes: null, issueFields: null }) } }));
+    expect(lists).toMatchObject({ types: [], fields: [] });
+  });
+
   test("reads a field the repo refuses as null, never as empty", async () => {
     const lists = await listsOf(() =>
       said({ data: { repository: repository(["a"], { issueTypes: null, issueFields: { nodes: [null] } }) }, errors: [{ type: "FORBIDDEN", path: ["repository", "issueTypes"], message: "no" }, { type: "FORBIDDEN", path: ["repository", "issueFields", "nodes", 0], message: "no" }] }),

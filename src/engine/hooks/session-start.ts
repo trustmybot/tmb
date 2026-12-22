@@ -7,7 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, takeNewRemoteNameLines, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -343,6 +343,8 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
+  /** Marks the remote's new names the sent text holds as told; null when there are none. */
+  private markNewNames: ((store: Store, sent: string) => void) | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -380,7 +382,21 @@ class SessionStart {
       budget,
     );
     this.markToldNotice(told, sent);
+    this.markRemoteNames(sent);
     return sent;
+  }
+
+  /** Marks the remote's new names as told where the text sent holds their line. Never throws. */
+  private markRemoteNames(sent: string): void {
+    const opened = this.markNewNames === null ? null : openProjectStore(this.options.projectDir, { create: false });
+    if (opened === null || !opened.ok) return;
+    try {
+      this.markNewNames!(opened.store, sent);
+    } catch {
+      // A session start must not fail; the names are then told again next time.
+    } finally {
+      opened.store.close();
+    }
   }
 
   /**
@@ -415,8 +431,9 @@ class SessionStart {
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
-      const newNames = takeNewRemoteNameLines(opened.store, projectDir);
-      const fromRemote = newNames === "" ? "" : `\n\n${newNames}`;
+      const newNames = newRemoteNames(opened.store, projectDir);
+      this.markNewNames = newNames.text === "" ? null : newNames.mark;
+      const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;

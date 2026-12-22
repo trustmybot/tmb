@@ -9,7 +9,7 @@ import {
   type FeatureTipOf,
   featureTipReader,
   FINISHED,
-  labelListOf,
+  labelsInForce,
   readSettings,
   SettingError,
   triageMarks,
@@ -1318,7 +1318,7 @@ export class RecordQueries {
     const read = new Map<string, ReadonlySet<string>>();
     return (repoId) => {
       let marks = read.get(repoId);
-      if (marks === undefined) read.set(repoId, (marks = new Set(settings === null ? [TRIAGE_LABEL] : triageMarks(labelListOf(settings, this.store.repoNameById(repoId))))));
+      if (marks === undefined) read.set(repoId, (marks = new Set(settings === null ? [TRIAGE_LABEL] : triageMarks(labelsInForce(this.store, settings, this.store.repoNameById(repoId)).list))));
       return marks;
     };
   }

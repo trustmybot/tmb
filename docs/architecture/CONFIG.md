@@ -214,9 +214,9 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### `labels`
 
-- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`
+- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`, or `"remote"`: the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
 - **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`; the syncer, [keeping a list taken from the remote in step](TRAJECTORY.md#the-read-of-a-remotes-lists)
+- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and shows a followed one read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
 - **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list
@@ -239,14 +239,14 @@ labels.mapping."Billing Bug" = "area/billing"
 
 ### `types`
 
-- **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed
+- **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed; or `"remote"`, as for `labels`
 - **Default:** unset: tmb has no list of types and checks nothing
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The issue types the project uses. A blank name or meaning is refused. A repo's own `types` in `repos` replaces this list whole.
 
 ### `fields`
 
-- **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each name as GitHub has it; an empty list allows any value
+- **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each name as GitHub has it; an empty list allows any value; or `"remote"`, as for `labels`
 - **Default:** unset: tmb has no list of fields and checks nothing
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The issue fields the project uses, such as `Priority`. A blank name is refused. A repo's own `fields` in `repos` replaces this list whole.

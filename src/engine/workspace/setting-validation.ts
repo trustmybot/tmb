@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -253,9 +253,9 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
     if (fields.pr_tests !== undefined) policy.pr_tests = prTests(fields.pr_tests, [...at, "pr_tests"]);
-    if (fields.labels !== undefined) policy.labels = keepsLabels(raw, fields.labels) ? (fields.labels as LabelList) : ofRepo(name, [...at, "labels"], () => labelList(fields.labels));
-    if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => issueTypes(fields.types));
-    if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => issueFields(fields.fields));
+    if (fields.labels !== undefined) policy.labels = keepsLabels(raw, fields.labels) ? (fields.labels as LabelList) : ofRepo(name, [...at, "labels"], () => orRemote(fields.labels, labelList));
+    if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => orRemote(fields.types, issueTypes));
+    if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => orRemote(fields.fields, issueFields));
     if (fields.required !== undefined) policy.required = ofRepo(name, [...at, "required"], () => requiredMetadata(fields.required));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
@@ -315,6 +315,11 @@ function otherLabels(value: unknown, grouped: ReadonlySet<string>): Record<strin
       return [name, description.trim()];
     }),
   );
+}
+
+/** A list, or the word that says to follow the remote. */
+function orRemote<T>(value: unknown, check: (value: unknown) => T): T | FromRemote {
+  return value === FROM_REMOTE ? FROM_REMOTE : check(value);
 }
 
 /**
@@ -437,7 +442,7 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "role_models":
       return roleModels(value) as SettingValues[N];
     case "labels":
-      return labelList(value) as SettingValues[N];
+      return orRemote(value, labelList) as SettingValues[N];
     case "account":
       return account(value) as SettingValues[N];
     case "issue_remote":
@@ -451,9 +456,9 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "pr_tests":
       return prTests(value) as SettingValues[N];
     case "types":
-      return issueTypes(value) as SettingValues[N];
+      return orRemote(value, issueTypes) as SettingValues[N];
     case "fields":
-      return issueFields(value) as SettingValues[N];
+      return orRemote(value, issueFields) as SettingValues[N];
     case "required":
       return requiredMetadata(value) as SettingValues[N];
   }

@@ -82,8 +82,8 @@ export function settingsFromRemoteLists(read: RemoteLists): RemoteSettings {
   const fields = read.fields === null ? null : Object.fromEntries(read.fields.map(({ name, options }) => [name, options]));
   return {
     kind: kindOf(read),
-    labels: validateSetting("labels", labelsFrom(read)),
-    types: types === null ? null : validateSetting("types", types),
-    fields: fields === null ? null : validateSetting("fields", fields),
+    labels: validateSetting("labels", labelsFrom(read)) as LabelList,
+    types: types === null ? null : (validateSetting("types", types) as IssueTypes),
+    fields: fields === null ? null : (validateSetting("fields", fields) as IssueFields),
   };
 }

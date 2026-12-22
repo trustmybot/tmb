@@ -14,6 +14,6 @@ export { plannerTurnContext, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";
 export { askedReads, type ListsGiven, listsGiven, type ListsRead, listsReads, remoteListsOf } from "./onboard-lists.ts";
-export { takeNewRemoteNameLines } from "./new-remote-names.ts";
+export { newRemoteNames } from "./new-remote-names.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./onboard-questions.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates, skippedGatesEnded, type SkippedGateWindow } from "./skipped-gates.ts";

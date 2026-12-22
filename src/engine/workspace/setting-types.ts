@@ -95,9 +95,9 @@ export type RepoPolicy = {
   graph_resolution?: ResolutionStrategy;
   issue_remote?: string;
   pr_tests?: PrTests;
-  labels?: LabelList;
-  types?: IssueTypes;
-  fields?: IssueFields;
+  labels?: LabelList | FromRemote;
+  types?: IssueTypes | FromRemote;
+  fields?: IssueFields | FromRemote;
   required?: RequiredMetadata;
   exempt?: boolean;
   git?: false;
@@ -130,6 +130,10 @@ export type HostRoleModels = Record<string, RoleModels>;
  * Stored in this case alone, whatever case it was typed in.
  */
 export const SESSION_MODEL = "session";
+
+/** What `labels`, `types` and `fields` say in place of a list: the one last read from the repo's issue remote (lists-in-force.ts). */
+export const FROM_REMOTE = "remote";
+export type FromRemote = typeof FROM_REMOTE;
 
 /**
  * One group of the project's issue labels: how many of its labels one issue may carry, unlimited
@@ -169,7 +173,7 @@ export type SettingValues = {
   repos: RepoPolicies;
   issue_sync: IssueSync;
   role_models: HostRoleModels;
-  labels: LabelList;
+  labels: LabelList | FromRemote;
   /** The user's login on the remote; unset, every issue is the user's. */
   account: string;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
@@ -181,9 +185,9 @@ export type SettingValues = {
   /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
   tmb_files: TmbFiles;
   /** The issue types; unset, tmb has no list and checks nothing. */
-  types: IssueTypes;
+  types: IssueTypes | FromRemote;
   /** The issue fields; unset, tmb has no list and checks nothing. */
-  fields: IssueFields;
+  fields: IssueFields | FromRemote;
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
 };

@@ -91,7 +91,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 4.** The base branch, the branching strategy, the checks and issue sync are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync, the issue lists and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
 
 ## Changing the branching strategy is the Human's
 
@@ -175,14 +175,14 @@ How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 | The repos read | The question | What a pick writes |
 |---|---|---|
-| Some repo has its own lists: a label or an issue type beyond the stock ones | The lists on GitHub, recommended, or tmb's own | The remote's: each such repo gets its own lists, and a stock repo beside it tmb's default labels. tmb's: every repo gets tmb's default labels |
-| Every repo has stock lists only, or none | tmb's own, recommended, or the lists on GitHub | tmb's default labels, or each repo its stock lists |
-| A repo holds tmb's own labels | None for it: its lists come in `recommended`, which the planner applies with `settings_set` | The repo's lists, as the remote holds them |
+| Some repo has its own lists: a label or an issue type beyond the stock ones | The lists on GitHub, recommended, or tmb's own | The remote's: each such repo follows its remote's lists, and a stock repo beside it gets tmb's default labels. tmb's: every repo gets tmb's default labels |
+| Every repo has stock lists only, or none | tmb's own, recommended, or the lists on GitHub | tmb's default labels, or each repo follows its stock lists |
+| A repo holds tmb's own labels | None for it: `recommended` has it follow its remote, which the planner applies with `settings_set` | `"remote"` |
 | A repo has no GitHub remote, or it cannot be read | None for it: the answer names the repo and why | Nothing; a later `settings_questions` asks once it can be read |
 
-- **The card.** It names the repos that hold the same lists together, with what each holds, such as "99 labels, 3 types", names the labels that count as tmb's `status/triage`, and says that nothing on GitHub changes. So it is longer than the other cards.
+- **The card.** It names the repos that hold the same lists together, with what each holds, such as "99 labels, 3 types", past a few groups or names counting the rest, names the labels that count as tmb's `status/triage`, and says that nothing on GitHub changes. So it is longer than the other cards.
 - **Where the pick goes.** The labels, and the types and fields not already set, go under `repos.<name>` in a workspace, else to the project's keys. tmb's pick writes its default labels, so the question does not come back.
-- **What was taken.** The record keeps each remote's last read lists, and beside them what each repo took from them, so a list the Human edited can be told from one as taken. The syncer [keeps a list as taken in step with the remote](../architecture/TRAJECTORY.md#the-read-of-a-remotes-lists) and leaves an edited one.
+- **What following is.** A followed list is written as `"remote"`, not as the list: the list in force is the one [last read from the repo's remote](../architecture/TRAJECTORY.md#the-read-of-a-remotes-lists). A list written in the file is the Human's, and tmb never changes it.
 - **A slow remote.** The reads share one short time limit, so the tool never hangs on them.
 - **Unset.** Once lists were read and none is picked, each session start says so in one line. It reads the record only.
 - **Edge case.** An unattended run reads nothing for a card and stores no lists.
@@ -219,7 +219,7 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** Issue sync and each role's model get a card, with the recommended option first. The branching strategy, the base branch, the checks and the areas get none.
+- **Example 1.** Issue sync, the issue lists and each role's model get a card, with the recommended option first. The branching strategy, the base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent recommends nothing.
 
 **tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).

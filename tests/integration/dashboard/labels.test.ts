@@ -222,3 +222,13 @@ test("the Issues page links to Labels and Milestones, and Milestones links back"
   const [milestones] = await page([{ wait: "Milestones are made when" }], "#/milestones");
   expect(milestones!.links["Issues"]).toBe("#/issues");
 });
+
+test("a list that follows the remote is answered as such, and a save leaves the word in the file", async () => {
+  inStore((store) => writeSetting(store, HUMAN, "labels", "remote"));
+  expect(await read()).toMatchObject({ list: DEFAULT_LABEL_LIST, default: true, remote: "unread" });
+  expect(await post({ list: OWN, read: DEFAULT_LABEL_LIST })).toMatchObject({ status: 409 });
+  expect(readFileSync(configFile(), "utf8")).toContain('labels = "remote"');
+  const [view] = await page([{ wait: "follows the remote" }]);
+  expect(view!.text).toContain("follows the remote");
+  expect(view!.buttons).not.toContain("Save");
+});

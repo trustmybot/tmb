@@ -349,7 +349,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     return { repo: path, remote, ok: false, cannot: "failed", why: failed };
   }
   // Still under the claim, so no other poll reads the lists beside this one.
-  if (!lookupHeld) await followLists(store, path, remote, repo, ask, clock());
+  // Nor while the remote asked for a wait, on any of its rows.
+  const waiting = store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+  if (!lookupHeld && !waiting) await followLists(store, remote, repo, ask, clock());
   // The claim is given back, and its end stays as the floor.
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is

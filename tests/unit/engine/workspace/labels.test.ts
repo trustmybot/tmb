@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkIssueLabels, DEFAULT_LABEL_LIST, OPERATIONS, type LabelList, labelListInForce, labelListOf, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { checkIssueLabels, DEFAULT_LABEL_LIST, OPERATIONS, type LabelList, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { labelListInForce } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { configFilePath, withGraphAreas, withTriageMark } from "../../../../src/engine/workspace/index.ts";
 
@@ -103,7 +104,7 @@ describe("the labels setting", () => {
 
   test("a mapping to a label outside the list is refused; the project's own names are spared the naming rule", () => {
     expect(refusalOf({ groups: { theme: { labels: { "theme/regression": "x" } } }, mapping: { bug: "theme/bug" } })).toContain('the mapping of "bug" names "theme/bug", which is not a label in the list');
-    expect(validateSetting("labels", { groups: { theme: { labels: { "theme/regression": "x" } } }, mapping: { "Was Working!": "theme/regression" } }).mapping).toEqual({ "Was Working!": "theme/regression" });
+    expect((validateSetting("labels", { groups: { theme: { labels: { "theme/regression": "x" } } }, mapping: { "Was Working!": "theme/regression" } }) as LabelList).mapping).toEqual({ "Was Working!": "theme/regression" });
   });
 
   test("a limit that is not a positive whole number, an unknown field and a wrong shape are refused", () => {
@@ -123,7 +124,7 @@ describe("the labels setting", () => {
     const inForce = labelListInForce(settings);
     expect(inForce.default).toBe(true);
     expect(inForce.problem).toContain('"theme/Bad Name" in the group theme breaks the naming rule');
-    expect(labelListOf(settings)).toEqual(DEFAULT_LABEL_LIST);
+    expect(labelListInForce(settings).list).toEqual(DEFAULT_LABEL_LIST);
     expect(settingLines(settings).find((line) => line.startsWith("labels: "))).toEndWith("(tmb's default: the list set fails the rules)");
   });
 
@@ -254,7 +255,7 @@ describe("labels with no group", () => {
     const { issue } = await OPERATIONS.issue_update.run(store, HUMAN, { id: made.id, type: "Bug", priority: "high", labels: ["needs design", "needs triage", "area/web"] });
     expect(issue.labels).toEqual(["needs design", "area/web"]);
     writeSetting(store, HUMAN, "base_branch", "main");
-    expect(readSettings(store).labels?.other).toHaveProperty("needs design");
+    expect((readSettings(store).labels as LabelList).other).toHaveProperty("needs design");
   });
 
   test("are accepted on an issue, have no limit, and are no area", () => {

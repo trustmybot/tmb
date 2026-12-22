@@ -14,7 +14,14 @@ import {
   ISSUE_REMOTE_PATTERN,
   ISSUE_SYNC_MODES,
   type LabelList,
-  labelListInForce,
+  FROM_REMOTE,
+  followsRemote,
+  type IssueFields,
+  type IssueTypes,
+  listRepos,
+  listsInForce,
+  type ListsInForce,
+  unreadLists,
   PR_MERGERS,
   TMB_FILES_VALUES,
   type LabelListInForce,
@@ -33,7 +40,7 @@ import {
   writeRepos,
   writeSetting,
 } from "../../workspace/index.ts";
-import { markTaken, workingRepos } from "../../workspace/index.ts";
+import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -93,7 +100,8 @@ export const settingsGetSchema: InputSchema = { type: "object", properties: {}, 
 const labelNames = (list: LabelList): string[] => [...Object.values(list.groups).flatMap((group) => Object.keys(group.labels)), ...Object.keys(list.other ?? {})];
 
 /** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; session_areas?: string[] };
+/** `repo_lists`, in a workspace with a list that follows a remote: each repo's lists in force. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: Record<string, ListsInForce>; session_areas?: string[] };
 
 // --- settings_set -------------------------------------------------------------------------
 
@@ -146,9 +154,9 @@ export const settingsSetSchema: InputSchema = {
       },
     },
     labels: {
-      type: "object",
+      type: ["object", "string"],
       description:
-        "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
+        "Only on the Human's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     account: {
@@ -178,13 +186,13 @@ export const settingsSetSchema: InputSchema = {
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     types: {
-      type: "object",
-      description: "Only on the Human's word: {<GitHub issue type>: what it means}.",
+      type: ["object", "string"],
+      description: "Only on the Human's word: {<GitHub issue type>: what it means}, or \"remote\".",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     fields: {
-      type: "object",
-      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any.",
+      type: ["object", "string"],
+      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
       additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
     },
     required: {
@@ -213,9 +221,9 @@ export const settingsSetSchema: InputSchema = {
             description: "Only on the Human's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
             additionalProperties: { type: "string", pattern: NOT_BLANK },
           },
-          labels: { type: "object", description: "As labels, for this repo.", additionalProperties: { type: "object" } },
-          types: { type: "object", description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
-          fields: { type: "object", description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
+          labels: { type: ["object", "string"], description: "As labels, for this repo.", additionalProperties: { type: "object" } },
+          types: { type: ["object", "string"], description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
+          fields: { type: ["object", "string"], description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
           required: { type: "object", description: "As required, for this repo, key by key.", additionalProperties: {} },
           exempt: { type: "boolean" },
         },
@@ -309,8 +317,23 @@ export class SettingsService {
       settings,
       empty: emptySettings(settings),
       detected: detectedSettings(this.context.projectDir),
-      labels: labelListInForce(settings),
+      ...this.listsView(settings),
       ...(areas.length === 0 ? {} : { session_areas: areas }),
+    };
+  }
+
+  /** The lists in force; `settings` holds the word `remote` where a list follows one. */
+  private listsView(settings: Settings): Pick<SettingsView, "labels" | "types" | "fields" | "unread_lists" | "repo_lists"> {
+    const { labels, types, fields } = listsInForce(this.store, settings);
+    const following = listRepos(settings).filter((repo) => followsRemote(settings, repo));
+    if (following.length === 0) return { labels };
+    const unread = unreadLists(this.store, settings).map(({ repo, unread }) => `${repo ?? "this repo"} (${unread.join(", ")})`);
+    return {
+      labels,
+      ...(settings.types === FROM_REMOTE ? { types } : {}),
+      ...(settings.fields === FROM_REMOTE ? { fields } : {}),
+      ...(unread.length === 0 ? {} : { unread_lists: `The remote's lists are not read yet for ${unread.join("; ")}, so tmb's default labels and no types or fields are in force there.` }),
+      ...(settings.repos === null ? {} : { repo_lists: Object.fromEntries(following.map((repo) => [repo!, listsInForce(this.store, settings, repo)])) }),
     };
   }
 
@@ -404,8 +427,6 @@ export class SettingsService {
                   : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }
-        // Lists applied from the remote's, such as settings_questions' recommended ones, count as taken.
-        if (changed.some((name) => name === "labels" || name === "types" || name === "fields" || name === "repos")) markTaken(this.store, this.actor, this.context.projectDir);
       });
     } catch (error) {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);

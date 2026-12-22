@@ -2,7 +2,7 @@
 // engine's issue_form_list reads them, its milestones, the types and assignees its issues use, and
 // the labels issue_create takes there.
 import { existsSync } from "node:fs";
-import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
+import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 
 /** The area every repo has, with or without a code graph. */
@@ -15,7 +15,7 @@ export function issueOptions(store: Store, actor: Actor, context: OperationConte
   const repo = resolveRepo(store, context.projectDir, named).name;
   const groups = labelGroups(store, context.projectDir, repo);
   // The engine puts the mark on itself, the project's own label where one is mapped to it.
-  const marks = new Set(triageMarks(labelListInForce(readSettings(store), repo).list));
+  const marks = new Set(triageMarks(labelsInForce(store, readSettings(store), repo).list));
   return {
     ...issueForms(store, actor, context, named),
     ...queries.issueChoices(named),
@@ -37,7 +37,7 @@ function issueForms(store: Store, actor: Actor, context: OperationContext, named
 
 /** The repo's label groups in force, its own list's or the project's; while its list names no area, the areas are the code graph's, as issue_create reads them. */
 function labelGroups(store: Store, projectDir: string, repo: string | null): LabelGroupOptions[] {
-  const { groups, other = {} } = labelListInForce(readSettings(store), repo).list;
+  const { groups, other = {} } = labelsInForce(store, readSettings(store), repo).list;
   // The labels with no group are offered too, under no name: no group's name is empty.
   const ungrouped: LabelGroupOptions[] = Object.keys(other).length === 0 ? [] : [{ name: "", at_most: null, labels: Object.entries(other).map(([name, description]) => ({ name, description })) }];
   const listed = Object.entries(groups).map(([name, group]) => ({
