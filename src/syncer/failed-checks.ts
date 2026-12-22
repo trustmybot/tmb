@@ -55,7 +55,8 @@ export async function readPasses(options: ReadOptions, names: readonly string[])
     all.found.push(...read.found.filter((pass) => wanted.has(pass.name)));
     if (at === 0) all.commits = read.commits;
     all.answered ||= read.answered;
-    if (read.failure !== null) return { ...all, failure: read.failure };
+    // With no answer to this query, nothing more is asked, also when an earlier one was answered.
+    if (read.failure !== null) return { ...all, answered: read.answered, failure: read.failure };
   }
   return all;
 }
@@ -255,6 +256,27 @@ function heldOf(store: Store, wanted: readonly string[], firstReadAt: string | n
     .map((row) => String(row.remote_id));
 }
 
+/** Changes one row's pull requests still to ask, with its other columns, in one transaction. */
+function keepPending(store: Store, remote: string, list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void {
+  store.transaction(() => {
+    const row = store.mirror.syncRows(remote).find((each) => each.list === list);
+    const ids = [...new Set(pending(pendingOf(row)))];
+    store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, list)), ...changes, resume: ids.length === 0 ? null : JSON.stringify(ids) });
+  });
+}
+
+/** When failed checks were first read: when the past was listed, else now for the poll that lists it. A listener's event before that has none. */
+const firstReadOf = (rows: readonly SyncRow[], poll: boolean, now: Date): string | null => rows.find((row) => row.list === PAST_FAILED_CHECKS_ROW)?.fullPassAt ?? (poll ? now.toISOString() : null);
+
+/**
+ * Keeps the pull requests a fold changed as still to ask. Called in the fold's own transaction: a later poll
+ * finds them unchanged, so a run given up before `askFailedChecks` would otherwise never ask for an ended one.
+ */
+export function keepFailedChecksToAsk({ store, remote, wanted, poll, now }: { store: Store; remote: string; wanted: readonly string[]; poll: boolean; now: Date }): void {
+  const ids = heldOf(store, wanted, poll ? firstReadOf(store.mirror.syncRows(remote), poll, now) : null);
+  if (ids.length > 0) keepPending(store, remote, FAILED_CHECKS_ROW, (held) => [...ids, ...held]);
+}
+
 /** Reads one pull request's failures into the record, then the passes of the failures whose ending is not known yet. */
 async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null): Promise<Omit<FailedChecksRead, "found">> {
   const { found, ...read } = await readFailedChecks(options);
@@ -275,7 +297,7 @@ async function readInto(store: Store, options: ReadOptions, firstReadAt: string 
       }
     });
   }
-  return { ...read, failure: passes.failure };
+  return { ...read, failure: passes.failure, answered: passes.answered };
 }
 
 /**
@@ -293,16 +315,11 @@ export async function askFailedChecks(options: AskFailedChecksOptions): Promise<
   const rows = store.mirror.syncRows(remote);
   const rowOf = (list: string): SyncRow | undefined => rows.find((row) => row.list === list);
   const pendingOn = (list: string): string[] => pendingOf(rowOf(list));
-  const keep = (list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void =>
-    store.transaction(() => {
-      const row = store.mirror.syncRows(remote).find((each) => each.list === list);
-      const ids = [...new Set(pending(pendingOf(row)))];
-      store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, list)), ...changes, resume: ids.length === 0 ? null : JSON.stringify(ids) });
-    });
+  const keep = (list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void => keepPending(store, remote, list, pending, changes);
 
   const now = clock();
   const listedAt = rowOf(PAST_FAILED_CHECKS_ROW)?.fullPassAt ?? null;
-  const firstReadAt = listedAt ?? (options.poll ? now.toISOString() : null);
+  const firstReadAt = firstReadOf(rows, options.poll, now);
   const due = [...new Set([...heldOf(store, options.wanted, options.poll ? firstReadAt : null), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
   if (due.length > 0) keep(FAILED_CHECKS_ROW, (held) => [...due, ...held]);
   let again: string[] = [];

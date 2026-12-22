@@ -2,9 +2,9 @@
 // fold: every failed attempt on every commit is a row, and an ask that fails loses nothing and is made
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, type FailedCheck, keepRemoteLists, keptRemoteLists, openProjectStore, pageFailedCheckWork, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { type Actor, type FailedCheck, keepRemoteLists, keptRemoteLists, openProjectStore, pageFailedCheckWork, takeOutsideChanges, writeSetting } from "../../../src/engine/index.ts";
 import { markNamesTold } from "../../../src/engine/workspace/index.ts";
-import { type Answer, foldPullRequest, REMOTE_LISTS_ROW, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, type FetchGit, foldPullRequest, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
 import { dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -630,4 +630,89 @@ test("a first sync asks about the open pull requests and those tmb opened, not a
   const page2 = remote([pull(5, "aaa1111", undefined, "closed"), pull(3, "aaa1111", at("01:00:00"), "merged")], () => failedChecksAnswer([]), "SUCCESS");
   await poll(page2.ask);
   expect(page2.askedFor()).toEqual(["P3"]);
+});
+
+describe("a run given up after its fold leaves the changed pull requests to a later poll", () => {
+  const never = <T>() => new Promise<T>(() => {});
+  const failing = () => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: "CR1" }])])]);
+  const noPass = (request: Request) => passesAnswer(request, [["aaa1111"]]);
+  const endings = () => withStore((store) => pageFailedCheckWork(store, { limit: 9, offset: 0 }).checks.map((check) => check.ending));
+  const merged = (number = 2) => pull(number, "aaa1111", at("05:00:00"), "merged");
+  const fetched = async () => ({ ok: true, stdout: "", stderr: "", status: 0 });
+  /** The same remote, whose batched ask for this pull request never answers. */
+  const hangingFor = (id: string, ask: Ask): Ask => (request) => (request.path === "graphql" && typeof request.graphql?.variables.id !== "string" && JSON.stringify(request.graphql?.variables).includes(id) ? never<Answer>() : ask(request));
+  const giveUp = async (ask: Ask, fetchGit: FetchGit) => {
+    const brief = await syncBriefly(dir, 300, { askFor: () => ask, force: true, now: () => NOW, by: "hook", fetchGit });
+    expect(brief.ended()).toBe(false);
+    expect(brief.giveUp()).toBe(true);
+  };
+  /** The next poll finds the pull requests unchanged, and still asks for the ended one. */
+  const nextPollEndsIt = async (...pulls: ReturnType<typeof pull>[]) => {
+    const next = remote(pulls, (request) => (request.graphql!.variables.id === "P2" ? failing() : failedChecksAnswer([])), "FAILURE", noPass);
+    await poll(next.ask);
+    expect(next.askedFor()).toContain("P2");
+    expect(rows()).toMatchObject([{ remoteId: "CR1" }]);
+    expect(endings()).toEqual(["merged_red"]);
+    expect(stillToAsk()).toEqual([]);
+  };
+
+  test("given up during the fetch after a merge", async () => {
+    opened(2);
+    withStore((store) => writeSetting(store, { kind: "human" }, "base_branch", "dev"));
+    await poll(remote([pull(2)], () => failedChecksAnswer([]), "PENDING").ask);
+    let fetching = false;
+    await giveUp(remote([merged()], failing, "FAILURE").ask, () => ((fetching = true), never()));
+    expect(fetching).toBe(true);
+    expect(stillToAsk()).toEqual(["P2"]);
+    await nextPollEndsIt(merged());
+  });
+
+  test("a failure recorded before the merge gets its ending, though the poll that saw the merge was given up", async () => {
+    opened(2);
+    withStore((store) => writeSetting(store, { kind: "human" }, "base_branch", "dev"));
+    await poll(remote([pull(2)], failing, "FAILURE").ask);
+    expect(endings()).toEqual(["open"]);
+    await giveUp(remote([merged()], failing, "FAILURE").ask, () => never());
+    expect(endings()).toEqual([null]);
+    await nextPollEndsIt(merged());
+  });
+
+  test("given up during the second batched ask", async () => {
+    opened(2);
+    await poll(remote([pull(2)], () => failedChecksAnswer([]), "PENDING").ask);
+    // The merged one is asked for before the fold; the new one after it.
+    await giveUp(hangingFor("P3", remote([merged(), pull(3)], failing, "FAILURE").ask), fetched);
+    expect(stillToAsk().sort()).toEqual(["P2", "P3"]);
+    await nextPollEndsIt(merged(), pull(3));
+  });
+
+  test("a listener's fold given up during its batched ask", async () => {
+    opened(9);
+    await poll(quiet().ask);
+    void foldNow(hangingFor("P2", remote([merged()], failing, "FAILURE").ask));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(withStore((store) => store.mirror.pullRequestAt(PR(2))?.state)).toBe("merged");
+    expect(stillToAsk()).toEqual(["P2"]);
+    await nextPollEndsIt(merged());
+  });
+
+  test("a first sync given up queues no other account's ended pull request", async () => {
+    opened(4);
+    const pulls = [pull(2), pull(3, "aaa1111", undefined, "merged"), pull(4, "aaa1111", undefined, "merged")];
+    await giveUp(hangingFor("P2", remote(pulls, failing, "FAILURE").ask), fetched);
+    expect(stillToAsk().sort()).toEqual(["P2", "P4"]);
+  });
+});
+
+test("an ask for the passes that gets no answer ends the asking of that poll, and the next asks again", async () => {
+  opened(2, 3);
+  const failing = (request: Request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]);
+  const first = remote([pull(2), pull(3)], failing, "FAILURE", () => down);
+  await poll(first.ask);
+  expect([first.askedFor(), first.askedForPasses()]).toEqual([["P2"], ["P2"]]);
+  expect(stillToAsk()).toEqual(["P3", "P2"]);
+  const next = remote([pull(2), pull(3)], failing, "FAILURE", (request) => passesAnswer(request, [["aaa1111"]]));
+  await poll(next.ask);
+  expect(next.askedForPasses().sort()).toEqual(["P2", "P3"]);
+  expect(stillToAsk()).toEqual([]);
 });

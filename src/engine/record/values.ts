@@ -95,10 +95,10 @@ export type ExtensionState = (typeof EXTENSION_STATES)[number];
 export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
-/** A pull request on the remote: open, merged, or closed without a merge. */
 /** How a failed check ended: the same check passed on another commit, or on the same one, or its pull request ended without a pass, or neither yet. */
 export const FAILED_CHECK_ENDINGS = ["fixed", "rerun", "merged_red", "closed", "open"] as const;
 export type FailedCheckEnding = (typeof FAILED_CHECK_ENDINGS)[number];
+/** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
 /** A gate decision is `pending` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */

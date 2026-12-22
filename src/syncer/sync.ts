@@ -23,7 +23,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
-import { askFailedChecks, openToReadAgain } from "./failed-checks.ts";
+import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { followLists } from "./lists.ts";
@@ -312,7 +312,10 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     wanted = folder.wanted(answer);
     first = await askFor(wanted.beforeFold.map((entry) => entry.remoteId));
     merged = mergesIn(store, answer);
-    folder.fold(answer, first.found);
+    store.transaction(() => {
+      folder.fold(answer, first.found);
+      keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
+    });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
   } catch (error) {
@@ -405,7 +408,10 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
     const askFor = detailsAsker(repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
-    folder.fold(changes, first.found);
+    store.transaction(() => {
+      folder.fold(changes, first.found);
+      keepFailedChecksToAsk({ store, remote, wanted: [pullRequest.remoteId], poll: false, now: clock() });
+    });
     await folder.closeSettledIssues(options.issueWriter);
     // Passed as missed before, as a poll passes the row's entry, so settle sees it; it is asked
     // before the fold already, so this asks the remote nothing more.
