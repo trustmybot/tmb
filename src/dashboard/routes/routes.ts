@@ -2,10 +2,10 @@
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { type PinKind, PIN_LISTS, type PinList, pinListRow, unpinListRow } from "../../engine/index.ts";
+import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
@@ -98,7 +98,6 @@ export class DashboardRoutes {
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
-      "/api/audit": this.read((req) => q.audit(limit(req), this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
       "/api/graph/repos": this.read(() => {
@@ -133,8 +132,8 @@ export class DashboardRoutes {
       "/api/issues/:id/close": { POST: this.write((id) => update(id, { state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id) => update(id, { state: "open" }), { fresh: true }) },
       "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
-      "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
-      "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
+      "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
+      "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, this.pinListOf(list), body, pinRepo), { pin: true }) },
     };
   }
 
@@ -184,10 +183,10 @@ export class DashboardRoutes {
     return named;
   }
 
-  /** The list a pin read names in its path; one that is no list with pins is refused. */
-  private pinListOf(named: string): PinList {
-    const list = PIN_LISTS.find((candidate) => candidate === named);
-    if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PIN_LISTS.join(", ")}`);
+  /** The list a pin read or change names in its path; one that is no list with pins is refused. */
+  private pinListOf(named: string): PagePinList {
+    const list = PAGE_PIN_LISTS.find((candidate) => candidate === named);
+    if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PAGE_PIN_LISTS.join(", ")}`);
     return list;
   }
 

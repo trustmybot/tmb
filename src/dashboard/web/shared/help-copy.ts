@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'insights' | 'audit' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 export interface HelpEntry {
   intro: string;
@@ -37,10 +37,6 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     intro: "Charts of the record over a period you pick, the last 7, 30 or 90 days, all time or your own From and To dates, filtered by role, model and effort: output, input and cache tokens by model, run time per role, closed tasks, tool calls, run outcomes, quality, flow and the slowest check commands. Quality shows how often work passes first time and where it fails: a task's first check run that failed because its worktree was not set up, such as a missing command or package, is counted apart from one the work failed; then reviews passed, the check commands that fail most, the tasks that used the most output tokens, stopped runs and what the gate refused. Flow shows how work moves: the time from a feature branch's first task to its pull request and on to its merge, where a branch reopened after a merge counts from the first task after it was reopened; what waits on the Human right now, whatever the period; issues opened, closed and still open; and the output tokens behind each closed issue. The record holds a merge's time only when tmb made the merge, so other merges are not measured. Token figures count the agent runs and the planner's own sessions, each session whole in the day or week it started, and each card says how many of each. A session's tokens belong to no one repo and it records no effort, so with a repo or an effort chosen the token cards leave planner sessions out and say so. Output tokens lead, since cache reads are so many that any total would show only them. Charts over time draw a column per week, from Monday, or per day: you choose, and a period of more than two weeks starts on weeks; a week the period cuts short is marked partial. A run time is the median with the 90th percentile beside it, and runs far longer than the rest are listed apart under the chart, each with a link. Each card says how many runs, tasks, reviews or check runs it rests on, and says so when they are few. Rows the record cannot measure, such as runs from before a measure existed or a session still in progress, are counted under each chart as not measured, never drawn or summed as zero. A chart whose rows name no agent run, such as closed tasks and check runs, says so under it when a filter is in force. Compare Periods puts two periods side by side under the same filters: Period 1 is the baseline and Period 2 the period you compare with it. For each measure, such as tokens, runs, run time and review and check pass rates, it shows both values and the change from Period 1, with an arrow, a signed number and a word. A count, tokens or a time changes in percent of Period 1; a rate changes in percentage points. A change is better or worse only past a threshold, named under the table, else about the same; a measure that is neither better higher nor lower says only up or down. When either period has too few rows behind a value, the change says too few to compare, with both counts. With nothing to measure in Period 1 there is no baseline, and the row says so.",
     uses: ['See where tokens and time go, by model and by role.', 'Compare two periods, such as this month and last, to see what got better or worse.', 'Check how often work passes its first review and its first check run, and where it fails.', 'See what waits on you now, and for how long.', 'Find the slowest check commands and the tools agents call most.'],
   },
-  audit: {
-    intro: 'A time-ordered log of what the engine recorded beyond the projections, newest first. Nothing here can be edited.',
-    uses: ['Filter entries by kind, actor or host, and sort by any column header.', 'Trace what happened, step by step.', 'Check what an agent did while you were away.', 'Pin up to three entries per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
-  },
   code: {
     intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
     uses: [
@@ -61,7 +57,6 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   tasks: 'Tasks',
   runs: 'Runs & Gates',
   insights: 'Insights',
-  audit: 'Audit',
   code: 'Code Graph',
   ...DETAIL_PAGE,
 };

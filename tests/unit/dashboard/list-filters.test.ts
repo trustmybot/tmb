@@ -1,4 +1,4 @@
-// The Tasks, Runs & Gates and Audit pages' filter bars, built from the same shared pieces as the
+// The Tasks and Runs & Gates pages' filter bars, built from the same shared pieces as the
 // Issues page: one menu per categorical field of the rows, filters alone and combined, no sort control
 // among the filters but a sort on every column header, the search, filters and sort kept in the
 // address, a chosen value marked by a check, aria-checked and a named chip, and the links other
@@ -303,62 +303,6 @@ describe("the Runs & Gates page", () => {
       expect(reloaded!.rows).toEqual(sorted.rows);
       expect(reloaded!.chips).toEqual(sorted.chips);
       expect(reloaded!.headers.find((h) => h.text === "Duration")!.ariaSort).toBe("descending");
-    });
-  });
-});
-
-const AUDIT: Row[] = [
-  { id: 1, what: "setting:base_branch", detail: "via onboarding", value: "dev", created_by: { kind: "human" }, author: "human", created_at: "2026-01-01T00:00:00Z" },
-  { id: 2, what: "waiver", detail: "abc: flaky test", value: null, created_by: agent("planner"), author: "planner", created_at: "2026-01-03T00:00:00Z" },
-  { id: 3, what: "review_mark", detail: "task pass on abc", value: null, created_by: agent("reviewer", "codex"), author: "reviewer", created_at: "2026-01-02T00:00:00Z" },
-];
-
-describe("the Audit page", () => {
-  let fields: Field[];
-  beforeAll(async () => {
-    fields = ((await import(path.join(WEB, "views", "audit", "AuditView.tsx"))) as { AUDIT_FILTERS: Field[] }).AUDIT_FILTERS;
-  });
-  const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(AUDIT, fields, choice));
-
-  test("filters by kind of entry, actor and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "host"]);
-    expect(filtered({ kind: ["setting"] })).toEqual([1]);
-    expect(filtered({ role: ["human"] })).toEqual([1]);
-    expect(filtered({ host: [facets.NO_VALUE] })).toEqual([1]);
-    expect(filtered({ host: ["claude-code"] })).toEqual([2]);
-    expect(filtered({ kind: ["review_mark"], role: ["reviewer"], host: ["codex"] })).toEqual([3]);
-    expect(filtered({ kind: ["waiver"], role: ["reviewer"] })).toEqual([]);
-  });
-
-  describe("in a browser", () => {
-    let steps: ListView[];
-    const step = (name: string) => steps.find((s) => s.step === name)!;
-    beforeAll(async () => {
-      steps = await render("views/audit/AuditView.tsx", "AuditList", { rows: AUDIT }, "#/audit", [{ menu: "kind", item: "Waiver" }, { menu: "kind", item: "Any kind" }, { header: "What" }]);
-    });
-
-    test("shows newest first, with no sort control among the filters", () => {
-      const loaded = step("loaded");
-      expect(cell(loaded, "What")).toEqual(["waiver", "review_mark", "setting:base_branch"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "host"]);
-      expect(loaded.menus["kind"]!.items.map((i) => i.name)).toEqual(["Any kind", "Review mark", "Setting change", "Waiver"]);
-      expect(loaded.selects).toBe(0);
-      expect(loaded.sortWords).toBe(false);
-      expect(loaded.headers.every((h) => h.button)).toBe(true);
-    });
-
-    test("a chosen kind is checked and named in a chip; Any kind drops it; a header sorts in the address", async () => {
-      const waiver = step("kind Waiver");
-      expect(waiver.hash).toBe("#/audit?kind=waiver");
-      expect(cell(waiver, "What")).toEqual(["waiver"]);
-      expect(waiver.chips).toEqual(["Kind: Waiver|Remove filter Kind: Waiver"]);
-      expect(waiver.menus["kind"]!.items.find((i) => i.name === "Waiver")).toMatchObject({ checked: "true", checkShown: true });
-      expect(step("kind Any kind").chips).toEqual([]);
-      const sorted = step("header What");
-      expect(sorted.hash).toBe("#/audit?sort=what&order=asc");
-      expect(cell(sorted, "What")).toEqual(["review_mark", "setting:base_branch", "waiver"]);
-      const [reloaded] = await render("views/audit/AuditView.tsx", "AuditList", { rows: AUDIT }, "#/audit?q=flaky&sort=what&order=asc");
-      expect(cell(reloaded!, "What")).toEqual(["waiver"]);
     });
   });
 });

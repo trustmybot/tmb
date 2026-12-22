@@ -57,8 +57,8 @@ test("a read of a page's data tells the syncer first, and reads what its poll br
   const issues = (await (await get("/api/issues")).json()) as { title: string }[];
   expect(told).toEqual([project]);
   expect(issues.map((issue) => issue.title)).toEqual(["From the remote"]);
-  for (const route of ["/api/summary", "/api/tasks", "/api/features", "/api/runs", "/api/audit"]) expect((await get(route)).status).toBe(200);
-  expect(told).toHaveLength(6);
+  for (const route of ["/api/summary", "/api/tasks", "/api/features", "/api/runs"]) expect((await get(route)).status).toBe(200);
+  expect(told).toHaveLength(5);
 });
 
 test("a slow poll holds a page's data up only briefly, and the page's check for new data not at all", async () => {

@@ -115,7 +115,7 @@ describe("the API reads the record", () => {
     expect((await realFetch(new URL("api/tasks/missing", base))).status).toBe(404);
   });
 
-  test("features, runs, checks, gate decisions and the audit log", async () => {
+  test("features, runs, checks and gate decisions, and no audit feed", async () => {
     expect((await api<Row[]>("features"))[0]).toMatchObject({ id: ids.featureId, name: SEED.featureName, task_count: 1, open_task_count: 1 });
     const runs = await api<Row[]>("runs");
     expect(runs.map((r) => r.role).sort()).toEqual(["planner", "reviewer", "worker"]);
@@ -126,8 +126,7 @@ describe("the API reads the record", () => {
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
     expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
-    // A setting's new value comes parsed from its JSON, for the page to show as fields.
-    expect((await api<Row[]>("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: "", value: JSON.parse(SEED.auditDetail), author: "human" });
+    expect((await realFetch(new URL("api/audit", base))).status).toBe(404);
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
   });
 });

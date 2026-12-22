@@ -25,8 +25,6 @@ export const SEED = {
   checkOutput: "12 pass, 0 fail",
   failedOutput: "header.tsx: unused import",
   guardReason: "rm -rf outside the worktree",
-  auditWhat: "setting:host",
-  auditDetail: '"claude-code"',
   mirroredTitle: "Crash on an empty config",
   mirroredUrl: "https://github.com/o/r/issues/7",
   mirroredAuthor: "octocat",
@@ -103,7 +101,6 @@ export function seedRecord(projectDir: string): SeededIds {
       ],
     });
     store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: SEED.guardReason });
-    store.recordSettingChange(HUMAN, { key: "host", oldValue: null, newValue: SEED.auditDetail });
     // An issue and a comment the syncer mirrored from the remote, opened there long before they came in.
     const remote = { remote: "github.com/o/r", remote_updated_at: SEED.mirroredOpened, remote_created_at: SEED.mirroredOpened };
     const mirroredIssueId = store.mirror.createMirrored({ kind: "tmb", source: "syncer", remote: SEED.mirroredAuthor }, "issue", {

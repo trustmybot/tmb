@@ -1,11 +1,12 @@
 // The Human's pins, run as `tmb dashboard` over a workspace of two repos: pin and unpin a row of
-// each of the four lists, the pinned rows read in their list's own shape and narrowed by the repo
+// each of the three lists, the pinned rows read in their list's own shape and narrowed by the repo
 // filter, the cap refused in words, and the pins kept in the record across a restart.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, openProjectStore, PINS_PER_LIST, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, PINS_PER_LIST, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { pinRow } from "../../../src/engine/record/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
@@ -20,7 +21,7 @@ const REPOS = ["shop", "lint"] as const;
 
 type Row = Record<string, unknown>;
 type ListPins = { cap: number; pins: Array<{ kind: string; id: string; repo: string | null; at: string; row: Row }> };
-type Made = { issues: [string, string, string, string]; task: string; run: string; check: string; setting: string };
+type Made = { issues: [string, string, string, string]; task: string; run: string; check: string };
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -40,8 +41,7 @@ beforeAll(async () => {
       const task = store.appendTask(PLANNER, { issueId: issues[0], title: `Task of ${repo}`, state: "in_progress", kind: "code", repo });
       const run = store.appendRun(WORKER, { taskId: task, role: "worker", startedAt: "2026-01-01T10:00:00.000Z" });
       const check = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: "2026-01-01T10:04:00.000Z" });
-      const setting = store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: '["bun test"]', repo });
-      made[repo] = { issues, task, run, check, setting };
+      made[repo] = { issues, task, run, check };
     }
   } finally {
     store.close();
@@ -71,6 +71,17 @@ async function change(list: string, action: "pin" | "unpin", body: Row): Promise
   });
 }
 
+/** Reads or changes the record itself, beside the running dashboard. */
+function inRecord<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(scratch, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
 const pinned = async (list: string, repo?: string) => (await read<ListPins>(`pins/${list}`, repo)).pins.map((pin) => pin.id);
 const rowOf = (rows: Row[], id: string) => rows.find((r) => r["id"] === id);
 
@@ -82,7 +93,6 @@ describe("pinning rows on the dashboard's lists", () => {
       ["tasks", "task", shop.task],
       ["runs", "run", shop.run],
       ["runs", "check", shop.check],
-      ["audit", "audit", shop.setting],
     ] as const) {
       const res = await change(list, "pin", { kind, id });
       expect(res.status).toBe(200);
@@ -100,15 +110,12 @@ describe("pinning rows on the dashboard's lists", () => {
     ]);
     expect(runs.pins[0]!.row).toEqual(rowOf(await read<Row[]>("checks?limit=50"), shop.check)!);
     expect(runs.pins[1]!.row).toEqual(rowOf(await read<Row[]>("runs?limit=50"), shop.run)!);
-    const audit = await read<ListPins>("pins/audit");
-    expect(audit.pins[0]!.row).toEqual(rowOf(await read<Row[]>("audit?limit=50"), shop.setting)!);
   });
 
-  test("each pin is a setting change the Human made, shown in the audit feed", async () => {
-    const entries = await read<Row[]>("audit?limit=50");
-    const pins = entries.filter((e) => String(e["what"]).startsWith("setting:pins."));
-    expect(pins.map((e) => e["what"]).sort()).toEqual(["setting:pins.audit (shop)", "setting:pins.issues (shop)", "setting:pins.runs (shop)", "setting:pins.runs (shop)", "setting:pins.tasks (shop)"]);
-    expect(pins.every((e) => e["author"] === "human")).toBe(true);
+  test("each pin is a setting change the Human made", () => {
+    const pins = inRecord((store) => store.listSettingChanges()).filter((change) => change.key.startsWith("pins."));
+    expect(pins.map((change) => `${change.key} (${change.repo})`).sort()).toEqual(["pins.issues (shop)", "pins.runs (shop)", "pins.runs (shop)", "pins.tasks (shop)"]);
+    expect(pins.every((change) => change.createdBy.kind === "human")).toBe(true);
   });
 
   test("pinning a pinned row and unpinning a row not pinned change nothing", async () => {
@@ -148,11 +155,26 @@ describe("pinning rows on the dashboard's lists", () => {
     expect(token).not.toBe("");
   });
 
+  test("a pin stored for a row of the Audit page that is gone stays in the record, and no read or change of pins errs on it", async () => {
+    const stored = inRecord((store) => {
+      const id = store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: '["bun test"]', repo: "shop" });
+      pinRow(store, HUMAN, { list: "audit", kind: "audit", id, repo: "shop" });
+      return store.newestSettingChange("pins.audit", "shop");
+    });
+    expect(stored!.newValue).toContain('"kind":"audit"');
+    for (const list of ["issues", "tasks", "runs"]) expect((await read<ListPins>(`pins/${list}`)).pins.every((pin) => pin.kind !== "audit")).toBe(true);
+    expect((await change("tasks", "pin", { kind: "task", id: made.lint.task })).status).toBe(200);
+    for (const route of ["summary", "issues", "tasks", "runs"]) await read(route);
+    expect((await fetch(new URL("api/pins/audit", dashboard.url))).status).toBe(404);
+    for (const action of ["pin", "unpin"] as const) expect((await change("audit", action, { kind: "audit", id: stored!.id })).status).toBe(404);
+    expect(inRecord((store) => store.newestSettingChange("pins.audit", "shop"))).toEqual(stored);
+  });
+
   test("the pins are still there after the dashboard restarts", async () => {
-    const before = await Promise.all(["issues", "tasks", "runs", "audit"].map((list) => pinned(list)));
+    const before = await Promise.all(["issues", "tasks", "runs"].map((list) => pinned(list)));
     dashboard.process.kill("SIGTERM");
     await new Promise((resolve) => dashboard.process.once("exit", resolve));
     dashboard = await spawnDashboard(scratch);
-    expect(await Promise.all(["issues", "tasks", "runs", "audit"].map((list) => pinned(list)))).toEqual(before);
+    expect(await Promise.all(["issues", "tasks", "runs"].map((list) => pinned(list)))).toEqual(before);
   });
 });

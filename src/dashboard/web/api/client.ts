@@ -587,7 +587,7 @@ export function useIssueWrite(id: string, action: IssueAction) {
 }
 
 /** A dashboard list the Human can pin rows on. */
-export type PinList = 'issues' | 'tasks' | 'runs' | 'audit';
+export type PinList = 'issues' | 'tasks' | 'runs';
 
 /** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */
 export interface PinRef {

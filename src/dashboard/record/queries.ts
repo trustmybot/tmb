@@ -12,6 +12,7 @@ import {
   memoisedTipOf,
   type ModelUsage,
   pendingExceptions,
+  PIN_LISTS,
   type PinKind,
   type PinList,
   pinsByRepo,
@@ -490,58 +491,38 @@ const WORK_IN_REPO: Record<AttentionWorkKind, string> = {
   issue: `${CHOSEN_REPO}SELECT 1 FROM issues i WHERE i.id = ? AND ${ISSUE_IN_REPO}`,
 };
 
-/**
- * The audit feed's sources, each with when its row is in the chosen repo; null for a source whose
- * rows name no repo, which only the feed of every repo shows.
- */
-const AUDIT_SOURCES: Array<[select: string, inRepo: RepoCondition | null]> = [
-  [
-    `SELECT s.id AS id, s.created_by AS created_by, s.created_at AS created_at, 'setting:' || s.key || coalesce(' (' || r.path || ')', '') AS what,
-       coalesce('via ' || s.how, '') AS detail, s.new_value AS value FROM setting_changes s LEFT JOIN repos r ON r.id = s.repo_id`,
-    `s.repo_id = ${CHOSEN_ID}`,
-  ],
-  [
-    "SELECT w.id, w.created_by, w.created_at, 'waiver', w.commit_sha || ': ' || w.reason, NULL FROM waivers w",
-    `(w.task_id IN (SELECT t.id FROM tasks t WHERE ${TASK_IN_REPO}) OR w.feature_id IN (SELECT f.id FROM features f WHERE ${FEATURE_IN_REPO}))`,
-  ],
-  [
-    "SELECT m.id, m.created_by, m.created_at, 'review_mark', m.kind || ' ' || m.state || ' on ' || m.commit_sha || CASE WHEN m.sent_at IS NULL THEN ', not sent' ELSE '' END, NULL FROM review_marks m",
-    `(m.task_id IN (SELECT t.id FROM tasks t WHERE ${TASK_IN_REPO}) OR m.feature_id IN (SELECT f.id FROM features f WHERE ${FEATURE_IN_REPO}))`,
-  ],
-  ["SELECT id, created_by, created_at, 'freeze', reason || CASE WHEN lifted_at IS NULL THEN '' ELSE ', lifted' END, NULL FROM freezes", null],
-  ["SELECT b.id, b.created_by, b.created_at, 'feedback', b.route || coalesce(' ' || b.url, ''), NULL FROM feedback_reports b", `b.issue_id IN (SELECT i.id FROM issues i WHERE ${ISSUE_IN_REPO})`],
-  ["SELECT im.id, im.created_by, im.created_at, 'import', im.source || coalesce(' ' || r.path, ''), NULL FROM imports im LEFT JOIN repos r ON r.id = im.repo_id", `im.repo_id = ${CHOSEN_ID}`],
-];
-
 /** The `repos.path` of the project folder itself, which tools name as no repo. */
 const PROJECT_FOLDER = ".";
 
+/**
+ * The lists the dashboard shows pins on, and their kinds of row. The engine also knows the list
+ * `audit`, whose page is gone: a pin stored for it stays in the record, unread.
+ */
+export type PagePinList = Exclude<PinList, "audit">;
+type PagePinKind = Exclude<PinKind, "audit">;
+
+export const PAGE_PIN_LISTS: readonly PagePinList[] = PIN_LISTS.filter((list) => list !== "audit");
+
+const isPagePinKind = (kind: PinKind): kind is PagePinKind => kind !== "audit";
+
 /** Each kind of pinned row's repo_id, by the row's id; no row when the record holds none. */
-const PIN_REPO_SQL: Record<PinKind, string> = {
+const PIN_REPO_SQL: Record<PagePinKind, string> = {
   issue: "SELECT repo_id FROM issues WHERE id = ?",
   task: "SELECT repo_id FROM tasks WHERE id = ?",
   check: "SELECT t.repo_id FROM check_runs c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?",
   run: `SELECT COALESCE(t.repo_id, vt.repo_id, f.repo_id) AS repo_id${RUN_FROM} WHERE r.id = ?`,
-  audit: `SELECT repo_id FROM (
-    SELECT id, repo_id FROM setting_changes
-    UNION ALL SELECT w.id, COALESCE((SELECT repo_id FROM tasks WHERE id = w.task_id), (SELECT repo_id FROM features WHERE id = w.feature_id)) FROM waivers w
-    UNION ALL SELECT m.id, COALESCE((SELECT repo_id FROM tasks WHERE id = m.task_id), (SELECT repo_id FROM features WHERE id = m.feature_id)) FROM review_marks m
-    UNION ALL SELECT id, NULL FROM freezes
-    UNION ALL SELECT b.id, (SELECT repo_id FROM issues WHERE id = b.issue_id) FROM feedback_reports b
-    UNION ALL SELECT id, repo_id FROM imports) WHERE id = ?`,
 };
 
 /** Each kind of pinned row as its list's own read gives it, by the row's id. */
-const PINNED_ROW: Record<PinKind, { sql: string; row: (r: Row) => Row }> = {
+const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
   issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
   task: { sql: `${TASK_LIST_SQL} WHERE t.id = ?`, row: taskRow },
   run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
-  audit: { sql: `SELECT * FROM (${AUDIT_SOURCES.map(([select]) => select).join(" UNION ALL ")}) WHERE id = ?`, row: (r) => ({ ...shape(r), value: parseJson(r.value, r.value) }) },
 };
 
 /** One pinned row of a list: what it names, the repo it belongs to, when it was pinned and the row itself. */
-export type PinnedRow = { kind: PinKind; id: string; repo: string | null; at: string; row: Row };
+export type PinnedRow = { kind: PagePinKind; id: string; repo: string | null; at: string; row: Row };
 
 /** GET /api/pins/:list: the list's pinned rows, newest pin first, and how many one repo keeps. */
 export type ListPins = { cap: number; pins: PinnedRow[] };
@@ -1449,18 +1430,6 @@ export class RecordQueries {
   }
 
   /**
-   * The feed of what the audit trail held before it went (trustmybot/tmb#408): setting changes,
-   * waivers, review marks, freezes, feedback reports and imports, newest first, each as what and detail;
-   * a setting change also as `value`, its new value parsed from JSON (null when it set none).
-   */
-  audit(limit: number, repo?: string): Row[] {
-    const sources = AUDIT_SOURCES.flatMap(([select, inRepo]) => (repo === undefined ? [select] : inRepo === null ? [] : [`${select} WHERE ${inRepo}`]));
-    const sql = `${repo === undefined ? "" : CHOSEN_REPO}${sources.join("\n       UNION ALL ")}\n       ORDER BY id DESC LIMIT ?`;
-    // A setting's new value is JSON, which the page shows as fields; a value that is no JSON stays as text.
-    return this.all(sql, ...(repo === undefined ? [] : [repo]), limit).map((r) => ({ ...shape(r), value: parseJson(r.value, r.value) }));
-  }
-
-  /**
    * The exceptions the planner must see, exactly as the engine's needs-attention derivation returns
    * them, in its order; each feature branch's tip read from git in the project at `projectDir`.
    * Narrowed to a repo, those whose work is in it.
@@ -1530,6 +1499,7 @@ export class RecordQueries {
 
   /** The repo a row belongs to as tools name it, null for none or the project folder; undefined when the record holds no such row. */
   pinRepo(kind: PinKind, id: string): string | null | undefined {
+    if (!isPagePinKind(kind)) return undefined;
     const found = this.db.query(PIN_REPO_SQL[kind]).get(id) as { repo_id: string | null } | null;
     if (found === null) return undefined;
     if (found.repo_id === null) return null;
@@ -1538,15 +1508,16 @@ export class RecordQueries {
   }
 
   /** A list's pinned rows, newest pin first: `repo`'s, or every repo's when it names none; a pin whose row is gone is left out. */
-  pins(list: PinList, repo?: string): ListPins {
+  pins(list: PagePinList, repo?: string): ListPins {
     const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
     const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
     return {
       cap: PINS_PER_LIST,
-      pins: pins.flatMap((pin) => {
-        const read = PINNED_ROW[pin.kind];
+      pins: pins.flatMap(({ kind, ...pin }) => {
+        if (!isPagePinKind(kind)) return [];
+        const read = PINNED_ROW[kind];
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
-        return found === null ? [] : [{ ...pin, row: read.row(found) }];
+        return found === null ? [] : [{ kind, ...pin, row: read.row(found) }];
       }),
     };
   }

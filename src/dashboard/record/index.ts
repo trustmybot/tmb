@@ -54,4 +54,4 @@ export {
   type Spread,
   TOP_TOOLS,
 } from "./insights.ts";
-export { type ListPins, type PinnedRow } from "./queries.ts";
+export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";
