@@ -100,10 +100,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 43 stored: no copied prices or exchange rates, and no
+ * `amount` on a run or a session. The caller sets the user_version.
+ */
+export function downgradePricesToV43(db: Database): void {
+  db.run("DROP TABLE prices");
+  db.run("DROP TABLE exchange_rates");
+  db.run("ALTER TABLE runs DROP COLUMN amount");
+  db.run("ALTER TABLE sessions DROP COLUMN amount");
+}
+
+/**
  * Turns a current database back into what version 42 stored: an issue has no `status`, in its row or in the
  * events that wrote it, and the events that only set a status are gone. The caller sets the user_version.
  */
 export function downgradeIssueStatusToV42(db: Database): void {
+  downgradePricesToV43(db);
   db.run("ALTER TABLE issues DROP COLUMN status");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");

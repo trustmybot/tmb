@@ -1,0 +1,113 @@
+// The price copy (docs/architecture/TRAJECTORY.md "Prices are copied once a day"): what is new in the
+// published price file goes into the record, in a process of its own that no session waits for.
+import path from "node:path";
+import { openProjectStore, type PriceCopyState, type PricesAdded, PROJECT_DIR_NAME, type Store } from "../engine/index.ts";
+import { type SpawnListener, spawnDetached } from "./listener.ts";
+import { readPriceFile, type ReadPriceFileOptions } from "./price-file.ts";
+
+/** How old the last good read is before a session start copies again. */
+const COPY_EVERY_MS = 24 * 60 * 60_000;
+/** How long after a try, good or not, a session start waits to try again. */
+const RETRY_AFTER_MS = 60 * 60_000;
+/** The copy's log, in the project's .tmb folder: its stdout and stderr, so the session start holds neither. */
+const PRICE_COPY_LOG = "price-copy.log";
+
+export type CopyPricesOptions = ReadPriceFileOptions & { now?: () => Date };
+export type PriceCopy = { ok: true; added: PricesAdded } | { ok: false; why: string };
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
+
+/** Reads the file, then stores what is new with the time in one transaction; a failed read notes only why. */
+async function copyInto(store: Store, { now = () => new Date(), ...read }: CopyPricesOptions): Promise<PriceCopy> {
+  const at = now().toISOString();
+  // No transaction is open here, so the record is free for other writers while the network answers.
+  const answer = await readPriceFile(read);
+  if (!answer.ok) {
+    noteFailure(store, at, answer.why);
+    return answer;
+  }
+  try {
+    return store.transaction((): PriceCopy => {
+      const added = store.prices.addPrices(answer.file);
+      store.prices.setCopyState({ readAt: at, triedAt: at, failure: null });
+      return { ok: true, added };
+    });
+  } catch (error) {
+    const why = `could not store the prices: ${messageOf(error)}`;
+    noteFailure(store, at, why);
+    return { ok: false, why };
+  }
+}
+
+function noteFailure(store: Store, at: string, why: string): void {
+  store.transaction(() => store.prices.setCopyState({ ...store.prices.copyState(), triedAt: at, failure: why }));
+}
+
+/** Copies what is new in the published price file into the project's record, whatever the time of the last copy. Never makes a record, and never throws. */
+export async function copyPrices(projectDir: string, options: CopyPricesOptions = {}): Promise<PriceCopy> {
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return { ok: false, why: opened.error.message };
+    try {
+      return await copyInto(opened.store, options);
+    } finally {
+      opened.store.close();
+    }
+  } catch (error) {
+    return { ok: false, why: messageOf(error) };
+  }
+}
+
+const olderThan = (at: string | null, ms: number, now: Date): boolean => at === null || now.getTime() - Date.parse(at) > ms;
+const isDue = (state: PriceCopyState, now: Date): boolean => olderThan(state.readAt, COPY_EVERY_MS, now) && olderThan(state.triedAt, RETRY_AFTER_MS, now);
+
+export type StartPriceCopyOptions = {
+  /** The command of the build running the hook. */
+  command: readonly string[];
+  now?: () => Date;
+  /** How the copy's process is started; detached, through the OS, unless a test stands in. */
+  spawn?: SpawnListener;
+};
+
+/**
+ * Starts `tmb sync prices` detached when a copy is due and a model the record used can be priced;
+ * returns whether it did. Never throws, and never waits for the copy.
+ */
+export function startPriceCopy(projectDir: string, { command, now = () => new Date(), spawn = spawnDetached }: StartPriceCopyOptions): boolean {
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return false;
+    const { store } = opened;
+    try {
+      const at = now();
+      // Read first without the write lock, which most session starts then never take.
+      if (!isDue(store.prices.copyState(), at) || store.prices.usedModels().length === 0) return false;
+      // The try is noted under the write lock before the start, so sessions starting together start one copy.
+      const claimed = store.transaction(() => {
+        const state = store.prices.copyState();
+        if (!isDue(state, at)) return false;
+        store.prices.setCopyState({ ...state, triedAt: at.toISOString() });
+        return true;
+      });
+      if (!claimed) return false;
+      const why = spawnCopy(spawn, [...command, "sync", "prices"], projectDir);
+      if (why !== null) noteFailure(store, at.toISOString(), why);
+      return why === null;
+    } finally {
+      store.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Starts the copy's process; returns why it did not start, or null when it did. */
+function spawnCopy(spawn: SpawnListener, command: readonly string[], projectDir: string): string | null {
+  let why = "it gave no pid";
+  try {
+    if (spawn(command, { cwd: projectDir, logFile: path.join(projectDir, PROJECT_DIR_NAME, PRICE_COPY_LOG) }) !== null) return null;
+  } catch (error) {
+    why = messageOf(error);
+  }
+  return `could not start ${command.join(" ")}: ${why}`;
+}

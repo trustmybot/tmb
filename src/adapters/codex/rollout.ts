@@ -4,7 +4,7 @@
 // is missing and never an error.
 import { readFileSync } from "node:fs";
 import type { ModelUsage } from "../../engine/index.ts";
-import { isObject, type JsonObject } from "../common/index.ts";
+import { isObject, type JsonObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
 
 /** What a rollout shows: each field null when the file has no line for it. */
 export type RolloutReading = { model: string | null; effort: string | null; usage: ModelUsage[] | null };
@@ -13,6 +13,15 @@ const NOTHING: RolloutReading = { model: null, effort: null, usage: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** The prompt size at which an OpenAI model's price changes, from https://developers.openai.com/api/docs/pricing.md. */
+const PROMPT_LIMITS = [272_000];
+
+/** The whole prompt of the one request a token_count reports, cached and written tokens included; null when it does not say. */
+function promptTokens(info: JsonObject): number | null {
+  const prompt = isObject(info.last_token_usage) ? info.last_token_usage.input_tokens : undefined;
+  return typeof prompt === "number" && Number.isFinite(prompt) && prompt >= 0 ? prompt : null;
 }
 
 const COUNTERS = ["input_tokens", "cached_input_tokens", "output_tokens", "cache_write_input_tokens"] as const;
@@ -28,6 +37,7 @@ export function readingOfRollout(rollout: string): RolloutReading {
   let effort: string | null = null;
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
+  const requests = new Map<string, RequestUsage[]>();
   for (const line of rollout.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -56,16 +66,34 @@ export function readingOfRollout(rollout: string): RolloutReading {
     const [input = 0, cached = 0, output = 0, written = 0] = advances;
     const cacheRead = Math.min(cached, input);
     const usage = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    usage.inputTokens += input - cacheRead;
-    usage.cacheReadTokens += cacheRead;
-    usage.outputTokens += output;
-    usage.cacheWriteTokens += written;
     const at = timestamp(entry.timestamp);
+    const request: RequestUsage = {
+      firstUsedAt: at,
+      tier: null,
+      region: null,
+      ...promptRange(promptTokens(payload.info), PROMPT_LIMITS),
+      // Codex counts both the cached and the written tokens inside its input.
+      inputTokens: Math.max(0, input - cacheRead - written),
+      outputTokens: output,
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: written,
+    };
+    usage.inputTokens += request.inputTokens;
+    usage.outputTokens += request.outputTokens;
+    usage.cacheReadTokens += request.cacheReadTokens;
+    usage.cacheWriteTokens += request.cacheWriteTokens;
     if (at !== null) {
       if (usage.firstUsedAt === undefined || at < usage.firstUsedAt) usage.firstUsedAt = at;
       if (usage.lastUsedAt === undefined || at > usage.lastUsedAt) usage.lastUsedAt = at;
     }
     perModel.set(model, usage);
+    const held = requests.get(model);
+    if (held === undefined) requests.set(model, [request]);
+    else held.push(request);
+  }
+  for (const [name, usage] of perModel) {
+    const parts = usageParts(requests.get(name) ?? []);
+    if (parts !== undefined) usage.parts = parts;
   }
   return { model, effort, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)) };
 }
