@@ -421,7 +421,7 @@ What tmb does with a done task's worktree depends on what is left in it:
 
 **Reopening a task.** `task_start` with `reopen` set to a task in review, failed or in progress, and `note`, moves it to `in_progress` on its branch, or keeps a task in progress there, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
 
-**A task that is rework.** `task_start` takes `cause` (`failed_check`, `review_comment` or `human_feedback`) with `cause_ref`, the id of the record that asked for it, for a new task and a reopen ([3_TASKS.md](../flows/3_TASKS.md#why-a-task-is-rework)). `failed_check_list` then names that task in the failure's `fixedBy`, and `escaped_review: true` lists the failures your review had passed. `task_history` names a task's failed checks in `failedChecks`.
+**A task that is rework.** `task_start` takes `cause` (`failed_check`, `review_comment` or `human_feedback`) with `cause_ref`, the id of the record that asked for it, for a new task and a reopen ([3_TASKS.md](../flows/3_TASKS.md#why-a-task-is-rework)). `failed_check_list` then names that task in the failure's `fixedBy`, and `escaped_review: true` lists the failures whose commit your review had passed, with or without such a task. `task_history` names a task's failed checks in `failedChecks`.
 
 ### What a docs task may change
 

@@ -38,11 +38,3 @@ export function passBefore(store: Store, check: FailedCheck): Review | null {
     .at(-1);
   return latest?.verdict === PASS ? latest : null;
 }
-
-/** The failed checks a task was started to fix although the review had passed their commit: what the local review let through. */
-export function escapedReviewChecks(store: Store): string[] {
-  return [...fixTasks(store).keys()].filter((id) => {
-    const check = store.getFailedCheck(id);
-    return check !== null && passBefore(store, check) !== null;
-  });
-}

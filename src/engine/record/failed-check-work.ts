@@ -1,7 +1,7 @@
 // What a failed check belongs to (trustmybot/tmb#886): the tasks it may come from, their worker runs and
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check.
-import { endOf, escapedReviewChecks, fixTasks, passBefore } from "./ci-rework.ts";
+import { endOf, fixTasks, passBefore } from "./ci-rework.ts";
 import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
@@ -164,10 +164,16 @@ export function failedChecksOfTask(store: Store, task: Task): { startedToFix: Fa
 
 /**
  * One page of failed checks with the work each belongs to, the newest failure first, and how many the filter
- * matches in all; with `escapedReview`, only those a task was started to fix although the review had passed their commit.
+ * matches in all; with `escapedReview`, only those whose commit the review had passed (passBefore), whether or not a
+ * task names them. That rule reads each failure, so the page is cut after it.
  */
 export function pageFailedCheckWork(store: Store, { escapedReview = false, ...filter }: FailedCheckFilter & { escapedReview?: boolean }): FailedCheckPage {
-  const { checks, total } = store.failedChecks.pageFailedChecks(escapedReview ? { ...filter, ids: escapedReviewChecks(store) } : filter);
+  let { checks, total } = store.failedChecks.pageFailedChecks(escapedReview ? { ...filter, limit: Number.MAX_SAFE_INTEGER, offset: 0 } : filter);
+  if (escapedReview) {
+    const escaped = checks.filter((check) => passBefore(store, check) !== null);
+    checks = escaped.slice(filter.offset, filter.offset + filter.limit);
+    total = escaped.length;
+  }
   const reader = new WorkReader(store);
   return { checks: checks.map((check) => reader.workOf(check)), total };
 }

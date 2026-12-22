@@ -161,7 +161,7 @@ flowchart LR
 - **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it.
 - **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
-- **What the review let through.** `escaped_review: true` lists only the failures a task was started to fix although that review had passed their commit. One that no task names is not listed.
+- **What the review let through.** `escaped_review: true` lists only the failures whose commit that review had passed. One that no task names is listed too, with an empty `fixedBy`.
 - **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused.
 - **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when tmb opened the pull request or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. It is false when the author is another account, and null when no account is set or the record names no author.

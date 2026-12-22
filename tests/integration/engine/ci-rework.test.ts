@@ -45,6 +45,8 @@ test("a synced failure starts a task linked to its exact reviewed head", async (
   const [check] = store.listFailedChecks(pr.id);
   expect(check).toMatchObject({ name: "build", headCommit: "old", conclusion: "failure" });
 
+  // It is listed before any task names it.
+  expect(escaped()).toMatchObject({ total: 1, failedChecks: [{ id: check!.id, passedReviews: [{ id: review }], fixedBy: [] }] });
   const task = taskStart(store, PLANNER, spec({ feature: FEATURE, cause: "failed_check", cause_ref: check!.id }), context());
   const found = { total: 1, failedChecks: [{ id: check!.id, pullRequest: url(2), commit: "old", passedReviews: [{ id: review }], fixedBy: [{ task: task.id }] }] };
   expect(escaped()).toMatchObject(found);

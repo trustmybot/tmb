@@ -144,7 +144,7 @@ export const failedCheckListSchema: InputSchema = {
   properties: {
     pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
     id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
-    escaped_review: { type: "boolean", description: "true: only those a task was started to fix although the branch's latest review of the commit before the failure had passed it." },
+    escaped_review: { type: "boolean", description: "true: only those whose commit the branch's latest review of it before the failure had passed, with or without a task in fixedBy." },
     limit: { type: "integer", description: `At most this many; ${FAILED_CHECKS_PAGE} when left out.`, minimum: 1, maximum: FAILED_CHECKS_PAGE_MAX },
     offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },

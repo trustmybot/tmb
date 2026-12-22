@@ -221,18 +221,33 @@ describe("the tasks started to fix a failed check", () => {
     expect(only("CR2").fixedBy).toEqual([]);
   });
 
-  test("escaped_review lists only the failures with such a task whose commit the review had passed, and counts them", () => {
+  test("escaped_review lists each failure whose commit the review had passed, with the tasks that fix it or none, and counts them", () => {
     const { feature, pullRequest } = branch();
     store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass" });
-    for (const [remoteId, commit] of [["escaped", "aaa"], ["not reviewed", "bbb"], ["not fixed", "aaa"]] as const) fail(pullRequest, remoteId, commit, LATER, remoteId);
-    expect(list({ escaped_review: true })).toEqual({ failedChecks: [], total: 0 });
-    const task = fix(feature, "escaped");
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "ccc", verdict: "pass" });
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "ccc", verdict: "fail" });
+    for (const [remoteId, commit] of [["fixed", "aaa"], ["not reviewed", "bbb"], ["review failed", "ccc"], ["not fixed", "aaa"]] as const) fail(pullRequest, remoteId, commit, LATER, remoteId);
+    const task = fix(feature, "fixed");
     fix(feature, "not reviewed");
-    expect(list({ escaped_review: true })).toMatchObject({ total: 1, failedChecks: [{ name: "escaped", fixedBy: [{ task }] }] });
-    expect(list({ escaped_review: true, pull_request: "1" }).total).toBe(1);
+    fix(feature, "review failed");
+    const escaped = list({ escaped_review: true });
+    expect(escaped.failedChecks.map((each) => [each.name, each.fixedBy.map((by) => by.task)])).toEqual([["not fixed", []], ["fixed", [task]]]);
+    expect(escaped.total).toBe(2);
+    expect(list({ escaped_review: true, pull_request: "1" }).total).toBe(2);
     branch(2);
     expect(list({ escaped_review: true, pull_request: "2" }).total).toBe(0);
-    expect(list({ escaped_review: false }).total).toBe(3);
+    expect(list({ escaped_review: false }).total).toBe(4);
+  });
+
+  test("escaped_review filters the whole set before it cuts a page", () => {
+    const { feature, pullRequest } = branch();
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass" });
+    // Newest first: each escaped failure is behind one that is not.
+    for (const [index, name] of ["e1", "n1", "e2", "n2", "e3", "n3"].entries()) fail(pullRequest, name, name.startsWith("e") ? "aaa" : "bbb", `2099-01-0${index + 1}T00:00:00Z`, name);
+    const names = (offset: number) => list({ escaped_review: true, limit: 2, offset }).failedChecks.map((each) => each.name);
+    expect([names(0), names(2), names(3)]).toEqual([["e3", "e2"], ["e1"], []]);
+    expect(list({ escaped_review: true, limit: 2 })).toMatchObject({ total: 3, nextOffset: 2 });
+    expect(list({ escaped_review: true, limit: 2, offset: 2 })).not.toHaveProperty("nextOffset");
   });
 
   test("a failure of a pull request with no local work has none, no review and no escape", () => {
