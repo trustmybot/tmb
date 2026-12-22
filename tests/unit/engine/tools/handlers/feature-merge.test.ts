@@ -1,7 +1,7 @@
 // feature_merge (trustmybot/tmb#570): the planner squash-merges a feature branch's open pull request
 // at its head, only when pr_merger lets it, a pass or a waiver covers the head, every check passed
 // and GitHub reports it clean; then the record holds the feature merged. GitHub is a fake: no gh runs.
-import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import {
@@ -18,6 +18,7 @@ import {
   statusArguments,
   taskClose,
 } from "../../../../../src/engine/tools/handlers/index.ts";
+import { fakeGh } from "../../../../lib/fake-gh.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
@@ -25,6 +26,17 @@ import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, scratch
 setDefaultTimeout(30_000);
 
 useFeatureProject();
+
+let priorPath: string | undefined;
+beforeEach(() => {
+  priorPath = process.env.PATH;
+  const { bin } = fakeGh(scratch, { answer: "exit 1" });
+  process.env.PATH = [bin, priorPath].filter(Boolean).join(path.delimiter);
+});
+afterEach(() => {
+  if (priorPath === undefined) delete process.env.PATH;
+  else process.env.PATH = priorPath;
+});
 
 const URL = "https://github.com/o/r/pull/7";
 
