@@ -9,8 +9,8 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
-import { agentFileText, CodexRoleFiles, namesCodexModel } from "../../../../src/adapters/codex/role-files.ts";
-import { SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole } from "../../../../src/engine/index.ts";
+import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
+import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,41 +35,60 @@ const parsedAgent = (name: string) => Bun.TOML.parse(readFileSync(agentFile(name
 const role = (extra: Partial<SubagentRole> = {}): SubagentRole => ({ name: "helper", description: "Helps.", prompt: "Help.\n", capabilities: ["read-files"], ...extra });
 
 describe("role files", () => {
-  test("setup writes one agent file per subagent role, with its name, description and prompt, and a role on a Claude model gets no model", () => {
+  test("setup writes one agent file per subagent role, with its name, description and prompt, on gpt-6.2-sol at the header's medium effort", () => {
     const lines = adapter.setup(dir, COMMAND);
     for (const shipped of SUBAGENT_ROLES) {
       expect(lines).toContain(`Wrote the ${shipped.name} role to .codex/agents/${shipped.name}.toml.`);
       const text = readFileSync(agentFile(shipped.name), "utf8");
       expect(text.startsWith(`${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(parsedAgent(shipped.name)).toEqual({ name: shipped.name, description: shipped.description, developer_instructions: `${shipped.prompt.trimEnd()}\n` });
+      expect(parsedAgent(shipped.name)).toEqual({ name: shipped.name, description: shipped.description, model: "gpt-6.2-sol", model_reasoning_effort: "medium", developer_instructions: `${shipped.prompt.trimEnd()}\n` });
     }
+    expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
   });
 
-  test("a role on a Codex model gets model and model_reasoning_effort; any other model, the session's included, gets neither", () => {
+  test("a pair the Human set wins over the counterpart, the session's included, and a model Codex does not know is refused", () => {
+    adapter.setup(dir, COMMAND);
+    const opened = openProjectStore(dir, { create: true });
+    if (!opened.ok) throw opened.error;
+    const setCodexModels = (models: Record<string, { model: string; effort?: string }>) => writeSetting(opened.store, { kind: "human" }, "role_models", { codex: models });
+    try {
+      for (const model of CODEX_MODELS) expect(() => setCodexModels({ worker: { model } })).not.toThrow();
+      for (const model of ["opus", "another-model"]) expect(() => setCodexModels({ worker: { model } })).toThrow(`codex does not know the model "${model}"`);
+      setCodexModels({ worker: { model: "gpt-6-luna", effort: "high" }, reviewer: { model: SESSION_MODEL } });
+    } finally {
+      opened.store.close();
+    }
+    adapter.setup(dir, COMMAND);
+    expect(parsedAgent("worker")).toMatchObject({ model: "gpt-6-luna", model_reasoning_effort: "high" });
+    expect(parsedAgent("reviewer")).not.toHaveProperty("model");
+    expect(parsedAgent("reviewer")).not.toHaveProperty("model_reasoning_effort");
+  });
+
+  test("a role on a Codex model gets model and model_reasoning_effort, one on opus its counterpart with the role's effort; any other model, the session's included, gets neither", () => {
     const codexModels = ["codex-test-model"];
     const parse = (r: SubagentRole) => Bun.TOML.parse(agentFileText(r, codexModels)) as Record<string, unknown>;
     expect(parse(role({ model: "codex-test-model", effort: "low" }))).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "low" });
     const noEffort = parse(role({ model: "codex-test-model" }));
     expect(noEffort.model).toBe("codex-test-model");
     expect(noEffort).not.toHaveProperty("model_reasoning_effort");
-    for (const model of [SESSION_MODEL, "opus", "another-model", undefined]) {
+    expect(parse(role({ model: "opus", effort: "high" }))).toMatchObject({ model: "gpt-6.2-sol", model_reasoning_effort: "high" });
+    for (const model of [SESSION_MODEL, "another-model", "constructor", undefined]) {
       const parsed = parse(role({ model, effort: "high" }));
       expect(parsed).not.toHaveProperty("model");
       expect(parsed).not.toHaveProperty("model_reasoning_effort");
-      expect(namesCodexModel(role({ model }), codexModels)).toBe(false);
     }
   });
 
-  test("tmb's Codex models are the one a real codex-cli 0.179.0 run used, which a role's agent file then names", () => {
-    expect(CODEX_MODELS).toEqual(["gpt-6-luna"]);
-    expect(Bun.TOML.parse(agentFileText(role({ model: "gpt-6-luna", effort: "medium" })))).toMatchObject({ model: "gpt-6-luna", model_reasoning_effort: "medium" });
+  test("tmb's Codex models are the ones real codex-cli 0.179.0 runs used, which a role's agent file then names", () => {
+    expect(CODEX_MODELS).toEqual(["gpt-6.2-sol", "gpt-6-luna"]);
+    for (const model of CODEX_MODELS) expect(Bun.TOML.parse(agentFileText(role({ model, effort: "medium" })))).toMatchObject({ model, model_reasoning_effort: "medium" });
   });
 
   test("the role files write the model only from the Codex models they are given", () => {
     const files = new CodexRoleFiles(["codex-test-model"]);
     files.setUp(dir, [role({ model: "codex-test-model", effort: "medium" })]);
     expect(parsedAgent("helper")).toMatchObject({ model: "codex-test-model", model_reasoning_effort: "medium" });
-    expect(namesCodexModel(role({ model: "codex-test-model" }))).toBe(false);
+    expect(Bun.TOML.parse(agentFileText(role({ model: "codex-test-model" })))).not.toHaveProperty("model");
   });
 
   test("the prompt round-trips through TOML whatever it holds", () => {

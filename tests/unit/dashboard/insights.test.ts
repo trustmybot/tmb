@@ -211,6 +211,17 @@ describe("compare periods", () => {
     expect(measureChange(rate, 0, 0.25)).toMatchObject({ kind: "change", amount: 25, word: "better" });
   });
 
+  test("equal threshold changes are stable across baselines and directions", () => {
+    for (const [before, after] of [[0, 0.01], [0.5, 0.51], [0.99, 1]]) {
+      expect(measureChange(rate, before!, after!)).toMatchObject({ word: "about the same", direction: "up" });
+      expect(measureChange(rate, after!, before!)).toMatchObject({ word: "about the same", direction: "down" });
+    }
+    expect(measureChange(rate, 0.5, 0.510000001)).toMatchObject({ word: "better" });
+    expect(measureChange(rate, 0.510000001, 0.5)).toMatchObject({ word: "worse" });
+    expect(measureChange(tokens, 100, 95)).toMatchObject({ word: "about the same" });
+    expect(measureChange(tokens, 100, 94.999999)).toMatchObject({ word: "better" });
+  });
+
   test("a Period 1 of zero or none has no baseline; a Period 2 of none has no data", () => {
     expect(measureChange(tokens, 0, 50)).toEqual({ kind: "no_baseline" });
     expect(measureChange(tokens, null, 50)).toEqual({ kind: "no_baseline" });

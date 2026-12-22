@@ -458,6 +458,9 @@ export class TaskService {
     const { id, reason } = validateInput<{ id: string; reason: string }>("task_abandon", taskDropSchema, input);
     store.transaction(() => {
       const task = requireTask(store, id);
+      if (actor.kind === "agent" && actor.role === "worker" && (task.state !== IN_PROGRESS || this.callerRunOn(id) === null)) {
+        throw new HandlerError("refused", `no open worker run of yours names active task ${id}; a worker abandons only its own active task`);
+      }
       // A ready task the Human will not merge as it is (a squash, say, which tmb cannot see) is ended here too (trustmybot/tmb#183).
       if (task.state !== IN_PROGRESS && task.state !== IN_REVIEW && task.state !== APPROVED && task.state !== FAILED) {
         throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress, in review, approved or failed is abandoned`);

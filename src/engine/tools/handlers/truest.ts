@@ -7,14 +7,12 @@
 // again, a changed one needs a new review, and a conflict reopens the task.
 // TruestService, the one class here, is what makes this file long; the review coverage, the
 // base branch reads and the tool schemas are in the truest-*.ts files beside it.
-import { bareIdRefusal, findBareIds, runningName } from "../../platform/index.ts";
-import { runGit, SYSTEM_GIT } from "../../platform/index.ts";
+import { bareIdRefusal, findBareIds, runGit, runningName } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
-import type { Actor, Run, Store, Task, TaskMove } from "../../record/index.ts";
+import type { Actor, Store, Task, TaskMove } from "../../record/index.ts";
 import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
-import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
@@ -83,11 +81,10 @@ export class TruestService {
   review(input: unknown): TaskReviewResult {
     const { store, actor } = this;
     const given = validateInput<TaskReviewInput>("task_review", taskReviewSchema, input);
-    // The permission table lets only the reviewer, an agent, record a review.
-    if (actor.kind !== "agent") {
+    if (actor.kind !== "agent" || actor.role !== "reviewer") {
       throw new HandlerError("refused", `only the reviewer records a review; the Human waives one instead, with \`${runningName()} task waive <id> --reason <text>\``);
     }
-    if (store.openRuns("reviewer").length === 0) {
+    if (openRunsOf(store, actor.host).length === 0) {
       throw new HandlerError("refused", "no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, and tmb records that start");
     }
     const blocking = given.blocking ?? [];
@@ -110,17 +107,14 @@ export class TruestService {
     if (worktreeReady({ ...task, state: IN_PROGRESS })) requireUntouchedReview(task.worktree!, task.commitSha!, ownFiles);
     else requireUntouchedReview(dir, null, ownFiles);
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
-    // The review names the run that wrote it: this host's open reviewer run naming the task, else one naming nothing; failing those,
-    // any host's by the same rule; failing those, this host's group reviewer run on a task in the same review group (trustmybot/tmb#442).
-    const target = { taskId: task.id };
-    const run = verdictRunOf(store, actor.host, target) ?? verdictRunOf(store, null, target) ?? this.groupRunOf(actor.host, task);
-    if (run === undefined) {
-      throw new HandlerError(
-        "refused",
-        `no open reviewer run names task ${task.id}, names nothing, or names a task in its review group: each open one reviews another change. Start the reviewer with the ${taskReviewLine(task.id)} line in its prompt, so its run names the task`,
-      );
-    }
     const reviewId = store.transaction(() => {
+      const run = verdictRunOf(store, actor.host, { taskId: task.id });
+      if (run === undefined) {
+        throw new HandlerError(
+          "refused",
+          `no open reviewer run on this host is assigned to task ${task.id}. Start the reviewer with the ${taskReviewLine(task.id)} line in its prompt`,
+        );
+      }
       const id = store.appendReview(actor, { taskId: task.id, verdict: given.verdict, findings, commitSha: task.commitSha!, runId: run.id });
       // A fail sends the work back: the task reopens in the same worktree for its worker.
       if (given.verdict === "fail") store.updateTask(actor, task.id, { state: IN_PROGRESS, move: { cause: "review_failed", causeRef: id } });
@@ -135,34 +129,6 @@ export class TruestService {
         : `the repository has no remote, so no pull request opens: the planner calls task_pr for task ${task.id}, which records it approved for the Human to merge locally`
       : `task ${task.id} is open again: the planner starts a worker on it with the task_id=${task.id} line to rework each blocking finding, and its close sends it back to review`;
     return { review, task: task.id, state: covered ? IN_REVIEW : IN_PROGRESS, covered, next, mark };
-  }
-
-  /**
-   * The newest of `host`'s open reviewer runs whose task is in the same review group as `task`
-   * (trustmybot/tmb#442): a group reviewer's run names only its group's first task. The groups are
-   * computed over the tasks in review plus the run's own task, whatever its state, since a fail in
-   * the same run may have reopened it.
-   */
-  private groupRunOf(host: string, task: Task): Run | undefined {
-    const { store } = this;
-    const projectDir = this.context.projectDir;
-    // Each task's diff runs once, however many runs are tried.
-    const files = new Map<string, string[]>();
-    const changed = (each: Task) => {
-      let changedFiles = files.get(each.id);
-      if (changedFiles === undefined) files.set(each.id, (changedFiles = changedFilesOf(store, SYSTEM_GIT, projectDir, each)));
-      return { id: each.id, repo: each.repo, changedFiles };
-    };
-    const queue = reviewQueueTasks(store);
-    for (const run of openRunsOf(store, host).reverse()) {
-      if (run.taskId === null || run.taskId === task.id) continue;
-      const own = store.getTask(run.taskId);
-      if (!own) continue;
-      const tasks = queue.some((each) => each.id === own.id) ? queue : [...queue, own];
-      const groups = reviewGroupsOf(tasks.map(changed));
-      if (groups.get(own.id) === groups.get(task.id)) return run;
-    }
-    return undefined;
   }
 
   waive(input: unknown): TaskWaiveResult {
@@ -237,7 +203,7 @@ export class TruestService {
     let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", pullRequestHead(task.branch!, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // An earlier task_pr may have opened it before failing: that pull request is this task's.
-      const existing = this.pullRequests.existing(dir, task.branch!, target);
+      const existing = this.pullRequests.existing(dir, task.branch!, target, baseBranch);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);

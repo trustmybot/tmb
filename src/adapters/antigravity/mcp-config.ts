@@ -10,13 +10,16 @@ import { FILES, HOST_ID, SERVER_KEY, SERVERS_KEY } from "./host.ts";
 const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
 
 /** tmb's entry, as agy reads it. */
-export type ServerEntry = { command: string; args: string[] };
+export type ServerEntry = { command: string; args: string[]; cwd: string };
 
-/** tmb's entry: the tmb command, then its tool server for this host. */
-export function serverEntry(tmbCommand: readonly string[]): ServerEntry {
+/**
+ * tmb's entry: the tmb command, then its tool server for this host, started in the project folder.
+ * `tmb mcp` finds its project from the working folder, and the Antigravity app starts a server in / unless `cwd` says otherwise.
+ */
+export function serverEntry(projectDir: string, tmbCommand: readonly string[]): ServerEntry {
   const [command, ...rest] = tmbCommand;
   if (command === undefined || command === "") throw new Error("the tmb command is empty; tmb cannot register a tool server without a program to run");
-  return { command, args: [...rest, ...SERVER_WORDS] };
+  return { command, args: [...rest, ...SERVER_WORDS], cwd: path.resolve(projectDir) };
 }
 
 function serversOf(config: JsonObject, file: string): JsonObject {
@@ -62,7 +65,7 @@ export class AntigravityMcpConfig {
     const existed = existsSync(file);
     const config = read(file);
     const servers = serversOf(config, file);
-    const entry = serverEntry(tmbCommand);
+    const entry = serverEntry(projectDir, tmbCommand);
 
     const changed = JSON.stringify(servers[SERVER_KEY]) !== JSON.stringify(entry);
     if (changed) {

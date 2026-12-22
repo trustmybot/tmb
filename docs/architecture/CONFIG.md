@@ -78,7 +78,7 @@ host_roles.codex = "planner"
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
 [role_models.codex]
-worker = { model = "gpt-6-luna", effort = "medium" }
+worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
@@ -188,9 +188,9 @@ labels.mapping."Billing Bug" = "area/billing"
 ### `role_models`
 
 - **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string}}}`, in the file one `[role_models.<host>]` table per host
-- **Default:** unset: each role runs on its header's default pair. Onboarding offers the pairs the host's adapter recommends
+- **Default:** unset: each role runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: `gpt-6.2-sol` in Codex and `pro` in Antigravity for `opus` ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). Onboarding offers the pairs the host's adapter recommends
 - **Set by:** the Human, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the Human's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex does, refuses a pair naming another, at its line; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on its header's pair, or the session's when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex does, refuses a pair naming another, at its line; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
 [role_models.claude-code]
@@ -198,7 +198,7 @@ worker = { model = "claude-sonnet-5-5", effort = "medium" }
 reviewer = { model = "claude-opus-5-5", effort = "high" }
 
 [role_models.codex]
-worker = { model = "gpt-6-luna", effort = "medium" }
+worker = { model = "gpt-6.2-sol", effort = "medium" }
 ```
 
 ## Repo defaults
@@ -259,7 +259,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 
 ## Retired keys
 
-**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes it after the Human's yes, keeping every other line and comment, after folding its value into the replacement when it has one. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
+**A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the Human's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
 
 | Key | Replaced by | Why |
 |---|---|---|

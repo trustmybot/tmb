@@ -11,6 +11,7 @@ import { TaskService } from "../../../../../src/engine/tools/handlers/tasks.ts";
 import { decide, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import type { Git } from "../../../../../src/engine/platform/index.ts";
+import { adapter as codex } from "../../../../../src/adapters/codex/index.ts";
 import { git } from "../../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -187,11 +188,60 @@ describe("a group review", () => {
     expect(store.listTaskReviews(b.id).map((review) => review.runId)).toEqual([run!.id]);
   });
 
+  test.each(["prompt", "codex"] as const)("a transitive assignment from %s survives a failed bridge without adding new tasks", async (host) => {
+    const a = await inReview(["x.txt"]);
+    const b = await inReview(["x.txt", "y.txt"]);
+    const c = await inReview(["y.txt"]);
+    const reviewer = host === "codex" ? { ...REVIEWER, host } : REVIEWER;
+    if (host === "codex") {
+      expect(codex.answerHook("pre-tool-use", JSON.stringify({
+        cwd: project,
+        tool_name: "spawn_agent",
+        tool_input: { agent_type: "reviewer", task_name: `review_task_${a.id.toLowerCase()}`, message: "opaque message" },
+      }), { unattended: false })).toBe("");
+    } else {
+      reviewerStart(`review_task=${a.id}\nreview_task=${b.id}\nreview_task=${c.id}`);
+    }
+    const [run] = store.openRuns("reviewer");
+    taskReview(store, reviewer, { id: a.id, commit: a.sha, verdict: "pass" }, context());
+    taskReview(store, reviewer, { id: b.id, commit: b.sha, verdict: "fail", blocking: ["broken"] }, context());
+    const late = await inReview(["x.txt"]);
+
+    taskReview(store, reviewer, { id: c.id, commit: c.sha, verdict: "pass" }, context());
+    expect(store.listTaskReviews(c.id).map((review) => review.runId)).toEqual([run!.id]);
+    expect(() => taskReview(store, reviewer, { id: late.id, commit: late.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run/);
+    expect(store.listTaskReviews(late.id)).toEqual([]);
+  });
+
+  test("an individual assignment excludes another task with the same changed file", async () => {
+    const a = await inReview(["shared.txt"]);
+    const b = await inReview(["shared.txt"]);
+    reviewerStart(`review_task=${a.id}`);
+
+    expect(() => taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run/);
+    taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "pass" }, context());
+    expect(store.listTaskReviews(a.id).map((review) => review.runId)).toEqual([store.openRuns("reviewer")[0]!.id]);
+  });
+
+  test("a different host and a non-reviewer cannot use the assigned run", async () => {
+    const a = await inReview(["shared.txt"]);
+    const b = await inReview(["shared.txt"]);
+    reviewerStart(`review_task=${a.id}\nreview_task=${b.id}`);
+    const otherHost = { kind: "agent", role: "reviewer", host: "host-b" } as const;
+
+    for (const task of [a, b]) {
+      const verdict = { id: task.id, commit: task.sha, verdict: "pass" };
+      expect(() => taskReview(store, otherHost, verdict, context())).toThrow(/no reviewer run is open|no open reviewer run/);
+      expect(() => taskReview(store, WORKER, verdict, context())).toThrow(/only the reviewer/);
+      expect(store.listTaskReviews(task.id)).toEqual([]);
+    }
+  });
+
   test("a verdict on a task in no open run's group is refused", async () => {
     const a = await inReview(["a.txt"]);
     const other = await inReview(["other.txt"]);
     reviewerStart(`review_task=${a.id}`);
-    expect(() => taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).toThrow(/names a task in its review group/);
+    expect(() => taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run on this host is assigned to task/);
   });
 
   test("one task_review line, even repeated, still names its task", async () => {

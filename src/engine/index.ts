@@ -14,14 +14,33 @@ import { plannerTurnContext } from "./session/index.ts";
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
+ * `session-usage` only saves those tokens so far, for a host with no session end event: it ends
+ * nothing and takes no change the planner is still to be told of.
  */
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
-  | { type: "planner-turn"; projectDir: string; host?: string }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
+  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
   | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
 
 export type EngineAnswer = { context: string };
+
+/** Usage accounting must never interrupt a host's hook. */
+function recordTurnUsage(projectDir: string, host: string | undefined, hostSessionId: string | undefined, cost: ModelUsage[] | null | undefined): void {
+  if (host === undefined || hostSessionId === undefined || cost == null) return;
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return;
+    try {
+      opened.store.sessions.recordUsage(host, hostSessionId, cost);
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    // A later turn or session end can reconcile the next reading.
+  }
+}
 
 /**
  * A session's end: its `sessions` row ends, and a reviewer host's session that ends before its
@@ -54,7 +73,11 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
     case "session-role":
       return { context: sessionRole(event.projectDir, event.host) };
     case "planner-turn":
+      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
       return { context: plannerTurnContext(event.projectDir, event.host) };
+    case "session-usage":
+      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
+      return { context: "" };
     case "session-end":
       sessionEnd(event.projectDir, event.host, event.hostSessionId, event.cost ?? null);
       return { context: "" };
@@ -130,7 +153,7 @@ export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
-export { endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, tasksToCleanUp } from "./tools/handlers/index.ts";
+export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
@@ -140,7 +163,7 @@ export { bareIdRefusal, createIdFactory, findBareIds } from "./platform/index.ts
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
-export { featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
+export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

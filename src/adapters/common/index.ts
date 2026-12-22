@@ -2,7 +2,7 @@
 // hook lists and tmb's hook lines in them, the tmb tools hooks guard, tmb-marked files with their
 // checksums and marks, skill files, the log of those the Human edited, and the record's setup lines.
 export { type ChecksumState, checksumState, withChecksum } from "./checksum.ts";
-export { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, writeConflictLog } from "./conflict-log.ts";
+export { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, readConflictLog, writeConflictLog } from "./conflict-log.ts";
 export { detectProgram } from "./detect.ts";
 export { keepHostOutOfGit, releaseHostFromGit } from "./git.ts";
 export { commandGroup, commandOf, hookCommandLine, hooksOf, tmbHookNameReader, wiredOnce, withoutHooks } from "./hook-groups.ts";

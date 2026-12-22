@@ -72,11 +72,14 @@ export const MARKERS = {
 export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 
 /**
- * The Codex models a role may name, which its agent file then sets with its effort: the model a real run
- * of codex-cli 0.179.0 used (research note, fifth pass, on issue 01MA7YWZN2XSBK52XG99ABJA7R). A role that
- * names another model, such as the one in tmb's shipped role headers, gets no model in its agent file.
+ * The Codex models a role may name, which its agent file then sets with its effort, each one a real run of
+ * codex-cli 0.179.0 used: gpt-6.2-sol at medium effort on 2026-12-21, gpt-6-luna in the research note, fifth
+ * pass, on issue 01MA7YWZN2XSBK52XG99ABJA7R.
  */
-export const CODEX_MODELS: readonly string[] = ["gpt-6-luna"];
+export const CODEX_MODELS: readonly string[] = ["gpt-6.2-sol", "gpt-6-luna"];
+
+/** The Codex model a role runs on when its header names a model Codex does not know, by the name in tmb's shipped role headers. */
+export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "gpt-6.2-sol"]]);
 
 /**
  * The `tool_name` a PreToolUse hook gets for the main agent's start of a subagent: `collaborationspawn_agent`

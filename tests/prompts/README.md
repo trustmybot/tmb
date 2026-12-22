@@ -22,11 +22,11 @@ Each of tmb's skills has its cases here, except those that keep them in their ow
 | Should not load | `<skill>/skip-<n>` | The session did not load it. The case names the neighbour skill the message belongs to. |
 | Function | `<skill>/function` | The skill loaded and the case's check of the result held, such as a spec with 2 to 5 criteria. |
 
-Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop): after `tmb init` only (`fresh`), or with `branching_strategy` set to `feature-branch` (setup `agile`) or `github-flow` (setup `truest`). A triggering case may look things up but not change code or start a subagent.
+Each case runs in a fresh copy of the [shop fixture](../agent-run/fixtures/shop): after `tmb init` only (`fresh`), or with `branching_strategy` set to `feature-branch` (setup `agile`) or `github-flow` (setup `truest`). A triggering case may look things up but not change code or start a subagent. Triggering cases may end at the configured turn cutoff; other process failures fail the case. Function cases require a successful completed session.
 
-**A skill counts as loaded when the session calls the Skill tool naming it, or reads its `SKILL.md` under `.claude/skills/`.** The runner reads both from the session's stream of tool calls.
+**A skill counts as loaded when the session calls the Skill tool naming it, or reads its `SKILL.md` under `.claude/skills/`.** The runner matches each call to its successful tool result by tool-use ID. Failed calls and calls without a result do not count.
 
-**A skill a role's header preloads sets `preloadedBy` to that role**, such as `preloadedBy: "worker"` in [tmb-programming.ts](tmb-programming.ts): no message triggers it, so it has no load cases, and its function case counts it loaded once the session starts that role's agent. A lint test holds each role's `skills:` header to the case files' `preloadedBy`.
+**A skill a role's header preloads sets `preloadedBy` to that role**, such as `preloadedBy: "worker"` in [tmb-programming.ts](tmb-programming.ts): no message triggers it, so it has no load cases, and its function case counts it loaded once the session successfully starts that role's agent. A lint test holds each role's `skills:` header to the case files' `preloadedBy`.
 
 ## Messages
 

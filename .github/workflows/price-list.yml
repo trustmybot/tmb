@@ -1,0 +1,93 @@
+name: price-list
+
+# Publishes the price list (trustmybot/tmb#840): token prices of four vendors and the ECB's exchange rates, as one
+# JSON file on the `prices` branch. scripts/price-list/index.ts only ever adds rows, so the branch's history is the
+# record of what each page said and when: it is its own branch with its own history, never dev or main, so a
+# daily commit never lands in the code's history or triggers its workflows. The job pushes without force, and it is
+# red when any source could not be read, changed implausibly or failed its check: the others are still published.
+# Run it by hand with `accept` set to let one source through the plausibility rules after you looked at its page.
+
+on:
+  schedule:
+    # After the ECB publishes its reference rates (about 16:00 CET).
+    - cron: "17 17 * * *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Let this source through the plausibility rules (lost models, big changes) after checking its page
+        type: choice
+        options: [none, anthropic, openai, google, openrouter, ecb]
+        default: none
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-list
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - name: Get the prices branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          if git clone --branch prices --single-branch --depth 1 "$url" "$RUNNER_TEMP/prices"; then
+            git -C "$RUNNER_TEMP/prices" remote set-url origin "https://github.com/${REPO}.git"
+          else
+            # A failed clone is not a missing branch: history starts over only when the remote answers and has no such branch.
+            if ! heads=$(git ls-remote --heads "$url" refs/heads/prices); then
+              echo "Cannot ask the remote whether the prices branch exists; not starting a new history."
+              exit 1
+            fi
+            if [ -n "$heads" ]; then
+              echo "The prices branch exists but could not be cloned; not starting a new history."
+              exit 1
+            fi
+            git init -b prices "$RUNNER_TEMP/prices"
+          fi
+      - name: Read the sources
+        id: update
+        continue-on-error: true
+        env:
+          ACCEPT: ${{ inputs.accept }}
+        run: |
+          args=()
+          if [ -n "${ACCEPT:-}" ] && [ "$ACCEPT" != none ]; then args=(--accept "$ACCEPT"); fi
+          bun scripts/price-list/index.ts "$RUNNER_TEMP/prices/prices.json" "${args[@]}"
+      - name: Commit and push when something changed
+        working-directory: ${{ runner.temp }}/prices
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          if [ ! -f prices.json ]; then
+            echo "No source could be read and there is no file yet."
+            exit 0
+          fi
+          git add prices.json
+          if git diff --cached --quiet; then
+            echo "The prices branch already matches the sources."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Prices of $(date -u +%Y-%m-%d)"
+          git push "https://x-access-token:${TOKEN}@github.com/${REPO}.git" HEAD:refs/heads/prices
+      - name: Fail when a source failed
+        if: steps.update.outcome == 'failure'
+        run: |
+          echo "At least one source failed; see the step 'Read the sources'."
+          exit 1

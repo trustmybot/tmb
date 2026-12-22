@@ -12,6 +12,7 @@ import path from "node:path";
 import { openProjectStore, type PullRequestEnd, settleFeatureByPullRequest } from "../../src/engine/index.ts";
 import { syncerActor } from "../../src/syncer/index.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -61,6 +62,7 @@ const PR_3 = "https://github.com/example/project/pull/3";
 describe("a feature branch after its pull request", () => {
   test("closed takes a new pull request or a rework task; a pull request already open is reused; merged is final", async () => {
     const project = setUpProject("true", undefined, { origin: true });
+    pointGithubOrigin(project, git);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");
     const brief = () => callJson(client, "feature_brief", { feature: "feat/greet" });
@@ -97,7 +99,7 @@ describe("a feature branch after its pull request", () => {
       github({ create: null, existing: PR_3 });
       expect(await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toMatchObject({ url: PR_3, tip: reworked });
       expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_3 });
-      expect(readFileSync(ghLog, "utf8")).toContain("pr list --head feat/greet --state open");
+      expect(readFileSync(ghLog, "utf8")).toContain("pr list --repo example/project --base main --head feat/greet --state open");
 
       // 5. Merged is final: no task and no pull request. The merge closed the issue, so the refused task names another.
       pullRequestEnded(project, "feat/greet", PR_3, "merged");
@@ -114,6 +116,7 @@ describe("a feature branch after its pull request", () => {
 
   test("a branch whose pull request is open takes a fix task; the reviewed new tip updates the same pull request", async () => {
     const project = setUpProject("true", undefined, { origin: true });
+    pointGithubOrigin(project, git);
     const issue = tool(project, "issue_create", { title: "Wave" });
     const client = await connect(project, "claude-code");
     const brief = () => callJson(client, "feature_brief", { feature: "feat/wave" });
@@ -157,6 +160,7 @@ describe("a feature branch after its pull request", () => {
 
   test("a task open when the pull request opened folds without a push; its tip waits for a review (trustmybot/tmb#181)", async () => {
     const project = setUpProject("true", undefined, { origin: true });
+    pointGithubOrigin(project, git);
     const issue = tool(project, "issue_create", { title: "Nod" });
     const client = await connect(project, "claude-code");
     const onOrigin = () => git(project, "ls-remote", "origin", "refs/heads/feat/nod").split(/\s/)[0];

@@ -112,10 +112,10 @@ export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: Measu
 
 /** Every measure Compare Periods shows, in the order the table lists them. */
 export const COMPARE_MEASURES: readonly CompareMeasure[] = [
-  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
-  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
-  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
-  { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: { one: "measured run", many: "measured runs" } },
+  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
+  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
+  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
+  { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: { one: "measured run or session", many: "measured runs and sessions" } },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: { one: "measured run", many: "measured runs" } },
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs" } },
   { key: "tokensPerRun", name: "Tokens per run", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
@@ -153,7 +153,9 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   const direction = amount > 0 ? "up" : amount < 0 ? "down" : "flat";
   const threshold = rate ? CHANGE_THRESHOLDS.points : CHANGE_THRESHOLDS.percent;
   let word: ChangeWord = "about the same";
-  if (Math.abs(amount) > threshold) {
+  const inputScale = Math.max(Math.abs(before), Math.abs(after));
+  const tolerance = Number.EPSILON * inputScale * 100 / (rate ? 1 : Math.abs(before));
+  if (Math.abs(amount) - threshold > tolerance) {
     if (measure.better === "none") word = amount > 0 ? "up" : "down";
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }

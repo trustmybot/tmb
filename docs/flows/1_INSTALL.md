@@ -8,10 +8,10 @@ flowchart TD
     B -- no --> X1["Nothing is installed"]
     B -- yes --> C["Program lands under its channel's name"]
     C --> D["Human runs init in the project"]
-    D --> E{"Claude Code installed?"}
+    D --> E{"Supported host installed?"}
     E -- no --> X2["Init stops and changes nothing"]
-    E -- yes --> F["Record created, Claude Code wired, push hook added, code graph indexed"]
-    F -- "Human opens Claude Code in the project" --> H["Session start: the role and the open work"]
+    E -- yes --> F["Record created, installed hosts wired, push hook added, code graph indexed"]
+    F -- "Human starts a host in the project" --> H["Session start: the role and the open work"]
     H --> I{"Record readable?"}
     I -- no --> X3["The session goes on; the gates deny until it is fixed"]
     I -- yes --> J{"Settings empty?"}
@@ -25,9 +25,9 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 **tmb is one compiled program per platform, installed by the installer script.** It is not a plugin of Claude Code, and the script is the only supported way to install it.
 
-- **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the Claude Code adapter. Nothing else is installed first: no Node, no package install.
+- **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the host adapters. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
-- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the Claude Code wiring are per project.
+- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the host wiring are per project.
 - **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
@@ -44,7 +44,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 - **Example 2.** `TMB_INSTALL_VERSION` pins one release.
 - **Edge case 2.** A version names its channel: `X.Y.Z-dev.N`, `X.Y.Z-rc.N` or `X.Y.Z`. A `tmb` whose version names dev or rc follows that channel.
 
-**A project runs the program that initialised it.** Claude Code's events, the tool server and git's push hook all call that program.
+**A project runs the program that initialised it.** Host events, the tool server and git's push hook all call that program.
 
 - **Example 1.** Every printed command names the running program. A project set up by `tmb-dev` is told to run `tmb-dev init`.
 - **Example 2.** A test builds tmb as `tmb-dev` and fails on any printed `tmb <command>`.
@@ -64,7 +64,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 | Linux | x64, arm64 | `install.sh` | |
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
-- **Example.** Offline, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on Claude Code and its models.
+- **Example.** Offline, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on the host and its models.
 - **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS.
 - **Planned (trustmybot/tmb#91).** The release workflow signs the macOS files with a Developer ID and has Apple notarize them.
 
@@ -86,19 +86,19 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 ## What init writes
 
-**`tmb init` prepares a project and asks nothing** ([2_ONBOARD.md](2_ONBOARD.md#init-asks-nothing)). It finds Claude Code and has the adapter wire tmb in ([ADAPTERS.md](../architecture/ADAPTERS.md)).
+**`tmb init` prepares a project and asks nothing** ([2_ONBOARD.md](2_ONBOARD.md#init-asks-nothing)). It configures each installed supported host unless you choose one with `--host`. Complete the [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) for the host you plan to use.
 
 | Init writes | Where |
 |---|---|
 | The record and one code graph per repo | `.tmb/` |
-| Claude Code's project files | The project |
+| Each host's project files | The project |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
 - **Example 1.** Init leaves the settings empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
-- **Example 2.** Claude Code is not installed. Init stops, says it needs Claude Code and changes nothing.
+- **Example 2.** Only Codex is installed. Init sets it up and lists the trust, sandbox and hook steps.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
@@ -106,7 +106,7 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
 ## Session start
 
-**The role comes from the engine, every time.** Claude Code raises its session start event. The engine answers with the role, the open work from the record and the project's layout from the code graph. It answers in two texts, the role and then the project's state, because Claude Code caps how much one answer may add. The role is never cut; the state is cut to fit.
+**The role comes from the engine, every time.** For example, Claude Code raises its session start event. The engine answers with the role, the open work from the record and the project's layout from the code graph. It answers in two texts, the role and then the project's state, because Claude Code caps how much one answer may add. The role is never cut; the state is cut to fit.
 
 - **Example 1.** Claude Code raises the event again on resume, clear or compaction. It gets the same answer, so a session resumes from the record and needs nothing from the conversation before it.
 - **Example 2.** The settings are not set. The session start lists them and what tmb found, and the planner's onboarding skill takes it from there: first contact ([2_ONBOARD.md](2_ONBOARD.md)).
@@ -137,13 +137,13 @@ flowchart TD
     D -- "no, or no network" --> R
     D -- yes --> E["Keep it"]
     E --> F["Installed at a session's end, or by the update command"]
-    F --> G["Every tmb call runs the installed build at once: Claude Code's events, git's push hook, a command the Human types, the dashboard"]
+    F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the Human types, the dashboard"]
     G --> I{"A running session's next tool call, with none of its own calls still running?"}
     I -- no --> H["Waits for that call to end"]
     H --> I
     I -- yes --> J["Its tool server moves to the new build and says so"]
     J --> K["The next open of the record upgrades it"]
-    K --> M["Next session start: init's wiring is redone; Claude Code reads it from the session after"]
+    K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
 
 ### An update installs at once
@@ -176,13 +176,13 @@ flowchart TD
 
 **After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
 
-Every tmb call there runs the installed build from the moment it is installed: Claude Code's events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server stays on the build it started with until its next tool call, then moves by itself, says so in one line and keeps its conversation. The one thing that delays the move is a call of the session's own that is still running: the server never swaps its engine under an unanswered call. A call the Human cancels no longer counts. The record's schema moves forward with the newest build, and a build that meets a record newer than it reads moves on the same way. tmb never closes or drops a task, nor ends a run, because of an update.
+Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server stays on the build it started with until its next tool call, then moves by itself, says so in one line and keeps its conversation. The one thing that delays the move is a call of the session's own that is still running: the server never swaps its engine under an unanswered call. A call the Human cancels no longer counts. The record's schema moves forward with the newest build, and a build that meets a record newer than it reads moves on the same way. tmb never closes or drops a task, nor ends a run, because of an update.
 
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
 - **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or the reason the session recorded: a call of its own is still running, or a move failed. `tmb doctor` shows the same reason; the reason clears once the session moves.
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` and `feature_pr` do when they push. git's pre-push hook calls the installed build.
-- **Edge case 1.** The move fails. The session keeps its build and says how to reconnect the tool server in Claude Code.
+- **Edge case 1.** The move fails. The session keeps its build and gives the host’s instructions for reconnecting the tool server.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.
 - **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. The session's listener ends at its next check, without looping.
@@ -196,7 +196,7 @@ Every tmb call there runs the installed build from the moment it is installed: C
 
 ### The host files follow at a session start
 
-**When another version of the same program last wired the project, a session start redoes init's wiring:** Claude Code's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
+**When another version of the same program last wired the project, a session start redoes init's wiring:** the host's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
 
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
@@ -281,7 +281,7 @@ flowchart TD
 | Symptom | Cause | Fix |
 |---|---|---|
 | `tmb: command not found` after install | The install folder is not on PATH in this terminal | Open a new terminal, or add the line the installer printed |
-| `tmb init` stops and says it needs Claude Code | Claude Code is not installed | Install it |
+| `tmb init` finds no supported host | No supported command is available | Install a supported host and make its command available |
 | No role, tools or events in a session | Init has not run here, the session started before init, or the worktree is one the host files do not wire | `tmb init`, then start a new session; `tmb doctor` lists unwired worktrees |
 | Writes and agent starts denied: `tmb cannot read the project's record, so it allows nothing` | The record is damaged, empty, or not a tmb database | `tmb doctor --fix` repairs it on a yes and keeps the damaged file beside it |
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |

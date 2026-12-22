@@ -7,6 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -22,6 +23,7 @@ env.PATH = `${fakeBin}${path.delimiter}${env.PATH}`;
 describe("the review of a feature branch", () => {
   test("review, fail, rework, pass, then the pull request; and a waiver on a second branch", async () => {
     const project = setUpProject("true", undefined, { origin: true });
+    pointGithubOrigin(project, git);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");
     const startTask = async (intent: string) =>
@@ -86,7 +88,7 @@ describe("the review of a feature branch", () => {
       const pr = await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet the user", body: "Adds greet()." });
       expect(pr).toMatchObject({ url: "https://github.com/example/project/pull/7", base: "main", tip: reworkTip, coveredBy: "review" });
       const ghCall = readFileSync(ghLog, "utf8");
-      expect(ghCall).toContain("pr create --base main --head feat/greet --title Greet the user --body Adds greet().");
+      expect(ghCall).toContain("pr create --repo example/project --base main --head feat/greet --title Greet the user --body Adds greet().");
       expect(ghCall).toContain(`Reviewed by the tmb reviewer: pass at ${reworkTip}.`);
       expect(git(project, "ls-remote", "origin", "refs/heads/feat/greet")).toStartWith(reworkTip);
       expect(await callJson(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ state: "pr_open", prUrl: pr.url });

@@ -1,6 +1,6 @@
 # DB enums
 
-This page lists every set of allowed values in the record and the code graph, and the fixed vocabularies in tmb's code. A value follows an established convention where one exists and is invented only where none applies, the same rule as [`LABELS.md`](LABELS.md).
+This page lists every set of allowed values in the record and the code graph, and the fixed vocabularies in tmb's code. A value follows an established convention where one exists and is invented only where none applies, the same rule as [`LABELS.md`](LABELS.md). The price list's vocabularies (vendors, kinds, tiers) are in [`PRICE_LIST.md`](PRICE_LIST.md#4-the-fields), not copied here.
 
 The engine, the role prompts and the planner decide what to do from these values, so a typo or an unannounced rename breaks them without a compile error.
 

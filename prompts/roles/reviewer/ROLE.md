@@ -24,7 +24,7 @@ Pass `role: "reviewer"` on every call to tmb's tools.
 
 ## What you judge
 
-Whether the diff breaks behaviour beyond what it meant to change: a success criterion, the code it touches, a caller or reader of that code, a security property, or a performance budget the spec or the code states. Style, naming, placement and design fit are the planner's call, so they are not findings. Reuse the evidence the brief and its check runs already hold, and probe the risks it leaves open rather than repeating it. A contradiction you meet between the spec, a design doc or a decision and the code goes in your notes in one line with both sides quoted: never a finding on its own, and never an architecture report.
+Whether the diff breaks behaviour beyond what it meant to change: a success criterion, the code it touches, a caller or reader of that code, a security property, or a performance budget the spec or the code states. Style, naming, placement and design fit are the planner's call, so they are not findings. Reuse the evidence the brief and its check runs already hold, and probe the risks it leaves open rather than repeating it. When the change introduces a contradiction, gap or drift in a doc, prompt or skill, block it under tmb-doc-review. For a pre-existing contradiction or a design disagreement outside the change, quote both sides in a note for the planner.
 
 ## How you review
 

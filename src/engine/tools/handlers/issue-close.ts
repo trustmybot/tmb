@@ -19,6 +19,59 @@ export function lifecycleActor(actor: Actor): TmbActor {
   return actor.kind === "tmb" ? actor : { kind: "tmb", source: "lifecycle" };
 }
 
+const CLOSE_INTENT = "tmb automatic issue close pending: ";
+const CLOSE_FINISHED = "tmb automatic issue close intent cleared";
+
+type CloseEvidence = { issueStateEvent: string; tasks: { id: string; doneEvent: string }[] };
+type CloseIntent = { evidence: CloseEvidence; remoteUpdatedAt: string };
+
+function closeEvidence(store: Store, issueId: string): CloseEvidence | null {
+  if (!issueWorkDone(store, issueId)) return null;
+  const issueStateEvent = store.history(issueId).findLast((event) => typeof event.data.state === "string")?.id;
+  if (issueStateEvent === undefined) return null;
+  const tasks: CloseEvidence["tasks"] = [];
+  for (const task of store.listTasks().filter((task) => task.issueId === issueId && task.state !== "abandoned").sort((a, b) => a.id.localeCompare(b.id))) {
+    const doneEvent = store.history(task.id).findLast((event) => event.data.state === "done")?.id;
+    if (doneEvent === undefined) return null;
+    tasks.push({ id: task.id, doneEvent });
+  }
+  return { issueStateEvent, tasks };
+}
+
+function lastCloseIntent(store: Store, issueId: string): string | null {
+  const comment = store.listComments(issueId).findLast((comment) =>
+    comment.kind === "note" && comment.createdBy.kind === "tmb" &&
+    (comment.body.startsWith(CLOSE_INTENT) || comment.body === CLOSE_FINISHED));
+  return comment?.body.startsWith(CLOSE_INTENT) ? comment.body.slice(CLOSE_INTENT.length) : null;
+}
+
+function clearCloseIntent(store: Store, actor: TmbActor, issueId: string): void {
+  if (lastCloseIntent(store, issueId) !== null) store.appendComment(actor, { issueId, kind: "note", body: CLOSE_FINISHED });
+}
+
+/** Retry only a recorded close whose issue state and delivered tasks still match the original evidence. */
+export function pendingIssueClose(store: Store, issueId: string): boolean {
+  const intent = lastCloseIntent(store, issueId);
+  if (intent === null) return false;
+  let recorded: CloseIntent | null = null;
+  try {
+    recorded = JSON.parse(intent) as CloseIntent;
+  } catch {
+    clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
+    return false;
+  }
+  const issue = store.getIssue(issueId);
+  const evidence = closeEvidence(store, issueId);
+  if (typeof recorded?.remoteUpdatedAt !== "string" || recorded.remoteUpdatedAt.trim() === "" ||
+      issue === null || issue.state !== "open" || evidence === null ||
+      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || (requiredOutcomes(issue.body)?.unmet.length ?? 0) > 0) {
+    clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
+    return false;
+  }
+  const row = store.mirror.rowOf("issue", issueId);
+  return row !== null && typeof row.remote_updated_at === "string" && row.remote_updated_at.trim() !== "" && row.remote_updated_at !== recorded?.remoteUpdatedAt;
+}
+
 /**
  * Closes each issue of `issueIds` whose work is done (issueWorkDone) and whose required outcomes
  * are none unmet, as `actor`; an issue with an unmet outcome stays open, local or mirrored, with a
@@ -40,7 +93,9 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
       if (issue === null || issue.state !== "open" || !issueWorkDone(store, issueId)) continue;
       const unmet = requiredOutcomes(issue.body)?.unmet.length ?? 0;
       if (unmet > 0) {
-        lines.push(`issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`);
+        const line = `issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`;
+        recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
         continue;
       }
       const row = store.mirror.rowOf("issue", issueId);
@@ -50,9 +105,27 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
         continue;
       }
       if (row.remote_gone_at !== null || remoteIssues === undefined) continue;
-      remote.push(closeOnRemote(store, actor, row, remoteIssues).then((line) => void lines.push(line)));
+      if (typeof row.remote_updated_at !== "string" || row.remote_updated_at.trim() === "") {
+        const line = `issue ${issueId} stays open: the remote update time is missing; sync the issue before closing it`;
+        recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
+        continue;
+      }
+      const evidence = closeEvidence(store, issueId);
+      if (evidence === null) continue;
+      const intent = JSON.stringify({ evidence, remoteUpdatedAt: row.remote_updated_at } satisfies CloseIntent);
+      if (lastCloseIntent(store, issueId) !== intent) {
+        store.appendComment(actor, { issueId, kind: "note", body: CLOSE_INTENT + intent });
+      }
+      remote.push(closeOnRemote(store, actor, row, remoteIssues).then((line) => {
+        if (!line.includes(" stays open:")) clearCloseIntent(store, actor, issueId);
+        if (line.includes(" stays open:")) recordBlockedClose(store, actor, issueId, line);
+        lines.push(line);
+      }));
     } catch (error) {
-      lines.push(`issue ${issueId} was not closed: ${error instanceof Error ? error.message : String(error)}`);
+      const line = `issue ${issueId} was not closed: ${error instanceof Error ? error.message : String(error)}`;
+      recordBlockedClose(store, actor, issueId, line);
+      lines.push(line);
     }
   }
   return Promise.all(remote).then(() => lines);
@@ -62,8 +135,9 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
 async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, remoteIssues: RemoteIssueWriter): Promise<string> {
   const remote = String(row.remote);
   try {
-    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, { state: "closed" });
+    const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" });
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
+    if (answer.issue.state !== "closed") return `issue ${row.id} stays open: ${remote} did not close it`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
     if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason) {
@@ -72,5 +146,14 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
     return `issue ${row.id}: its work is all on the base branch, so it is closed on ${remote}`;
   } catch (error) {
     return `issue ${row.id} stays open: closing it on ${remote} failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+function recordBlockedClose(store: Store, actor: TmbActor, issueId: string, body: string): void {
+  try {
+    if (store.listComments(issueId).some((comment) => comment.body === body)) return;
+    store.appendComment(actor, { issueId, kind: "note", body });
+  } catch {
+    // The caller still receives the reason if the record cannot keep the note.
   }
 }

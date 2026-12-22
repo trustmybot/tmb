@@ -242,6 +242,7 @@ function targetedPullRequests(url: string, opens = true) {
   return { pullRequests, opened, listed };
 }
 
+const ORIGIN = { host: "github.com", owner: "me", name: "r" };
 const UP = { host: "github.com", owner: "Up", name: "R" };
 
 describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
@@ -273,7 +274,7 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     const [call] = fake.opened;
     expect(call!.target).toEqual({ repo: UP, headOwner: "me" });
     expect(call!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${FEATURE}`]);
-    expect(createArguments(call!.args, call!.target).slice(0, 4)).toEqual(["pr", "create", "--repo", "Up/R"]);
+    expect(createArguments(call!.args, call!.target.repo!).slice(0, 4)).toEqual(["pr", "create", "--repo", "Up/R"]);
     // The push still goes to origin.
     expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(tip());
     expect(pullRequestRows()).toEqual([{ url: "https://github.com/Up/R/pull/5", remote: upstream, head_remote: "github.com/me/r" }]);
@@ -288,44 +289,42 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "pr_open", prUrl: "https://github.com/Up/R/pull/6" });
   });
 
-  test("with issue_remote unset, or naming origin's own repository in another case, the arguments are as before", async () => {
+  test("with issue_remote unset, or naming origin's own repository in another case, it opens and finds the pull request on origin", async () => {
     useFork();
     for (const issueRemote of [null, "ME/r"]) {
       if (issueRemote !== null) writeSetting(store, HUMAN, "issue_remote", issueRemote);
       const fake = targetedPullRequests("https://github.com/me/r/pull/1", false);
       store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "open" });
       await openIt(fake.pullRequests);
-      expect(fake.opened[0]!.target).toEqual({});
+      expect(fake.opened[0]!.target).toEqual({ repo: ORIGIN });
       expect(fake.opened[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", FEATURE]);
-      expect(fake.listed).toEqual([{ branch: FEATURE, target: {} }]);
+      expect(fake.listed).toEqual([{ branch: FEATURE, target: { repo: ORIGIN } }]);
     }
   });
 });
 
 describe("gh's arguments for a pull request's target", () => {
-  const FORK: PullRequestTarget = { repo: UP, headOwner: "me" };
-
-  test("with no repository, the create and the list are as before", () => {
-    expect(createArguments(["--base", "main", "--head", "b"], {})).toEqual(["pr", "create", "--base", "main", "--head", "b"]);
-    expect(listArguments("b", {})).toEqual(["pr", "list", "--head", "b", "--state", "open", "--json", "url", "--jq", ".[0].url"]);
-    expect(listedPullRequest("https://github.com/me/r/pull/1\n", {})).toBe("https://github.com/me/r/pull/1");
-    expect(listedPullRequest("", {})).toBeNull();
+  test("names the destination explicitly, including the host for GitHub Enterprise", () => {
+    expect(createArguments(["--head", "me:b"], UP)).toEqual(["pr", "create", "--repo", "Up/R", "--head", "me:b"]);
+    expect(listArguments("b", ORIGIN, "main")).toEqual(["pr", "list", "--repo", "me/r", "--base", "main", "--head", "b", "--state", "open", "--json", "url,baseRefName,headRefName,headRepository"]);
+    expect(listArguments("b", { ...UP, host: "ghe.example.com" }, "main")).toContain("ghe.example.com/Up/R");
   });
 
-  test("on a fork, both name the upstream, and a host other than github.com is named too", () => {
-    expect(createArguments(["--head", "me:b"], FORK)).toEqual(["pr", "create", "--repo", "Up/R", "--head", "me:b"]);
-    expect(listArguments("b", FORK)).toEqual(["pr", "list", "--repo", "Up/R", "--head", "b", "--state", "open", "--json", "url,headRepositoryOwner"]);
-    expect(listArguments("b", { repo: { host: "ghe.example.com", owner: "Up", name: "R" }, headOwner: "me" })).toContain("ghe.example.com/Up/R");
-  });
-
-  test("on a fork, the list keeps only a pull request whose head is on origin's owner, case ignored", () => {
-    const listed = JSON.stringify([
-      { url: "https://github.com/Up/R/pull/1", headRepositoryOwner: { login: "someone" } },
-      { url: "https://github.com/Up/R/pull/2", headRepositoryOwner: { login: "ME" } },
-    ]);
-    expect(listedPullRequest(listed, FORK)).toBe("https://github.com/Up/R/pull/2");
-    expect(listedPullRequest(JSON.stringify([{ url: "https://github.com/Up/R/pull/1", headRepositoryOwner: { login: "someone" } }]), FORK)).toBeNull();
-    expect(listedPullRequest("[]", FORK)).toBeNull();
-    expect(listedPullRequest("not json", FORK)).toBeNull();
+  test.each([ORIGIN, UP])("only adopts a PR for the named repository, base and full head identity ($owner)", (repo) => {
+    const url = `https://github.com/${repo.owner}/${repo.name}/pull/`;
+    const identity = { baseRefName: "main", headRefName: "b", headRepository: { nameWithOwner: "ME/R" } };
+    const mismatches = [
+      { ...identity, url: url + "1", baseRefName: "release" },
+      { ...identity, url: url + "2", headRefName: "other" },
+      { ...identity, url: url + "3", headRepository: { nameWithOwner: "me/other" } },
+      { ...identity, url: url + "4", headRepository: { nameWithOwner: "other/r" } },
+      { ...identity, url: url + "5", headRepository: null },
+      { ...identity, url: "https://github.com/other/r/pull/6" },
+    ];
+    const find = (body: string) => listedPullRequest(body, repo, "main", ORIGIN, "b");
+    expect(find(JSON.stringify(mismatches))).toBeNull();
+    expect(find(JSON.stringify([...mismatches, { ...identity, url: url + "7" }]))).toBe(url + "7");
+    expect(find("[]")).toBeNull();
+    expect(find("not json")).toBeNull();
   });
 });

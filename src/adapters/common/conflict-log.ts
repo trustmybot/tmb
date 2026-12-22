@@ -26,7 +26,7 @@ export function conflictLogPath(projectDir: string): string {
 }
 
 function conflictLine(conflict: HostFileConflict): string {
-  return `${conflict.file}: ${conflict.shipped ? STILL_SHIPPED : NO_LONGER_SHIPPED}; ${SETTLE}`;
+  return `${conflict.file}: ${conflict.shipped ? STILL_SHIPPED : NO_LONGER_SHIPPED}; ${SETTLE}${conflict.host === undefined ? "" : ` [host: ${conflict.host}]`}`;
 }
 
 /** Writes the log, one line per conflict; with none, deletes the log if it exists. */
@@ -38,6 +38,20 @@ export function writeConflictLog(projectDir: string, conflicts: readonly HostFil
   }
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${conflicts.map(conflictLine).join("\n")}\n`);
+}
+
+/** The conflicts recorded by the last setup, including the host that checked each file. */
+export function readConflictLog(projectDir: string): HostFileConflict[] {
+  try {
+    return readFileSync(conflictLogPath(projectDir), "utf8").split("\n").flatMap((line) => {
+      const match = LINE.exec(line);
+      if (!match) return [];
+      const host = / \[host: ([a-z0-9-]+)\]$/.exec(line)?.[1];
+      return [{ file: match[1]!, shipped: line.startsWith(`${match[1]}: ${STILL_SHIPPED};`), ...(host === undefined ? {} : { host }) }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /** The files the log names, in its order; none when there is no log or it cannot be read. */

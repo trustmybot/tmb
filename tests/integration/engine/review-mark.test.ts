@@ -54,7 +54,7 @@ describe("the mark on GitHub, in truest mode", () => {
   test("a pass, a fail and a waiver each end up as the mark on the reviewed commit, once GitHub has the commit", async () => {
     const { project, bare } = truestProject();
     const issue = tool(project, "issue_create", { title: "Marks" }).id as string;
-    const client = await connect(project);
+    const client = await connect(project, "claude-code");
     try {
       // The reviewed commit is not on GitHub until task_pr pushes it: GitHub refuses the mark, which is recorded unsent.
       const passed = await closedTask(client, issue, "pass.txt");
@@ -94,7 +94,7 @@ describe("the mark on GitHub, in truest mode", () => {
   test("with GitHub down a mark is recorded unsent; the next waiver or pull request sends it; the pull request says whether main requires the mark", async () => {
     const { project, bare } = truestProject();
     const issue = tool(project, "issue_create", { title: "Down" }).id as string;
-    const client = await connect(project);
+    const client = await connect(project, "claude-code");
     try {
       // A mark that could not be sent never fails the review.
       github.down(true);

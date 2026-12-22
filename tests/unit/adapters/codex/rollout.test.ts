@@ -33,12 +33,12 @@ describe("readRollout", () => {
       turn({ model: "gpt-5-codex", effort: "high" }),
       tokens({ total_token_usage: total, last_token_usage: {}, model_context_window: 272000 }),
     );
-    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" }] });
   });
 
   test("a token_count with a null info is skipped, and the earlier total stays", () => {
     const file = rollout(turn({ model: "m", effort: "medium" }), tokens({ total_token_usage: total }), tokens(null));
-    expect(readRollout(file).usage).toEqual([{ model: "m", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }]);
+    expect(readRollout(file).usage).toEqual([{ model: "m", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" }]);
   });
 
   test("cache_write_input_tokens is read when present", () => {
@@ -60,7 +60,7 @@ describe("readRollout", () => {
 
   test("a bad line and unknown fields are skipped without an error", () => {
     const file = rollout("not json", "[1]", JSON.stringify({ type: "turn_context" }), turn({ model: "m", extra: { a: 1 } }), tokens({ total_token_usage: { input_tokens: "x" } }));
-    expect(readRollout(file)).toEqual({ model: "m", effort: null, usage: [{ model: "m", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
+    expect(readRollout(file)).toEqual({ model: "m", effort: null, usage: null });
   });
 
   test("a missing file, a null path and an undefined path give nothing", () => {
@@ -69,4 +69,23 @@ describe("readRollout", () => {
     expect(readRollout(null)).toEqual(nothing);
     expect(readRollout(undefined)).toEqual(nothing);
   });
+});
+
+test("cumulative advances belong to the active model across switches and repeats", () => {
+  const file = rollout(
+    turn({ model: "A" }),
+    tokens({ total_token_usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 10, cache_write_input_tokens: 2 } }),
+    turn({ model: "B" }),
+    tokens({ total_token_usage: { input_tokens: 150, cached_input_tokens: 60, output_tokens: 15, cache_write_input_tokens: 3 } }),
+    turn({ model: "A" }),
+    tokens({ total_token_usage: { input_tokens: 150, cached_input_tokens: 60, output_tokens: 15, cache_write_input_tokens: 3 } }),
+    "broken",
+    tokens({ total_token_usage: { input_tokens: 180, cached_input_tokens: 70, output_tokens: 20, cache_write_input_tokens: 4 } }),
+    '{"partial"',
+  );
+  const usage = readRollout(file).usage;
+  expect(usage).toEqual([
+    { model: "A", inputTokens: 80, outputTokens: 15, cacheReadTokens: 50, cacheWriteTokens: 3, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" },
+    { model: "B", inputTokens: 30, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 1, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" },
+  ]);
 });

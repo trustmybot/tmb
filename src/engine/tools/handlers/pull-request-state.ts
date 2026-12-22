@@ -92,7 +92,15 @@ export function settleFeatureByPullRequest(
     if (feature.state === FEATURE_OPEN) return null;
     next = FEATURE_OPEN;
   }
-  store.updateFeature(actor, feature.id, { state: next }, stranded === null ? eventData : { ...eventData, merged_head: headCommit, tip: stranded.tip, undelivered: stranded.commits });
+  const delivery = stranded === null ? {} : {
+    merged_head: stranded.head,
+    tip: stranded.tip,
+    undelivered: stranded.commits,
+    delivered_tasks: store.listFeatureTasks(feature.id)
+      .filter((task) => task.state === DONE && task.commitSha !== null && isAncestor(stranded.dir, task.commitSha, stranded.head))
+      .map((task) => task.id),
+  };
+  store.updateFeature(actor, feature.id, { state: next }, { ...eventData, ...delivery });
   if (next === MERGED || stranded !== null) {
     // The merged head holds the task's commit; when git does not have that head, the local feature branch stands in for it.
     closeHeldTasks(store, actor, feature, head?.id ?? null, null, (dir, task) => {
@@ -109,7 +117,7 @@ export function settleFeatureByPullRequest(
  * commit of the branch. Null when the merge delivered the tip, or git cannot tell (the head or the
  * branch unknown to it, or a head the tip does not descend from), so the merge counts as whole.
  */
-function undeliveredCommits(store: Store, feature: Feature, head: string): { tip: string; commits: string[] } | null {
+function undeliveredCommits(store: Store, feature: Feature, head: string): { dir: string; head: string; tip: string; commits: string[] } | null {
   let dir: string;
   try {
     // The record sits in the project folder's .tmb folder.
@@ -122,7 +130,7 @@ function undeliveredCommits(store: Store, feature: Feature, head: string): { tip
   const listed = runGit(dir, ["rev-list", "--reverse", `${head}..${tip.stdout}`]);
   if (!listed.ok) return null;
   const commits = listed.stdout.split("\n").filter((line) => line !== "");
-  return commits.length === 0 ? null : { tip: tip.stdout, commits };
+  return commits.length === 0 ? null : { dir, head, tip: tip.stdout, commits };
 }
 
 /**

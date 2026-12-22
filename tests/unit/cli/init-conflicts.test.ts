@@ -41,7 +41,7 @@ describe("tmb init with a file of tmb's the Human edited", () => {
     );
   });
 
-  test("a run with no conflict deletes the log and says nothing of it", async () => {
+  test("checking the host with no conflict deletes the log and says nothing of it", async () => {
     let kept = [WORKER];
     const host = hostKeeping(() => kept);
     await init({ adapters: [host] });
@@ -49,7 +49,7 @@ describe("tmb init with a file of tmb's the Human edited", () => {
 
     kept = [];
     output.length = 0;
-    const outcome = await init({ adapters: [host] });
+    const outcome = await init({ adapters: [host], flags: { host: "a" } });
     expect(outcome.conflicts).toEqual([]);
     expect(existsSync(LOG())).toBe(false);
     expect(output.join("\n")).not.toContain("init-conflicts.log");
@@ -64,7 +64,7 @@ describe("tmb init with a file of tmb's the Human edited", () => {
 
 describe("init's exit status", () => {
   /** `tmb init` as the command line runs it, on the given host, in the test's project. */
-  async function initCommand(host: HostAdapter): Promise<number> {
+  async function initCommand(host: HostAdapter, args: string[] = []): Promise<number> {
     const ports = {
       env: { ...process.env, NO_COLOR: "1" },
       stdin: { isTTY: false },
@@ -85,7 +85,7 @@ describe("init's exit status", () => {
         return { ...super.setupOptions(flags, feedback), adapters: [host], supportedHostIds: [host.id] };
       }
     }
-    return new OnHost(new Runtime(ports)).run([]);
+    return new OnHost(new Runtime(ports)).run(args);
   }
 
   test("is 1 while a file of tmb's the Human edited is kept, and 0 without one", async () => {
@@ -94,7 +94,58 @@ describe("init's exit status", () => {
     expect(await initCommand(host)).toBe(1);
     expect(existsSync(LOG())).toBe(true);
     kept = [];
-    expect(await initCommand(host)).toBe(0);
+    expect(await initCommand(host, ["--host", "a"])).toBe(0);
     expect(existsSync(LOG())).toBe(false);
+  });
+});
+
+describe("changing the program on a project with several hosts", () => {
+  test("rewires configured hosts, preserves roles and keeps conflicts for hosts not checked", async () => {
+    const commands = new Map<string, string[]>();
+    let edited = true;
+    const hosts = ["a", "b"].map((id): HostAdapter => {
+      const base = fakeHost(id, true);
+      return {
+        ...base,
+        setup(dir, command, roles) {
+          commands.set(id, [...command]);
+          return base.setup(dir, command, roles);
+        },
+        wiredCommand: () => commands.get(id) ?? null,
+        conflicts: () => id === "b" && edited ? [{ file: "b/worker.md", shipped: true }] : [],
+      };
+    });
+    await init({ adapters: hosts, flags: { role: "reviewer" } });
+    setUpWith.length = 0;
+    await init({ adapters: hosts });
+    expect(setUpWith).toEqual([]);
+
+    const next = { adapters: hosts, program: { name: "tmb-dev", version: "2" }, tmbCommand: ["tmb-dev"] };
+    await init({ ...next, flags: { host: "a" } });
+    expect(setUpWith).toEqual(["a"]);
+    expect(readFileSync(LOG(), "utf8")).toContain("b/worker.md");
+    expect(output.join("\n")).not.toContain("Moved this project");
+    setUpWith.length = 0;
+    await init(next);
+    expect(setUpWith).toEqual(["a", "b"]);
+    expect(commands.get("a")).toEqual(["tmb-dev"]);
+    expect(commands.get("b")).toEqual(["tmb-dev"]);
+    expect(settings().host_roles).toEqual({ a: "reviewer", b: "reviewer" });
+    expect(readFileSync(LOG(), "utf8")).toContain("b/worker.md");
+    edited = false;
+    await init({ ...next, flags: { host: "a" } });
+    expect(existsSync(LOG())).toBe(true);
+    await init({ ...next, flags: { host: "b" } });
+    expect(existsSync(LOG())).toBe(false);
+  });
+
+  test("a missing configured host prevents a complete move", async () => {
+    await init({ adapters: [fakeHost("a", true), fakeHost("b", true)] });
+    output.length = 0;
+    setUpWith.length = 0;
+    await init({ adapters: [fakeHost("a", true), fakeHost("b", false)], program: { name: "tmb-dev", version: "2" }, tmbCommand: ["tmb-dev"] });
+    expect(setUpWith).toEqual(["a"]);
+    expect(output.join("\n")).toContain("still has hosts to wire");
+    expect(output.join("\n")).not.toContain("Moved this project");
   });
 });

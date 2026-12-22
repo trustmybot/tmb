@@ -2,12 +2,13 @@
 // after it opened (trustmybot/tmb#548, part 3): the feature stays open, tmb names the commits not
 // delivered, and feature_pr opens a new pull request when the stored one is no longer open.
 // Runs against real git repositories in a temporary folder.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { FeatureReviewService, featureStart, taskClose, type PullRequestMerges, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
 import { recordedPullRequestEnds, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
+import { fakeGh } from "../../../../lib/fake-gh.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, PLANNER, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
@@ -15,6 +16,17 @@ import { commitFile, context, FEATURE, HUMAN, PLANNER, project, scratch, startTa
 setDefaultTimeout(30_000);
 
 useFeatureProject();
+
+let priorPath: string | undefined;
+beforeEach(() => {
+  priorPath = process.env.PATH;
+  const { bin } = fakeGh(scratch, { answer: "exit 1" });
+  process.env.PATH = [bin, priorPath].filter(Boolean).join(path.delimiter);
+});
+afterEach(() => {
+  if (priorPath === undefined) delete process.env.PATH;
+  else process.env.PATH = priorPath;
+});
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer", remote: "the-merger" };
 const OLD_PR = "https://github.com/o/r/pull/1";
@@ -35,7 +47,8 @@ async function foldTask(file: string): Promise<string> {
 async function openedAtFirst(): Promise<{ id: string; first: string; service: FeatureReviewService; calls: (readonly string[])[] }> {
   const origin = path.join(scratch, "origin.git");
   git(scratch, "init", "-q", "--bare", origin);
-  git(project, "remote", "add", "origin", origin);
+  git(project, "remote", "add", "origin", "https://github.com/o/r.git");
+  git(project, "config", `url.${origin}.insteadOf`, "https://github.com/o/r.git");
   git(project, "push", "-q", "origin", "main");
   const urls = [OLD_PR, NEW_PR];
   const calls: (readonly string[])[] = [];
@@ -58,7 +71,7 @@ function syncerFolds(id: string, url: string, state: "merged" | "closed", head: 
 function featureMergeAt(head: string): { state: string; head: string } {
   writeSetting(store, HUMAN, "pr_merger", "planner");
   const merges: PullRequestMerges = {
-    status: () => ({ ok: true, status: { state: "OPEN", headCommit: head, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [] } }),
+    status: () => ({ ok: true, status: { url: OLD_PR, baseBranch: "main", headBranch: FEATURE, headRepository: "o/r", state: "OPEN", headCommit: head, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [] } }),
     squash: () => ({ ok: true }),
   };
   const opener: PullRequests = { open: () => ({ ok: false, why: "no pull request opens in this test" }), existing: () => null };

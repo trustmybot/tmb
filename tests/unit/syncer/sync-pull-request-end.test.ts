@@ -2,9 +2,10 @@
 // (trustmybot/tmb#70), by the same rule `tmb feature list` applies; a merge makes the truest task
 // whose pull request it is done, naming who merged it, and a close without one leaves it in review (trustmybot/tmb#458).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Actor, Store } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { git } from "../../lib/git.ts";
 import { Folder } from "../../../src/syncer/index.ts";
-import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -40,6 +41,22 @@ describe("a pull request's end moves its feature branch", () => {
       });
     });
   }
+
+  test.each([
+    ["another base branch", { baseBranch: "release" }],
+    ["another base repository", { baseRemote: "github.com/other/tmb" }],
+    ["another head repository", { headRemote: "github.com/other/tmb" }],
+    ["another head branch", { headBranch: "feat/other" }],
+  ] as const)("mirrors a merge with %s without crediting delivery", (_mismatch, identity) => {
+    withStore((store) => {
+      const id = featureAt(store, "pr_open");
+      const merged = prIs("merged");
+      merged.pullRequests[0] = { ...merged.pullRequests[0]!, ...identity };
+      new Folder(store, ".").fold(merged);
+      expect(store.mirror.pullRequestAt(URL)).toMatchObject({ state: "merged" });
+      expect(store.getFeature(id)!.state).toBe("pr_open");
+    });
+  });
 
   test("a pull request first seen open, then merged, moves the feature when it merges", () => {
     withStore((store) => {
@@ -92,8 +109,10 @@ describe("a pull request's end moves its feature branch", () => {
       const id = featureAt(store, "pr_open");
       new Folder(store, ".").fold(prIs("open"));
       const renamed = "https://github.com/trustmybot/renamed/pull/2";
+      git(dir, "remote", "set-url", "origin", "https://github.com/trustmybot/renamed.git");
       const merged = prIs("merged");
-      merged.pullRequests[0] = { ...merged.pullRequests[0]!, url: renamed, remote: "github.com/trustmybot/renamed" };
+      const renamedRepo = "github.com/trustmybot/renamed";
+      merged.pullRequests[0] = { ...merged.pullRequests[0]!, url: renamed, remote: renamedRepo, baseRemote: renamedRepo, headRemote: renamedRepo };
       new Folder(store, ".").fold(merged);
       expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ feature_id: id, url: renamed, state: "merged" });
       expect(store.getFeature(id)!.state).toBe("merged");
@@ -126,10 +145,36 @@ describe("a pull request's end moves its feature branch", () => {
 
   function truestTask(store: Store, prUrl: string): string {
     const issueId = store.createIssue(PLANNER, { title: "truest" });
-    const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review" });
+    writeSetting(store, { kind: "human" }, "base_branch", "dev");
+    const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review", branch: "feat/mirror" });
     store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl });
     return taskId;
   }
+
+  for (const baseBranch of ["release", null]) {
+    test(`a task stays in review after a merge into ${baseBranch ?? "an unknown base"}`, () => {
+      withStore((store) => {
+        const taskId = truestTask(store, URL);
+        const merged = prIs("merged");
+        merged.pullRequests[0] = { ...merged.pullRequests[0]!, baseBranch };
+        new Folder(store, ".").fold(merged);
+        expect(store.mirror.pullRequestAt(URL)).toMatchObject({ state: "merged" });
+        expect(store.getTask(taskId)!.state).toBe("in_review");
+      });
+    });
+  }
+
+  test("a fork's merge to the configured upstream delivers the feature", () => {
+    withStore((store) => {
+      const id = featureAt(store, "pr_open");
+      git(dir, "remote", "set-url", "origin", "https://github.com/human/tmb.git");
+      writeSetting(store, { kind: "human" }, "issue_remote", "trustmybot/tmb");
+      const merged = prIs("merged");
+      merged.pullRequests[0] = { ...merged.pullRequests[0]!, headRemote: "github.com/human/tmb" };
+      new Folder(store, ".").fold(merged);
+      expect(store.getFeature(id)!.state).toBe("merged");
+    });
+  });
 
   test("a merged pull request makes its truest task done, with cause merged on the pull request's row, by the syncer naming who merged it", () => {
     withStore((store) => {
@@ -189,3 +234,86 @@ describe("a pull request's end moves its feature branch", () => {
     });
   });
 });
+
+test("only a newly settled matching pull request retries its mirrored issue close", async () => {
+  const opened = openProjectStore(dir, { create: false });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    writeSetting(store, { kind: "human" }, "base_branch", "dev");
+    const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/trustmybot/tmb", remote_id: "I854", remote_url: "https://github.com/trustmybot/tmb/issues/854", remote_updated_at: "2026-01-01T00:00:00Z" });
+    const taskId = store.appendTask(PLANNER, { issueId, title: "task", state: "in_review", branch: "feat/mirror" });
+    store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl: URL });
+    const folder = new Folder(store, ".");
+    const targets: string[] = [];
+    const writer: Parameters<typeof folder.closeSettledIssues>[0] = async (target) => {
+      targets.push(target.remoteUpdatedAt ?? "missing");
+      return { ok: false, why: "the issue changed on GitHub" };
+    };
+    const mismatch = prIs("merged");
+    mismatch.pullRequests[0] = { ...mismatch.pullRequests[0]!, baseBranch: "release" };
+    folder.fold(mismatch);
+    expect(await folder.closeSettledIssues(writer)).toEqual([]);
+    folder.fold(prIs("merged"));
+    expect(await folder.closeSettledIssues(writer)).toEqual([]);
+    expect(targets).toEqual([]);
+    store.updateTask(PLANNER, taskId, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "replaced" } });
+    const fresh = new Folder(store, ".");
+    const another = store.appendTask(PLANNER, { issueId, title: "another", state: "in_review", branch: "feat/mirror" });
+    store.updateTask(PLANNER, another, { reviewMode: "truest", prUrl: URL.replace("/2", "/3") });
+    const reopened = prIs("merged");
+    reopened.pullRequests[0] = { ...reopened.pullRequests[0]!, remoteId: "P-new", url: URL.replace("/2", "/3") };
+    fresh.fold(reopened);
+    const lines = await fresh.closeSettledIssues(writer);
+    expect(targets).toEqual(["2026-01-01T00:00:00Z"]);
+    expect(lines[0]).toContain("changed on GitHub");
+    expect(store.getIssue(issueId)!.state).toBe("open");
+    expect(store.listComments(issueId).map((comment) => comment.body)).toContain(lines[0]!);
+    expect(await fresh.closeSettledIssues(writer)).toEqual([]);
+  } finally {
+    store.close();
+  }
+});
+
+for (const scenario of ["eligible", "unmet outcome", "reopened issue", "changed task"] as const) {
+  test(`a stale close after refresh: ${scenario}`, async () => {
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    const store = opened.store;
+    try {
+      writeSetting(store, { kind: "human" }, "base_branch", "dev");
+      const issue = { ...changes().issues[0]!, remoteId: "I854", remoteUpdatedAt: "2026-01-01T00:00:00Z" };
+      const first = new Folder(store, ".");
+      first.fold({ ...changes(), issues: [issue], pullRequests: [] });
+      const issueId = store.mirror.findMirrored("issue", issue.remoteId)!.id;
+      const taskId = store.appendTask(PLANNER, { issueId, title: "task", state: "in_review", branch: "feat/mirror" });
+      store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl: URL });
+      first.fold({ ...prIs("merged"), issues: [] });
+      const attempts: (string | null)[] = [];
+      const writer: Parameters<typeof first.closeSettledIssues>[0] = async (target) => {
+        attempts.push(target.remoteUpdatedAt);
+        if (attempts.length === 1) return { ok: false, why: "the issue changed on GitHub" };
+        return { ok: true, issue: { title: issue.title, body: issue.body, state: "closed", stateReason: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-01-03T00:00:00Z" } };
+      };
+      await first.closeSettledIssues(writer);
+      const unchanged = new Folder(store, ".");
+      unchanged.fold({ ...changes(), issues: [issue], pullRequests: [] });
+      expect(await unchanged.closeSettledIssues(writer)).toEqual([]);
+      if (scenario === "reopened issue") {
+        store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "closed" });
+        store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "open" });
+      }
+      if (scenario === "changed task") {
+        store.appendTask(PLANNER, { issueId, title: "new work", state: "in_progress" });
+      }
+      const next = new Folder(store, ".");
+      next.fold({ ...changes(), issues: [{ ...issue, body: scenario === "unmet outcome" ? "## Required outcomes\n- [ ] verify" : issue.body, remoteUpdatedAt: "2026-01-02T00:00:00Z" }], pullRequests: [] });
+      await next.closeSettledIssues(writer);
+      expect(attempts).toEqual(scenario === "eligible" ? ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"] : ["2026-01-01T00:00:00Z"]);
+      expect(store.getIssue(issueId)!.state).toBe(scenario === "eligible" ? "closed" : "open");
+      expect(await next.closeSettledIssues(writer)).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+}
