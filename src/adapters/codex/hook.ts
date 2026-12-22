@@ -152,7 +152,12 @@ export class CodexHookTranslator {
     const nameLine = name === undefined ? null : startLineOfSpawnName(name);
     // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
     const action = nameLine ?? stringField(toolInput, SPAWN_FIELDS.prompt) ?? "";
-    const answer = decide({ ...eventOf(input, "before-agent-start", action, role), runner: role, ...(model === undefined ? {} : { model }) });
+    const answer = decide({
+      ...eventOf(input, "before-agent-start", action, role),
+      runner: role,
+      ...(nameLine?.startsWith("review_task=") ? { reviewGroupFromQueue: true } : {}),
+      ...(model === undefined ? {} : { model }),
+    });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
   }
 

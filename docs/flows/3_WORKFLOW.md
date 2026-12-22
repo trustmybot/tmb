@@ -315,17 +315,17 @@ The task stays in review, with its worktree, while its pull request is open, and
 
 ### The review queue
 
-**Tasks waiting for review are reviewed in groups by the files they changed, one reviewer per group, in parallel** (trustmybot/tmb#442). Tasks that change the same files are read together, so a reviewer sees how they meet; groups that share no file cannot break each other, so their reviews run at once.
+**Tasks waiting for review are reviewed in groups by the files they changed, one reviewer per group, in parallel** (trustmybot/tmb#442). File overlap helps schedule reviews. Changes in different groups can still interact through shared APIs, configuration, or data contracts, so the planner and reviewers consider those dependencies as well.
 
 | Step | Owner | Method | What it guarantees |
 |---|---|---|---|
 | Group | engine | deterministic | `task_list` shows each task in review with `changedFiles`, the files its commit changed since its base commit, and `reviewGroup`. Tasks in review in one repo that share a changed file, directly or through another task in review, share a group. Groups are numbered from 1 by their oldest task, and the number is the same whatever state the list asked for |
-| Propose | planner | judgment | The groups to review. The planner starts from the engine's groups and may split one that is too large to read in one run, saying why. It never joins two: tasks in different groups get their own reviewers, since a verdict finds its run through the task's group |
+| Propose | planner | judgment | The planner starts from the engine's groups and can assign smaller sets when the host exposes the full review prompt. Codex exposes only the first task through its spawn name, so tmb assigns that task's entire queue group at the start |
 | Review | reviewer | judgment | One reviewer per group, started at once, with one `review_task=<id>` line per task in its group. It records a verdict for each task with `task_review`, at each task's own commit |
 
 - **Example 1.** Three tasks wait for review: two change `src/billing/invoice.ts` and the third changes only `src/auth/login.ts`. `task_list` shows two groups, and the planner starts two reviewers at once.
 - **Example 2.** Task A shares a file with B, and B with C, but A shares none with C. All three are one group.
 - **Example 3.** A group's reviewer passes one task and fails the other. Each verdict is that task's own: the passed task goes on to its pull request, the failed one reopens.
 - **Edge case 1.** git cannot read a task's commit. Its `changedFiles` is empty and it is a group of its own; `task_list` never fails over git.
-- **Edge case 2.** A reviewer's start prompt that names two or more `review_task=<id>` lines is a group review. Its run names the first task, so it ends when that task ends, as a run on one task does. A verdict on another task in the group names that run: when no open run names the task, tmb takes this host's newest open reviewer run whose task is in the same review group, counting the run's own task even after a fail reopened it. A verdict on a task in no open run's group is refused.
+- **Edge case 2.** A group run names the first task for its lifecycle and records its assigned task IDs at startup. A verdict can use that run only from the same host. A failed verdict can reopen a task without removing the other tasks from the assignment. Tasks queued later require their own assignment.
 - **Edge case 3.** A task that renames a file counts both the old and the new path, so it shares a group with a task that edits the old one. `task_list` reads the changed files only when it lists tasks in review (`in_review` or `all`).

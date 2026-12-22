@@ -7,12 +7,12 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { adoptWorktree, featureNameInPrompt, reviewTaskIdInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewGroupTaskIds, reviewTaskIdInPrompt, reviewTaskIdsInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
 import { FINISHED, type RunStart, STOPPED, startRunAfter, startTaskRun } from "../team/index.ts";
-import { type Actor, IN_PROGRESS, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { type Actor, IN_PROGRESS, IN_REVIEW, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -38,6 +38,8 @@ export type TmbEvent = {
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
+  /** A start exposing only the review group's first task through the host's spawn name. */
+  reviewGroupFromQueue?: boolean;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). */
   cost?: ModelUsage[] | null;
   /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
@@ -409,17 +411,25 @@ class EventRules {
     const sameTarget = (run: Run) =>
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.event) }, earlier);
+    const reviewTaskIds = target.taskId === undefined || target.featureId !== undefined ? undefined : this.assignedReviewTasks(target.taskId);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.event), reviewTaskIds }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
   }
 
+  private assignedReviewTasks(taskId: string): string[] {
+    if (this.event.reviewGroupFromQueue) return reviewGroupTaskIds(this.store, this.event.projectDir, taskId);
+    return reviewTaskIdsInPrompt(this.event.action).filter((id) => {
+      const task = this.store.getTask(id);
+      return task?.state === IN_REVIEW && task.reviewMode === TRUEST;
+    });
+  }
+
   /**
    * What a reviewer's start prompt names for its run: a feature branch or a task in the record, each
    * by id. A group review, two or more review_task= lines, names its first task, as one line does
-   * (trustmybot/tmb#442), so the run ends when that task ends; task_review finds it for the group's
-   * other tasks through their review group.
+   * (trustmybot/tmb#442), so the run ends when that task ends.
    */
   private reviewTarget(prompt: string = this.event.action): { featureId?: string; taskId?: string } {
     const name = featureNameInPrompt(prompt);

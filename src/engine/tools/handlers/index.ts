@@ -29,6 +29,7 @@ export * from "./operations.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./pins.ts";
 export * from "./reviews.ts";
 export * from "./review-brief.ts";
+export { reviewGroupTaskIds } from "./review-queue.ts";
 export * from "./review-coverage.ts";
 export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
