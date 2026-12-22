@@ -8,14 +8,15 @@ import path from "node:path";
 import type { HostAgentFile, SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { tomlString } from "./config-toml.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, MARKERS } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, MARKERS, MODEL_COUNTERPARTS } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
-/** Whether the role names one of `codexModels`; any other model, the session's included, runs it on the parent session's model. */
-export function namesCodexModel(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): role is SubagentRole & { model: string } {
-  return role.model !== undefined && codexModels.includes(role.model);
+/** The model the role's agent file names: the role's when it is one of `codexModels`, else its Codex counterpart; undefined, the session's word included, runs it on the parent session's model. */
+export function agentModel(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): string | undefined {
+  if (role.model === undefined) return undefined;
+  return codexModels.includes(role.model) ? role.model : MODEL_COUNTERPARTS.get(role.model);
 }
 
 /**
@@ -33,12 +34,13 @@ function tomlMultiline(text: string): string {
 
 /**
  * The role as a Codex agent file: the marker and the checksum, then `name`, `description`, the model and
- * its effort only when the role names a Codex model, then `developer_instructions`, the role's prompt.
+ * its effort only when agentModel gives one, then `developer_instructions`, the role's prompt.
  */
 export function agentFileText(role: SubagentRole, codexModels: readonly string[] = CODEX_MODELS): string {
   const lines = [...AGENT_FILE_MARK.head, `${AGENT_KEYS.name} = ${tomlString(role.name)}`, `${AGENT_KEYS.description} = ${tomlString(role.description)}`];
-  if (namesCodexModel(role, codexModels)) {
-    lines.push(`${AGENT_KEYS.model} = ${tomlString(role.model)}`);
+  const model = agentModel(role, codexModels);
+  if (model !== undefined) {
+    lines.push(`${AGENT_KEYS.model} = ${tomlString(model)}`);
     if (role.effort !== undefined && role.effort.trim() !== "") lines.push(`${AGENT_KEYS.effort} = ${tomlString(role.effort)}`);
   }
   lines.push(`${AGENT_KEYS.instructions} = ${tomlMultiline(`${role.prompt.trimEnd()}\n`)}`, "");

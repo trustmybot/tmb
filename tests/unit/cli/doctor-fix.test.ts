@@ -1,6 +1,6 @@
 // trustmybot/tmb#160: `tmb doctor --fix` does each fix the Human says yes to; also the planner's session start line, a folder of repos and the hosts' wiring gaps.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { findingsJson, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
@@ -9,7 +9,7 @@ import { indexProject } from "../../../src/engine/workspace/fresh.ts";
 import { HandlerError } from "../../../src/engine/tools/handlers/index.ts";
 import { DOCTOR_HEADING, handleEvent, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
+import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,6 +23,79 @@ describe("--fix", () => {
     await runDoctorCommand(["--fix"], env(), streams);
     expect(existsSync(old)).toBe(true);
     expect(err.join("\n")).toContain("nothing was changed");
+  });
+
+  test("several fixes requiring confirmation print one list, ask once, and apply all on y or none on n", async () => {
+    const old = path.join(stateDir, "builds", "1.1.0");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(path.join(old, "tmb"), "x".repeat(1024));
+    mkdirSync(path.join(stateDir, "sessions"), { recursive: true });
+    const session = path.join(stateDir, "sessions", "999999.json");
+    writeFileSync(session, JSON.stringify({ pid: 999999, project, startedAt: "2026-11-19T09:00:00Z" }));
+    const worktree = path.join(root, "wt-clean");
+    git(project, "worktree", "add", "-q", "-b", "task/clean", worktree);
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/clean", worktree, commitSha: git(worktree, "rev-parse", "HEAD") });
+    });
+
+    const no = answering("n");
+    const noStreams = io(no.ask);
+    await runDoctorCommand(["--fix"], env(), noStreams.io);
+    expect(no.asked).toEqual(["Apply all 3 fixes? [y/N] "]);
+    const listed = noStreams.err.join("\n");
+    expect(listed).toContain("Delete the old build tmb 1.1.0");
+    expect(listed).toContain("Remove 1 session entry of ended processes");
+    expect(listed).toContain("Remove the worktree");
+    expect(existsSync(old)).toBe(true);
+    expect(existsSync(session)).toBe(true);
+    expect(existsSync(worktree)).toBe(true);
+    expect(git(project, "branch", "--list", "task/clean")).toContain("task/clean");
+
+    const yes = answering("y");
+    const yesStreams = io(yes.ask);
+    await runDoctorCommand(["--fix"], env(), yesStreams.io);
+    expect(yes.asked).toEqual(["Apply all 3 fixes? [y/N] "]);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(session)).toBe(false);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(project, "branch", "--list", "task/clean")).toBe("");
+  });
+
+  test("a non-destructive fix runs without asking alongside fixes that require confirmation", async () => {
+    const config = path.join(project, ".tmb", "config.toml");
+    const before = readFileSync(config, "utf8");
+    writeFileSync(config, `host = "claude-code"\n${before}`);
+    const old = path.join(stateDir, "builds", "1.1.0");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(path.join(old, "tmb"), "x".repeat(1024));
+    mkdirSync(path.join(stateDir, "sessions"), { recursive: true });
+    const session = path.join(stateDir, "sessions", "999999.json");
+    writeFileSync(session, JSON.stringify({ pid: 999999, project, startedAt: "2026-11-19T09:00:00Z" }));
+
+    const no = answering("n");
+    await runDoctorCommand(["--fix"], env(), io(no.ask).io);
+    expect(no.asked).toEqual(["Apply all 2 fixes? [y/N] "]);
+    // Non-destructive fix ran without asking; destructive fixes were kept on "n".
+    expect(readFileSync(config, "utf8")).toBe(before);
+    expect(existsSync(old)).toBe(true);
+    expect(existsSync(session)).toBe(true);
+  });
+
+  test("no answer (EOF) stops without applying fixes that need confirmation", async () => {
+    const old = path.join(stateDir, "builds", "1.1.0");
+    mkdirSync(old, { recursive: true });
+    mkdirSync(path.join(stateDir, "sessions"), { recursive: true });
+    const session = path.join(stateDir, "sessions", "999999.json");
+    writeFileSync(session, JSON.stringify({ pid: 999999, project, startedAt: "2026-11-19T09:00:00Z" }));
+
+    const eof = answering();
+    const streams = io(eof.ask);
+    await runDoctorCommand(["--fix"], env(), streams.io);
+    expect(eof.asked).toEqual(["Apply all 2 fixes? [y/N] "]);
+    expect(streams.err.join("\n")).toContain("No answer: stopped asking. Nothing more was changed.");
+    expect(existsSync(old)).toBe(true);
+    expect(existsSync(session)).toBe(true);
   });
 
   test("a check that throws looks like tmb's bug and names `tmb feedback`", async () => {
