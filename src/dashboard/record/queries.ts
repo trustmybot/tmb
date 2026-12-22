@@ -2,7 +2,52 @@
 // connection. Each returns rows in the shape the web pages show, snake_case as stored, with
 // `created_by` parsed back into its actor and an `author` name for display.
 import type { Database } from "bun:sqlite";
-import { type Actor, type ExceptionCause, type FeatureTipOf, featureTipReader, memoisedTipOf, type ModelUsage, pendingExceptions, runCostOf, Store } from "../../engine/index.ts";
+import {
+  type Actor,
+  DONE,
+  type ExceptionCause,
+  type FeatureTipOf,
+  featureTipReader,
+  FINISHED,
+  memoisedTipOf,
+  type ModelUsage,
+  pendingExceptions,
+  type PinKind,
+  type PinList,
+  pinsByRepo,
+  pinsIn,
+  PINS_PER_LIST,
+  RENAMED_STATES,
+  runCostOf,
+  STOP_CAUSES,
+  type StopCause,
+  STOPPED,
+  Store,
+  type ToolUse,
+} from "../../engine/index.ts";
+import {
+  addDays,
+  CHANGE_THRESHOLDS,
+  COMPARE_MEASURES,
+  type CompareMeasure,
+  type CompareMeasureKey,
+  daysBetween,
+  type DimensionValues,
+  INSIGHT_DIMENSIONS,
+  type InsightDimension,
+  type InsightFilters,
+  type InsightScope,
+  type MeasureChange,
+  measureChange,
+  NO_FILTERS,
+  passesFilters,
+  percentile,
+  periodOverlap,
+  type Spread,
+  spreadOf,
+  TOP_TOOLS,
+  topWithOther,
+} from "./insights.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -89,7 +134,7 @@ function narrowed(repo: string | undefined, select: string, inRepo: RepoConditio
 }
 
 const ISSUE_LIST_SQL = `
-SELECT i.id, i.title, i.state, i.status, m.title AS milestone, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
+SELECT i.id, i.title, i.state, i.status, m.title AS milestone, i.type, i.priority, i.labels, i.assignees, i.created_by, i.created_at, i.updated_at, r.url AS remote, i.remote_url, i.remote_created_at,
   COALESCE(i.remote_created_at, i.created_at) AS opened_at,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id) AS task_count,
   (SELECT count(*) FROM tasks t WHERE t.issue_id = i.id AND t.state = 'done') AS tasks_done,
@@ -173,6 +218,7 @@ class TokensPerModel {
 }
 
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 /** The furthest a time zone sits from UTC, in minutes: UTC+14:00. */
 export const TZ_OFFSET_MAX = 14 * 60;
 
@@ -203,6 +249,87 @@ function taskRow(r: Row): Row {
   if ("spec" in out) out.spec = specOf(out.spec);
   return out;
 }
+
+/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model. */
+export type InsightTokens = { days: Array<{ day: string; models: ModelTokens[] }>; notMeasured: number };
+/** One role's runs in the period, each measure's spread over the runs that have it. */
+export type RoleSpreads = { role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread };
+/** GET /api/insights/time: per role, by name; notMeasured counts the runs that lack any of the four measures. */
+export type InsightTime = { roles: RoleSpreads[]; notMeasured: number };
+/** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
+export type ReviewedThing = { kind: "feature" | "task"; id: string; name: string; attempts: number; passed: boolean };
+/** GET /api/insights/quality. A rate is null when nothing was there to rate. */
+export type InsightQuality = {
+  firstPassRate: number | null;
+  reviewed: number;
+  passedFirst: number;
+  checkPassRate: number | null;
+  checkRuns: number;
+  checksPassed: number;
+  verdicts: { pass: number; fail: number };
+  attempts: ReviewedThing[];
+  notMeasured: number;
+};
+/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first. */
+export type InsightThroughput = { days: Array<{ day: string; closed: number }>; notMeasured: number };
+/** GET /api/insights/tools: the most called tools, then the rest as one row. */
+export type InsightTools = { tools: Array<{ tool: string; calls: number }>; other: { tools: number; calls: number }; notMeasured: number };
+/** One day's runs by outcome, and the stopped ones by cause. */
+export type OutcomeDay = { day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> };
+/**
+ * GET /api/insights/outcomes. notMeasured counts the runs with neither outcome (still running, or an
+ * older outcome); stopCauseNotMeasured the stopped runs that name no cause.
+ */
+export type InsightOutcomes = { causes: readonly StopCause[]; days: OutcomeDay[]; notMeasured: number; stopCauseNotMeasured: number };
+/** GET /api/insights/checks: per command, slowest p95 first, over its runs with both times. */
+export type InsightChecks = { commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>; notMeasured: number };
+
+/** One period of a comparison: its days, whether any run, review, check run or closed task fell on them, and its tokens on each day, oldest first. */
+export type ComparedPeriod = { from: string; to: string; hasData: boolean; tokensPerDay: Array<{ day: string; tokens: number }> };
+/** A measure's value in one period, null when nothing was there to measure, and how many rows it rests on. */
+export type ComparedValue = { value: number | null; basis: number };
+/** One row of GET /api/insights/compare: the measure, its value in each period and its change from Period 1 to Period 2. */
+export type ComparedMeasure = CompareMeasure & { period1: ComparedValue; period2: ComparedValue; change: MeasureChange };
+/** GET /api/insights/compare: two periods under one repo and one set of filters, measure by measure, and the days they share. */
+export type InsightCompare = {
+  period1: ComparedPeriod;
+  period2: ComparedPeriod;
+  overlap: { from: string; to: string } | null;
+  thresholds: typeof CHANGE_THRESHOLDS;
+  measures: ComparedMeasure[];
+};
+
+/** The task states an event sets when it closes a task: done, and the name an older event used for it. */
+const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
+
+/**
+ * The days of an Insights read, and the instants worth asking SQL for, a day wider on each side so
+ * no offset loses a row; the rows are then kept by their local day.
+ */
+type InsightWindow = { days: string[]; inRange: Set<string>; since: string; until: string; tzOffset: number; filters: InsightFilters };
+
+/** The columns that give a row its run's role, model and effort, from the run aliased `alias`. */
+const dimensionColumns = (alias: string) => INSIGHT_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
+const dimensionValues = (row: Row): DimensionValues =>
+  Object.fromEntries(INSIGHT_DIMENSIONS.map((d) => [d, row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`])])) as DimensionValues;
+
+/** One value a filter offers, null for "names none", and how many of the period's runs hold it under the other filters. */
+export type FilterOption = { value: string | null; runs: number };
+/** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
+export type InsightFilterOptions = Record<InsightDimension, FilterOption[]>;
+
+/** The share of the prompt read from cache; null when the prompt had no tokens to share. */
+function cacheHitShare(tokens: Tokens): number | null {
+  const prompt = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+  return prompt === 0 ? null : tokens.cacheRead / prompt;
+}
+
+const VERDICT_PASS = "pass";
+const VERDICT_FAIL = "fail";
+const CHECK_PASSED = "passed";
+
+const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
+const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 
 /** What a Needs attention entry is about: the page that work has. */
 export type AttentionWorkKind = "task" | "feature" | "issue";
@@ -254,6 +381,39 @@ const AUDIT_SOURCES: Array<[select: string, inRepo: RepoCondition | null]> = [
   ["SELECT im.id, im.created_by, im.created_at, 'import', im.source || coalesce(' ' || r.path, ''), NULL FROM imports im LEFT JOIN repos r ON r.id = im.repo_id", `im.repo_id = ${CHOSEN_ID}`],
 ];
 
+/** The `repos.path` of the project folder itself, which tools name as no repo. */
+const PROJECT_FOLDER = ".";
+
+/** Each kind of pinned row's repo_id, by the row's id; no row when the record holds none. */
+const PIN_REPO_SQL: Record<PinKind, string> = {
+  issue: "SELECT repo_id FROM issues WHERE id = ?",
+  task: "SELECT repo_id FROM tasks WHERE id = ?",
+  check: "SELECT t.repo_id FROM check_runs c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?",
+  run: `SELECT COALESCE(t.repo_id, vt.repo_id, f.repo_id) AS repo_id${RUN_FROM} WHERE r.id = ?`,
+  audit: `SELECT repo_id FROM (
+    SELECT id, repo_id FROM setting_changes
+    UNION ALL SELECT w.id, COALESCE((SELECT repo_id FROM tasks WHERE id = w.task_id), (SELECT repo_id FROM features WHERE id = w.feature_id)) FROM waivers w
+    UNION ALL SELECT m.id, COALESCE((SELECT repo_id FROM tasks WHERE id = m.task_id), (SELECT repo_id FROM features WHERE id = m.feature_id)) FROM review_marks m
+    UNION ALL SELECT id, NULL FROM freezes
+    UNION ALL SELECT b.id, (SELECT repo_id FROM issues WHERE id = b.issue_id) FROM feedback_reports b
+    UNION ALL SELECT id, repo_id FROM imports) WHERE id = ?`,
+};
+
+/** Each kind of pinned row as its list's own read gives it, by the row's id. */
+const PINNED_ROW: Record<PinKind, { sql: string; row: (r: Row) => Row }> = {
+  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
+  task: { sql: `${TASK_SQL} WHERE t.id = ?`, row: taskRow },
+  run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
+  check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
+  audit: { sql: `SELECT * FROM (${AUDIT_SOURCES.map(([select]) => select).join(" UNION ALL ")}) WHERE id = ?`, row: (r) => ({ ...shape(r), value: parseJson(r.value, r.value) }) },
+};
+
+/** One pinned row of a list: what it names, the repo it belongs to, when it was pinned and the row itself. */
+export type PinnedRow = { kind: PinKind; id: string; repo: string | null; at: string; row: Row };
+
+/** GET /api/pins/:list: the list's pinned rows, newest pin first, and how many one repo keeps. */
+export type ListPins = { cap: number; pins: PinnedRow[] };
+
 /** The dashboard's reads of the record, on the read-only connection it is given. */
 export class RecordQueries {
   /** The engine's reads over the same read-only connection, for the derivations the dashboard shows as the engine computes them. */
@@ -293,7 +453,7 @@ export class RecordQueries {
   }
 
   issues(repo?: string): Row[] {
-    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r));
+    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] }));
   }
 
   issueDetail(id: string): Row | null {
@@ -399,6 +559,314 @@ export class RecordQueries {
       .map((d) => ({ day: d.day, runs: d.runs, unmeasured: d.unmeasured, tokens: d.tokens.rows(), duration_ms: d.duration_ms }));
   }
 
+  /** Today, as YYYY-MM-DD, at `tzOffset` minutes east of UTC. */
+  today(tzOffset: number): string {
+    return dayAt(new Date(this.now()).toISOString(), tzOffset)!;
+  }
+
+  /** The first day at `tzOffset` that any Insights read buckets a row on, null for an empty record. */
+  private firstDay(tzOffset: number): string | null {
+    const first = this.db
+      .query("SELECT min(at) AS at FROM (SELECT min(started_at) AS at FROM runs UNION ALL SELECT min(created_at) FROM reviews UNION ALL SELECT min(started_at) FROM check_runs UNION ALL SELECT min(at) FROM events)")
+      .get() as { at: string | null } | null;
+    return typeof first?.at === "string" ? dayAt(first.at, tzOffset) : null;
+  }
+
+  /** The period's days at the scope's offset; All Time starts on the record's first day, or on `to` when that is later. */
+  private insightWindow(scope: InsightScope): InsightWindow {
+    const { period, tzOffset } = scope;
+    const first = period.from ?? this.firstDay(tzOffset) ?? period.to;
+    const days = daysBetween(first < period.to ? first : period.to, period.to);
+    const startOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`) - tzOffset * MINUTE_MS;
+    const since = new Date(startOf(days[0]!) - DAY_MS).toISOString();
+    const until = new Date(startOf(addDays(period.to, 1)) + DAY_MS).toISOString();
+    return { days, inRange: new Set(days), since, until, tzOffset, filters: scope.filters };
+  }
+
+  /** The rows of `select` whose `at` column falls on one of the window's days, each with its local day. */
+  private inWindow(window: InsightWindow, repo: string | undefined, select: string, inRepo: RepoCondition, at: string, conditions: string[] = []): Array<Row & { day: string }> {
+    return this.allIn(repo, select, inRepo, [`${at} >= ?`, `${at} < ?`, ...conditions], "", window.since, window.until).flatMap((row) => {
+      const day = dayAt(String(row.at), window.tzOffset);
+      return day !== null && window.inRange.has(day) ? [{ ...row, day }] : [];
+    });
+  }
+
+  /** The window's runs with `columns`, those the filters keep but `except`'s. */
+  private runsInWindow(window: InsightWindow, repo: string | undefined, columns: string, except?: InsightDimension): Array<Row & { day: string }> {
+    return this.inWindow(window, repo, `SELECT r.started_at AS at, ${columns}, ${dimensionColumns("r")}${RUN_FROM}`, RUN_IN_REPO, "r.started_at").filter((run) =>
+      passesFilters(dimensionValues(run), window.filters, except),
+    );
+  }
+
+  /**
+   * The values each filter offers: those the period's runs in the repo hold, with how many runs hold
+   * each under the other filters, and every chosen value even when no run holds it.
+   */
+  insightFilterOptions(scope: InsightScope): InsightFilterOptions {
+    const window = this.insightWindow(scope);
+    const runs = this.runsInWindow({ ...window, filters: NO_FILTERS }, scope.repo, "r.id").map(dimensionValues);
+    const optionsOf = (dimension: InsightDimension): FilterOption[] => {
+      const counts = new Map<string | null, number>();
+      for (const run of runs) {
+        const held = counts.get(run[dimension]) ?? 0;
+        counts.set(run[dimension], held + (passesFilters(run, scope.filters, dimension) ? 1 : 0));
+      }
+      for (const value of scope.filters[dimension]) if (!counts.has(value)) counts.set(value, 0);
+      return [...counts]
+        .map(([value, n]) => ({ value, runs: n }))
+        .sort((a, b) => b.runs - a.runs || (a.value === null ? 1 : b.value === null ? -1 : a.value.localeCompare(b.value)));
+    };
+    return { role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
+  }
+
+  /** Tokens per model on each day of the period, over the runs the filters keep, by when the run started; a run with no cost is not measured. */
+  insightTokens(scope: InsightScope): InsightTokens {
+    const window = this.insightWindow(scope);
+    const perDay = new Map(window.days.map((day) => [day, new TokensPerModel()]));
+    let notMeasured = 0;
+    for (const run of this.runsInWindow(window, scope.repo, "r.cost")) {
+      const cost = runCostOf(run.cost);
+      if (cost === null) notMeasured += 1;
+      else perDay.get(run.day)!.add(cost);
+    }
+    return { days: window.days.map((day) => ({ day, models: perDay.get(day)!.rows() })), notMeasured };
+  }
+
+  /** Per role, the spread of run duration, tool calls, output tokens and cache-hit share over the runs that have each. */
+  insightTime(scope: InsightScope): InsightTime {
+    type Measures = { runs: number; durationMs: number[]; toolCalls: number[]; outputTokens: number[]; cacheHitShare: number[] };
+    const byRole = new Map<string, Measures>();
+    let notMeasured = 0;
+    for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.role, r.started_at, r.ended_at, r.tool_calls, r.cost")) {
+      const role = String(run.role);
+      let held = byRole.get(role);
+      if (held === undefined) byRole.set(role, (held = { runs: 0, durationMs: [], toolCalls: [], outputTokens: [], cacheHitShare: [] }));
+      held.runs += 1;
+      const duration = durationMs(run.started_at, run.ended_at);
+      const tokens = tokensOf(runCostOf(run.cost));
+      const share = tokens === null ? null : cacheHitShare(tokens);
+      if (duration !== null) held.durationMs.push(duration);
+      if (typeof run.tool_calls === "number") held.toolCalls.push(run.tool_calls);
+      if (tokens !== null) held.outputTokens.push(tokens.output);
+      if (share !== null) held.cacheHitShare.push(share);
+      if (duration === null || typeof run.tool_calls !== "number" || share === null) notMeasured += 1;
+    }
+    const roles = [...byRole].sort(([a], [b]) => a.localeCompare(b)).map(([role, m]) => ({
+      role,
+      runs: m.runs,
+      durationMs: spreadOf(m.durationMs, m.runs - m.durationMs.length),
+      toolCalls: spreadOf(m.toolCalls, m.runs - m.toolCalls.length),
+      outputTokens: spreadOf(m.outputTokens, m.runs - m.outputTokens.length),
+      cacheHitShare: spreadOf(m.cacheHitShare, m.runs - m.cacheHitShare.length),
+    }));
+    return { roles, notMeasured };
+  }
+
+  /**
+   * First-pass rate, check pass rate, verdict mix and review attempts until the first pass. A review a
+   * rebase carried to a new commit is no new attempt; a review that names no task or feature branch,
+   * and a check run with no result, are not measured. The filters keep the reviews whose reviewer
+   * run they keep; a check run names no run, so the check pass rate ignores them.
+   */
+  insightQuality(scope: InsightScope): InsightQuality {
+    const window = this.insightWindow(scope);
+    const reviews = this.inWindow(
+      window,
+      scope.repo,
+      `SELECT v.created_at AS at, v.id, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title, ${dimensionColumns("vr")} ${REVIEW_FROM} LEFT JOIN runs vr ON vr.id = v.run_id`,
+      REVIEW_IN_REPO,
+      "v.created_at",
+      ["v.carried_from IS NULL"],
+    )
+      .filter((review) => passesFilters(dimensionValues(review), scope.filters))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const verdicts = { pass: 0, fail: 0 };
+    const things = new Map<string, ReviewedThing & { firstPassed: boolean }>();
+    let notMeasured = 0;
+    for (const review of reviews) {
+      const verdict = review.verdict;
+      if (verdict === VERDICT_PASS) verdicts.pass += 1;
+      else if (verdict === VERDICT_FAIL) verdicts.fail += 1;
+      const kind = review.feature_id !== null ? "feature" : review.task_id !== null ? "task" : null;
+      if (kind === null || (verdict !== VERDICT_PASS && verdict !== VERDICT_FAIL)) {
+        notMeasured += 1;
+        continue;
+      }
+      const id = String(kind === "feature" ? review.feature_id : review.task_id);
+      const key = `${kind}:${id}`;
+      let thing = things.get(key);
+      if (thing === undefined) {
+        const name = String((kind === "feature" ? review.feature_name : review.task_title) ?? id);
+        things.set(key, (thing = { kind, id, name, attempts: 0, passed: false, firstPassed: verdict === VERDICT_PASS }));
+      }
+      if (thing.passed) continue;
+      thing.attempts += 1;
+      thing.passed = verdict === VERDICT_PASS;
+    }
+    const checks = this.inWindow(window, scope.repo, "SELECT c.started_at AS at, c.result FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at");
+    const withResult = checks.filter((c) => c.result !== null);
+    const checksPassed = withResult.filter((c) => c.result === CHECK_PASSED).length;
+    const attempts = [...things.values()];
+    const passedFirst = attempts.filter((t) => t.firstPassed).length;
+    return {
+      firstPassRate: attempts.length === 0 ? null : passedFirst / attempts.length,
+      reviewed: attempts.length,
+      passedFirst,
+      checkPassRate: withResult.length === 0 ? null : checksPassed / withResult.length,
+      checkRuns: withResult.length,
+      checksPassed,
+      verdicts,
+      attempts: attempts.map(({ firstPassed: _, ...thing }) => thing),
+      notMeasured: notMeasured + checks.length - withResult.length,
+    };
+  }
+
+  /**
+   * Tasks closed on each day of the period. A done task's close time is its newest event that set it
+   * done, by today's name or an older one; a done task with no such event is not measured. A task
+   * holds no one role, model or effort, so this read ignores the filters.
+   */
+  insightThroughput(scope: InsightScope): InsightThroughput {
+    const window = this.insightWindow(scope);
+    const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
+    const read = narrowed(scope.repo, `SELECT ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    const params = scope.repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [scope.repo, JSON.stringify(DONE_NAMES), DONE];
+    const perDay = new Map(window.days.map((day) => [day, 0]));
+    let notMeasured = 0;
+    for (const task of this.all(read.sql, ...params)) {
+      const day = typeof task.at === "string" ? dayAt(task.at, scope.tzOffset) : null;
+      if (day === null) notMeasured += 1;
+      else if (perDay.has(day)) perDay.set(day, perDay.get(day)! + 1);
+    }
+    return { days: window.days.map((day) => ({ day, closed: perDay.get(day)! })), notMeasured };
+  }
+
+  /** Calls per tool summed over the period's runs the filters keep, the top TOP_TOOLS then the rest; a run with no tools is not measured. */
+  insightTools(scope: InsightScope): InsightTools {
+    const calls = new Map<string, number>();
+    let notMeasured = 0;
+    for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.tools")) {
+      const tools = parseJson(run.tools, null) as Record<string, ToolUse> | null;
+      if (tools === null || typeof tools !== "object") {
+        notMeasured += 1;
+        continue;
+      }
+      for (const [tool, use] of Object.entries(tools)) calls.set(tool, (calls.get(tool) ?? 0) + (use.calls ?? 0));
+    }
+    return { ...topWithOther(calls, TOP_TOOLS), notMeasured };
+  }
+
+  /** Each day's runs by outcome, finished or stopped, and the stopped ones by cause. */
+  insightOutcomes(scope: InsightScope): InsightOutcomes {
+    const window = this.insightWindow(scope);
+    const noCauses = () => Object.fromEntries(STOP_CAUSES.map((cause) => [cause, 0])) as Record<StopCause, number>;
+    const perDay = new Map(window.days.map((day) => [day, { day, finished: 0, stopped: 0, stopCauses: noCauses() }]));
+    let notMeasured = 0;
+    let stopCauseNotMeasured = 0;
+    for (const run of this.runsInWindow(window, scope.repo, "r.outcome, r.stop_cause")) {
+      const held = perDay.get(run.day)!;
+      if (run.outcome === FINISHED) held.finished += 1;
+      else if (run.outcome === STOPPED) {
+        held.stopped += 1;
+        const cause = run.stop_cause as StopCause | null;
+        if (cause !== null && cause in held.stopCauses) held.stopCauses[cause] += 1;
+        else stopCauseNotMeasured += 1;
+      } else notMeasured += 1;
+    }
+    return { causes: STOP_CAUSES, days: [...perDay.values()], notMeasured, stopCauseNotMeasured };
+  }
+
+  /** Per check command, the p50 and p95 of its duration over the period's check runs, slowest p95 first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */
+  insightChecks(scope: InsightScope): InsightChecks {
+    const durations = new Map<string, number[]>();
+    let notMeasured = 0;
+    const checks = this.inWindow(this.insightWindow(scope), scope.repo, "SELECT c.started_at AS at, c.commands FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at");
+    for (const check of checks) {
+      for (const command of parseJson(check.commands, []) as Array<{ command: string; startedAt?: string | null; endedAt?: string | null }>) {
+        const ms = durationMs(command.startedAt, command.endedAt);
+        if (ms === null) {
+          notMeasured += 1;
+          continue;
+        }
+        const held = durations.get(command.command);
+        if (held === undefined) durations.set(command.command, [ms]);
+        else held.push(ms);
+      }
+    }
+    const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p95Ms: percentile(values, 95)! }));
+    commands.sort((a, b) => b.p95Ms - a.p95Ms || a.command.localeCompare(b.command));
+    return { commands, notMeasured };
+  }
+
+  /**
+   * Compare Periods: every measure of COMPARE_MEASURES over `period1`, the baseline, and over
+   * `period2`, each scope with the same repo and filters, from the reads above; and each measure's
+   * change from Period 1 to Period 2.
+   */
+  insightCompare(period1: InsightScope, period2: InsightScope): InsightCompare {
+    const first = this.comparedPeriod(period1);
+    const second = this.comparedPeriod(period2);
+    return {
+      period1: first.period,
+      period2: second.period,
+      overlap: periodOverlap(first.period, second.period),
+      thresholds: CHANGE_THRESHOLDS,
+      measures: COMPARE_MEASURES.map((measure) => {
+        const before = first.values[measure.key];
+        const after = second.values[measure.key];
+        return { ...measure, period1: before, period2: after, change: measureChange(measure, before.value, after.value) };
+      }),
+    };
+  }
+
+  /** One period of a comparison: its days and tokens per day, and each measure's value. */
+  private comparedPeriod(scope: InsightScope): { period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
+    const tokens = this.insightTokens(scope);
+    const outcomes = this.insightOutcomes(scope);
+    const quality = this.insightQuality(scope);
+    const tools = this.insightTools(scope);
+    const closed = this.insightThroughput(scope).days.reduce((sum, d) => sum + d.closed, 0);
+    const durations = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.ended_at").flatMap((run) => {
+      const ms = durationMs(run.at, run.ended_at);
+      return ms === null ? [] : [ms];
+    });
+    const runs = outcomes.days.reduce((sum, d) => sum + d.finished + d.stopped, 0) + outcomes.notMeasured;
+    const measuredRuns = runs - tokens.notMeasured;
+    const toolRuns = runs - tools.notMeasured;
+    const total = noTokens();
+    const tokensPerDay = tokens.days.map(({ day, models }) => {
+      let sum = 0;
+      for (const m of models) {
+        total.input += m.input;
+        total.output += m.output;
+        total.cacheRead += m.cacheRead;
+        total.cacheWrite += m.cacheWrite;
+        sum += m.input + m.output + m.cacheRead + m.cacheWrite;
+      }
+      return { day, tokens: sum };
+    });
+    const allTokens = total.input + total.output + total.cacheRead + total.cacheWrite;
+    const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
+    const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
+    const values: Record<CompareMeasureKey, ComparedValue> = {
+      totalTokens: { value: allTokens, basis: measuredRuns },
+      inputTokens: { value: total.input, basis: measuredRuns },
+      outputTokens: { value: total.output, basis: measuredRuns },
+      cacheReadTokens: { value: total.cacheRead, basis: measuredRuns },
+      cacheHitShare: { value: cacheHitShare(total), basis: measuredRuns },
+      agentRuns: { value: runs, basis: runs },
+      tokensPerRun: { value: per(allTokens, measuredRuns), basis: measuredRuns },
+      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length },
+      closedTasks: { value: closed, basis: closed },
+      firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
+      checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },
+      toolCallsPerRun: { value: per(calls, toolRuns), basis: toolRuns },
+    };
+    const hasData = runs > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
+    const days = tokens.days;
+    return { period: { from: days[0]!.day, to: days[days.length - 1]!.day, hasData, tokensPerDay }, values };
+  }
+
   checkRuns(limit: number, repo?: string): Row[] {
     return this.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow);
   }
@@ -485,6 +953,29 @@ export class RecordQueries {
       open_features: this.countIn(repo, "FROM features f", FEATURE_IN_REPO, ["f.state = 'open'"]),
       open_runs: this.countIn(repo, RUN_FROM, RUN_IN_REPO, ["r.ended_at IS NULL"]),
       recent_runs: this.runs(RECENT_RUNS, repo),
+    };
+  }
+
+  /** The repo a row belongs to as tools name it, null for none or the project folder; undefined when the record holds no such row. */
+  pinRepo(kind: PinKind, id: string): string | null | undefined {
+    const found = this.db.query(PIN_REPO_SQL[kind]).get(id) as { repo_id: string | null } | null;
+    if (found === null) return undefined;
+    if (found.repo_id === null) return null;
+    const repo = this.db.query("SELECT nullif(path, ?) AS path FROM repos WHERE id = ?").get(PROJECT_FOLDER, found.repo_id) as { path: string | null } | null;
+    return repo?.path ?? null;
+  }
+
+  /** A list's pinned rows, newest pin first: `repo`'s, or every repo's when it names none; a pin whose row is gone is left out. */
+  pins(list: PinList, repo?: string): ListPins {
+    const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
+    const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
+    return {
+      cap: PINS_PER_LIST,
+      pins: pins.flatMap((pin) => {
+        const read = PINNED_ROW[pin.kind];
+        const found = this.db.query(read.sql).get(pin.id) as Row | null;
+        return found === null ? [] : [{ ...pin, row: read.row(found) }];
+      }),
     };
   }
 }

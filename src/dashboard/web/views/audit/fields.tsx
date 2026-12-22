@@ -30,7 +30,7 @@ export function ValueFields({ value }: { value: unknown }): ReactNode {
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 0) return 'none';
     return (
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-2">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2">
         {entries.map(([key, field]) => (
           <div key={key} className="contents">
             <dt className="text-fg-muted">{keyWords(key)}</dt>

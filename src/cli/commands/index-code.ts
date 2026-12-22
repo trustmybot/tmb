@@ -5,7 +5,7 @@ import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
 import { cannotOpenLine } from "./record.ts";
 
-type IndexOptions = { readonly rebuild: boolean; readonly json: boolean };
+type IndexOptions = { readonly rebuild: boolean; readonly repo: string | undefined; readonly json: boolean };
 type IndexStats = Awaited<ReturnType<typeof indexProject>>;
 
 export class IndexCommand extends ParsedCommand<IndexOptions> {
@@ -18,18 +18,20 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 
   usage(): string {
-    return `  tmb index [--rebuild]     Index the base branch into the code graph now, or in a workspace
-                            each repo's; reads keep it current on their own. --rebuild
-                            reparses every file`;
+    return `  tmb index [--rebuild] [--repo <name>]
+                            Index the base branch into the code graph now, or in a workspace
+                            each repo's, or only the repo --repo names; reads keep it current
+                            on their own. --rebuild reparses every file`;
   }
 
   protected parse(args: readonly string[]): IndexOptions {
-    const { values, positionals } = parseWithJson(args, { rebuild: { type: "boolean" } });
+    const { values, positionals } = parseWithJson(args, { rebuild: { type: "boolean" }, repo: { type: "string" } });
     if (positionals.length > 0) throw new UsageError(`index takes no arguments, got ${positionals.join(" ")}`);
-    return { rebuild: values.rebuild === true, json: values.json === true };
+    if (values.repo !== undefined && values.repo.trim() === "") throw new UsageError("--repo needs the name of a repo of the workspace");
+    return { rebuild: values.rebuild === true, repo: values.repo, json: values.json === true };
   }
 
-  protected async execute({ rebuild, json }: IndexOptions): Promise<number> {
+  protected async execute({ rebuild, repo: named, json }: IndexOptions): Promise<number> {
     const projectDir = this.context.cwd();
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
@@ -43,7 +45,12 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
         // Each repo is indexed on its own; one that cannot be indexed yet says why, and the run goes on.
         const all: unknown[] = [];
         let failed = false;
-        for (const name of workingRepos(repos)) {
+        const working = workingRepos(repos);
+        if (named !== undefined && !working.includes(named)) {
+          output.err(`tmb index: no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`);
+          return 1;
+        }
+        for (const name of named === undefined ? working : [named]) {
           const repo = repoOfRow(opened.store, projectDir, { repo: name });
           if (hasNoCommit(repo.dir)) {
             all.push({ repo: name, skipped: NO_COMMIT });
@@ -55,15 +62,20 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
             all.push(stats);
             if (!json) printStats(output, projectDir, stats);
           } catch (error) {
-            if (!(error instanceof HandlerError)) throw error;
+            // A graph file that cannot be read fails its own repo, never the run.
+            const message = error instanceof Error ? error.message : String(error);
             failed = true;
-            all.push({ repo: name, error: error.message });
-            if (!json) output.err(`tmb index: ${name}: ${error.message}`);
+            all.push({ repo: name, error: message });
+            if (!json) output.err(`tmb index: ${name}: ${message}`);
           }
         }
         if (json) output.out(JSON.stringify(all, null, 2));
         else if (all.length === 0) output.out(`This workspace has no repo tmb works in; \`${runningName()} init\` finds its repos.`);
         return failed ? 1 : 0;
+      }
+      if (named !== undefined) {
+        output.err(`tmb index: this project is one repo, so --repo names none; run \`${runningName()} index\` without it`);
+        return 1;
       }
       if (hasNoCommit(projectDir)) {
         output.out(json ? JSON.stringify({ repo: null, skipped: NO_COMMIT }, null, 2) : skippedLine(null));

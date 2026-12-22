@@ -878,6 +878,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 - **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
 - **Edge case 5.** An old entry holds a detail that has no column, such as a feedback report's title. The new event's data keeps it; the row takes only its columns.
 - **Edge case 6.** A `setting_changes` row is history only. The value in force is in the config file ([CONFIG.md](CONFIG.md#project-settings-live-in-a-config-file)).
+- **Edge case 7.** The dashboard's pins are in no config file. The Human's pin or unpin of a row is a setting change by the Human, keyed `pins.issues`, `pins.tasks`, `pins.runs` or `pins.audit` and naming the row's repo, and the newest one for a list and repo holds its pins in force: a JSON array of `{kind, id, at}`, newest first, at most three. A pin whose row is gone is left out of reads. Pins are never sent to GitHub.
 
 | An entry for | Is |
 |---|---|
