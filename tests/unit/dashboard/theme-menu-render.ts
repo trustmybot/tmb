@@ -21,6 +21,7 @@ export type ClosingVariant = "closing" | "closing-calm" | "closing-calm-midway" 
 export type SettingsReport = {
   background: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
   font: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
+  docks: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
 };
 export type ThemeMenuReport = { settings: SettingsReport; steps: MenuStep[]; scrimHole: ScrimHole | null; buttonClickWhileOpen: { expandedChanges: string[] } };
 
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ BACKGROUND, FONT }, { ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
+  const [{ BACKGROUND, DOCKS, FONT }, { ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "theme", "index.ts")),
     import(path.join(web, "ui", "ThemeMenu.tsx")),
     import(path.join(web, "ui", "SettingsMenu.tsx")),
@@ -97,6 +98,7 @@ async function main(): Promise<void> {
   const settings: SettingsReport = {
     background: probe(BACKGROUND, "lava-lamp", "aurora", "rain"),
     font: probe(FONT, "Comic Sans", "geist", "system"),
+    docks: probe(DOCKS, "sometimes", "shown", "hide"),
   };
 
   const root = document.createElement("div");

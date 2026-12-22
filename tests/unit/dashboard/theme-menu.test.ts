@@ -69,7 +69,7 @@ describe("the Theme menu", () => {
   });
 
   test("Tab from a tile reaches its own choices before the next tile", () => {
-    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System"]);
+    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System", "Docks: Hide by themselves"]);
     expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
   });
 
@@ -151,7 +151,7 @@ describe("the page's help under the open Theme menu", () => {
     expect(closing.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
     expect(Number(closing.closing.gooOpacity)).toBeGreaterThan(0);
     expect(closing.closing.tileOpacities.some((o) => Number(o) > 0)).toBe(true);
-    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0"] });
+    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0", "0"] });
     expect(closing.releasedAfterMs).toBeGreaterThan(0);
   });
 
@@ -290,13 +290,19 @@ describe("the background and font settings", () => {
     expect(report.settings.font).toEqual({ unknown: "jetbrains-mono", missing: "jetbrains-mono", kept: "geist", storedAfterSet: "system", attributeAfterSet: "system" });
   });
 
+  test("an unknown or missing stored docks choice falls back to hiding, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.docks).toEqual({ unknown: "hide", missing: "hide", kept: "shown", storedAfterSet: "hide", attributeAfterSet: "hide" });
+  });
+
   test("the menu offers every setting's values, by name", async () => {
-    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
-    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
+    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
     const values = (choices: { value: string }[]) => choices.map((c) => c.value).sort();
     expect(values(BACKGROUND_CHOICES)).toEqual([...BACKGROUND.values].sort());
     expect(values(FONT_CHOICES)).toEqual([...FONT.values].sort());
     expect(values(COLOR_MODE_CHOICES)).toEqual([...COLOR_MODE.values].sort());
+    expect(values(DOCKS_CHOICES)).toEqual([...DOCKS.values].sort());
+    expect(DOCKS_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Hide by themselves", "Always shown"]);
     expect(BACKGROUND_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Static", "Digital rain", "Aurora", "Starry night"]);
     expect(FONT_CHOICES.map((c: { label: string }) => c.label)).toEqual(["JetBrains Mono", "Geist", "System"]);
   });
@@ -315,20 +321,21 @@ describe("index.html's first-paint script", () => {
   }
 
   test("applies each stored choice before the app loads", () => {
-    expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist" })).toEqual({
+    expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist", "tmb-docks": "shown" })).toEqual({
       "data-color-mode": "dark",
       "data-background": "stars",
       "data-font": "geist",
+      "data-docks": "shown",
     });
   });
 
   test("leaves an unknown stored value unapplied, so the stylesheet's default shows", () => {
-    expect(firstPaint({ "tmb-background": "lava-lamp", "tmb-font": "Comic Sans", "tmb-color-mode": "sepia" })).toEqual({});
+    expect(firstPaint({ "tmb-background": "lava-lamp", "tmb-font": "Comic Sans", "tmb-color-mode": "sepia", "tmb-docks": "sometimes" })).toEqual({});
   });
 
   test("accepts exactly the values the settings accept", async () => {
-    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
-    for (const setting of [BACKGROUND, FONT, COLOR_MODE]) {
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
+    for (const setting of [BACKGROUND, FONT, COLOR_MODE, DOCKS]) {
       for (const value of setting.values) {
         expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${setting.key.replace(/^tmb-/, "")}`]: value });
       }

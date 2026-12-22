@@ -1,20 +1,23 @@
-// The header's Theme button: a settings menu of the page's background, font and Day/Night choice.
+// The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice.
 import {
   DeviceDesktopIcon,
+  EyeClosedIcon,
+  EyeIcon,
   FileBinaryIcon,
   ImageIcon,
   MoonIcon,
   PaintbrushIcon,
+  SidebarCollapseIcon,
   SparkleFillIcon,
   SquareIcon,
   StarIcon,
   SunIcon,
   TypographyIcon,
 } from '@primer/octicons-react';
-import { BACKGROUND, type Background, type ColorMode, FONT, type Font, revealColorMode, useColorMode, useNight } from '../theme/index.ts';
+import { BACKGROUND, type Background, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, useColorMode, useNight } from '../theme/index.ts';
 import { ChoiceGroup, type MenuSetting, type SettingChoice, SettingsMenu } from './SettingsMenu.tsx';
 
-export type ThemeSetting = 'background' | 'font' | 'colorMode';
+export type ThemeSetting = 'background' | 'font' | 'colorMode' | 'docks';
 
 export const BACKGROUND_CHOICES: readonly SettingChoice<Background>[] = [
   { value: 'static', label: 'Static', icon: SquareIcon },
@@ -32,6 +35,10 @@ export const COLOR_MODE_CHOICES: readonly SettingChoice<ColorMode>[] = [
   { value: 'dark', label: 'Night', icon: MoonIcon },
   { value: 'auto', label: 'System', icon: DeviceDesktopIcon },
 ];
+export const DOCKS_CHOICES: readonly SettingChoice<Docks>[] = [
+  { value: 'hide', label: 'Hide by themselves', icon: EyeClosedIcon },
+  { value: 'shown', label: 'Always shown', icon: EyeIcon },
+];
 
 const centre = (el: Element) => {
   const box = el.getBoundingClientRect();
@@ -41,6 +48,7 @@ const centre = (el: Element) => {
 export function ThemeMenu() {
   const background = BACKGROUND.use();
   const font = FONT.use();
+  const docks = DOCKS.use();
   const [mode] = useColorMode();
   const night = useNight();
   const label = (choices: readonly SettingChoice<string>[], value: string) => choices.find((c) => c.value === value)?.label ?? value;
@@ -72,6 +80,13 @@ export function ThemeMenu() {
           onPick={(v, e) => (v === mode ? undefined : revealColorMode(v, centre(e.currentTarget)))}
         />
       ),
+    },
+    {
+      key: 'docks',
+      label: 'Docks',
+      icon: SidebarCollapseIcon,
+      current: label(DOCKS_CHOICES, docks),
+      choices: <ChoiceGroup label="Docks" choices={DOCKS_CHOICES} value={docks} onPick={(v) => DOCKS.set(v)} />,
     },
   ];
 

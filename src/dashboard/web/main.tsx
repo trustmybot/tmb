@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import '@fontsource-variable/geist/wght.css';
 import { App } from './App.tsx';
-import { BACKGROUND, COLOR_MODE, FONT } from './theme/index.ts';
+import { BACKGROUND, COLOR_MODE, DOCKS, FONT } from './theme/index.ts';
 
-for (const setting of [COLOR_MODE, BACKGROUND, FONT]) setting.restore();
+for (const setting of [COLOR_MODE, BACKGROUND, FONT, DOCKS]) setting.restore();
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false } },

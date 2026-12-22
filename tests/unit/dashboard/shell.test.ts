@@ -88,14 +88,23 @@ describe("the side dock", () => {
     expect(classes(side)).toEqual([...classes(page), "tmb-side-dock"]);
   });
 
-  test("takes its width from one skin token, about 88 px, which its tiles fill and the page's left margin follows", () => {
-    expect(/--tmb-side-dock-width:\s*(\d+)px;/.exec(skin)?.[1]).toBe("88");
+  test("takes its width from one skin token, 88 px at the default text size, which its tiles fill and the page's left margin follows", () => {
+    expect(Number(/--tmb-side-dock-width:\s*([\d.]+)rem;/.exec(skin)?.[1]) * 16).toBe(88);
     expect(rule(".tmb-side-dock")).toContain("width: var(--tmb-side-dock-width);");
-    expect(rule(".tmb-side-dock")).toMatch(/font-size:\s*calc\(var\(--tmb-side-dock-width\) \* [\d.]+\);/);
     expect(skin).toMatch(/--tmb-side-dock-room:\s*calc\([^;]*var\(--tmb-side-dock-width\)/);
     expect(rule(".tmb-beside-side-dock:has(.tmb-side-dock)")).toContain("var(--tmb-side-dock-room)");
     expect(side).not.toMatch(/<(?:a|nav)[^>]*style=/);
     expect(rule(".tmb-dock-name")).toContain("white-space: nowrap;");
+  });
+
+  test("has tiles taller than the page dock's shape would make them, their height, icon and label scaling with the text", () => {
+    const rem = (token: string) => Number(new RegExp(`${token}:\\s*([\\d.]+)rem;`).exec(skin)?.[1]);
+    expect(rem("--tmb-side-dock-tile-h")).toBeGreaterThan(rem("--tmb-side-dock-width") / 1.6);
+    expect(rule(".tmb-side-dock .tmb-dock-item")).toMatch(/height:\s*var\(--tmb-side-dock-tile-h\);\s*aspect-ratio:\s*auto;/);
+    expect(rem("--tmb-side-dock-icon")).toBeGreaterThan(0);
+    expect(rule(".tmb-side-dock .tmb-dock-item > svg")).toContain("width: var(--tmb-side-dock-icon);");
+    expect(rem("--tmb-side-dock-label")).toBeGreaterThan(0);
+    expect(rule(".tmb-side-dock")).toContain("font-size: var(--tmb-side-dock-label);");
   });
 
   test("marks the current tile by a fill, a border and a heavier name, not by colour alone", () => {

@@ -1,9 +1,10 @@
 // The page navigation: a floating glass dock at the bottom centre whose tiles magnify under the
-// pointer, or on a narrow or touch screen a full-width tab bar that does not.
+// pointer and which hides past that edge while not in use, or on a narrow or touch screen a full-width tab bar that does not.
 import type { Icon } from '@primer/octicons-react';
 import { motion } from 'motion/react';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Dock, DockIcon, DockItem, DockLabel, DOCK_TILE_RATIO } from './Dock.tsx';
+import { HidingDock } from './HidingDock.tsx';
 
 export type NavTab = readonly [key: string, label: string, icon: Icon];
 /** A tab's link: by default its page alone; a caller may carry what the address keeps across pages. */
@@ -49,7 +50,7 @@ export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { 
   const rem = useRem();
   const base = Math.round(rem * 6.25);
   return (
-    <div className="tmb-nav">
+    <HidingDock edge="bottom" label={NAV_LABEL} className="tmb-nav">
       <Dock
         label={NAV_LABEL}
         className="tmb-nav-bar tmb-glass-bar tmb-dock"
@@ -67,7 +68,7 @@ export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { 
           </DockItem>
         ))}
       </Dock>
-    </div>
+    </HidingDock>
   );
 }
 

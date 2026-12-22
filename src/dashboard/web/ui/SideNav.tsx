@@ -1,7 +1,8 @@
 // The navigation inside one page: the page dock's tiles stacked in a floating dock at the left edge,
-// as wide as the skin's --tmb-side-dock-width, or on a narrow or touch screen a row in the page that scrolls sideways inside itself. The tiles do
-// not magnify, since a growing tile would reach over the cards and be cut where the dock scrolls.
+// as wide as the skin's --tmb-side-dock-width and hidden past that edge while not in use, or on a narrow
+// or touch screen a row in the page that scrolls sideways inside itself. The tiles do not magnify, since a growing tile would reach over the cards and be cut where the dock scrolls.
 import { type RefObject, useEffect, useRef } from 'react';
+import { HidingDock } from './HidingDock.tsx';
 import { COMPACT_NAV_QUERY, type NavTab, type TabHref, useMediaQuery } from './PageNav.tsx';
 
 type SideNavProps = { label: string; tabs: readonly NavTab[]; active: string; hrefOf: TabHref };
@@ -20,7 +21,7 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
   const nav = useRef<HTMLElement>(null);
   useCurrentInView(nav, active);
   return (
-    <div className="tmb-side-nav">
+    <HidingDock edge="left" label={label} className="tmb-side-nav">
       <nav ref={nav} aria-label={label} className="tmb-nav-bar tmb-glass-bar tmb-dock tmb-side-dock">
         {tabs.map(([key, name, TabIcon]) => (
           <a key={key} href={hrefOf(key)} aria-current={key === active ? 'page' : undefined} className="tmb-dock-item">
@@ -29,7 +30,7 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
           </a>
         ))}
       </nav>
-    </div>
+    </HidingDock>
   );
 }
 

@@ -60,6 +60,9 @@ export function createSetting<T extends string>(key: string, attribute: string, 
 
 export type Background = 'static' | 'rain' | 'aurora' | 'stars';
 export type Font = 'jetbrains-mono' | 'geist' | 'system';
+/** Whether the floating docks hide while not in use, or stay shown. */
+export type Docks = 'hide' | 'shown';
 
 export const BACKGROUND = createSetting<Background>('tmb-background', 'background', ['static', 'rain', 'aurora', 'stars'], 'static');
 export const FONT = createSetting<Font>('tmb-font', 'font', ['jetbrains-mono', 'geist', 'system'], 'jetbrains-mono');
+export const DOCKS = createSetting<Docks>('tmb-docks', 'docks', ['hide', 'shown'], 'hide');

@@ -43,8 +43,12 @@
   --tmb-rail-gap: 0.25rem;
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
+  --tmb-page-dock-edge: max(14px, env(safe-area-inset-bottom, 0px));
   --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
-  --tmb-side-dock-width: 88px;
+  --tmb-side-dock-width: 5.5rem;
+  --tmb-side-dock-tile-h: 4.75rem;
+  --tmb-side-dock-icon: 1.5rem;
+  --tmb-side-dock-label: 0.8125rem;
   --tmb-side-dock-room: calc(var(--tmb-side-dock-edge) + var(--tmb-side-dock-width) + 1rem);
   --tmb-side-dock-top: 5rem;
   --tmb-table-head-text: 0.875rem;
@@ -481,7 +485,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-nav {
     position: fixed;
     inset-inline: 0;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: var(--tmb-page-dock-edge);
     z-index: 40;
     display: flex;
     justify-content: center;
@@ -565,7 +569,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     gap: 0.25rem;
     width: var(--tmb-side-dock-width);
     padding: 0.25rem;
-    font-size: calc(var(--tmb-side-dock-width) * 0.14);
+    font-size: var(--tmb-side-dock-label);
     max-height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -573,8 +577,12 @@ html[data-tmb-reveal]::view-transition-new(root) {
     scrollbar-width: none;
     pointer-events: auto;
   }
+  .tmb-side-dock .tmb-dock-item {
+    height: var(--tmb-side-dock-tile-h);
+    aspect-ratio: auto;
+  }
   .tmb-side-dock .tmb-dock-item > svg {
-    width: 1.6em;
+    width: var(--tmb-side-dock-icon);
     height: auto;
   }
   .tmb-side-dock .tmb-dock-item:focus-visible {
@@ -583,6 +591,65 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-beside-side-dock:has(.tmb-side-dock) {
     padding-left: max(0px, var(--tmb-side-dock-room) - var(--tmb-gutter) - max(0px, (100vw - var(--tmb-column)) / 2));
+  }
+  /* A side dock that hides lies over the page when it returns, so the page keeps no room for it. */
+  .tmb-beside-side-dock:has([data-dock-edge="left"]) {
+    padding-left: 0;
+  }
+
+  [data-dock-edge] > .tmb-dock {
+    transition: translate var(--tmb-dock-slide) cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-dock-edge="bottom"][data-dock-away] > .tmb-dock {
+    translate: 0 calc(100% + 3rem);
+  }
+  [data-dock-edge="left"][data-dock-away] > .tmb-dock {
+    translate: calc(-100% - 3rem) 0;
+  }
+  .tmb-dock-handle {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: opacity var(--tmb-dock-slide);
+  }
+  .tmb-dock-handle > span {
+    border-radius: 999px;
+    background-color: rgb(from var(--fgColor-muted) r g b / 45%);
+  }
+  [data-dock-edge]:not([data-dock-away]) > .tmb-dock-handle:not(:focus-visible) {
+    opacity: 0;
+  }
+  .tmb-dock-handle:focus-visible {
+    outline: none;
+  }
+  .tmb-dock-handle:focus-visible > span {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 1px;
+  }
+  [data-dock-edge="bottom"] > .tmb-dock-handle {
+    left: 50%;
+    bottom: calc(-1 * var(--tmb-page-dock-edge));
+    width: 7rem;
+    height: var(--tmb-page-dock-edge);
+    translate: -50% 0;
+  }
+  [data-dock-edge="bottom"] > .tmb-dock-handle > span {
+    width: 6rem;
+    height: 6px;
+  }
+  [data-dock-edge="left"] > .tmb-dock-handle {
+    grid-area: 2 / 1 / 3 / 2;
+    align-self: center;
+    left: calc(-1 * var(--tmb-side-dock-edge));
+    width: var(--tmb-side-dock-edge);
+    height: 7rem;
+  }
+  [data-dock-edge="left"] > .tmb-dock-handle > span {
+    width: 6px;
+    height: 6rem;
   }
 
   .tmb-tabbar {
