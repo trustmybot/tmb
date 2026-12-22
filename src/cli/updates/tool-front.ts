@@ -11,14 +11,21 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
 
+/** A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`). */
+type Note = { text: string; onlyOnError: boolean };
+
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: unknown };
 
 /** How long a new engine has to answer the opening exchange before the move counts as failed. */
 const MOVE_TIMEOUT_MS = 30_000;
 /** Why a session waits while a call it sent is still unanswered. */
 const OWN_CALL_RUNNING = "a call of its own is still running";
-/** Why a session whose host never opened the connection cannot move. */
-const NO_OPENING = "the host opened the connection with neither initialize nor server/discover, which a move needs";
+/** Why a session whose installed build cannot be asked for its version waits. */
+const NO_INSTALLED_VERSION = "the installed build did not say its version";
+/** Why a session cannot move at a call of an older protocol whose host sent no `initialize`. */
+const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version";
+/** Why a session whose engine's version the front cannot learn cannot move. */
+const NO_ENGINE_VERSION = "its tool server did not say which version it runs";
 /** Ids of the front's own requests to an engine, never one a host would use. */
 const FRONT_ID = "tmb-front-";
 
@@ -134,20 +141,20 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** The host's `initialize` request, to repeat to a new engine; a host of MCP 2026-07-28 sends none. */
   let initialize: Message | null = null;
-  /** Whether the host sent `initialize` or `server/discover`. */
-  let opened = false;
   /** Ids of the opening requests the engine has not answered yet. */
   const openings = new Set<string | number>();
   /** The host's open `subscriptions/listen` requests by id. They are answered only when they end, so none holds a move. */
   const subscriptions = new Map<string | number, Message>();
   /** Subscriptions opened again on a new engine, whose acknowledgement the host already has. */
   const reopened = new Set<string | number>();
+  /** Ids of the requests the host cancelled: nothing more about such a subscription reaches it. */
+  const cancelled = new Set<string | number>();
   let engineVersion: string | null = null;
   let failedFor: string | null = null;
   /** Requests the host sent that the engine has not answered yet. */
   const inFlight = new Set<string | number>();
   /** A line to add to the answer of the tool call with this id. */
-  const notes = new Map<string | number, string>();
+  const notes = new Map<string | number, Note>();
   let hostClosed = false;
   /** The reason the session waits, as last told to `onWait`. */
   let waitReason: string | null = null;
@@ -157,17 +164,25 @@ export async function runFront(options: FrontOptions): Promise<number> {
     options.onWait(reason);
   };
 
+  /** Takes the version the session's engine named, if it named one. */
+  const runs = (version: string | null) => {
+    if (version === null || version === engineVersion) return;
+    engineVersion = version;
+    options.onVersion(version);
+  };
+
   const fromEngine = (from: Engine, message: Message, line: string) => {
     if (from !== engine) return;
+    const about = (message.params?._meta as Record<string, unknown> | undefined)?.[SUBSCRIPTION_ID_META_KEY] as string | number | undefined;
+    if (about !== undefined && cancelled.has(about)) return;
     const answer = message.method === undefined && message.id !== undefined && message.id !== null;
     if (answer) {
       inFlight.delete(message.id!);
       subscriptions.delete(message.id!);
     }
     if (message.method === "notifications/subscriptions/acknowledged") {
-      const id = (message.params?._meta as Record<string, unknown> | undefined)?.[SUBSCRIPTION_ID_META_KEY] as string | number;
-      if (reopened.delete(id)) return;
-      const listen = subscriptions.get(id);
+      if (reopened.delete(about!)) return;
+      const listen = subscriptions.get(about!);
       // The engine lists no tool changes of its own; the front tells of them when it moves.
       if (listen !== undefined && wantsToolChanges(listen)) message.params!.notifications = { ...(message.params!.notifications as object), toolsListChanged: true };
       toHost(message);
@@ -177,16 +192,15 @@ export async function runFront(options: FrontOptions): Promise<number> {
       // The front can move the session to a build with other tools, so it says the list may change.
       const capabilities = (message.result.capabilities ?? {}) as Record<string, unknown>;
       message.result.capabilities = { ...capabilities, tools: { ...((capabilities.tools as object | undefined) ?? {}), listChanged: true } };
-      engineVersion = versionOf(message);
-      if (engineVersion !== null) options.onVersion(engineVersion);
+      runs(versionOf(message));
       toHost(message);
       return;
     }
     const note = answer ? notes.get(message.id!) : undefined;
-    if (note !== undefined && message.result) {
-      notes.delete(message.id!);
+    if (answer) notes.delete(message.id!);
+    if (note !== undefined && message.result && (!note.onlyOnError || message.result.isError === true)) {
       const content = Array.isArray(message.result.content) ? message.result.content : [];
-      message.result.content = [...content, { type: "text", text: note }];
+      message.result.content = [...content, { type: "text", text: note.text }];
       toHost(message);
       return;
     }
@@ -210,18 +224,34 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** Records why the session cannot move, with how to move it by hand. */
   const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.reconnect}`);
-  let toldNoOpening = false;
 
-  /** Moves the session to the installed build when one other than its own is there and none of its own calls is still running. Returns the line to tell the session, or null. */
-  const maybeMove = async (call: Message): Promise<string | null> => {
+  /** Moves the session to the installed build when one other than its own is there and none of its own calls is still running. Returns the line for this call's answer, or null. */
+  const maybeMove = async (call: Message): Promise<Note | null> => {
+    if (options.installedEngine === null) return null;
+    // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
+    const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.reconnect}.`, onlyOnError: true };
     const envelope = envelopeOf(call);
+    // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
+    if (engineVersion === null && envelope !== null) {
+      const answer = await engine.request("server/discover", { _meta: envelope }, MOVE_TIMEOUT_MS).catch(() => null);
+      if (answer !== null) runs(versionOf(answer));
+    }
     // A new engine is opened in the protocol of the host's calls.
-    if (options.installedEngine === null || engineVersion === null || (envelope === null && initialize === null)) return null;
+    if (envelope === null && initialize === null) {
+      cannotMove(NO_INITIALIZE);
+      return stays;
+    }
+    if (engineVersion === null) {
+      // An opening still on its way may yet name the version.
+      if (openings.size > 0) return null;
+      cannotMove(NO_ENGINE_VERSION);
+      return stays;
+    }
     const installed = options.installedVersion();
     if (installed === null || installed === engineVersion || installed === failedFor) {
-      // No other build to wait for; a failed move is told by onMoveFailed.
-      waitFor(null);
-      return null;
+      // A failed move is told by onMoveFailed; with no other build there is nothing to wait for.
+      waitFor(installed === null ? NO_INSTALLED_VERSION : null);
+      return installed !== null && installed === failedFor ? stays : null;
     }
     if (inFlight.size > 0) {
       waitFor(OWN_CALL_RUNNING);
@@ -254,13 +284,13 @@ export async function runFront(options: FrontOptions): Promise<number> {
         engine.send(listen);
         if (wantsToolChanges(listen)) toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: { _meta: { [SUBSCRIPTION_ID_META_KEY]: id } } });
       }
-      return `${options.program} moved this session from ${from} to ${engineVersion}.`;
+      return { text: `${options.program} moved this session from ${from} to ${engineVersion}.`, onlyOnError: false };
     } catch (error) {
       next.child.kill();
       failedFor = installed;
       const reason = error instanceof Error ? error.message : String(error);
       cannotMove(reason);
-      return `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.reconnect}.`;
+      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.reconnect}.`, onlyOnError: false };
     }
   };
 
@@ -268,38 +298,42 @@ export async function runFront(options: FrontOptions): Promise<number> {
   let queue = Promise.resolve();
   const lines = createInterface({ input });
   lines.on("line", (line) => {
+    if (line.trim() === "") return;
+    let parsed: Message | null = null;
+    try {
+      parsed = JSON.parse(line) as Message;
+    } catch {
+      // Not JSON: the engine answers it.
+    }
+    // A cancel counts as soon as it arrives, so a move under way tells nothing of what it cancelled.
+    const gone = parsed?.method === "notifications/cancelled" ? parsed.params?.requestId : undefined;
+    if (typeof gone === "string" || typeof gone === "number") {
+      cancelled.add(gone);
+      subscriptions.delete(gone);
+    }
     queue = queue.then(async () => {
-      if (line.trim() === "") return;
-      let message: Message;
-      try {
-        message = JSON.parse(line) as Message;
-      } catch {
+      const message = parsed;
+      if (message === null) {
         engine.send(line);
         return;
       }
       const request = message.method !== undefined && message.id !== undefined && message.id !== null;
       if (request && (message.method === "initialize" || message.method === "server/discover")) {
         if (message.method === "initialize") initialize = message;
-        opened = true;
         openings.add(message.id!);
-      } else if (request && !opened && !toldNoOpening && message.method !== "ping" && options.installedEngine !== null) {
-        toldNoOpening = true;
-        cannotMove(NO_OPENING);
       }
       if (request && message.method === "tools/call") {
         const note = await maybeMove(message);
         if (note !== null) notes.set(message.id!, note);
       }
-      if (request && message.method === "subscriptions/listen") subscriptions.set(message.id!, message);
-      else if (request) inFlight.add(message.id!);
+      if (request && message.method === "subscriptions/listen") {
+        if (!cancelled.has(message.id!)) subscriptions.set(message.id!, message);
+      } else if (request) inFlight.add(message.id!);
       // A host cancels a call it no longer waits for, and the engine never answers it, so the call
       // no longer holds the session on its build. The engine still hears of it.
-      const cancelled = message.method === "notifications/cancelled" ? message.params?.requestId : undefined;
-      if (typeof cancelled === "string" || typeof cancelled === "number") {
-        inFlight.delete(cancelled);
-        notes.delete(cancelled);
-        subscriptions.delete(cancelled);
-        reopened.delete(cancelled);
+      if (typeof gone === "string" || typeof gone === "number") {
+        inFlight.delete(gone);
+        notes.delete(gone);
       }
       engine.send(line);
     });

@@ -50,7 +50,7 @@ type Message = {
 };
 
 /** A front on build OWN; `install()` puts INSTALLED in place of OWN. Every message to the host lands in `seen`. */
-function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED]) {
+function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ownEngine = [process.execPath, ENGINE, "", OWN]) {
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Message[] = [];
@@ -65,17 +65,22 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED]) {
       waiters.push({ matches, resolve });
     });
   const failures: string[] = [];
+  /** The session's entry, written as `tmb mcp` writes it from what the front reports. */
+  const entry: { moveError: string | null; waitReason: string | null } = { moveError: null, waitReason: null };
   const versions: string[] = [];
   let installed = OWN;
   const front = runFront({
-    ownEngine: [process.execPath, ENGINE, project, OWN],
+    ownEngine: ownEngine.map((part) => (part === "" ? project : part)),
     // The real engine takes the project before its version.
     installedEngine: installedEngine.map((part) => (part === "" ? project : part)),
     installedVersion: () => installed,
     env,
-    onVersion: (version) => versions.push(version),
-    onWait: () => {},
-    onMoveFailed: (reason) => failures.push(reason),
+    onVersion: (version) => {
+      versions.push(version);
+      entry.moveError = null;
+    },
+    onWait: (reason) => (entry.waitReason = reason),
+    onMoveFailed: (reason) => failures.push((entry.moveError = reason)),
     reconnect: "restart it",
     program: "tmb",
     input,
@@ -97,7 +102,24 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED]) {
     input.end();
     return front;
   };
-  return { seen, send, ask, listen, call, end, failures, versions, install: () => (installed = INSTALLED) };
+  /** A tool call of the older protocols: it names no protocol version. */
+  const plainCall = (id: number, title: string) => {
+    const answer = next((message) => message.id === id && message.method === undefined);
+    send({ id, method: "tools/call", params: { name: "issue_create", arguments: { title } } });
+    return answer;
+  };
+  const initialize = (id: number) => {
+    const answer = next((message) => message.id === id && message.method === undefined);
+    send({ id, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+    return answer;
+  };
+  /** A `server/discover` the engine refuses: it names a protocol version nobody serves. */
+  const refusedDiscover = (id: number) => {
+    const answer = next((message) => message.id === id && message.method === undefined);
+    send({ id, method: "server/discover", params: { _meta: { ...META, [PROTOCOL_VERSION_META_KEY]: "2030-01-01" } } });
+    return answer;
+  };
+  return { seen, send, ask, listen, call, plainCall, initialize, refusedDiscover, end, failures, versions, entry, install: (version = INSTALLED) => (installed = version) };
 }
 
 const methods = (seen: Message[], method: string) => seen.filter((message) => message.method === method);
@@ -190,14 +212,150 @@ describe("a session the front cannot move", () => {
     });
   }
 
-  test("a host that sends neither initialize nor server/discover keeps its engine, with the reason recorded once", async () => {
-    const { call, end, install, failures, versions } = session();
+  const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version; to move it, restart it";
+
+  test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to reconnect", async () => {
+    const { plainCall, end, install, entry, versions } = session();
     install();
-    const first = await call(2, "no opening");
-    await call(3, "still none");
-    expect((first.result!._meta![SERVER_INFO_META_KEY] as { version: string }).version).toBe(OWN);
-    expect(failures).toEqual(["the host opened the connection with neither initialize nor server/discover, which a move needs; to move it, restart it"]);
+    const first = await plainCall(2, "no opening");
+    expect(first.result!.isError).toBeFalsy();
+    expect(text(first)).not.toContain("restart it");
+    expect(entry.moveError).toBe(NO_INITIALIZE);
+    const refused = await plainCall(3, "");
+    expect(refused.result!.isError).toBe(true);
+    expect(text(refused)).toContain("To move it, restart it.");
     expect(versions).toEqual([]);
+    expect(await end()).toBe(0);
+  });
+
+  test("a call without a protocol version after server/discover says why it cannot move", async () => {
+    const { ask, plainCall, end, install, entry } = session();
+    await ask(0, "server/discover");
+    install();
+    await plainCall(2, "legacy call");
+    expect(entry.moveError).toBe(NO_INITIALIZE);
+    expect(await end()).toBe(0);
+  });
+
+  test("a call sent before initialize is answered records no reason", async () => {
+    const { initialize, plainCall, end, install, failures } = session();
+    install();
+    const opened = initialize(0);
+    const called = plainCall(2, "pipelined");
+    await opened;
+    await called;
+    expect(failures).toEqual([]);
+    expect(await end()).toBe(0);
+  });
+
+  test("an installed build that does not say its version is why the session waits", async () => {
+    const { ask, call, end, install, entry } = session();
+    await ask(0, "server/discover");
+    install(null as unknown as string);
+    await call(2, "no version");
+    expect(text(await call(4, ""))).not.toContain("restart it");
+    expect(entry.waitReason).toBe("the installed build did not say its version");
+    install();
+    await call(3, "moved");
+    expect(entry.waitReason).toBeNull();
+    expect(await end()).toBe(0);
+  });
+});
+
+describe("after a failed move", () => {
+  const BROKEN = [process.execPath, "-e", "process.exit(1)"];
+
+  for (const [protocol, open] of [
+    ["server/discover", (host: ReturnType<typeof session>, id: number) => host.ask(id, "server/discover")],
+    ["initialize", (host: ReturnType<typeof session>, id: number) => host.initialize(id)],
+  ] as const) {
+    test(`a second ${protocol} leaves the reason in the session's entry`, async () => {
+      const host = session(BROKEN);
+      await open(host, 0);
+      host.install();
+      await host.call(2, "the move fails");
+      const reason = host.entry.moveError;
+      expect(reason).toContain("it exited (1)");
+      await open(host, 3);
+      await host.call(4, "still here");
+      expect(host.entry.moveError).toBe(reason);
+      expect(await host.end()).toBe(0);
+    });
+  }
+
+  test("a refused call says how to reconnect, an accepted one does not", async () => {
+    const { ask, call, end, install } = session(BROKEN);
+    await ask(0, "server/discover");
+    install();
+    await call(2, "the move fails");
+    expect(text(await call(3, "accepted"))).not.toContain("restart it");
+    const refused = await call(4, "");
+    expect(refused.result!.isError).toBe(true);
+    expect(text(refused)).toContain("To move it, restart it.");
+    expect(await end()).toBe(0);
+  });
+
+  test("a refused call in a session that can move says nothing of reconnecting", async () => {
+    const { ask, call, end, failures } = session();
+    await ask(0, "server/discover");
+    const refused = await call(2, "");
+    expect(refused.result!.isError).toBe(true);
+    expect(text(refused)).not.toContain("restart it");
+    expect(failures).toEqual([]);
+    expect(await end()).toBe(0);
+  });
+});
+
+describe("after a refused server/discover, calls of MCP 2026-07-28", () => {
+  test("move at the next tool call", async () => {
+    const { refusedDiscover, call, end, install, failures, versions } = session();
+    expect((await refusedDiscover(0)).error).toBeDefined();
+    install();
+    const moved = await call(2, "moved");
+    expect(failures).toEqual([]);
+    expect((moved.result!._meta![SERVER_INFO_META_KEY] as { version: string }).version).toBe(INSTALLED);
+    expect(versions).toEqual([OWN, INSTALLED]);
+    expect(await end()).toBe(0);
+  });
+
+  test("say why not when the engine does not tell its version", async () => {
+    const { ask, call, end, install, entry } = session(undefined, [process.execPath, STALL_ENGINE, OWN]);
+    await ask(0, "server/discover");
+    install();
+    await call(2, "stays");
+    expect(entry.moveError).toBe("its tool server did not say which version it runs; to move it, restart it");
+    expect(await end()).toBe(0);
+  });
+});
+
+describe("a subscription cancelled while a move is under way", () => {
+  /** What the host got about subscription `id` after its first `before` messages. */
+  const about = (seen: Message[], id: number, before: number) => seen.slice(before).filter((message) => message.id === id || message.params?._meta?.[SUBSCRIPTION_ID_META_KEY] === id);
+
+  test("gets no message after the cancel", async () => {
+    const { seen, send, ask, listen, call, end, install } = session();
+    await ask(0, "server/discover");
+    await listen(1, { toolsListChanged: true });
+    install();
+    const before = seen.length;
+    const moved = call(2, "moves");
+    send({ method: "notifications/cancelled", params: { requestId: 1, _meta: META } });
+    expect(text(await moved)).toContain("moved this session");
+    await call(3, "one more");
+    expect(about(seen, 1, before)).toEqual([]);
+    expect(await end()).toBe(0);
+  });
+
+  test("gets none when it was also opened during the move", async () => {
+    const { seen, send, ask, call, end, install } = session();
+    await ask(0, "server/discover");
+    install();
+    const moved = call(2, "moves");
+    send({ id: 1, method: "subscriptions/listen", params: { _meta: META, notifications: { toolsListChanged: true } } });
+    send({ method: "notifications/cancelled", params: { requestId: 1, _meta: META } });
+    await moved;
+    await call(3, "one more");
+    expect(about(seen, 1, 0)).toEqual([]);
     expect(await end()).toBe(0);
   });
 });
