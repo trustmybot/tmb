@@ -205,12 +205,14 @@ describe("a project wired in its own files", () => {
     expect(readdirSync(process.env.CODEX_HOME!)).toEqual([]);
   });
 
-  test("is named by doctor once another project's entry makes Codex run each hook twice there", () => {
+  test("is no doctor finding beside the shared hooks, which stay silent there, but is one beside hooks an earlier build put in the user's file", () => {
     const [old, moved] = [newProject("old"), newProject("moved")];
     adapter.setup(old, COMMAND);
     adapter.remove(old);
     wireAsEarlierBuild(old);
     adapter.setup(moved, COMMAND);
+    expect(adapter.wiringGaps(old).some((gap) => gap.includes("twice"))).toBe(false);
+    writeFileSync(user("hooks.json"), read(user("hooks.json")).replaceAll("--shared ", ""));
     expect(adapter.wiringGaps(old).some((gap) => gap.includes("runs each of them twice"))).toBe(true);
     adapter.setup(old, COMMAND);
     expect(adapter.wiringGaps(old)).toEqual([]);

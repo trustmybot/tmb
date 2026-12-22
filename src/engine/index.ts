@@ -123,7 +123,7 @@ export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDrif
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
-export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
+export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins } from "./record/index.ts";

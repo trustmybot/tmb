@@ -223,6 +223,11 @@ export interface HostAdapter {
    * say) with exit code 0, or a reply when the host also reads stderr or the exit code. Throws on bad input.
    */
   answerHook(event: string, stdinText: string, run: HookRun): string | HookReply;
+  /**
+   * Whether a hook line all projects share says and records nothing for this input, because the project's own
+   * files wire tmb's hooks too and the host runs both. Absent when the host has no shared hooks. Never throws.
+   */
+  sharedHookStaysSilent?(stdinText: string): boolean;
   /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
   readonly nothingToSay?: string;
   /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */

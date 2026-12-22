@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CodexHooksFile, hookCommand, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
+import { CodexHooksFile, hookCommand, HooksJson, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,6 +83,30 @@ describe("setup", () => {
     expect(content.note).toBe("mine");
     expect(content.hooks.Stop).toEqual(HUMAN.hooks.Stop);
     expect(content.hooks.SessionStart).toEqual([...HUMAN.hooks.SessionStart, ...tmbHooks(COMMAND).SessionStart]);
+  });
+
+  test("the shared form is one of tmb's too: it replaces the project's form in the user's file, and removal takes both out and leaves other hooks", () => {
+    const own = hookCommand(COMMAND, "session-start");
+    const shared = hookCommand(COMMAND, "session-start", true);
+    expect(shared).toBe(own.replace("--host codex session-start", "--host codex --shared session-start"));
+    for (const line of [own, shared]) {
+      expect(isTmbHookCommand(line, "session-start")).toBe(true);
+      expect(isTmbHookCommand(line, "session-end")).toBe(false);
+    }
+    expect(isTmbHookCommand(own.replace("session-start", "--other session-start"))).toBe(false);
+
+    const mine = { type: "command", command: "echo --shared session-start" };
+    const human = { hooks: { SessionStart: [{ hooks: [mine] }] } };
+    writeHuman({ hooks: { SessionStart: [{ hooks: [mine, { type: "command", command: own }] }] } });
+    const userFile = new HooksJson(file(), true);
+    expect([userFile.wiresTmb(), userFile.wiresUnshared()]).toEqual([true, true]);
+    userFile.put(COMMAND);
+    expect([userFile.wiresTmb(), userFile.wiresUnshared(), userFile.missing()]).toEqual([true, false, []]);
+    expect(userFile.put(COMMAND).hooksAdded).toEqual([]);
+
+    writeFileSync(file(), readFileSync(file(), "utf8").replace("--shared session-end", "session-end"));
+    userFile.takeOut(true);
+    expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual(human);
   });
 
   test("a tmb hook wired by another tmb command is replaced, not added twice", () => {

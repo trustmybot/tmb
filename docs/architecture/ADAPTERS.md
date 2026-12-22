@@ -86,17 +86,28 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 | File in the Codex folder | What is tmb's |
 |---|---|
 | `config.toml` | The table `[mcp_servers.tmb]`. It names no `cwd`, as Codex starts the server in the session's folder |
-| `hooks.json` | The hooks that run `tmb hook --host codex` |
+| `hooks.json` | The hooks that run `tmb hook --host codex --shared <event>`. The word `--shared` tells them from the hooks in a project's own file |
 | `tmb-projects.json` | The whole file: the list of the projects that use the entry, by resolved path |
 
 tmb changes only its own part: every other byte of `config.toml`, every other hook and each file's mode stay. It writes each file whole, in one step, because Codex rewrites `config.toml` itself. It never runs `codex mcp add`, which drops keys it does not know.
 
 - **Example 1.** `tmb init` in a second project adds it to the list and changes nothing else. `tmb remove` there takes it off the list and says that the entry stays, naming the projects that use it. The last project's `tmb remove` takes the entry, the hooks and the list out; a listed project whose record is gone does not count.
-- **Example 2.** An earlier tmb wired the project's own `.codex/config.toml` and `.codex/hooks.json`. The next `tmb init` wires the user's folder, then takes tmb's part out of those two files: Codex runs the hooks of every file, so both would run each hook twice. A file is deleted if tmb made it and nothing else is left, and git's own bytes go back if what is left says what git holds.
-- **Example 3.** The refresh after an update runs in that project before any init. It refreshes the project's own files and moves nothing: Codex does not run a new hook until the Human reviews it, so moved hooks would leave tmb's gates off with no word.
+- **Example 2.** An earlier tmb wired the project's own `.codex/config.toml` and `.codex/hooks.json`. The next `tmb init` wires the user's folder, then takes tmb's part out of those two files: from then on the shared hooks act there. A file is deleted if tmb made it and nothing else is left, and git's own bytes go back if what is left says what git holds.
+- **Example 3.** The refresh after an update runs in that project before any init. It refreshes the project's own files and moves nothing: Codex does not run a new hook until the Human reviews it, so moved hooks would leave tmb's gates off with no word. Until init, [the project's own hooks act and the shared ones stay silent](#until-a-project-is-moved-its-own-hooks-act).
 - **Edge case 1.** The entry runs another tmb program, such as `tmb-dev`. Init replaces it and names both programs in one line: one entry runs one program, for every project on it.
 - **Edge case 2.** A file there cannot be parsed. Init, remove and uninstall stop, name the file, and write nothing to it.
-- **Edge case 3.** One project is on the entry while another is still wired in its own files. Codex runs each of tmb's hooks twice in the second one until `tmb init` there; `tmb doctor` says so.
+
+### Until a project is moved, its own hooks act
+
+**Codex runs the matching hooks of every file it reads. So a shared hook says and records nothing where a project's own hooks file still wires tmb's hooks, and each event is answered once.** It looks before it writes to the record or starts the session listener. It looks per project, not per event: one tmb hook without `--shared` in the project's file is enough. The tool server needs no such rule, as a project's entry replaces the shared one of the same name.
+
+It looks in the `.codex/hooks.json` files Codex reads for the session: those from the repo's top folder down to the session's folder, or only the session's folder when it is in no repo.
+
+- **Example 1.** Project A is moved, project B is not. A session starts in B, and Codex runs both hook lines. B's own line gives the planner its text, and the shared one ends silently. After `tmb init` in B, the shared line alone gives it.
+- **Example 2.** The planner spawns a worker in B. The gate judges the spawn once and opens one run.
+- **Edge case 1.** The session is in a linked worktree. The worktree's own files count, and so do the ones at the same path in the main checkout.
+- **Edge case 2.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
+- **Edge case 3.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
 
 ## The tool server learns its session the host's way
 

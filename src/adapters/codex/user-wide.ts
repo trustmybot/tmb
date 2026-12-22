@@ -40,7 +40,7 @@ export class UserWideWiring {
   }
 
   get hooks(): HooksJson {
-    return new HooksJson(path.join(this.folder(), USER_FOLDER.hooks));
+    return new HooksJson(path.join(this.folder(), USER_FOLDER.hooks), true);
   }
 
   private get listFile(): string {

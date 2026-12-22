@@ -1,6 +1,6 @@
 // Codex's hooks.json, the user's or a project's own: each event holds groups of command hooks, and
 // Codex runs the matching hooks of every file. tmb adds, replaces and removes only its own hooks, the
-// ones that run `tmb hook --host codex <name>`; every other entry is the Human's and stays.
+// ones that run `tmb hook --host codex <name>`, with `--shared` before the name in the user's file; every other entry is the Human's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -29,17 +29,20 @@ export type HookName = TmbHook["name"];
 /** The words a Codex hook line puts between `hook` and the hook's name, so `tmb hook` answers as Codex. */
 const HOST_WORDS = ["--host", HOST_ID] as const;
 
-const tmbHookName = tmbHookNameReader(
-  TMB_HOOKS.map((hook) => hook.name),
-  HOST_WORDS,
-);
+/** The word that marks a hook line as the one all projects share, in the user's hooks file. */
+const SHARED_WORD = "--shared";
 
-/** The hook's shell command: each part of the tmb command quoted, then `hook --host codex` and the hook's name. */
-export function hookCommand(tmbCommand: readonly string[], name: HookName): string {
-  return hookCommandLine(tmbCommand, [...HOST_WORDS, name]);
+const hookNames = TMB_HOOKS.map((hook) => hook.name);
+const unsharedHookName = tmbHookNameReader(hookNames, HOST_WORDS);
+const sharedHookName = tmbHookNameReader(hookNames, [...HOST_WORDS, SHARED_WORD]);
+const tmbHookName = (command: unknown) => unsharedHookName(command) ?? sharedHookName(command);
+
+/** The hook's shell command: each part of the tmb command quoted, then `hook --host codex`, `--shared` for the shared one, and the hook's name. */
+export function hookCommand(tmbCommand: readonly string[], name: HookName, shared = false): string {
+  return hookCommandLine(tmbCommand, [...HOST_WORDS, ...(shared ? [SHARED_WORD] : []), name]);
 }
 
-/** Whether the command is one of tmb's Codex hooks, any of them, or the one named. */
+/** Whether the command is one of tmb's Codex hooks, shared or not, any of them, or the one named. */
 export function isTmbHookCommand(command: unknown, name?: HookName): boolean {
   const found = tmbHookName(command);
   return found !== null && (name === undefined || found === name);
@@ -91,7 +94,7 @@ export type HooksRemoveResult = { file: string; hooksRemoved: string[]; fileDele
 /** `heldByGit` is whether the file git holds wires hooks of tmb's itself, so git shows the removal as a change. */
 export type HooksTakenOut = { hooksRemoved: string[]; fileDeleted: boolean; heldByGit: boolean };
 
-const wiresAny = (hooks: JsonObject) => Object.keys(hooks).some((event) => groupsOf(hooks, event).some((group) => hooksOf(group).some(isTmbHookOf())));
+const wiresAny = (hooks: JsonObject, isOurs: (hook: unknown) => boolean = isTmbHookOf()) => Object.keys(hooks).some((event) => groupsOf(hooks, event).some((group) => hooksOf(group).some(isOurs)));
 
 /** The JSON object git's bytes hold; null when they hold none. */
 function objectIn(bytes: Buffer | null): JsonObject | null {
@@ -112,9 +115,12 @@ function withoutEmptyHooks(content: JsonObject): JsonObject {
 
 const textOf = (content: JsonObject) => `${JSON.stringify(content, null, 2)}\n`;
 
-/** tmb's hooks in one Codex hooks file, the user's or a project's. */
+/** tmb's hooks in one Codex hooks file, the user's or a project's; `shared` makes the lines it writes the ones all projects share. */
 export class HooksJson {
-  constructor(readonly file: string) {}
+  constructor(
+    readonly file: string,
+    private readonly shared = false,
+  ) {}
 
   private read(): { content: JsonObject; hooks: JsonObject } {
     const content = readHumanJson(this.file);
@@ -139,6 +145,15 @@ export class HooksJson {
     }
   }
 
+  /** Whether the file wires any of tmb's hooks as a project's own, not as the shared ones. Reads only; false when the file cannot be read. */
+  wiresUnshared(): boolean {
+    try {
+      return wiresAny(this.read().hooks, (hook) => unsharedHookName(commandOf(hook)) !== null);
+    } catch {
+      return false;
+    }
+  }
+
   /** The hook events the file wires no hook of tmb's for. Throws when the file cannot be read. */
   missing(): string[] {
     const { hooks } = this.read();
@@ -152,7 +167,7 @@ export class HooksJson {
     const strayEvents = removeTmbHooks(content, hooks, (name, event) => !wiredUnder(name, event));
     const hooksAdded: string[] = [];
     for (const hook of TMB_HOOKS) {
-      const command = hookCommand(tmbCommand, hook.name);
+      const command = hookCommand(tmbCommand, hook.name, this.shared);
       const groups = groupsOf(hooks, hook.hookEvent);
       if (wiredOnce(groups, isTmbHookOf(hook.name), command)) continue;
       hooks[hook.hookEvent] = [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command)];

@@ -86,7 +86,8 @@ export class CodexAdapter implements HostAdapter {
 
   /**
    * Wires the project through tmb's one entry in the user's Codex folder, and takes the wiring an earlier
-   * build left out of the project's own files: Codex runs the hooks of every file, so both would run each hook twice.
+   * build left out of the project's own files: Codex runs the hooks of every file, and the shared ones
+   * stay silent while the project has its own.
    */
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
     const { userWide, toolServer, hooksFile } = this.parts;
@@ -152,7 +153,7 @@ export class CodexAdapter implements HostAdapter {
       const configShown = shown(projectDir, server.file);
       if (server.removed) lines.push(server.fileDeleted ? `Removed the earlier tmb tool server and the now-empty ${configShown}.` : `Removed the earlier tmb tool server from ${configShown}.`);
       if (server.heldByGit) committed.push(configShown);
-      if (committed.length > 0) lines.push(`git holds tmb's wiring in ${listed(committed)}, so its removal shows in git status; commit it, or a new checkout runs tmb's hooks twice.`);
+      if (committed.length > 0) lines.push(`git holds tmb's wiring in ${listed(committed)}, so its removal shows in git status; commit it, or a new checkout brings it back.`);
     }
     const made = readCreated(projectDir);
     if (made.config || made.hooks) {
@@ -221,7 +222,8 @@ export class CodexAdapter implements HostAdapter {
   /** What `tmb doctor` finds missing or stale among tmb's agent and skill files and in its user-wide entry, one line each. Reads only. */
   wiringGaps(projectDir: string): string[] {
     const { userWide, roleFiles, skillFiles } = this.parts;
-    const twice = !userWide.isInside(projectDir) && this.parts.hooksFile.wiresTmb(projectDir) && userWide.hooks.wiresTmb();
+    // The user's file holds hooks not marked as shared when an earlier build wired the home folder as a project; those do not stay silent.
+    const twice = !userWide.isInside(projectDir) && this.parts.hooksFile.wiresTmb(projectDir) && userWide.hooks.wiresUnshared();
     return [
       ...userWide.gaps(projectDir),
       ...(twice ? [`both ${FILES.hooks} and ${userWide.hooks.file} wire tmb's hooks, so Codex runs each of them twice here`] : []),
@@ -302,6 +304,10 @@ export class CodexAdapter implements HostAdapter {
 
   answerHook(event: string, stdinText: string, run: HookRun): string | HookReply {
     return this.parts.hooks.answer(event, stdinText, run);
+  }
+
+  sharedHookStaysSilent(stdinText: string): boolean {
+    return this.parts.hooks.projectHooksAct(stdinText);
   }
 
   sessionProject(stdinText: string): string | null {
