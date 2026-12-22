@@ -27,6 +27,7 @@ import {
   lackingRuntime, languageList, missingTools,
   openProjectStore,
   otherProjectInRepo,
+  projectElsewhereInWorktree,
   repoDirOf,
   sharedFoldersOf,
   type Repo,
@@ -138,8 +139,11 @@ export class InitRun extends SetupRun {
     // One repo holds one tmb project for now: a second project in it would share the first one's push hook (trustmybot/tmb#178).
     const other = inGitWorkTree(projectDir) ? otherProjectInRepo(projectDir, projectDir) : null;
     if (other !== null) {
+      const elsewhere = projectElsewhereInWorktree(projectDir);
+      // From a linked worktree the same place is named as the other commands name: this worktree's folder of the project.
+      const next = elsewhere === null ? `Work in ${other}` : `Work from ${elsewhere.workFrom}`;
       throw new Error(
-        `this repo already holds the tmb project in ${other}, whose push gate is the repo's pre-push hook; one repo holds one tmb project for now, so ${runningName()} init stops here. Work in ${other}, or run \`${runningName()} remove\` there first`,
+        `this repo already holds the tmb project in ${other}, whose push gate is the repo's pre-push hook; one repo holds one tmb project for now, so ${runningName()} init stops here. ${next}, or run \`${runningName()} remove\` ${elsewhere === null ? "there" : `in ${other}`} first`,
       );
     }
     // A folder that is not a git work tree and holds repos, or held them at an earlier init, is a workspace.

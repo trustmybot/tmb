@@ -1,6 +1,6 @@
 // The record commands: the Human's way into the record. Each one parses its call into one
 // operation, the same an agent's tool call runs, and runs it as the Human.
-import { type Actor, type CodeGraphToolName, HandlerError, type OperationName, openProjectStore, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
+import { type Actor, type CodeGraphToolName, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
 import { remoteIssueWriter } from "../../syncer/index.ts";
 import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
 
@@ -63,7 +63,9 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
 
 /** Why the record cannot be used: none was made here, or it cannot be opened. */
 export function cannotOpenLine(projectDir: string, error: { readonly failure: string; readonly message: string }): string {
-  return error.failure === "missing" ? `tmb: no tmb record in ${projectDir}; run \`${runningName()} init\` there first.` : `tmb: cannot use the record: ${error.message}`;
+  if (error.failure !== "missing") return `tmb: cannot use the record: ${error.message}`;
+  const elsewhere = projectElsewhereLine(projectDir);
+  return elsewhere === null ? `tmb: no tmb record in ${projectDir}; run \`${runningName()} init\` there first.` : `tmb: no tmb record in ${projectDir}. ${elsewhere}`;
 }
 
 /** Who an entry names as its author. */

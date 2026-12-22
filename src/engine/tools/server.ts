@@ -10,7 +10,7 @@ import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, resolveRepo } from "../workspace/index.ts";
-import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
+import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
@@ -170,6 +170,8 @@ export class ToolSession {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) {
       if (opened.error.failure === "missing") {
+        const elsewhere = projectElsewhereLine(this.projectDir);
+        if (elsewhere !== null) throw new Error(`There is no tmb record in ${this.projectDir}. ${elsewhere}`);
         throw new Error(`There is no tmb record in ${this.projectDir}: run \`${runningName()} init\` in the project first, then try again.`);
       }
       throw new Error(`tmb cannot use the record: ${opened.error.message}`);

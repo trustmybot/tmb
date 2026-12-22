@@ -6,6 +6,6 @@ export { type Permission, PERMISSIONS, agentGrantRefusal, consultantRefusal, DEF
 export { pushActorEnv, pushActorFrom } from "./push-actor.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./foreign-hooks.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./human-only.ts";
-export { installPushGate, installPushGates, otherProjectInRepo, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./push-gate-hooks.ts";
+export { installPushGate, installPushGates, otherProjectInRepo, projectElsewhereInWorktree, projectElsewhereLine, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./push-gate-hooks.ts";
 export { repoTopOf } from "./pre-push-hook.ts";
 export { comparePrTests, JunitParseError, missingTests, parseJunit, parseJunitReport, PR_TESTS_TIMEOUT_MS, type PrTestsComparison, regressionsText, REGRESSIONS_NAMED, runTestSuite, type SuiteRun, testRegressions, type TestOrigin, type TestOutcome, type TestOutcomes, type TestReport } from "./pr-tests.ts";

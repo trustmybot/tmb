@@ -4,10 +4,10 @@ export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { baseBranchOf, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
-export { GraphUnusable, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
+export { GraphUnusable, graphProblem, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 export { countedLanguages, gapFix, gapLine, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";
-export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";
+export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
 export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, withTriageMark } from "./label-check.ts";

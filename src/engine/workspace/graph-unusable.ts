@@ -1,9 +1,10 @@
 // A repo whose code graph cannot be built: the one line its lookups, task starts and review briefs
 // refuse with. code-graph is a must-have, so they stop; issues, notes and other repos keep working.
+import { Database } from "bun:sqlite";
 import { accessSync, constants, existsSync } from "node:fs";
 import path from "node:path";
 import { HandlerError, runningName } from "../platform/index.ts";
-import { graphDbPath, openGraphDb } from "../graph/index.ts";
+import { GRAPH_SCHEMA_VERSION, graphDbPath, newerGraphRefusal, openGraphDb } from "../graph/index.ts";
 
 /** The refusal of a repo whose graph cannot be built; `reason` and `fix` are its two parts, the message the whole line. */
 export class GraphUnusable extends HandlerError {
@@ -22,6 +23,8 @@ const NEWER_SCHEMA = /was made by a newer/i;
 const NOT_WRITABLE = /readonly|read-only|permission denied|operation not permitted|EACCES|EPERM|EROFS|unable to open database/i;
 const DISK_FULL = /disk is full|disk quota|disk I\/O|ENOSPC|EDQUOT/i;
 const LOCKED = /database is locked|database is busy/i;
+/** What code-graph puts before a read-only open's error; dropped, so every caller's line is the same. */
+const READ_ONLY_OPEN = /^could not read the code graph /;
 
 const oneLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim().replace(/\.+$/, "");
 
@@ -37,7 +40,7 @@ export function graphUnusable(projectDir: string, repo: string | null, error: un
   if (DAMAGED.test(said)) {
     return new GraphUnusable(
       repo,
-      `its graph file ${file} is damaged (${said.replace(`${file}: `, "")})`,
+      `its graph file ${file} is damaged (${said.replace(READ_ONLY_OPEN, "").replace(`${file}: `, "")})`,
       `delete ${filesOf(file).join(", ")} and the next lookup rebuilds the graph; the areas, concepts and databases written into it are lost with it`,
     );
   }
@@ -57,20 +60,52 @@ function notWritable(repo: string | null, target: string, said: string): GraphUn
   return new GraphUnusable(repo, `${target} is not writable (${said})`, `make it writable, as with \`chmod u+w ${target}\``);
 }
 
-/**
- * Opens a repo's graph for reading and writing; throws GraphUnusable when it cannot. A file or folder
- * that is read-only is refused up front: a current graph would otherwise answer until the first write.
- */
-export function openUsableGraph(projectDir: string, repo: string | null): ReturnType<typeof openGraphDb> {
+/** The refusal of a graph whose file, or its folder, is read-only; else null. */
+function readOnlyFault(projectDir: string, repo: string | null): GraphUnusable | null {
   const file = graphDbPath(projectDir, repo);
   for (const target of [path.dirname(file), ...filesOf(file)]) {
     if (!existsSync(target)) continue;
     try {
       accessSync(target, constants.W_OK);
     } catch (error) {
-      throw notWritable(repo, target, oneLine(error));
+      return notWritable(repo, target, oneLine(error));
     }
   }
+  return null;
+}
+
+/**
+ * The refusal of a repo's graph that cannot be used, found without building or writing it, for the
+ * commands and reports that only look; null when it can be used, or none is made yet.
+ */
+export function graphProblem(projectDir: string, repo: string | null): GraphUnusable | null {
+  const readOnly = readOnlyFault(projectDir, repo);
+  if (readOnly !== null || !existsSync(graphDbPath(projectDir, repo))) return readOnly;
+  const file = graphDbPath(projectDir, repo);
+  try {
+    // Read as it is, never upgraded: an older graph is the next lookup's to bring forward. Opened for
+    // writing all the same, as a read-only open of a WAL database whose side files are gone fails.
+    const db = new Database(file, { readwrite: true });
+    try {
+      const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+      if (version > GRAPH_SCHEMA_VERSION) return graphUnusable(projectDir, repo, new Error(newerGraphRefusal(file, version)));
+      db.query("SELECT name FROM sqlite_master").all();
+    } finally {
+      db.close();
+    }
+    return null;
+  } catch (error) {
+    return graphUnusable(projectDir, repo, error);
+  }
+}
+
+/**
+ * Opens a repo's graph for reading and writing; throws GraphUnusable when it cannot. A file or folder
+ * that is read-only is refused up front: a current graph would otherwise answer until the first write.
+ */
+export function openUsableGraph(projectDir: string, repo: string | null): ReturnType<typeof openGraphDb> {
+  const readOnly = readOnlyFault(projectDir, repo);
+  if (readOnly !== null) throw readOnly;
   try {
     return openGraphDb(projectDir, repo);
   } catch (error) {

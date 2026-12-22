@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../platform/index.ts";
 import { BASE_LAYER, type CopyPlaces, EXTRACTOR_VERSION, graphDbPath, languageNamed, hasJsRuntime, layerNoteParts, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
+import { graphProblem, readFault } from "./graph-unusable.ts";
 import type { Store } from "../record/index.ts";
 import { workingRepos, workspaceRepos } from "./repos.ts";
 
@@ -205,10 +206,12 @@ export function gapWarning(projectDir: string, repo: string | null, db: Database
   return gaps.counted.length === 0 ? null : `WARNING, the code graph is incomplete. ${joinGaps(gaps.counted).map((gap) => gapLine(projectDir, repo, gap, gaps.newer)).join(" ")}`;
 }
 
-/** One line per gap of every repo tmb works in, from the graphs as last indexed; a graph that cannot be read gives none. */
+/** One line per gap of every repo tmb works in, from the graphs as last indexed; a graph that cannot be used gives its refusal. */
 export function projectGapLines(projectDir: string, store: Store): string[] {
   const repos = workspaceRepos(store);
   return (repos === null ? [null] : workingRepos(repos)).flatMap((repo) => {
+    const problem = graphProblem(projectDir, repo);
+    if (problem !== null) return [problem.message];
     if (!existsSync(graphDbPath(projectDir, repo))) return [];
     try {
       const db = openGraphDbReadOnly(projectDir, repo);
@@ -218,8 +221,10 @@ export function projectGapLines(projectDir: string, store: Store): string[] {
       } finally {
         db.close();
       }
-    } catch {
-      return [];
+    } catch (error) {
+      // An older graph refuses a read-only open until the next lookup upgrades it, which is no fault.
+      const fault = readFault(projectDir, repo, error);
+      return fault === null ? [] : [fault.message];
     }
   });
 }

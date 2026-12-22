@@ -4,12 +4,14 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapFix, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, newerGraphRefusal, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapFix, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
+
+const NEWER_GRAPH = /was made by a newer/;
 
 const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", branching_strategy: "branching strategy" };
 
@@ -191,14 +193,19 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
   return repos.flatMap(({ name, dir, base }) => {
     const label = name === null ? "the code graph" : `the code graph of ${name}`;
     if (base === null) return finding("code graph", { status: "ok", summary: `${label}: no base branch to build from` });
+    // The refusal carries its own fix. One graph that cannot be used leaves the other repos' lines as they are.
+    const unusable = (problem: { message: string }, status: "warn" | "fail" = "fail"): Finding => finding("code graph", { status, summary: problem.message });
+    const problem = graphProblem(projectDir, name);
+    // A newer tmb's graph is nothing broken: it warns.
+    if (problem !== null) return unusable(problem, NEWER_GRAPH.test(problem.reason) ? "warn" : "fail");
     const file = graphDbPath(projectDir, name);
     if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
-    const db = new Database(file, { readonly: true });
+    let db: Database | undefined;
     try {
+      db = new Database(file, { readonly: true });
       // Doctor never migrates a graph, and a file of another schema may lack a column the layer query
       // names, so its version is checked before any layer is read.
       const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
-      if (version > GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: ${newerGraphRefusal(file, version)}` });
       if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: index });
       const layer = db.query("SELECT commit_sha, extractor, files, strategy, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy: string; actionable_note: string | null } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
@@ -242,8 +249,10 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
         }),
         ...information,
       ];
+    } catch (error) {
+      return unusable(graphUnusable(projectDir, name, error));
     } finally {
-      db.close();
+      db?.close();
     }
   });
 }

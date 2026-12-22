@@ -1,5 +1,5 @@
 // `tmb config`: print the project's settings.
-import { openProjectStore, projectRootOf, readSettings, runningName, settingLines } from "../../engine/index.ts";
+import { openProjectStore, projectRootOf, readSettings, runningName, settingLines, projectElsewhereLine } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 
 type ConfigOptions = { readonly json: boolean };
@@ -31,10 +31,14 @@ export class ConfigCommand extends ParsedCommand<ConfigOptions> {
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
+      // With no record, a linked worktree whose project is elsewhere is told where, not sent to init.
+      const elsewhere = opened.error.failure === "missing" ? projectElsewhereLine(projectDir) : null;
       output.err(
-        opened.error.failure === "missing"
-          ? `tmb: ${runningName()} init has not run in ${projectDir}, so it has no settings; run \`${runningName()} init\` there first.`
-          : `tmb: cannot use the record: ${opened.error.message}`,
+        elsewhere !== null
+          ? `tmb: no tmb record in ${projectDir}. ${elsewhere}`
+          : opened.error.failure === "missing"
+            ? `tmb: ${runningName()} init has not run in ${projectDir}, so it has no settings; run \`${runningName()} init\` there first.`
+            : `tmb: cannot use the record: ${opened.error.message}`,
       );
       return 1;
     }

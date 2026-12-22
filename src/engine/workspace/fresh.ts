@@ -8,10 +8,10 @@ import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
-import { graphUnusable, type GraphUnusable, openUsableGraph } from "./graph-unusable.ts";
+import { graphUnusable, type GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
@@ -366,6 +366,7 @@ export class LeftToNewerReader extends HandlerError {
  * With `installTools`, the build installs the pinned tool of each detected language whose tool is missing (code-graph's `installTools`); a read never does.
  * `places` are where the build looks for tools; this machine's when not given.
  * A base layer a newer reader wrote is left as it is, `rebuild` or not: it throws LeftToNewerReader.
+ * A graph that cannot be opened or written throws GraphUnusable.
  */
 export async function indexProject(
   projectDir: string,
@@ -375,7 +376,7 @@ export async function indexProject(
   const repo = options.repo ?? resolveRepo(store, projectDir, undefined);
   const baseBranch = baseBranchOf(repo);
   const commit = currentBaseCommit(repo.dir, baseBranch);
-  const db = openGraphDb(projectDir, repo.name);
+  const db = openUsableGraph(projectDir, repo.name);
   try {
     const newer = writtenByNewerReader(layerRow(db, BASE_LAYER));
     if (newer !== null) throw new LeftToNewerReader(repo.name, baseBranch, newer.commit_sha);
@@ -388,6 +389,8 @@ export async function indexProject(
     });
     dropEndedLayers(db, store);
     return { ...stats, baseBranch, repo: repo.name };
+  } catch (error) {
+    throw readFault(projectDir, repo.name, error) ?? error;
   } finally {
     db.close();
   }

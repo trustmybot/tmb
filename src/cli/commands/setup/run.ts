@@ -1,6 +1,6 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, chooseBranchingStrategy, foreignHooks, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseBranchingStrategy, foreignHooks, GraphUnusable, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -99,7 +99,8 @@ export abstract class SetupRun {
     } catch (error) {
       // The settings are stored by now, and every lookup indexes the graph itself, so a failed index never fails the run.
       const message = error instanceof Error ? error.message : String(error);
-      if (error instanceof LeftToNewerReader) return out(message);
+      // Both say themselves what is wrong and what comes next.
+      if (error instanceof LeftToNewerReader || error instanceof GraphUnusable) return out(message);
       out(
         error instanceof HandlerError
           ? `The code graph${of} is not indexed yet: ${message}. Lookups index it once the base branch has a commit.`

@@ -44,7 +44,7 @@ function recordAtOrAbove(from: string): string | null {
  * Git is asked only where the nearest `.git` is a file, as in a linked worktree; a main checkout's
  * is a folder. A submodule's `.git` is a file too, and its common folder is no `.git`, so it gives null.
  */
-function linkedWorktreeOf(from: string): { top: string; mainCheckout: string } | null {
+export function linkedWorktreeOf(from: string): { top: string; mainCheckout: string } | null {
   for (let dir = from; ; dir = path.dirname(dir)) {
     const dotGit = statSync(path.join(dir, ".git"), { throwIfNoEntry: false });
     if (dotGit !== undefined) {

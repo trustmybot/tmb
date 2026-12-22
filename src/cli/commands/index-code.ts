@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, projectRootOf, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, GraphUnusable, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, projectRootOf, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
@@ -71,7 +71,8 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
             const message = error instanceof Error ? error.message : String(error);
             failed = true;
             all.push({ repo: name, error: message });
-            if (!json) output.err(`tmb index: ${name}: ${message}`);
+            // A graph's refusal names its repo itself.
+            if (!json) output.err(`tmb index: ${error instanceof GraphUnusable ? "" : `${name}: `}${message}`);
           }
         }
         if (json) output.out(JSON.stringify(all, null, 2));

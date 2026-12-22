@@ -182,3 +182,35 @@ describe("a linked worktree of a repo inside a workspace", () => {
     expect(tmb(wt, "init").stdout).toBe(`This folder is a linked worktree of ${api}, so it already uses the tmb project in ${workspace}; there is nothing to set up.\n`);
   });
 });
+
+test("a linked worktree of a project in a subfolder is told the folder to work from, never to run init", async () => {
+  const repo = path.join(scratch, "repo");
+  mkdirSync(path.join(repo, "app"), { recursive: true });
+  mkdirSync(path.join(repo, "lib"));
+  writeFileSync(path.join(repo, "app/a.ts"), "export function pick() {}\n");
+  writeFileSync(path.join(repo, "lib/b.ts"), "export function other() {}\n");
+  run(repo, "git", "init", "-q", "-b", "main");
+  run(repo, "git", "add", "-A");
+  run(repo, "git", "commit", "-q", "-m", "first");
+  expect(tmb(path.join(repo, "app"), "init", "--host", "claude-code").status).toBe(0);
+  const wt = worktreeOf(repo);
+  const elsewhere = `The tmb project of this repo is in ${path.join(repo, "app")}; work from ${path.join(wt, "app")}, its folder in this worktree.`;
+  for (const dir of [wt, path.join(wt, "lib")]) {
+    for (const args of [["graph", "symbol", "pick"], ["config"], ["tools"], ["index"]]) {
+      const result = tmb(dir, ...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(elsewhere);
+      expect(result.stderr).not.toContain("init");
+    }
+    const init = tmb(dir, "init", "--host", "claude-code");
+    expect(init.status).toBe(1);
+    expect(init.stderr).toContain(`Work from ${path.join(wt, "app")}, or run \`tmb remove\` in ${path.join(repo, "app")} first`);
+    const doctor = tmb(dir, "doctor").stdout;
+    expect(doctor).toContain(elsewhere);
+    expect(doctor).not.toContain("tmb init");
+  }
+  const served = await toolCall(wt, "code_graph_symbol", { name: "pick", role: "planner" });
+  expect(served).toContain(elsewhere);
+  expect(served).not.toContain("tmb init");
+  expect(tmb(path.join(wt, "app"), "graph", "symbol", "pick").stdout).toContain("a.ts");
+});
