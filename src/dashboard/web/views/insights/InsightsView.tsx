@@ -5,7 +5,7 @@ import { SegmentedControl } from '../code/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
 import { baselineOf, type InsightMode, MODE_CHOICES, modeChanges, modeOf } from './compare.ts';
 import { ComparePickers, CompareResults } from './ComparePeriods.tsx';
-import { BacklogCard, IssueTokensCard, LeadTimeCard, WaitingCard } from './FlowCards.tsx';
+import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
 import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightTabs } from './InsightTabs.tsx';
@@ -19,6 +19,7 @@ import { ReopenCausesCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.t
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
+import { HeadlinesCard } from './SummaryCards.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
 import { TokensCard } from './TokensCard.tsx';
@@ -27,7 +28,7 @@ import { AreaByTypeCard, LabelTokensCard, TopIssuesCard, TypeTokensCard } from '
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
-const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedCard>> = {
+const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'compare-periods'>, ScopedCard>> = {
   'label-tokens': LabelTokensCard,
   'type-tokens': TypeTokensCard,
   'area-by-type': AreaByTypeCard,
@@ -66,6 +67,10 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedC
   'gate-refusals': GateRefusalsCard,
   'closed-tasks': ThroughputCard,
   backlog: BacklogCard,
+  'status-today': StatusTodayCard,
+  'burn-up': BurnUpCard,
+  'closes-per-day': ClosesPerDayCard,
+  'run-hours': RunHoursCard,
   'slowest-checks': SlowestChecksCard,
   'lead-time': LeadTimeCard,
   waiting: WaitingCard,
@@ -115,9 +120,24 @@ export function InsightsView({ section }: { section?: string }) {
 }
 
 function SectionBody({ section, scope, mode, period1 }: { section: InsightSection; scope: InsightScope; mode: InsightMode; period1: InsightPeriod }) {
-  if (section.key === 'summary') return mode === 'compare' ? <CardAnchor card="compare-periods"><CompareResults scope={scope} period1={period1} /></CardAnchor> : <CompareInvite />;
-  const cards = section.cards.filter((card) => mode === 'compare' || !COMPARE_CARDS.has(card));
   const compared = mode === 'compare' ? { ...scope, baseline: period1 } : scope;
+  if (section.key === 'summary') {
+    return (
+      <div className="min-w-0 space-y-6">
+        <CardAnchor card="headline-measures">
+          <HeadlinesCard scope={compared} />
+        </CardAnchor>
+        {mode === 'compare' ? (
+          <CardAnchor card="compare-periods">
+            <CompareResults scope={scope} period1={period1} />
+          </CardAnchor>
+        ) : (
+          <CompareInvite />
+        )}
+      </div>
+    );
+  }
+  const cards = section.cards.filter((card) => mode === 'compare' || !COMPARE_CARDS.has(card));
   return (
     <>
       {section.key === 'prompts' && <PromptsIntro scope={scope} />}

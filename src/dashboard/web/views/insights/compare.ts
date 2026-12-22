@@ -66,7 +66,6 @@ function signedAmount(amount: number, scale: 'percent' | 'points'): string {
   return `${sign}${rounded.toLocaleString('en-US')}${scale === 'percent' ? '%' : ' pp'}`;
 }
 
-export const TOO_FEW = 'too few to compare';
 export const NO_CLEAR_DIFFERENCE = 'no clear difference';
 
 /** What a value rests on, in words, a token measure's runs and main sessions told apart. */
@@ -78,18 +77,17 @@ export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis']
 
 const RUNS_AND_SESSIONS = 'measured runs and main sessions';
 
-/** Both periods' counts behind a change too few to compare: "4 and 1 measured runs", naming main sessions when either count holds some; null for any other change. */
+/** Both periods' counts behind a change too few to compare: "too few: 4 and 1 measured runs", naming main sessions when either count holds some; null for any other change. */
 export function tooFewWords({ change, basis, period1, period2 }: Pick<ComparedMeasure, 'change' | 'basis' | 'period1' | 'period2'>): string | null {
   if (change.kind !== 'too_few') return null;
   const withSessions = (period1.sessions ?? 0) + (period2.sessions ?? 0) > 0;
-  return `${exactCount(change.before)} and ${withSessions ? `${exactCount(change.after)} ${RUNS_AND_SESSIONS}` : plural(change.after, basis.one, basis.many)}`;
+  return `too few: ${exactCount(change.before)} and ${withSessions ? `${exactCount(change.after)} ${RUNS_AND_SESSIONS}` : plural(change.after, basis.one, basis.many)}`;
 }
 
 export function changeLook(change: MeasureChange): ChangeLook {
   if (change.kind === 'no_baseline') return { amount: '', word: 'no baseline', arrow: 'none' };
   if (change.kind === 'no_data') return { amount: '', word: 'no data in Period 2', arrow: 'none' };
-  if (change.kind === 'too_few') return { amount: '', word: TOO_FEW, arrow: 'none' };
-  if (change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
+  if (change.kind === 'too_few' || change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
   return { amount: signedAmount(change.amount, change.scale), word: change.word, arrow: change.direction };
 }
 

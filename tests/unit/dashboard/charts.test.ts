@@ -13,7 +13,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, CalendarStrip, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -370,6 +370,16 @@ describe("LineChart", () => {
     expect(chart({ overTime: true })).toContain("data-join");
   });
 
+  test("a second line is dashed with square points, named in words, and the axis reaches its top", () => {
+    const markup = chart({ overTime: true, name: "closed issues", against: { name: "all issues", values: [200, 900, null] } });
+    expect(markup).toMatch(/data-against=""[^>]*stroke-dasharray/);
+    expect(markup.match(/data-against-point/g)).toHaveLength(2);
+    expect(words(markup)).toContain("joined over time: closed issues");
+    expect(markup).toContain("square on a dashed line: all issues");
+    expect(Math.max(...[...markup.matchAll(/data-tick="(\d+)"/g)].map((m) => Number(m[1])))).toBeGreaterThanOrEqual(900);
+    expect(chart()).not.toContain("data-against");
+  });
+
   test("the axis counts in the steps given, and ends where it is told to", () => {
     const ticks = (markup: string) => [...markup.matchAll(/data-tick="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(ticks(chart({ steps: [60, 120, 300] }))).toEqual([0, 120, 240, 360]);
@@ -642,5 +652,87 @@ describe("bars grow once on first show", () => {
   test("on the server, without reduced motion, the first render starts collapsed", () => {
     const markup = html(createElement(ColumnChart, { label: "x", series: [MODELS[0]!], categories: [{ key: "d", label: "Dec 1", values: { opus: 1 } }] }));
     expect(markup).toContain("scaleY(0)");
+  });
+});
+
+describe("Sparkline", () => {
+  const point = (key: string, value: number | null) => ({ key, value, words: `${key}: ${value}` });
+  const draw = (points: unknown[]) => html(createElement(Sparkline, { label: "From 1 to 4", points }));
+
+  test("the line breaks where nothing was measured, and never draws that as zero", () => {
+    const markup = draw([point("a", 1), point("b", 2), point("c", null), point("d", 3), point("e", 4)]);
+    expect(markup.match(/data-stretch/g)).toHaveLength(2);
+    expect(markup.match(/data-spark-point/g)).toHaveLength(4);
+    expect(markup).not.toContain('data-spark-point="c"');
+    expect(markup.match(/data-newest/g)).toHaveLength(1);
+  });
+
+  test("a point alone between two gaps is a dot, and one point alone draws no line", () => {
+    expect(draw([point("a", 1), point("b", null), point("c", 3), point("d", 4)]).match(/data-lone-point/g)).toHaveLength(1);
+    expect(draw([point("a", 1)])).not.toContain("data-stretch");
+  });
+
+  test("it is one tab stop, its newest point, and each point says its own words", () => {
+    const markup = draw([point("a", 1), point("b", 2)]);
+    expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(markup).toMatch(/aria-label="b: 2" tabindex="0"/);
+    expect(markup).toContain('aria-label="a: 1"');
+  });
+});
+
+describe("KpiTile", () => {
+  const props = { title: "Reopen rate", href: "#/insights/quality", value: "12.5%", basis: "on 40 tasks", sparkline: { label: "Over time", points: [{ key: "a", value: 1, words: "a: 1" }, { key: "b", value: 2, words: "b: 2" }] } };
+  const tile = (of: Record<string, unknown> = {}) => html(createElement(KpiTile, { ...props, ...of }));
+
+  test("the value is plain text beside its line, its name links to what explains it, and its count and interval are in words", () => {
+    const markup = tile({ interval: "95% interval 5% to 26%" });
+    expect(markup).toMatch(/data-kpi-value="">12\.5%</);
+    expect(markup).toMatch(/href="#\/insights\/quality"[^>]*>Reopen rate</);
+    expect(markup).toContain("data-sparkline");
+    for (const text of ["on 40 tasks", "95% interval 5% to 26%"]) expect(words(markup)).toContain(text);
+  });
+
+  test("on too few rows it says few runs, keeps its value and draws no line", () => {
+    const markup = tile({ few: "few runs" });
+    expect(words(markup)).toContain("few runs");
+    expect(markup).toContain("12.5%");
+    expect(markup).not.toContain("data-sparkline");
+  });
+});
+
+describe("CalendarStrip", () => {
+  const day = (date: string, closed: number | null, step: number | null = null) => ({ day: date, label: date.slice(5), text: closed === null ? null : String(closed), detail: `${date}: ${closed ?? "not measured"}`, step });
+  const strip = (days: unknown[]) => html(createElement(CalendarStrip, { label: "Most on 12-09", days, stepLabels: ["1", null, "2"] }));
+  const at = (markup: string, date: string) => {
+    const [, x, y] = new RegExp(`aria-label="${date}: [^"]*"[^>]*><rect x="([\\d.]+)" y="([\\d.]+)"`).exec(markup)!;
+    return [Number(x), Number(y)] as const;
+  };
+
+  test("a column is a week from Monday, and every day says its count in its label", () => {
+    const markup = strip([day("2026-12-12", 0), day("2026-12-13", 1, 1), day("2026-12-14", 3, 3), day("2026-12-19", 2, 2)]);
+    const [saturday, sunday] = [at(markup, "2026-12-12"), at(markup, "2026-12-13")];
+    expect(saturday[0]).toBe(sunday[0]);
+    expect(sunday[1]).toBeGreaterThan(saturday[1]);
+    expect(at(markup, "2026-12-14")[0]).toBeGreaterThan(sunday[0]);
+    for (const text of [">0</text>", ">1</text>", ">3</text>"]) expect(markup).toContain(text);
+  });
+
+  test("a day not measured is a dashed outline with no count and says so, apart from a measured 0", () => {
+    const markup = strip([day("2026-12-07", null), day("2026-12-08", 0)]);
+    expect(markup.match(/stroke-dasharray/g)).toHaveLength(1);
+    expect(markup).toContain("A dashed outline is a day not measured.");
+    expect(markup).toContain('aria-label="2026-12-07: not measured"');
+    expect(strip([day("2026-12-08", 0)])).not.toContain("not measured");
+  });
+
+  test("more weeks than fit go on in a strip below, and the chart is one tab stop", () => {
+    const days = Array.from({ length: 7 * 40 }, (_, i) => day(new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10), 1, 1));
+    const markup = strip(days);
+    expect(at(markup, days.at(-1)!.day)[1]).toBeGreaterThan(2 * at(markup, days[6]!.day)[1]);
+    expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+
+  test("the key leaves out a strength no count can fall in", () => {
+    expect([...strip([day("2026-12-08", 1, 1)]).matchAll(/data-step="(\d)"/g)].map((m) => m[1])).toEqual(["1", "3"]);
   });
 });

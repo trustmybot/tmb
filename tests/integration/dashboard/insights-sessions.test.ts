@@ -145,12 +145,12 @@ describe("with no repo filter", () => {
     const compared = await read<InsightCompare>(`compare?days=7&p1_from=${dayBack(41)}&p1_to=${dayBack(39)}`);
     const m = byKey(compared);
     expect(compared.period2).toMatchObject({ runs: 2, notMeasured: 1, sessions: 3, sessionsNotMeasured: 3 });
-    expect(m.outputTokens!.period2).toEqual({ value: ALL_TOTALS.output, basis: 5, sessions: 3 });
+    expect(m.outputTokens!.period2).toMatchObject({ value: ALL_TOTALS.output, basis: 5, sessions: 3 });
     const all = ALL_TOTALS.input + ALL_TOTALS.output + ALL_TOTALS.cacheRead + ALL_TOTALS.cacheWrite;
     expect(m.totalTokens!.period2.value).toBe(all);
     expect(m.tokensPerRun!).toMatchObject({ name: "Total tokens per run", period2: { value: (RUN_TOTALS.input + RUN_TOTALS.output + RUN_TOTALS.cacheRead + RUN_TOTALS.cacheWrite) / 2, basis: 2 } });
-    expect(m.cacheHitShare!.period2).toEqual({ value: RUN_TOTALS.cacheRead / (RUN_TOTALS.input + RUN_TOTALS.cacheRead + RUN_TOTALS.cacheWrite), basis: 2 });
-    expect(m.agentRuns!.period2).toEqual({ value: 3, basis: 3 });
+    expect(m.cacheHitShare!.period2).toMatchObject({ value: expect.closeTo(RUN_TOTALS.cacheRead / (RUN_TOTALS.input + RUN_TOTALS.cacheRead + RUN_TOTALS.cacheWrite), 10), basis: 2 });
+    expect(m.agentRuns!.period2).toMatchObject({ value: 3, basis: 3 });
     expect(m.toolCallsPerRun!.period2).toMatchObject({ value: 2, basis: 3 });
     expect(m.medianRunDurationMs!.period2).toMatchObject({ value: 60_000, basis: 3 });
     // A day with only sessions not measured has no value, never 0.

@@ -26,12 +26,14 @@ export { TextShimmerWave } from './TextShimmerWave.tsx';
 export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting, useThemeMenuOpen } from './ThemeMenu.tsx';
 export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
+export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
 export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
+export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
 export { Legend, type LegendEntry } from './charts/parts.tsx';
 export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
@@ -57,6 +59,7 @@ export {
   TOOLTIP_OFFSET,
 } from './charts/series.ts';
 export { type ScatterGroup, ScatterPlot, type ScatterPlotProps, type ScatterPoint } from './charts/ScatterPlot.tsx';
+export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkline.tsx';
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';

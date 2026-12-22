@@ -97,7 +97,7 @@ export class DashboardRoutes {
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
       "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
-      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req)))),
+      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
       "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
@@ -105,8 +105,12 @@ export class DashboardRoutes {
       "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
       "/api/insights/models": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        const compares = Object.values(BASELINE_PARAMS).some((name) => param(req, name));
-        return q.insightModels(scope, compares ? this.baselineOf(req, scope.tzOffset) : undefined);
+        return q.insightModels(scope, this.namedBaselineOf(req, scope.tzOffset));
+      }),
+      "/api/insights/summary": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        const baseline = this.namedBaselineOf(req, scope.tzOffset);
+        return refreshed(() => q.insightSummary(this.context.projectDir, scope, baseline));
       }),
       "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
@@ -185,6 +189,11 @@ export class DashboardRoutes {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", `Period 1: ${error.message.replace(/\b(days|from|to)\b/g, (name) => `p1_${name}`)}`);
       throw error;
     }
+  }
+
+  /** Period 1 for a read that compares only when its parameters name one. */
+  private namedBaselineOf(req: Request, tzOffset: number): Period | undefined {
+    return Object.values(BASELINE_PARAMS).some((name) => param(req, name)) ? this.baselineOf(req, tzOffset) : undefined;
   }
 
   /**

@@ -50,6 +50,7 @@ export const IGNORED_FILTERS = {
   waiting: { note: 'The role, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
   backlog: { note: 'The role, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },
   gateRefusals: { note: 'The role, model and effort filters do not apply here: a gate decision can name no agent run.', all: true },
+  summary: { note: 'The role, model and effort filters reach only the two token measures here: a task, a feature branch and what waits on the Human have no one role, model or effort.', all: false },
   checkPassRate: { note: 'The check pass rate ignores the role, model and effort filters: a check run names no agent run.', all: false },
 } as const;
 

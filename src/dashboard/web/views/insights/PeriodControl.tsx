@@ -21,7 +21,9 @@ export function PeriodControl({ period, today, names = PERIOD_NAMES, label = 'Pe
     goQuery(periodChanges(value === 'custom' ? customFrom(period, today) : { preset: value as PresetKey }, names));
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-period-control={names.days}>
-      <SegmentedControl label={label} segments={SEGMENTS} value={period.preset} onChange={choose} />
+      <div className="-m-1 max-w-[calc(100%+var(--spacing)*2)] overflow-x-auto p-1" data-period-presets="">
+        <SegmentedControl label={label} segments={SEGMENTS} value={period.preset} onChange={choose} />
+      </div>
       {period.preset === 'custom' && <CustomDates from={period.from} to={period.to} today={today} names={names} label={label} />}
     </div>
   );

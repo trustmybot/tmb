@@ -510,7 +510,7 @@ describe("compare periods", () => {
     const compared = await read<InsightCompare>(`compare?from=${dayBack(20)}&to=${dayBack(10)}&${PERIOD_1}`);
     expect(compared.period2.hasData).toBe(false);
     expect(byKey(compared).checkPassRate!.change).toEqual({ kind: "too_few", before: 1, after: 0 });
-    expect(byKey(compared).outputTokens!.period2).toEqual({ value: null, basis: 0, sessions: 0 });
+    expect(byKey(compared).outputTokens!.period2).toMatchObject({ value: null, basis: 0, sessions: 0 });
   });
 
   test("a Period 1 it cannot name is refused under its own parameter names", async () => {
@@ -677,7 +677,7 @@ describe("main session attribution", () => {
       expect(total).toBe(62);
       const measures = Object.fromEntries(compare.measures.map((m) => [m.key, m]));
       expect(measures.totalTokens!.period2.value).toBe(total);
-      expect(measures.tokensPerRun!.period2).toEqual({ value: 5, basis: 1 });
+      expect(measures.tokensPerRun!.period2).toMatchObject({ value: 5, basis: 1 });
       expect(measures.agentRuns!.period2.value).toBe(1);
       expect((await get<InsightTokens>("tokens?effort=high")).sessionsLeftOut).toEqual(["effort"]);
       const facets = await get<{ role: Array<{ value: string; sessions: number }>; model: Array<{ value: string; sessions: number }> }>("filters?days=all");

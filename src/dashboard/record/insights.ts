@@ -22,6 +22,7 @@ export type PeriodParams = { days: string | null; from: string | null; to: strin
 export class PeriodError extends Error {}
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Whether `text` is a real calendar day written YYYY-MM-DD. */
@@ -173,6 +174,50 @@ export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly
   });
 }
 
+/** One bucket of a burn-up: the issues of the milestone opened by its end, and those of them closed then; null for a bucket that ended before the record held issues. */
+export type BurnUpBucket = TimeBucket & ({ total: number; closed: number } | { total: null; closed: null });
+
+/** A milestone's scope and closed issues at the end of each bucket, from the timelines of the issues it holds today. */
+export function burnUpOf(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): BurnUpBucket[] {
+  const openedOn = timelines.flatMap((timeline) => timeline[0]?.day ?? []);
+  return backlogOf(timelines, buckets, heldFrom).map(({ from, to, partial, open }) => {
+    const total = openedOn.filter((day) => day <= to).length;
+    return open === null ? { from, to, partial, total: null, closed: null } : { from, to, partial, total, closed: total - open };
+  });
+}
+
+/** How many hours one block of the weekday by hour chart covers. */
+export const HOUR_BLOCK = 3;
+const HOURS_IN_DAY = 24;
+
+/** One weekday, Monday 0, and block of hours, from 0, with the runs started in it and the strength they are drawn in, null for none. */
+export type HourCell = { weekday: number; block: number; runs: number; step: number | null };
+
+/** The runs by weekday and block of `block` hours; `steps` holds the most runs each strength stands for. */
+export type RunHours = { block: number; steps: number[]; cells: HourCell[] };
+
+/** Every weekday and block of hours, those with no run at 0, from the instants runs started at `tzOffset` minutes east of UTC. */
+export function runHoursOf(startedAt: readonly string[], tzOffset: number): RunHours {
+  const blocks = HOURS_IN_DAY / HOUR_BLOCK;
+  const runs = new Array<number>(DAYS_IN_WEEK * blocks).fill(0);
+  for (const at of startedAt) {
+    const local = new Date(Date.parse(at) + tzOffset * MINUTE_MS);
+    if (Number.isNaN(local.getTime())) continue;
+    runs[((local.getUTCDay() + 6) % DAYS_IN_WEEK) * blocks + Math.floor(local.getUTCHours() / HOUR_BLOCK)]! += 1;
+  }
+  const steps = heatSteps(runs);
+  return { block: HOUR_BLOCK, steps, cells: runs.map((count, i) => ({ weekday: Math.floor(i / blocks), block: i % blocks, runs: count, step: heatStepOf(count, steps) })) };
+}
+
+/** The issues closed on each day, null for a day before the record held issues, with the strength each count is drawn in, null for none. */
+export type ClosesPerDay = { steps: number[]; days: Array<{ day: string; closed: number | null; step: number | null }> };
+
+export function closesPerDayOf(timelines: readonly IssueTimeline[], days: readonly string[], heldFrom: string | null): ClosesPerDay {
+  const buckets = backlogOf(timelines, timeBuckets(days, "day"), heldFrom);
+  const steps = heatSteps(buckets.map(({ closed }) => closed));
+  return { steps, days: buckets.map(({ from, closed }) => ({ day: from, closed, step: heatStepOf(closed, steps) })) };
+}
+
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = "count" | "tokens" | "duration" | "rate";
 /** Which way a measure gets better; "none" for a measure that is neither, such as how many runs there were. */
@@ -223,6 +268,22 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: "few reviewed" } },
   { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: "few check runs" } },
   { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: FEW_RUNS } },
+];
+
+export type SummaryMeasureKey = "firstCheckRate" | "reopenRate" | "closedTasks" | "medianLeadMs" | "tokensPerClosedIssue" | "outputTokensPerRun" | "waitingOnHuman";
+
+/** A headline measure of the Summary tab. */
+export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords };
+
+/** The Summary tab's headline measures, in the order its tiles stand. */
+export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
+  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: FEW_RUNS } },
+  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: FEW_RUNS } },
+  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: FEW_RUNS } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: FEW_RUNS } },
+  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: FEW_RUNS } },
+  { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: FEW_RUNS } },
 ];
 
 /** The word a change is called by. */
@@ -304,8 +365,8 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-/** One value of a measure and the issue its work was for, which a bootstrap keeps together. */
-export type IssueValue = { issueKey: string; value: number };
+/** One value of a measure and the issue its work was for, which a bootstrap keeps together; a mean counts it `weight` times, once when left out. */
+export type IssueValue = { issueKey: string; value: number; weight?: number };
 
 /** What a bootstrap estimates again on each resample. */
 export type Estimate = "median" | "mean";
@@ -317,19 +378,21 @@ export type Estimate = "median" | "mean";
 export function bootstrapInterval(values: readonly IssueValue[], estimate: Estimate): Interval | null {
   const issueAt = new Map([...new Set(values.map((v) => v.issueKey))].sort().map((key, i) => [key, i]));
   if (issueAt.size < 2) return null;
-  const sorted = values.map(({ issueKey, value }) => ({ issue: issueAt.get(issueKey)!, value })).sort((a, b) => a.value - b.value);
+  const sorted = values.map(({ issueKey, value, weight = 1 }) => ({ issue: issueAt.get(issueKey)!, value, weight })).sort((a, b) => a.value - b.value);
   const random = seededRandom(BOOTSTRAP_SEED);
   const drawn = new Uint32Array(issueAt.size);
   const estimates = Array.from({ length: BOOTSTRAP_RESAMPLES }, () => {
     drawn.fill(0);
     for (let i = 0; i < drawn.length; i++) drawn[Math.floor(random() * drawn.length)]! += 1;
     let count = 0;
+    let weights = 0;
     let sum = 0;
-    for (const { issue, value } of sorted) {
+    for (const { issue, value, weight } of sorted) {
       count += drawn[issue]!;
-      sum += drawn[issue]! * value;
+      weights += drawn[issue]! * weight;
+      sum += drawn[issue]! * weight * value;
     }
-    if (estimate === "mean") return sum / count;
+    if (estimate === "mean") return weights === 0 ? 0 : sum / weights;
     let below = 0;
     return sorted.find(({ issue }) => (below += drawn[issue]!) >= count / 2)!.value;
   });
@@ -341,7 +404,24 @@ export type IntervalValue = ComparedValue & { interval: Interval | null };
 
 export const rateValue = (count: number, total: number): IntervalValue => ({ value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) });
 export const medianValue = (values: readonly IssueValue[]): IntervalValue => ({ value: percentile(values.map((v) => v.value), 50), basis: values.length, interval: bootstrapInterval(values, "median") });
-export const meanValue = (values: readonly IssueValue[]): IntervalValue => ({ value: values.length === 0 ? null : sumOf(values.map((v) => v.value))! / values.length, basis: values.length, interval: bootstrapInterval(values, "mean") });
+export function meanValue(values: readonly IssueValue[]): IntervalValue {
+  const weights = values.reduce((sum, v) => sum + (v.weight ?? 1), 0);
+  return { value: weights === 0 ? null : values.reduce((sum, v) => sum + v.value * (v.weight ?? 1), 0) / weights, basis: values.length, interval: weights === 0 ? null : bootstrapInterval(values, "mean") };
+}
+
+/**
+ * A period's total. Another such period would have held other issues, more or fewer of them, so its
+ * interval takes the issues as arriving at random, each with what it used: the normal interval of a
+ * compound Poisson total, whose variance is the sum of the squares of each issue's part.
+ */
+export function totalValue(values: readonly IssueValue[]): IntervalValue {
+  const byIssue = new Map<string, number>();
+  for (const { issueKey, value } of values) byIssue.set(issueKey, (byIssue.get(issueKey) ?? 0) + value);
+  const parts = [...byIssue.values()];
+  const total = parts.reduce((sum, part) => sum + part, 0);
+  const reach = INTERVAL_Z * Math.sqrt(parts.reduce((sum, part) => sum + part ** 2, 0));
+  return { value: total, basis: values.length, interval: values.length === 0 ? null : { low: Math.max(0, total - reach), high: total + reach } };
+}
 
 const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high;
 
@@ -349,12 +429,6 @@ const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high
 export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {
   if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
   if (before.interval === null || after.interval === null || overlap(before.interval, after.interval)) return { kind: "no_clear_difference" };
-  return measureChange(measure, before.value, after.value);
-}
-
-/** The change of `measure` between two periods, called only when both rest on MIN_SAMPLE rows or more. */
-export function comparedChange(measure: Pick<CompareMeasure, "unit" | "better">, before: ComparedValue, after: ComparedValue): MeasureChange {
-  if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
   return measureChange(measure, before.value, after.value);
 }
 

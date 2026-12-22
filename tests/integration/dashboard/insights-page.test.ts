@@ -22,6 +22,7 @@ const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
+const COMPARED = "[data-compare] [data-change]";
 const CHOSEN = '[aria-label="Charts over time by"] [aria-checked="true"]';
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Prompts", "Quality", "Flow"];
@@ -128,12 +129,12 @@ describe("the Insights page", () => {
   beforeAll(() => {
     steps.push(
       ...render([
-        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side"], selectors: [HEADING, CURRENT_TAB, TABS] },
+        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_TAB, TABS, CARDS] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_TAB, CARDS] },
       ]),
     );
     [models, quality, flow] = [steps[2]!, steps[4]!, steps[5]!];
@@ -147,7 +148,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[TABS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_TAB])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([0, 6, 13, 4, 12, 5]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 6, 13, 4, 12, 9]);
     expect(steps[0]!.labels).toContain("Period");
     expect(steps[0]!.text).toContain("Last 30 Days");
     expect(steps[0]!.text).toContain("Custom Dates");
@@ -156,7 +157,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters"], ["flow", "quality", "work-mix"], ["models", "time", "tokens", "tools"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
+    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "work-mix"], ["models", "time", "tokens", "tools"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);
@@ -304,16 +305,16 @@ describe("the Insights page", () => {
       { hash: "#/insights/models?by=day", texts: ["Output tokens per day"], selectors: [CHOSEN] },
       { hash: "#/insights/flow?by=day", texts: ["Tasks that reached done, per day"] },
       { hash: "#/insights/quality?by=day", texts: ["Runs by outcome"] },
-      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods"], selectors: ["[data-change]", CHOSEN] },
+      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods"], selectors: [COMPARED, CHOSEN] },
     ]);
     expect(weeks!.found[CHOSEN]).toEqual(["Week"]);
     expect(days!.found[CHOSEN]).toEqual(["Day"]);
     expect(closed!.text).toContain("Tasks that reached done, per day");
     for (const name of ["tokens", "throughput", "outcomes"]) expect(insightReads(ended!, name).some((url) => url.endsWith("&by=day"))).toBe(true);
     expect(insightReads(compared!, "compare").every((url) => url.endsWith("&by=week"))).toBe(true);
-    expect(compared!.found["[data-change]"]!.length).toBeGreaterThan(0);
-    expect(compared!.found["[data-change]"]!.every((text) => text.startsWith("too few to compare"))).toBe(true);
-    expect(compared!.found["[data-change]"]![0]).toBe("too few to compare0 and 3 measured runs and main sessions");
+    expect(compared!.found[COMPARED]!.length).toBeGreaterThan(0);
+    expect(compared!.found[COMPARED]!.every((text) => text.startsWith("no clear difference"))).toBe(true);
+    expect(compared!.found[COMPARED]![0]).toBe("no clear differencetoo few: 0 and 3 measured runs and main sessions");
   });
 });
 

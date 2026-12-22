@@ -23,6 +23,10 @@ const SOLID = { fill: 'var(--tmb-chart-series-0)', stroke: 'var(--tmb-chart-seri
 const HOLLOW = { fill: 'var(--tmb-popover)', stroke: 'var(--tmb-chart-series-0)' };
 const WHISKER = { stroke: 'var(--tmb-chart-marker)' };
 const JOIN = { stroke: 'var(--tmb-chart-series-0)' };
+const AGAINST = { stroke: 'var(--tmb-chart-label)' };
+const AGAINST_POINT = { fill: 'var(--tmb-popover)', stroke: 'var(--tmb-chart-label)' };
+const SQUARE = 7;
+const DASH = '5 3';
 
 export interface LinePoint {
   key: string;
@@ -56,6 +60,10 @@ export interface LineChartProps {
   steps?: readonly number[];
   /** Whether the x axis is time, whose points a line then joins. */
   overTime?: boolean;
+  /** What the points are, once a second line stands beside them. */
+  name?: string;
+  /** A second line on the same axis, such as the total the points climb to: its value at each point, dashed and with square points. Each point's words say both. */
+  against?: { name: string; values: readonly (number | null)[] };
 }
 
 const partsOf = (name: string) => name.split(/(?<=[.-])/);
@@ -79,9 +87,9 @@ function axisTicks(top: number, steps: readonly number[] | undefined): number[] 
   return Array.from({ length: Math.ceil(top / step) + 1 }, (_, i) => i * step);
 }
 
-const Key = ({ points, fewLabel, overTime }: Pick<LineChartProps, 'points' | 'fewLabel' | 'overTime'>) => {
+const Key = ({ points, fewLabel, overTime, name: valueName = 'the value', against }: Pick<LineChartProps, 'points' | 'fewLabel' | 'overTime' | 'name' | 'against'>) => {
   const samples = [
-    { name: 'point', words: `filled point${overTime ? ', joined over time' : ''}: the value`, look: SOLID, shown: points.some((p) => p.value !== null && !p.few) },
+    { name: 'point', words: `filled point${overTime ? ', joined over time' : ''}: ${valueName}`, look: SOLID, shown: points.some((p) => p.value !== null && !p.few) },
     { name: 'few', words: `hollow point: ${fewLabel}`, look: HOLLOW, shown: points.some((p) => p.value !== null && p.few) },
   ];
   return (
@@ -96,6 +104,15 @@ const Key = ({ points, fewLabel, overTime }: Pick<LineChartProps, 'points' | 'fe
             {words}
           </li>
         ))}
+      {against && (
+        <li data-key="against" className="inline-flex items-center gap-1.5">
+          <svg aria-hidden="true" width={26} height={14} className="shrink-0">
+            <path d="M0 7H26" style={AGAINST} strokeWidth={2} strokeDasharray={DASH} />
+            <rect x={13 - SQUARE / 2} y={7 - SQUARE / 2} width={SQUARE} height={SQUARE} style={AGAINST_POINT} strokeWidth={2} />
+          </svg>
+          square on a dashed line: {against.name}
+        </li>
+      )}
       {points.some((p) => p.interval) && (
         <li data-key="whisker" className="inline-flex items-center gap-1.5">
           <svg aria-hidden="true" width={14} height={14} className="shrink-0">
@@ -108,11 +125,11 @@ const Key = ({ points, fewLabel, overTime }: Pick<LineChartProps, 'points' | 'fe
   );
 };
 
-function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, steps, overTime = false, width }: LineChartProps & { width: number }) {
+function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, steps, overTime = false, name, against, width }: LineChartProps & { width: number }) {
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const drawn = points.filter((p) => p.value !== null);
-  const highest = max ?? Math.max(...drawn.map((p) => Math.max(p.value!, p.interval?.high ?? 0)), 0);
+  const highest = max ?? Math.max(...drawn.map((p) => Math.max(p.value!, p.interval?.high ?? 0)), ...(against?.values ?? []).map((value) => value ?? 0), 0);
   const ticks = axisTicks(highest > 0 ? highest : 1, steps);
   const floor = TOP + PLOT;
   const y = scaleLinear<number>({ domain: [0, ticks.at(-1)!], range: [floor, TOP] });
@@ -126,6 +143,7 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
   const few = points.some((p) => p.few && p.value !== null);
   const height = floor + AXIS_GAP + LINE * (counts.length + (few ? 1 : 0)) + LINE / 2;
   const joined = drawn.map((p) => `${x(points.indexOf(p))} ${y(p.value!)}`);
+  const secondLine = (against?.values ?? []).flatMap((value, i) => (value === null ? [] : [{ x: x(i), y: y(value) }]));
 
   return (
     <div className="space-y-2">
@@ -143,6 +161,10 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
             <text key={name} x={left - LABEL_GAP} y={floor + AXIS_GAP + LINE * (row + 1)} textAnchor="end" className={LABEL_CLASS}>
               {name}
             </text>
+          ))}
+          {secondLine.length > 1 && <path data-against="" d={`M${secondLine.map((p) => `${p.x} ${p.y}`).join('L')}`} fill="none" style={AGAINST} strokeWidth={2} strokeDasharray={DASH} />}
+          {secondLine.map((p) => (
+            <rect key={p.x} data-against-point="" x={p.x - SQUARE / 2} y={p.y - SQUARE / 2} width={SQUARE} height={SQUARE} style={AGAINST_POINT} strokeWidth={2} />
           ))}
           {overTime && joined.length > 1 && <path data-join="" d={`M${joined.join('L')}`} fill="none" style={JOIN} strokeWidth={2} />}
           {points.map((point, i) => (
@@ -184,7 +206,7 @@ function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, st
         </ChartSvg>
         <ChartTip tip={tip} />
       </div>
-      <Key points={points} fewLabel={fewLabel} overTime={overTime} />
+      <Key points={points} fewLabel={fewLabel} overTime={overTime} name={name} against={against} />
     </div>
   );
 }

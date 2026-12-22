@@ -7,7 +7,7 @@ import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatte
 import { BAR_GROW_MS, CHIP_RADIUS, patternId, type SeriesLook, svgId } from './series.ts';
 
 /** The lightness steps, from the least to the most. */
-const STEP_FILLS = ['var(--tmb-chart-heat-1)', 'var(--tmb-chart-heat-2)', 'var(--tmb-chart-heat-3)', 'var(--tmb-chart-heat-4)', 'var(--tmb-chart-heat-5)'] as const;
+export const STEP_FILLS = ['var(--tmb-chart-heat-1)', 'var(--tmb-chart-heat-2)', 'var(--tmb-chart-heat-3)', 'var(--tmb-chart-heat-4)', 'var(--tmb-chart-heat-5)'] as const;
 const FEW_LOOK: SeriesLook = { key: 'few', label: 'few', pattern: 'hatch', colour: 'var(--tmb-chart-label)' };
 const CELL_HEIGHT = 40;
 const GAP = 3;
@@ -46,8 +46,8 @@ export interface HeatmapProps {
   columns: readonly HeatmapAxisItem[];
   /** A pair of row and column left out is empty. */
   cells: readonly HeatmapCell[];
-  /** What each step stands for, least first. */
-  stepLabels: readonly string[];
+  /** What each step stands for, least first; null for one no value can fall in. */
+  stepLabels: readonly (string | null)[];
   /** What a cell with a hatched edge is. */
   fewLabel: string;
 }
@@ -62,18 +62,21 @@ const FitText = ({ text, width, x, y, className = '', middle = false }: { text: 
   );
 };
 
-function StepKey({ stepLabels, fewLabel }: { stepLabels: readonly string[]; fewLabel?: string }) {
+export function StepKey({ stepLabels, fewLabel }: { stepLabels: readonly (string | null)[]; fewLabel?: string }) {
   const prefix = svgId(useId());
   return (
     <ul aria-label="Cell strength" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
-      {stepLabels.map((words, i) => (
-        <li key={i} data-step={i + 1} className="inline-flex items-center gap-1.5">
-          <svg aria-hidden="true" width={26} height={14} className="shrink-0">
-            <rect x={0.75} y={0.75} width={24.5} height={12.5} rx={CHIP_RADIUS} style={{ fill: STEP_FILLS[i], stroke: 'var(--tmb-chart-axis)' }} />
-          </svg>
-          {words}
-        </li>
-      ))}
+      {stepLabels.map(
+        (words, i) =>
+          words !== null && (
+            <li key={i} data-step={i + 1} className="inline-flex items-center gap-1.5">
+              <svg aria-hidden="true" width={26} height={14} className="shrink-0">
+                <rect x={0.75} y={0.75} width={24.5} height={12.5} rx={CHIP_RADIUS} style={{ fill: STEP_FILLS[i], stroke: 'var(--tmb-chart-axis)' }} />
+              </svg>
+              {words}
+            </li>
+          ),
+      )}
       {fewLabel !== undefined && (
         <li data-few-key="" className="inline-flex items-center gap-1.5">
           <svg aria-hidden="true" width={26} height={FEW_EDGE} className="shrink-0">

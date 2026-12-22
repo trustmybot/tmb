@@ -3,7 +3,7 @@
 // tokens of both periods by day or week number. A change shows an arrow, its signed amount and its word, and
 // the two periods differ on the chart by pattern as well as colour, so none is told by colour alone.
 import { ArrowDownIcon, ArrowSwitchIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
-import type { ComparedMeasure, InsightCompare } from '../../api/index.ts';
+import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
 import { type Column, DataTable, goQuery, useRepoFilter } from '../../shared/index.ts';
 import { Box, BoxHeader, Button, ChartCard, ColumnChart, Flash } from '../../ui/index.ts';
@@ -62,22 +62,24 @@ function PickerRow({ label, children }: { label: string; children: React.ReactNo
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };
 
-export function ChangeCell({ measure }: { measure: ComparedMeasure }) {
-  const look = changeLook(measure.change);
+/** A change in words: an arrow or, for one not called, an information icon, its signed amount, its word, and what else there is to say. */
+export function ChangeWords({ change, detail }: { change: MeasureChange; detail?: string | null }) {
+  const look = changeLook(change);
   const Arrow = look.arrow === 'none' ? InfoIcon : ARROWS[look.arrow];
   const tone = WORD_TONE[look.word];
-  const counts = tooFewWords(measure);
   return (
     <span className={`inline-flex items-center gap-1.5 tabular-nums ${tone ?? ''}`} data-change={look.word}>
       <Arrow size={14} aria-hidden="true" className={tone ? 'shrink-0 text-(--tone-text)' : 'shrink-0 text-fg-muted'} />
       {look.amount && <span className="text-fg">{look.amount}</span>}
       <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>
         {look.word}
-        {counts && <span className="block text-xs">{counts}</span>}
+        {detail && <span className="block text-xs">{detail}</span>}
       </span>
     </span>
   );
 }
+
+export const ChangeCell = ({ measure }: { measure: ComparedMeasure }) => <ChangeWords change={measure.change} detail={tooFewWords(measure)} />;
 
 export function ValueCell({ measure, period, minSample }: { measure: ComparedMeasure; period: 'period1' | 'period2'; minSample: number }) {
   const { value, p90 } = measure[period];
@@ -138,7 +140,7 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
   }
   const read = q.data;
   const overlap = overlapWords(read);
-  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. More or fewer tokens is neither better nor worse. With fewer than ${read.minSample} rows behind either value it is too few to compare.`;
+  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. More or fewer tokens is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value, or where the two values' 95% intervals overlap, there is no clear difference.`;
   const notMeasured = notMeasuredWords(read);
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   const per = read.granularity;

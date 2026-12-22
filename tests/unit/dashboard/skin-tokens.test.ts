@@ -201,7 +201,7 @@ const contrast = (a: number[], b: number[]) => {
 };
 
 describe("the charts take every colour and opacity from chart tokens with a day and a night value", () => {
-  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Donut.tsx", "Heatmap.tsx", "Histogram.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
+  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "CalendarStrip.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Donut.tsx", "Heatmap.tsx", "Histogram.tsx", "KpiTile.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
 
   test("the colour and radius scan reads every chart file", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));

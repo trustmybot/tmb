@@ -66,7 +66,7 @@ export const unitsNotMeasuredNote = (counts: UnitCounts) => (counts.runs + count
 
 const notMeasuredUnits = (counts: Pick<TokenCounts, 'notMeasured' | 'sessionsNotMeasured'>): UnitCounts => ({ runs: counts.notMeasured, sessions: counts.sessionsNotMeasured });
 
-const NOT_MEASURED = 'not measured';
+export const NOT_MEASURED = 'not measured';
 const FEW_RUNS = 'few runs';
 const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: FEW_RUNS };
 const TOOL_RUNS: BasisWords = { one: 'run with tool counts', many: 'runs with tool counts', few: FEW_RUNS };
@@ -75,7 +75,7 @@ const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
 const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: FEW_RUNS };
 const CLOSED_TASKS: BasisWords = { one: 'closed task', many: 'closed tasks', few: 'few tasks' };
 /** What a figure on fewer than the sample size's rows is called. */
-const TOO_FEW = 'too few to compare';
+export const TOO_FEW = 'too few to compare';
 const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
 const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
@@ -89,7 +89,7 @@ const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'rev
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: 'few check runs' };
 
 /** A bucket's place on a chart over time: its days in full for the tooltip, short under the column, a cut week marked partial. */
-const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: { text: dayLabel(bucket.from), ...(bucket.partial ? { note: 'partial' } : {}) } });
+export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: { text: dayLabel(bucket.from), ...(bucket.partial ? { note: 'partial' } : {}) } });
 
 /**
  * The finding over several groups, each on its own count: the first of `ranked` leads those with
@@ -136,7 +136,7 @@ export interface TokensModel extends ColumnModel {
   others: { title: string; value: string }[];
 }
 
-const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
+export const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
 
 /** A bucket's tokens as the chart stacks them: the runs' per model, then the main sessions' per role and model. */
 const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [
@@ -402,9 +402,9 @@ export interface ListedModel extends BarListModel {
   more?: string;
 }
 
-const moreWords = (count: number, noun: string, many?: string) => (count > 0 ? `and ${plural(count, `more ${noun}`, many && `more ${many}`)}` : undefined);
+export const moreWords = (count: number, noun: string, many?: string) => (count > 0 ? `and ${plural(count, `more ${noun}`, many && `more ${many}`)}` : undefined);
 
-const joined = (...notes: (string | undefined)[]) => notes.filter(Boolean).join('; ') || undefined;
+export const joined = (...notes: (string | undefined)[]) => notes.filter(Boolean).join('; ') || undefined;
 
 /** One bar per check command, most failures first, each on how many times it ran. */
 export function failingChecks(read: InsightQuality): ListedModel {
@@ -496,13 +496,13 @@ export function gateRefusals(read: InsightQuality): GateRefusalsModel {
 
 export interface LeadTimeModel extends ListedModel {
   /** Each stretch's median and what it rests on, in words. */
-  medians: { title: string; value: string; basis: string }[];
+  medians: { title: string; value: string; basis: string; interval?: string }[];
 }
 
 /** Each feature branch's time from its first task to its pull request, longest first, linked to its tasks, and the medians of that stretch and of the one to the merge. */
 export function leadTimes(read: InsightFlow): LeadTimeModel {
   const { branches, count, lead, merge, notMeasured, mergeNotRecorded } = read.leadTime;
-  const median = (title: string, { medianMs, measured }: typeof lead) => ({ title, value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
+  const median = (title: string, { medianMs, measured, interval }: typeof lead) => ({ title, ...(interval === null ? {} : { interval: intervalWords(interval, durationWords) }), value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
   const mergeWords = (b: (typeof branches.rows)[number]) => (b.mergeMs !== null ? `${durationWords(b.mergeMs)} to the merge` : b.merged ? 'merged, time not recorded' : 'not merged');
   const medians = [median('First task to pull request', lead), median('Pull request to merge', merge)];
   return {
@@ -558,7 +558,7 @@ export interface BacklogModel extends ColumnModel {
   open: { label: string; title: string; series: Series[]; categories: ColumnCategory[] };
 }
 
-/** Issues opened beside issues closed in each bucket, and the open ones at its end. */
+/** Issues opened stacked against issues closed in each bucket, and the open ones at its end. */
 export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogModel {
   const { buckets, notMeasured } = read.backlog;
   const held = buckets.filter((b) => b.open !== null);

@@ -340,14 +340,21 @@ export interface WaitingItem {
 /** What waits of one kind, oldest first, and how many in all. */
 export type WaitingGroup = Listed<WaitingItem> & { count: number };
 
+/** A median time with its 95% interval, null where too little tells one, and how many it rests on. */
+export interface MedianTime {
+  medianMs: number | null;
+  measured: number;
+  interval: Interval | null;
+}
+
 /** GET /api/insights/flow. A time or count is null where the record does not hold it. */
 export interface InsightFlow extends Timed {
   /** The period's feature branches, longest from first task to pull request first; `mergeNotRecorded` were merged at a time the record does not hold. */
   leadTime: {
     branches: Listed<{ id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean }>;
     count: number;
-    lead: { medianMs: number | null; measured: number };
-    merge: { medianMs: number | null; measured: number };
+    lead: MedianTime;
+    merge: MedianTime;
     notMeasured: number;
     mergeNotRecorded: number;
   };
@@ -357,6 +364,39 @@ export interface InsightFlow extends Timed {
   backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; notMeasured: number };
   /** Output tokens per issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none. */
   issueTokens: Spread & { withoutRuns: number; runsNotMeasured: number };
+  /** The open issues now by status, null for none, each at its slot in the order work moves; where the record holds no statuses, every issue as open or closed. */
+  statusToday: { held: true; statuses: Array<{ status: string | null; slot: number; count: number }> } | { held: false; open: number; closed: number };
+  /** The scope and closed issues at each bucket's end of the chosen milestone, over the issues it holds today, null before the record held issues; and every milestone to choose from. `notMeasured` issues were recorded as closed already. */
+  burnUp: {
+    milestones: Array<{ id: string; title: string; repo: string | null; state: string; open: number; closed: number }>;
+    chosen: string | null;
+    buckets: Array<TimeBucket & { total: number | null; closed: number | null }>;
+    notMeasured: number;
+  };
+  /** Issues closed on each day of the period, null before the record held issues; `steps` holds the most each strength stands for. */
+  closes: { steps: number[]; days: Array<{ day: string; closed: number | null; step: number | null }> };
+  /** Runs by the weekday, Monday 0, and the block of `block` hours they started in. */
+  hours: { block: number; steps: number[]; cells: Array<{ weekday: number; block: number; runs: number; step: number | null }> };
+}
+
+/** One headline measure: its value for the period, over time, and against Period 1; `series` is null for one known only as of now, `baseline` and `change` when no Period 1 was asked for. */
+export interface SummaryValue {
+  key: 'firstCheckRate' | 'reopenRate' | 'closedTasks' | 'medianLeadMs' | 'tokensPerClosedIssue' | 'outputTokensPerRun' | 'waitingOnHuman';
+  name: string;
+  unit: MeasureUnit;
+  better: 'higher' | 'lower' | 'none';
+  basis: BasisWords;
+  period: IntervalValue;
+  series: Array<TimeBucket & { value: number | null; basis: number }> | null;
+  notMeasured: number;
+  baseline: IntervalValue | null;
+  change: MeasureChange | null;
+}
+
+/** GET /api/insights/summary: the headline measures, and the days of Period 1 when one was asked for. */
+export interface InsightSummary extends Timed {
+  measures: SummaryValue[];
+  baseline: { from: string; to: string } | null;
 }
 
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */

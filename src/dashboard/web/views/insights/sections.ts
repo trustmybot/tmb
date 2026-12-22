@@ -2,7 +2,7 @@
 // A card stands on exactly one section.
 
 export const INSIGHT_SECTIONS = [
-  { key: 'summary', title: 'Summary', cards: ['compare-periods'] },
+  { key: 'summary', title: 'Summary', cards: ['headline-measures', 'compare-periods'] },
   { key: 'work-mix', title: 'Work mix', cards: ['label-tokens', 'type-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
   {
     key: 'models',
@@ -15,11 +15,11 @@ export const INSIGHT_SECTIONS = [
     title: 'Quality',
     cards: ['first-checks', 'rework-rates', 'reopen-causes', 'task-runs', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
-  { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'slowest-checks', 'lead-time', 'waiting'] },
+  { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
 ] as const;
 
 /** The cards only Compare Periods shows. */
-export const COMPARE_CARDS: ReadonlySet<string> = new Set(['model-changes']);
+export const COMPARE_CARDS: ReadonlySet<string> = new Set(['compare-periods', 'model-changes']);
 
 export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];

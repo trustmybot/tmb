@@ -21,7 +21,8 @@ const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const HOUR_MS = 3_600_000;
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
+const NOW = Date.now();
+const hoursAgo = (hours: number) => new Date(NOW - hours * HOUR_MS).toISOString();
 
 let scratch: string;
 let dashboard: RunningDashboard;

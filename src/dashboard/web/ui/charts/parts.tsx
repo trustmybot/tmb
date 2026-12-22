@@ -160,6 +160,25 @@ export function useGrowOnce(): boolean {
   return !calm && !shown.current;
 }
 
+const NEXT_KEYS = ['ArrowRight', 'ArrowDown'];
+const PREVIOUS_KEYS = ['ArrowLeft', 'ArrowUp'];
+
+/** One tab stop for a chart of many marks: the arrow keys, Home and End move the focus among the `count` marks under `marks`. */
+export function useArrowKeys(count: number, first = 0) {
+  const [reached, reach] = useState(first);
+  const marks = useRef<SVGGElement>(null);
+  const current = Math.min(reached, count - 1);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const step = NEXT_KEYS.includes(e.key) ? 1 : PREVIOUS_KEYS.includes(e.key) ? -1 : 0;
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : current + step;
+    if (to === current || to < 0 || to >= count) return;
+    e.preventDefault();
+    reach(to);
+    marks.current?.querySelectorAll<SVGElement>('[data-mark]')[to]?.focus();
+  };
+  return { marks, current, reach, onKeyDown };
+}
+
 export interface Tip {
   x: number;
   y: number;

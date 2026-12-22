@@ -9,6 +9,7 @@ import {
   type FeatureTipOf,
   featureTipReader,
   FINISHED,
+  OPEN_ISSUE_STATUSES,
   memoisedTipOf,
   type ModelUsage,
   pendingExceptions,
@@ -31,10 +32,12 @@ import {
   addDays,
   type BacklogBucket,
   backlogOf,
+  type BurnUpBucket,
+  burnUpOf,
   CHANGE_THRESHOLDS,
+  clearChange,
   COMPARE_MEASURES,
   type ComparedValue,
-  comparedChange,
   type CompareMeasure,
   type CompareMeasureKey,
   daysBetween,
@@ -59,7 +62,20 @@ import {
   type ModelSession,
   type ModelsMix,
   modelsMixOf,
+  type ClosesPerDay,
+  closesPerDayOf,
+  type RunHours,
+  runHoursOf,
   type Interval,
+  type IntervalValue,
+  type IssueValue,
+  meanValue,
+  medianValue,
+  rateValue,
+  SUMMARY_MEASURES,
+  type SummaryMeasure,
+  type SummaryMeasureKey,
+  totalValue,
   type PromptRole,
   type PromptRun,
   promptVersionsOf,
@@ -481,8 +497,11 @@ export type ReviewQuality = Sampled & {
  * is true for a merge the record holds, timed or not.
  */
 export type BranchLeadTime = { id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean };
+/** A branch's lead time and the day that places it in the period. */
+type BranchLead = BranchLeadTime & { day: string };
 /** A median and how many values it rests on, null on none. */
-export type Median = { medianMs: number | null; measured: number };
+/** A median time, the interval around it, resampled by feature branch, and how many branches it rests on. */
+export type Median = { medianMs: number | null; measured: number; interval: Interval | null };
 /** The period's feature branches, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold. */
 export type LeadTimes = { branches: Listed<BranchLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
 /** What waits on the Human: the work it is on, or a pull request of no recorded work, by its address, and since when; `atLeast` when the record learned of the wait after it began. */
@@ -491,11 +510,33 @@ export type WaitingGroup = Listed<WaitingItem> & { count: number };
 /** What waits on the Human now, oldest first; `notMeasured` pull requests and feature branches have a commit the record or git does not hold. */
 export type WaitingOnHuman = { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
 /** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
+type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number };
+const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
+
 export type Backlog = { buckets: BacklogBucket[]; notMeasured: number };
 /** Output tokens of the runs of each issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none, and `runsNotMeasured` runs are missing from the issues counted. */
 export type IssueTokens = Spread & { withoutRuns: number; runsNotMeasured: number };
 /** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the Human now. */
-export type InsightFlow = Timed & { leadTime: LeadTimes; waiting: WaitingOnHuman; backlog: Backlog; issueTokens: IssueTokens };
+/** The issues in the record now: the open ones by status, null for none, each at its slot in the order work moves, or, from a record that holds no statuses, every issue as open or closed. */
+export type StatusToday = { held: true; statuses: Array<{ status: string | null; slot: number; count: number }> } | { held: false; open: number; closed: number };
+
+export type MilestoneChoice = { id: string; title: string; repo: string | null; state: string; open: number; closed: number };
+
+/** The chosen milestone's scope and closed issues over the period, of the issues it holds today, and every milestone there is to choose. */
+export type BurnUp = { milestones: MilestoneChoice[]; chosen: string | null; buckets: BurnUpBucket[]; notMeasured: number };
+
+export type InsightFlow = Timed & { leadTime: LeadTimes; waiting: WaitingOnHuman; backlog: Backlog; issueTokens: IssueTokens; statusToday: StatusToday; burnUp: BurnUp; closes: ClosesPerDay; hours: RunHours };
+
+/** A measure in one bucket of the period; its value null where nothing was there to measure. */
+export type SummaryPoint = TimeBucket & { value: number | null; basis: number };
+
+/** One headline measure over the period; `series` is null for one the record holds only as of now, and `baseline` and `change` are null when no baseline was asked for. */
+export type SummaryValue = SummaryMeasure & { period: IntervalValue; series: SummaryPoint[] | null; notMeasured: number; baseline: IntervalValue | null; change: MeasureChange | null };
+
+/** One measure's rows in a window, each on the day it counts on, and the value any of them give. */
+type Headline = { rows: Array<IssueValue & { day: string }>; valueOf: (rows: readonly IssueValue[]) => IntervalValue; notMeasured: number };
+
+export type InsightSummary = Timed & { measures: SummaryValue[]; baseline: { from: string; to: string } | null };
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
 export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
 /** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
@@ -519,7 +560,7 @@ export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number |
 /** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, and its runs and sessions measured and not. */
 export type ComparedPeriod = TokenCounts & { from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
 /** One row of GET /api/insights/compare: the measure, its value in each period and its change from Period 1 to Period 2. */
-export type ComparedMeasure = CompareMeasure & { period1: ComparedValue; period2: ComparedValue; change: MeasureChange };
+export type ComparedMeasure = CompareMeasure & { period1: IntervalValue; period2: IntervalValue; change: MeasureChange };
 /** GET /api/insights/compare: two periods under one repo and one set of filters, measure by measure, and the days they share. */
 export type InsightCompare = Timed & WithSessions & {
   period1: ComparedPeriod;
@@ -552,10 +593,18 @@ export type FilterOption = { value: string | null; runs: number; sessions: numbe
 /** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first; and the granularity the period's charts over time have when none is chosen. */
 export type InsightFilterOptions = Record<InsightDimension, FilterOption[]> & { granularity: Granularity };
 
+const promptTokens = (tokens: Tokens) => tokens.input + tokens.cacheRead + tokens.cacheWrite;
+
 /** The share of the prompt read from cache; null when the prompt had no tokens to share. */
 function cacheHitShare(tokens: Tokens): number | null {
-  const prompt = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+  const prompt = promptTokens(tokens);
   return prompt === 0 ? null : tokens.cacheRead / prompt;
+}
+
+/** Each tool a run called and how often; null when its tools were not measured. */
+function toolUseOf(run: Row): Array<[tool: string, calls: number]> | null {
+  const tools = parseJson(run.tools, null) as Record<string, ToolUse> | null;
+  return tools === null || typeof tools !== "object" ? null : Object.entries(tools).map(([tool, use]) => [tool, use.calls ?? 0]);
 }
 
 const REVIEWER = "reviewer";
@@ -1434,7 +1483,7 @@ export class RecordQueries {
   }
 
   /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the Human now, with each feature branch's tip read from git in the project at `projectDir`. */
-  insightFlow(projectDir: string, scope: InsightScope): InsightFlow {
+  insightFlow(projectDir: string, scope: InsightScope, milestone?: string): InsightFlow {
     const window = this.insightWindow(scope);
     const timelines = this.issueTimelines(scope);
     return {
@@ -1444,7 +1493,40 @@ export class RecordQueries {
       waiting: this.waitingOnHuman(projectDir, scope.repo),
       backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), notMeasured: timelines.notMeasured },
       issueTokens: this.issueTokens(window, timelines.byIssue),
+      statusToday: this.statusToday(scope.repo),
+      burnUp: this.burnUp(window, scope.repo, timelines, milestone),
+      closes: closesPerDayOf([...timelines.byIssue.values()], [...window.bucketOf.keys()], timelines.heldFrom),
+      hours: runHoursOf(this.runsInWindow(window, scope.repo, "r.id").map((run) => String(run.at)), scope.tzOffset),
     };
+  }
+
+  /** The issues as they stand now, whatever the period and the filters. A record from before issues had a status says only which are open. */
+  private statusToday(repo: string | undefined): StatusToday {
+    const held = this.all("SELECT 1 FROM pragma_table_info('issues') WHERE name = 'status'").length > 0;
+    if (held) {
+      const order: readonly unknown[] = OPEN_ISSUE_STATUSES;
+      const slotOf = (status: unknown) => (order.includes(status) ? order.indexOf(status) : order.length);
+      const statuses = this.allIn(repo, "SELECT i.status, count(*) AS n FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'"], "GROUP BY i.status ORDER BY i.status");
+      return { held, statuses: statuses.map((row) => ({ status: row.status as string | null, slot: slotOf(row.status), count: Number(row.n) })).sort((a, b) => a.slot - b.slot) };
+    }
+    const [states] = this.allIn(repo, "SELECT count(*) FILTER (WHERE i.state = 'open') AS open, count(*) FILTER (WHERE i.state <> 'open') AS closed FROM issues i", ISSUE_IN_REPO, [], "");
+    return { held, open: Number(states!.open), closed: Number(states!.closed) };
+  }
+
+  /**
+   * The burn-up of the milestone `chosen` names, else of the open one with the most open issues,
+   * over the issues it holds today: the record keeps no history of a milestone's issues. An issue
+   * recorded as closed already has no closing time, so it is not measured.
+   */
+  private burnUp(window: InsightWindow, repo: string | undefined, timelines: ReturnType<RecordQueries["issueTimelines"]>, chosen: string | undefined): BurnUp {
+    const milestones = this.milestones(repo)
+      .map((m): MilestoneChoice => ({ id: m.id, title: m.title, repo: m.repo, state: m.state, open: m.open_issues, closed: m.closed_issues }))
+      .sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.open - a.open || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    const milestone = milestones.find((m) => m.id === chosen) ?? milestones[0];
+    if (milestone === undefined) return { milestones, chosen: null, buckets: [], notMeasured: 0 };
+    const members = this.all("SELECT id FROM issues WHERE milestone_id = ?", milestone.id).map((issue) => timelines.byIssue.get(String(issue.id)));
+    const measured = members.filter((timeline) => timeline !== undefined);
+    return { milestones, chosen: milestone.id, buckets: burnUpOf(measured, window.buckets, timelines.heldFrom), notMeasured: members.length - measured.length };
   }
 
   /**
@@ -1456,11 +1538,11 @@ export class RecordQueries {
    * of any other the record holds when it learned of it, which places the branch in the period but
    * is no duration. A feature branch holds no one role, model or effort, so this read ignores the filters.
    */
-  private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
+  private branchLeads(window: InsightWindow, repo: string | undefined): BranchLead[] {
     type Round = { openedAt: string | null; openingHeld: boolean; mergeLearnedAt: string | null };
-    const inPeriod = (at: string | null) => {
+    const dayInPeriod = (at: string | null) => {
       const day = at === null ? null : dayAt(at, window.tzOffset);
-      return day !== null && window.bucketOf.has(day);
+      return day !== null && window.bucketOf.has(day) ? day : null;
     };
     const byFeature = <T extends Row>(rows: T[]) => Map.groupBy(rows, (row) => String(row.feature_id));
     const pullRequests = byFeature(
@@ -1495,7 +1577,7 @@ export class RecordQueries {
     const reopenings = byFeature(
       this.allIn(repo, "SELECT e.record_id AS feature_id, e.at FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["json_extract(e.data, '$.reopened') = 1"], "ORDER BY e.id"),
     );
-    const branches: BranchLeadTime[] = [];
+    const branches: BranchLead[] = [];
     for (const feature of this.allIn(repo, "SELECT f.id, f.name FROM features f", FEATURE_IN_REPO, [], "ORDER BY f.id")) {
       const id = String(feature.id);
       const merged = (merges.get(id) ?? []).map((m) => ({ at: String(m.at), madeByTmb: m.made_by_tmb === 1 }));
@@ -1508,12 +1590,14 @@ export class RecordQueries {
       for (let i = rounds.length - 1; i >= 0; i--) {
         const { openedAt, openingHeld, mergeLearnedAt } = rounds[i]!;
         const merge = openedAt === null ? undefined : mergeIn(openedAt, rounds[i + 1]?.openedAt ?? null);
-        if (!inPeriod(openedAt) && !inPeriod(merge?.at ?? mergeLearnedAt)) continue;
+        const day = dayInPeriod(openedAt) ?? dayInPeriod(merge?.at ?? mergeLearnedAt);
+        if (day === null) continue;
         const previous = rounds[i - 1]?.openedAt ?? "";
         const reopened = (reopenings.get(id) ?? []).map((r) => String(r.at)).findLast((at) => openedAt !== null && at > previous && at <= openedAt);
         const firstStartAfter = (after: string) => (starts.get(id) ?? []).flatMap((t) => (typeof t.at === "string" && openedAt !== null && t.at > after && t.at <= openedAt ? [t.at] : [])).sort()[0];
         const firstStart = (reopened === undefined ? undefined : firstStartAfter(reopened)) ?? firstStartAfter(previous);
         branches.push({
+          day,
           id,
           name: String(feature.name),
           leadMs: openingHeld ? durationMs(firstStart, openedAt) : null,
@@ -1523,17 +1607,22 @@ export class RecordQueries {
         break;
       }
     }
-    const medianOf = (values: Array<number | null>): Median => {
-      const measured = values.filter((ms) => ms !== null);
-      return { medianMs: percentile(measured, 50), measured: measured.length };
+    return branches;
+  }
+
+  private leadTimes(window: InsightWindow, repo: string | undefined): LeadTimes {
+    const branches = this.branchLeads(window, repo).map(({ day: _, ...branch }) => branch);
+    const medianOf = (stretch: "leadMs" | "mergeMs"): Median => {
+      const { value, basis, interval } = medianValue(branches.flatMap((b) => (b[stretch] === null ? [] : [{ issueKey: b.id, value: b[stretch] }])));
+      return { medianMs: value, measured: basis, interval };
     };
-    const lead = medianOf(branches.map((b) => b.leadMs));
+    const lead = medianOf("leadMs");
     const longest = branches.filter((b) => b.leadMs !== null).sort((a, b) => b.leadMs! - a.leadMs! || a.id.localeCompare(b.id));
     return {
       branches: listed(longest),
       count: branches.length,
       lead,
-      merge: medianOf(branches.map((b) => b.mergeMs)),
+      merge: medianOf("mergeMs"),
       notMeasured: branches.length - lead.measured,
       mergeNotRecorded: branches.filter((b) => b.merged && b.mergeMs === null).length,
     };
@@ -1642,11 +1731,11 @@ export class RecordQueries {
   }
 
   /** The output tokens of the runs of each issue closed in the period, over every run of its tasks the filters keep, whenever it ran. */
-  private issueTokens(window: InsightWindow, timelines: ReadonlyMap<string, IssueTimeline>): IssueTokens {
-    const closed = new Map<string, { runs: number; notMeasured: number; outputTokens: number }>();
+  private closedIssues(window: InsightWindow, timelines: ReadonlyMap<string, IssueTimeline>): ClosedIssue[] {
+    const closed = new Map<string, ClosedIssue>();
     for (const [id, timeline] of timelines) {
       const last = timeline.at(-1)!;
-      if (last.state === "closed" && window.bucketOf.has(last.day)) closed.set(id, { runs: 0, notMeasured: 0, outputTokens: 0 });
+      if (last.state === "closed" && window.bucketOf.has(last.day)) closed.set(id, { id, day: last.day, runs: 0, notMeasured: 0, outputTokens: 0 });
     }
     for (const run of this.all(`SELECT t.issue_id, r.cost, r.usage_source, ${dimensionColumns("r")} FROM runs r JOIN tasks t ON t.id = r.task_id`)) {
       const held = closed.get(String(run.issue_id));
@@ -1656,9 +1745,13 @@ export class RecordQueries {
       if (tokens === null) held.notMeasured += 1;
       else held.outputTokens += tokens.output;
     }
-    const issues = [...closed.values()];
+    return [...closed.values()];
+  }
+
+  private issueTokens(window: InsightWindow, timelines: ReadonlyMap<string, IssueTimeline>): IssueTokens {
+    const issues = this.closedIssues(window, timelines);
     const withRuns = issues.filter((issue) => issue.runs > 0);
-    const measured = withRuns.filter((issue) => issue.runs > issue.notMeasured);
+    const measured = withRuns.filter(tokensMeasured);
     return {
       ...spreadOf(measured.map((issue) => issue.outputTokens), withRuns.length - measured.length),
       withoutRuns: issues.length - withRuns.length,
@@ -1673,21 +1766,18 @@ export class RecordQueries {
    */
   insightThroughput(scope: InsightScope): InsightThroughput {
     const window = this.insightWindow(scope);
-    const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
-    const read = narrowed(scope.repo, `SELECT ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
-    const params = scope.repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [scope.repo, JSON.stringify(DONE_NAMES), DONE];
+    const { tasks, notMeasured } = this.closedTasks(window, scope.repo);
     const buckets = window.buckets.map((bucket) => ({ ...bucket, closed: 0 }));
-    let notMeasured = 0;
-    for (const task of this.all(read.sql, ...params)) {
-      const day = typeof task.at === "string" ? dayAt(task.at, scope.tzOffset) : null;
-      if (day === null) {
-        notMeasured += 1;
-        continue;
-      }
-      const at = window.bucketOf.get(day);
-      if (at !== undefined) buckets[at]!.closed += 1;
-    }
+    for (const { day } of tasks) buckets[window.bucketOf.get(day)!]!.closed += 1;
     return { granularity: window.granularity, minSample: MIN_SAMPLE, buckets, notMeasured };
+  }
+
+  private closedTasks(window: InsightWindow, repo: string | undefined): { tasks: Array<{ day: string; issueKey: string }>; notMeasured: number } {
+    const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
+    const read = narrowed(repo, `SELECT t.issue_id, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    const params = repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE];
+    const closed = this.all(read.sql, ...params).map((task) => ({ day: typeof task.at === "string" ? dayAt(task.at, window.tzOffset) : null, issueKey: String(task.issue_id) }));
+    return { tasks: closed.flatMap(({ day, issueKey }) => (day !== null && window.bucketOf.has(day) ? [{ day, issueKey }] : [])), notMeasured: closed.filter(({ day }) => day === null).length };
   }
 
   /** Calls per tool summed over the period's runs the filters keep, the top TOP_TOOLS then the rest; a run with no tools is not measured. */
@@ -1696,13 +1786,13 @@ export class RecordQueries {
     let runs = 0;
     let notMeasured = 0;
     for (const run of this.runsInWindow(this.insightWindow(scope), scope.repo, "r.tools")) {
-      const tools = parseJson(run.tools, null) as Record<string, ToolUse> | null;
-      if (tools === null || typeof tools !== "object") {
+      const tools = toolUseOf(run);
+      if (tools === null) {
         notMeasured += 1;
         continue;
       }
       runs += 1;
-      for (const [tool, use] of Object.entries(tools)) calls.set(tool, (calls.get(tool) ?? 0) + (use.calls ?? 0));
+      for (const [tool, used] of tools) calls.set(tool, (calls.get(tool) ?? 0) + used);
     }
     return { minSample: MIN_SAMPLE, runs, ...topWithOther(calls, TOP_TOOLS), notMeasured };
   }
@@ -1834,6 +1924,7 @@ export class RecordQueries {
   insightCompare(period1: InsightScope, period2: InsightScope): InsightCompare {
     const second = this.comparedPeriod(period2);
     const first = this.comparedPeriod({ ...period1, granularity: second.granularity });
+    const held = this.recordHolds(first.period, period1.tzOffset);
     return {
       granularity: second.granularity,
       minSample: MIN_SAMPLE,
@@ -1845,61 +1936,128 @@ export class RecordQueries {
       measures: COMPARE_MEASURES.map((measure) => {
         const before = first.values[measure.key];
         const after = second.values[measure.key];
-        return { ...measure, period1: before, period2: after, change: comparedChange(measure, before, after) };
+        return { ...measure, period1: before, period2: after, change: held ? clearChange(measure, before, after) : { kind: "no_baseline" } };
       }),
     };
   }
 
+  /**
+   * The Summary tab's headline measures over the period, each also over `baseline` when one is given,
+   * with its change from there. Only the two token measures count runs, so only they take the
+   * filters. What waits on the Human is known only as of now, so it has no series and no baseline.
+   */
+  insightSummary(projectDir: string, scope: InsightScope, baseline?: Period): InsightSummary {
+    const window = this.insightWindow(scope);
+    const timelines = this.issueTimelines(scope).byIssue;
+    const now = this.headlines(window, scope.repo, timelines);
+    const before = baseline === undefined ? null : this.insightWindow({ ...scope, period: baseline });
+    const then = before === null ? null : this.headlines(before, scope.repo, timelines);
+    const span = before === null ? null : { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to };
+    const held = span !== null && this.recordHolds(span, scope.tzOffset);
+    const first = this.firstDay(scope.tzOffset);
+    const { pullRequests, branches, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo);
+    const waiting = pullRequests.count + branches.count + issues.count;
+    return {
+      granularity: window.granularity,
+      minSample: MIN_SAMPLE,
+      baseline: span,
+      measures: SUMMARY_MEASURES.map((measure): SummaryValue => {
+        if (measure.key === "waitingOnHuman") {
+          return { ...measure, period: { value: waiting, basis: waiting, interval: null }, series: null, notMeasured, baseline: null, change: span === null ? null : { kind: "no_baseline" } };
+        }
+        const { rows, valueOf, notMeasured: unmeasured } = now[measure.key];
+        const period = valueOf(rows);
+        const baselineValue = then === null ? null : then[measure.key].valueOf(then[measure.key].rows);
+        const byBucket = Map.groupBy(rows, (row) => window.bucketOf.get(row.day)!);
+        const series = window.buckets.map((bucket, i): SummaryPoint => {
+          const { value, basis } = valueOf(byBucket.get(i) ?? []);
+          return { ...bucket, value: first === null || bucket.to < first ? null : value, basis };
+        });
+        const change = baselineValue === null ? null : held ? clearChange(measure, baselineValue, period) : ({ kind: "no_baseline" } as const);
+        return { ...measure, period, series, notMeasured: unmeasured, baseline: baselineValue, change };
+      }),
+    };
+  }
+
+  /** What each headline measure counts in the window, and how its value is told from any of those rows. */
+  private headlines(window: InsightWindow, repo: string | undefined, timelines: ReadonlyMap<string, IssueTimeline>): Record<Exclude<SummaryMeasureKey, "waitingOnHuman">, Headline> {
+    const checks = this.inWindow(window, repo, "SELECT c.started_at AS at, c.task_id FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at", [FIRST_CHECK_RUN]).map((check) => ({ day: check.day, issueKey: String(check.task_id) }));
+    const passedFirst = this.firstCheckPassed(repo);
+    const reopened = new Set(this.reworkMoves(repo).map((move) => move.taskId));
+    const rate = (rows: Array<{ day: string; issueKey: string }>, counts: (id: string) => boolean): Headline["rows"] => rows.map((row) => ({ ...row, value: counts(row.issueKey) ? 1 : 0 }));
+    const share = (rows: readonly IssueValue[]) => rateValue(rows.filter(({ value }) => value === 1).length, rows.length);
+    const judged = checks.filter(({ issueKey }) => passedFirst.has(issueKey));
+    const closed = this.closedTasks(window, repo);
+    const leads = this.branchLeads(window, repo);
+    const measuredLeads = leads.flatMap(({ id, day, leadMs }) => (leadMs === null ? [] : [{ day, issueKey: id, value: leadMs }]));
+    const issues = this.closedIssues(window, timelines).filter((issue) => issue.runs > 0);
+    const measuredIssues = issues.filter(tokensMeasured).map(({ id, day, outputTokens }) => ({ day, issueKey: id, value: outputTokens }));
+    const runs = this.runsInWindow(window, repo, `r.cost, r.usage_source, ${ISSUE_KEY_COLUMNS}`);
+    const measuredRuns = runs.flatMap((run) => {
+      const tokens = tokensOf(measuredCost(run));
+      return tokens === null ? [] : [{ day: run.day, issueKey: issueKeyOf(run), value: tokens.output }];
+    });
+    return {
+      firstCheckRate: { rows: rate(judged, (id) => passedFirst.get(id)!), valueOf: share, notMeasured: checks.length - judged.length },
+      reopenRate: { rows: rate(checks, (id) => reopened.has(id)), valueOf: share, notMeasured: 0 },
+      closedTasks: { rows: closed.tasks.map((task) => ({ ...task, value: 1 })), valueOf: totalValue, notMeasured: closed.notMeasured },
+      medianLeadMs: { rows: measuredLeads, valueOf: medianValue, notMeasured: leads.length - measuredLeads.length },
+      tokensPerClosedIssue: { rows: measuredIssues, valueOf: medianValue, notMeasured: issues.length - measuredIssues.length },
+      outputTokensPerRun: { rows: measuredRuns, valueOf: medianValue, notMeasured: runs.length - measuredRuns.length },
+    };
+  }
+
+  /** Whether any of the period's days is one the record had begun by. */
+  private recordHolds({ to }: { to: string }, tzOffset: number): boolean {
+    const first = this.firstDay(tzOffset);
+    return first !== null && to >= first;
+  }
+
   /** One period of a comparison: its days, its output tokens over time, and each measure's value. */
-  private comparedPeriod(scope: InsightScope): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
+  private comparedPeriod(scope: InsightScope): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, IntervalValue> } {
     const tokens = this.insightTokens(scope);
     const quality = this.reviewQuality(scope);
-    const tools = this.insightTools(scope);
-    const closed = this.insightThroughput(scope).buckets.reduce((sum, b) => sum + b.closed, 0);
-    const durations = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.ended_at").flatMap((run) => {
-      const ms = durationMs(run.at, run.ended_at);
-      return ms === null ? [] : [ms];
-    });
-    const runs = tokens.runs + tokens.notMeasured;
-    const total = noTokens();
-    const runTotal = noTokens();
+    const window = this.insightWindow(scope);
+    const closed = totalValue(this.closedTasks(window, scope.repo).tasks.map(({ issueKey }) => ({ issueKey, value: 1 })));
+    const runs = this.runsInWindow(window, scope.repo, `r.ended_at, r.cost, r.usage_source, r.tools, ${ISSUE_KEY_COLUMNS}`).map((run) => ({
+      issueKey: issueKeyOf(run),
+      ms: durationMs(run.at, run.ended_at),
+      tokens: tokensOf(measuredCost(run)),
+      toolCalls: toolUseOf(run)?.reduce((sum, [, calls]) => sum + calls, 0) ?? null,
+    }));
+    const ofRuns = (valueOf: (run: (typeof runs)[number]) => number | null): IssueValue[] =>
+      runs.flatMap((run) => {
+        const value = valueOf(run);
+        return value === null ? [] : [{ issueKey: run.issueKey, value }];
+      });
+    const ofTokens = (valueOf: (tokens: Tokens) => number) => ofRuns(({ tokens }) => tokens && valueOf(tokens));
+    const sessions = this.sessionsInWindow(window, scope.repo).flatMap(({ used }, i) => (used.length === 0 ? [] : [{ issueKey: `session ${i}`, tokens: tokensOf(used.flatMap(({ cost }) => cost))! }]));
+    const tokenTotal = (valueOf: (tokens: Tokens) => number): IntervalValue => {
+      const total = totalValue([...ofTokens(valueOf), ...sessions.map(({ issueKey, tokens }) => ({ issueKey, value: valueOf(tokens) }))]);
+      return { ...total, value: total.basis === 0 ? null : total.value, sessions: sessions.length };
+    };
+    const durations = ofRuns((run) => run.ms);
     const buckets = tokens.buckets.map(({ models, mainModels, ...bucket }): ComparedBucket => {
-      for (const m of models) {
-        runTotal.input += m.input;
-        runTotal.output += m.output;
-        runTotal.cacheRead += m.cacheRead;
-        runTotal.cacheWrite += m.cacheWrite;
-      }
-      for (const m of [...models, ...mainModels]) {
-        total.input += m.input;
-        total.output += m.output;
-        total.cacheRead += m.cacheRead;
-        total.cacheWrite += m.cacheWrite;
-      }
       const output = [...models, ...mainModels].reduce((sum, m) => sum + m.output, 0);
       const noneMeasured = bucket.runs + bucket.sessions === 0 && bucket.notMeasured + bucket.sessionsNotMeasured > 0;
       return { ...bucket, outputTokens: noneMeasured ? null : output };
     });
-    const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
-    const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
-    const measured = tokens.runs + tokens.sessions;
-    const ofMeasured = (value: number | null): ComparedValue => ({ value: measured === 0 ? null : value, basis: measured, sessions: tokens.sessions });
-    const values: Record<CompareMeasureKey, ComparedValue> = {
-      outputTokens: ofMeasured(total.output),
-      inputTokens: ofMeasured(total.input),
-      cacheReadTokens: ofMeasured(total.cacheRead),
-      cacheWriteTokens: ofMeasured(total.cacheWrite),
-      totalTokens: ofMeasured(allTokens(total)),
-      tokensPerRun: { value: per(allTokens(runTotal), tokens.runs), basis: tokens.runs },
-      cacheHitShare: { value: cacheHitShare(runTotal), basis: tokens.runs },
-      agentRuns: { value: runs, basis: runs },
-      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length, p90: highPercentile(durations, 90) },
-      closedTasks: { value: closed, basis: closed },
-      firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
-      checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },
-      toolCallsPerRun: { value: per(calls, tools.runs), basis: tools.runs },
+    const values: Record<CompareMeasureKey, IntervalValue> = {
+      outputTokens: tokenTotal((tokens) => tokens.output),
+      inputTokens: tokenTotal((tokens) => tokens.input),
+      cacheReadTokens: tokenTotal((tokens) => tokens.cacheRead),
+      cacheWriteTokens: tokenTotal((tokens) => tokens.cacheWrite),
+      totalTokens: tokenTotal(allTokens),
+      tokensPerRun: meanValue(ofTokens(allTokens)),
+      cacheHitShare: meanValue(runs.flatMap(({ issueKey, tokens }) => (tokens === null ? [] : [{ issueKey, value: cacheHitShare(tokens) ?? 0, weight: promptTokens(tokens) }]))),
+      agentRuns: totalValue(ofRuns(() => 1)),
+      medianRunDurationMs: { ...medianValue(durations), p90: highPercentile(durations.map(({ value }) => value), 90) },
+      closedTasks: closed,
+      firstPassRate: rateValue(quality.passedFirst, quality.reviewed),
+      checkPassRate: rateValue(quality.checksPassed, quality.checkRuns),
+      toolCallsPerRun: meanValue(ofRuns((run) => run.toolCalls)),
     };
-    const hasData = runs > 0 || tokens.sessions + tokens.sessionsNotMeasured > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
+    const hasData = runs.length > 0 || tokens.sessions + tokens.sessionsNotMeasured > 0 || closed.basis > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
     const period = { from: buckets[0]!.from, to: buckets[buckets.length - 1]!.to, hasData, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
     return { granularity: tokens.granularity, period, values };
   }

@@ -3,9 +3,9 @@
 // the x axis stand side by side while their column has room. The chart is one tab stop: the arrow
 // keys move between its points.
 import { scaleLog } from '@visx/scale';
-import { type CSSProperties, type KeyboardEvent, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { logTicks } from './BoxPlot.tsx';
-import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, textWidth, useTip } from './parts.tsx';
+import { ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Mark, textWidth, useArrowKeys, useTip } from './parts.tsx';
 import { defaultFormat } from './series.ts';
 
 const PLOT = 260;
@@ -79,14 +79,9 @@ function spaced(ticks: readonly number[], at: (tick: number) => number, room: (t
   return kept;
 }
 
-const NEXT_KEYS = ['ArrowRight', 'ArrowDown'];
-const PREVIOUS_KEYS = ['ArrowLeft', 'ArrowUp'];
-
 function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, yFormat = defaultFormat, width }: ScatterPlotProps & { width: number }) {
   const { tip, show, hide } = useTip();
-  const [reached, setReached] = useState(0);
-  const marks = useRef<SVGGElement>(null);
-  const current = Math.min(reached, points.length - 1);
+  const { marks, current, reach, onKeyDown } = useArrowKeys(points.length);
   // A log axis has no zero: a value under 1 is drawn at the axis's start, its own figure in the words.
   const [xs, ys] = [points.map((p) => Math.max(p.x, 1)), points.map((p) => Math.max(p.y, 1))];
   const xTicks = logTicks(Math.min(...xs), Math.max(...xs, 2)).filter(Number.isInteger);
@@ -104,15 +99,6 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
     column.forEach((i, at) => (places[i] = { x: x(count) + steps[at]!, y: y(ys[i]!) }));
   }
   const shapeOf = (group: string) => SHAPES[Math.max(0, groups.findIndex((held) => held?.key === group))]!;
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    const step = NEXT_KEYS.includes(e.key) ? 1 : PREVIOUS_KEYS.includes(e.key) ? -1 : 0;
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? points.length - 1 : current + step;
-    if (to === current || to < 0 || to >= points.length) return;
-    e.preventDefault();
-    setReached(to);
-    marks.current?.querySelectorAll<SVGElement>('[data-mark]')[to]?.focus();
-  };
 
   return (
     <div className="space-y-2">
@@ -146,7 +132,7 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
               const place = places[i]!;
               const shape = shapeOf(point.group);
               return (
-                <g key={point.key} data-scatter-point={point.key} data-shape-name={shape.name} onFocus={() => setReached(i)}>
+                <g key={point.key} data-scatter-point={point.key} data-shape-name={shape.name} onFocus={() => reach(i)}>
                   <Mark words={`${point.label}: ${point.words}`} href={point.href} tabIndex={i === current ? 0 : -1} tip={{ x: Math.min(Math.max(place.x, width / 3), (2 * width) / 3), y: place.y - SHAPE }} onShow={show} onHide={hide}>
                     <rect x={place.x - HIT} y={place.y - HIT} width={2 * HIT} height={2 * HIT} style={{ fill: 'transparent' }} />
                     <path data-shape="" d={shape.path(place.x, place.y)} style={shape.style} strokeWidth={1.5} />

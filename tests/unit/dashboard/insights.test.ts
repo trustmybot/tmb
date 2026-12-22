@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, burnUpOf, closesPerDayOf, meanValue, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -345,16 +345,6 @@ describe("compare periods", () => {
     expect(measureChange(tokens, 40, null)).toEqual({ kind: "no_data" });
   });
 
-  test("a change is called only when both periods rest on MIN_SAMPLE rows; else it names both counts", () => {
-    expect(MIN_SAMPLE).toBe(10);
-    const on = (value: number | null, basis: number) => ({ value, basis });
-    expect(comparedChange(tokens, on(100, 10), on(80, 10))).toMatchObject({ kind: "change", word: "fewer" });
-    expect(comparedChange(tokens, on(100, 9), on(80, 10))).toEqual({ kind: "too_few", before: 9, after: 10 });
-    expect(comparedChange(tokens, on(100, 10), on(80, 9))).toEqual({ kind: "too_few", before: 10, after: 9 });
-    expect(comparedChange(tokens, on(null, 0), on(80, 12))).toEqual({ kind: "too_few", before: 0, after: 12 });
-    expect(comparedChange(tokens, on(0, 10), on(80, 12))).toEqual({ kind: "no_baseline" });
-  });
-
   test("Period 1 is parsed as any period, the 30 days before the last 30 when none is named", () => {
     const today = "2026-12-21";
     expect(parseBaselinePeriod({ days: null, from: null, to: null }, today)).toEqual({ from: "2026-10-23", to: "2026-11-21" });
@@ -626,5 +616,64 @@ describe("prompt versions", () => {
       reviews: { value: 1, basis: 40, change: { kind: "change", direction: "down", word: "better" } },
     });
     expect(worker!.versions[2]!.outputTokens.change).toBeNull();
+  });
+});
+
+describe("totals and weighted means", () => {
+  const each = (count: number, value: number, issueOf = (i: number) => `issue ${i}`) => Array.from({ length: count }, (_, i) => ({ issueKey: issueOf(i), value }));
+  const tokens = { unit: "tokens", better: "none" } as const;
+
+  test("a total's interval widens when its rows are of few issues, and never goes under 0", () => {
+    const apart = totalValue(each(100, 1));
+    expect(apart).toMatchObject({ value: 100, basis: 100 });
+    expect(apart.interval!.low).toBeCloseTo(100 - 19.6, 10);
+    expect(apart.interval!.high).toBeCloseTo(100 + 19.6, 10);
+    const together = totalValue(each(100, 1, (i) => `issue ${i % 4}`));
+    expect(together.interval!.low).toBeCloseTo(100 - 98, 10);
+    expect(totalValue(each(1, 5)).interval).toMatchObject({ low: 0 });
+    expect(totalValue([])).toEqual({ value: 0, basis: 0, interval: null });
+  });
+
+  test("two totals change only where their intervals stand apart, however many rows they rest on", () => {
+    expect(clearChange(tokens, totalValue(each(20, 100)), totalValue(each(20, 80)))).toEqual({ kind: "no_clear_difference" });
+    expect(clearChange(tokens, totalValue(each(400, 100)), totalValue(each(200, 100)))).toMatchObject({ kind: "change", amount: -50, word: "fewer" });
+    expect(clearChange(tokens, totalValue(each(400, 100)), totalValue(each(9, 100)))).toEqual({ kind: "too_few", before: 400, after: 9 });
+  });
+
+  test("a weighted mean counts each row by its weight, and has no value where every weight is 0", () => {
+    expect(meanValue([{ issueKey: "a", value: 1, weight: 1 }, { issueKey: "b", value: 0, weight: 3 }]).value).toBe(0.25);
+    expect(meanValue([{ issueKey: "a", value: 1, weight: 0 }])).toEqual({ value: null, basis: 1, interval: null });
+  });
+});
+
+describe("the Flow tab's counts", () => {
+  const days = daysBetween("2026-12-07", "2026-12-10");
+  const timelines = [
+    [{ day: "2026-12-01", state: "open" }, { day: "2026-12-08", state: "closed" }],
+    [{ day: "2026-12-09", state: "open" }, { day: "2026-12-09", state: "closed" }, { day: "2026-12-10", state: "open" }],
+  ] as const;
+
+  test("a burn-up's scope grows as issues open, a reopened one leaves the closed again, and a day before the record held issues is not measured", () => {
+    expect(burnUpOf(timelines, timeBuckets(days, "day"), "2026-12-08").map((b) => [b.from, b.closed, b.total])).toEqual([["2026-12-07", null, null], ["2026-12-08", 1, 1], ["2026-12-09", 2, 2], ["2026-12-10", 1, 2]]);
+  });
+
+  test("closes per day keep a measured 0 apart from a day not measured, neither with a strength", () => {
+    expect(closesPerDayOf(timelines, days, "2026-12-08").days).toEqual([
+      { day: "2026-12-07", closed: null, step: null },
+      { day: "2026-12-08", closed: 1, step: 5 },
+      { day: "2026-12-09", closed: 1, step: 5 },
+      { day: "2026-12-10", closed: 0, step: null },
+    ]);
+  });
+
+  test("runs fall in the weekday and block of the viewer's time zone", () => {
+    const cellOf = (tzOffset: number) => {
+      const { cells, block } = runHoursOf(["2026-12-20T23:30:00.000Z"], tzOffset);
+      expect([cells.length, block]).toEqual([56, 3]);
+      return cells.filter((c) => c.runs > 0);
+    };
+    expect(cellOf(0)).toEqual([{ weekday: 6, block: 7, runs: 1, step: 5 }]);
+    expect(cellOf(60)).toEqual([{ weekday: 0, block: 0, runs: 1, step: 5 }]);
+    expect(cellOf(-480)).toEqual([{ weekday: 6, block: 5, runs: 1, step: 5 }]);
   });
 });
