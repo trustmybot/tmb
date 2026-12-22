@@ -56,6 +56,7 @@ export function env(cwd: string, overrides: Partial<DoctorEnv> = {}): DoctorEnv 
     stateDir: path.join(root, "state"),
     tmbCommand: COMMAND,
     adapters: HOST_ADAPTERS,
+    copiesPrices: false,
     cwd,
     path: "",
     platform: process.platform,

@@ -13,6 +13,8 @@ export type DoctorEnv = {
   /** The command that runs this tmb, as init wires it. */
   tmbCommand: readonly string[];
   adapters: readonly HostAdapter[];
+  /** Whether a session start of this tmb copies the price file. */
+  copiesPrices: boolean;
   /** The folder doctor was run in; the project is the one that holds it. */
   cwd: string;
   /** The PATH to look programs up on. */

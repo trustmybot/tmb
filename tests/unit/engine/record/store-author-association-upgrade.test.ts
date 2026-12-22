@@ -20,7 +20,7 @@ const REMOTE = "github.com/o/r";
 
 describe("an upgrade from v41 to comments.author_association", () => {
   test("a v41 record opens at v42 with every row kept and each comment's role NULL; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(43);
+    expect(SCHEMA_VERSION).toBe(44);
     const current = openTestStore();
     const issueId = current.createIssue(HUMAN, { title: "t" });
     current.appendComment(HUMAN, { issueId, kind: "note", body: "a note" });
@@ -44,7 +44,7 @@ describe("an upgrade from v41 to comments.author_association", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((upgraded) => {
-      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 44 });
       expect(upgraded.query("SELECT body, remote_author, author_association FROM comments ORDER BY id").all()).toEqual([
         { body: "a note", remote_author: null, author_association: null },
         { body: "from the remote", remote_author: "octocat", author_association: null },
