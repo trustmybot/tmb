@@ -6,7 +6,7 @@
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { readdirSync } from "node:fs";
-import { CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   detectBaseBranch,
@@ -152,6 +152,8 @@ export class InitRun extends SetupRun {
     const first = adapters[0];
     const setsHost = first !== undefined && (this.flags.host !== undefined || hostsSetUp(stored).length === 0);
     const recorded = this.storeAnswers({ host_roles: hostRoles }, "init");
+    // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
+    for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).

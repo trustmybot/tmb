@@ -93,7 +93,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 | The record and one code graph per repo | `.tmb/` |
 | Claude Code's project files | The project |
 | git's pre-push hook | Each repo tmb works in |
-| Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore` |
+| Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 

@@ -74,21 +74,40 @@ function inWorkTree(projectDir: string): boolean {
   return runGit(projectDir, ["rev-parse", "--is-inside-work-tree"], GIT_ENV).ok;
 }
 
-/** The targets git neither ignores by any rule, nor tracks. One git call each for the two questions. */
-function unkept(projectDir: string, targets: readonly GitTarget[]): GitTarget[] {
-  // From the project, which is git's working folder here: an absolute path through a symbolic link, such as macOS's /var, is one git calls outside the repository.
-  const asked = targets.map((target) => {
+/** Each target's path from the project, which is git's working folder here, with a folder's closed by a slash. An absolute path through a symbolic link, such as macOS's /var, is one git calls outside the repository. */
+function askedPaths(projectDir: string, targets: readonly GitTarget[]): string[] {
+  return targets.map((target) => {
     const relative = path.relative(projectDir, path.resolve(projectDir, target.path)).split(path.sep).join("/");
     return target.folder === true ? `${relative}/` : relative;
   });
+}
+
+/** One git call: the paths of `asked` that git tracks, a folder's by any file under it. */
+function trackedAmong(projectDir: string, asked: readonly string[]): Set<string> {
+  const tracked = runGit(projectDir, ["ls-files", "-z", "--", ...asked], GIT_ENV).stdout.split("\0").filter((each) => each !== "");
+  return new Set(asked.filter((name) => {
+    const bare = name.replace(/\/$/, "");
+    return tracked.some((file) => file === bare || file.startsWith(`${bare}/`));
+  }));
+}
+
+/** The targets git tracks, a folder when any file under it is tracked. None outside a git work tree. */
+export function trackedTargets(projectDir: string, targets: readonly GitTarget[]): GitTarget[] {
+  if (targets.length === 0 || !inWorkTree(projectDir)) return [];
+  const asked = askedPaths(projectDir, targets);
+  const tracked = trackedAmong(projectDir, asked);
+  return targets.filter((_, index) => tracked.has(asked[index]!));
+}
+
+/** The targets git neither ignores by any rule, nor tracks. One git call each for the two questions. */
+function unkept(projectDir: string, targets: readonly GitTarget[]): GitTarget[] {
+  const asked = askedPaths(projectDir, targets);
   // check-ignore prints the paths it ignores, as it read them, NUL-separated and unquoted with -z; --no-index judges the rules alone, as the file is not there yet or is tracked.
   const ignored = new Set(runGit(projectDir, ["check-ignore", "--stdin", "-z", "--no-index"], GIT_ENV, { input: asked.map((each) => `${each}\0`).join("") }).stdout.split("\0").filter((each) => each !== ""));
-  const tracked = runGit(projectDir, ["ls-files", "-z", "--", ...asked], GIT_ENV).stdout.split("\0").filter((each) => each !== "");
-  return targets.filter((target, index) => {
+  const tracked = trackedAmong(projectDir, asked);
+  return targets.filter((_, index) => {
     const name = asked[index]!;
-    if (ignored.has(name) || ignored.has(name.replace(/\/$/, ""))) return false;
-    const bare = name.replace(/\/$/, "");
-    return !tracked.some((file) => file === bare || file.startsWith(`${bare}/`));
+    return !ignored.has(name) && !ignored.has(name.replace(/\/$/, "")) && !tracked.has(name);
   });
 }
 

@@ -69,6 +69,8 @@ base_branch = "main"
 issue_sync = "open"
 
 # Hosts
+# private | shared
+tmb_files = "private"
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
@@ -167,6 +169,14 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
 
 ## Hosts
+
+### `tmb_files`
+
+- **Type:** string: `private` | `shared`
+- **Default:** unset, read as `private`
+- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`; one value per project, with no per-repo override
+- **Effect:** Whether git sees the agent files and skill folders tmb writes for every host set up. `private`: they stay out of git, through lines in the repo's `.git/info/exclude`, so `git status` shows nothing of tmb's. `shared`: those lines are not added, and the ones tmb added earlier are taken out, so git shows the files as untracked and you commit them if you want your team to have them; tmb never adds, stages or commits a file. Under both values `.tmb/` and the config and hooks files tmb created (`.mcp.json`, `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`, `.agents/mcp_config.json`, `.agents/hooks.json`) stay out of git, since they hold paths of one machine. A published skill installed from git stays out of git under both. A change through `settings_set` takes effect at once; one made by hand takes effect at the next `tmb init` or session start, in both directions. A session start where the file still says what tmb last applied reads two small files and runs no git command.
+- **Going back to `private` with files git already tracks:** tmb leaves them tracked, because a tracked file ignores `.git/info/exclude`, and says once, in one line, which ones, with the command that stops tracking them while keeping them on disk: `git rm -r --cached -- <paths>`. tmb never runs it. A wrong value is refused, as `pr_merger`'s is: `tmb_files must be private or shared, got "public"`.
 
 ### `host_roles`
 

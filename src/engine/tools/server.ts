@@ -70,6 +70,9 @@ export type SharedFoldersListener = (projectDir: string, folders: readonly strin
  */
 export type RolesListener = (projectDir: string, roles: readonly SubagentRole[]) => void;
 
+/** Puts tmb's files in git's view as the project's tmb_files says, for every host set up; the lines to tell the Human. */
+export type TmbFilesListener = (projectDir: string) => string[];
+
 /**
  * Told when the session starts and when the planner reads the record's issues, so the remote's
  * changes can be brought in first: the command line hands it to the syncer. The engine names no
@@ -155,6 +158,8 @@ export class ToolSession {
     private readonly hostSessionOf?: (meta: unknown) => string | null,
     /** The host's `task_name` for a start of a worker or reviewer: the command line hands it the adapter's. */
     private readonly spawnName?: SpawnNamer,
+    /** Puts tmb's files in git's view as tmb_files says, for every host set up: the command line hands it the adapters'. */
+    private readonly onTmbFiles?: TmbFilesListener,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -234,6 +239,14 @@ export class ToolSession {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
         }
       }
+      let tmbFilesNotes: string[] = [];
+      if (name === "settings_set" && (result as { changed: string[] }).changed.includes("tmb_files")) {
+        try {
+          tmbFilesNotes = this.onTmbFiles?.(this.projectDir) ?? [];
+        } catch {
+          // The setting is recorded either way; the next init or session start puts the files in git's view.
+        }
+      }
       // A grant or revoke that changed nothing leaves the agent files as they are.
       const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
       if (rolesChanged || (modelsBefore !== null && modelsBefore !== JSON.stringify(readSettings(store).role_models?.[this.host]))) {
@@ -250,7 +263,7 @@ export class ToolSession {
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(result), inputFieldsOf(name), cap, input));
+      const answer = textResult(capAnswer(JSON.stringify(tmbFilesNotes.length === 0 ? result : { ...(result as object), notes: tmbFilesNotes }), inputFieldsOf(name), cap, input));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
@@ -321,6 +334,8 @@ export async function serveTools(options: {
   hostCheckVariables?: readonly string[];
   /** The host's `task_name` for a start of a worker or reviewer, which its adapter encodes; none when not given. */
   spawnName?: SpawnNamer;
+  /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
+  onTmbFiles?: TmbFilesListener;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -339,6 +354,7 @@ export async function serveTools(options: {
     options.hostCheckVariables,
     options.hostSessionOf,
     options.spawnName,
+    options.onTmbFiles,
   );
   // serveStdio may build more than one server for a connection while it settles the protocol
   // revision, so each is built here; all answer from the one session.

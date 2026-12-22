@@ -3,9 +3,9 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type GitTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, sessionIdOfMeta } from "./hook.ts";
@@ -107,29 +107,29 @@ export class AntigravityAdapter implements HostAdapter {
     if (!hooks.changed) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
     else lines.push(hooks.created ? `Created ${hooksFile} with tmb's hooks.` : `Wrote tmb's hooks to ${hooksFile}.`);
 
-    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...this.parts.skillFiles.setUp(projectDir, SKILLS), ...keepHostOutOfGit(projectDir, HOST_NAME, this.keptOutOfGit(projectDir)));
+    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...this.parts.skillFiles.setUp(projectDir, SKILLS), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
     return lines;
   }
 
   /**
-   * What tmb keeps out of git: each agent file and skill folder of tmb's, and the config and hooks
-   * files when tmb made them; never the .agents folder, where the Human keeps their own files.
+   * What tmb keeps out of git: the config and hooks files when tmb made them, always; each agent file
+   * and skill folder of tmb's, unless tmb_files is shared; never the .agents folder, where the Human keeps their own files.
    */
-  private keptOutOfGit(projectDir: string): GitTarget[] {
+  gitTargets(projectDir: string): HostGitTargets {
     const { roleFiles, skillFiles } = this.parts;
     const made = readCreated(projectDir);
-    const files = roleFiles.owned(projectDir);
+    const machine: string[] = [];
     // A config or hooks file tmb made holds only a machine-specific path; one the Human made stays theirs.
-    if (made.config) files.push(path.join(projectDir, FILES.config));
-    if (made.hooks) files.push(path.join(projectDir, FILES.hooks));
+    if (made.config) machine.push(path.join(projectDir, FILES.config));
+    if (made.hooks) machine.push(path.join(projectDir, FILES.hooks));
     // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
     const folders = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile).map((main) => ({ path: path.dirname(main), folder: true }));
-    return [...files.map((file) => ({ path: file })), ...folders];
+    return { machine: machine.map((file) => ({ path: file })), files: [...roleFiles.owned(projectDir).map((file) => ({ path: file })), ...folders] };
   }
 
   /** Writes the roles to .agents/agents as setup does, and keeps each agent file of tmb's out of git. */
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
-    return [...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.keptOutOfGit(projectDir))];
+    return [...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir))];
   }
 
   /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
@@ -156,7 +156,8 @@ export class AntigravityAdapter implements HostAdapter {
   remove(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
     // Read before the files and the marker go: what is tmb's is told by them.
-    const keptOut = this.keptOutOfGit(projectDir);
+    const kept = this.gitTargets(projectDir);
+    const keptOut = [...kept.machine, ...kept.files];
     // Agent and skill files go first, so the config's removal can drop the .agents folder they leave empty.
     const lines = [...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir)];
     // The hooks go before the config too: its removal settles the folder and the marker.

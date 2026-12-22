@@ -1,19 +1,29 @@
 // Keeps what tmb writes into a project out of the project's git, through the repository's
 // `.git/info/exclude` (the engine's shared code), so tmb never adds a line to the user's .gitignore and
-// `git add -A` commits no file of tmb's.
+// `git add -A` commits no file of tmb's, unless the Human set `tmb_files` to shared: then the agent and
+// skill files show to git, and tmb still never adds or commits one.
 import { existsSync } from "node:fs";
-import { type GitTarget, keepOutOfGit, PROJECT_DIR_NAME, projectDbPath, releaseFromGit } from "../../engine/index.ts";
+import { appliedTmbFiles, configuredTmbFiles, type GitTarget, keepOutOfGit, PROJECT_DIR_NAME, projectDbPath, releaseFromGit } from "../../engine/index.ts";
+import type { HostGitTargets } from "../host-adapter.ts";
 
 /** tmb's own folder, which holds the record. */
 const RECORD_FOLDER: GitTarget = { path: PROJECT_DIR_NAME, folder: true };
 
 /**
- * Keeps tmb's record folder and each of `targets`, the host's files and folders, out of git; the one
- * line says so for the host, or none when every line was there already or the project is in no git work tree.
+ * Puts the host's files in git's view as the `tmb_files` setting says, and returns the lines to tell
+ * the Human. The record folder and the machine files go into `.git/info/exclude`; so do the agent and
+ * skill files while private. While shared, the lines tmb added for those files earlier come out.
+ * Nothing is added to a .gitignore, and a project in no git work tree has no line to add or take
+ * out. A config file that does not read leaves git's view by what was last applied.
  */
-export function keepHostOutOfGit(projectDir: string, hostName: string, targets: readonly GitTarget[]): string[] {
-  const added = keepOutOfGit(projectDir, [RECORD_FOLDER, ...targets]);
-  return added === 0 ? [] : [`Kept tmb's ${hostName} files out of git: added ${added} line${added === 1 ? "" : "s"} to .git/info/exclude; your .gitignore is untouched.`];
+export function keepHostOutOfGit(projectDir: string, hostName: string, targets: HostGitTargets): string[] {
+  const shared = (configuredTmbFiles(projectDir) ?? appliedTmbFiles(projectDir)) === "shared";
+  const added = keepOutOfGit(projectDir, [RECORD_FOLDER, ...targets.machine, ...(shared ? [] : targets.files)]);
+  const released = shared ? releaseFromGit(projectDir, targets.files) : 0;
+  const lines: string[] = [];
+  if (added > 0) lines.push(`Kept tmb's ${hostName} ${shared ? "machine files and its record" : "files"} out of git: added ${added} line${added === 1 ? "" : "s"} to .git/info/exclude; your .gitignore is untouched.`);
+  if (released > 0) lines.push(`tmb_files is shared: took ${released} line${released === 1 ? "" : "s"} for tmb's ${hostName} agent and skill files out of .git/info/exclude, so git shows them; tmb adds and commits nothing.`);
+  return lines;
 }
 
 /**

@@ -2,7 +2,7 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
+import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter, HOST_ADAPTERS, refreshTmbFiles } from "../../adapters/index.ts";
 import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
@@ -115,7 +115,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
-    const lines = [this.runtime.hostFileRefresh(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
+    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -245,6 +245,16 @@ export function unreadRemoteLine(projectDir: string, sync: BriefSync | null): st
     } finally {
       if (opened.ok) opened.store.close();
     }
+  } catch {
+    return null;
+  }
+}
+
+/** What a hand edit of tmb_files in config.toml changed in git's view of tmb's files, put right at this start; null when the setting is as it was, which costs a read of two small files. Never throws. */
+function tmbFilesLine(projectDir: string): string | null {
+  try {
+    const lines = refreshTmbFiles(projectDir, HOST_ADAPTERS);
+    return lines.length === 0 ? null : lines.join("\n");
   } catch {
     return null;
   }

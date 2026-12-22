@@ -3,7 +3,7 @@
 // and the session's end may apply an update.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { HOST_ADAPTERS } from "../../adapters/index.ts";
+import { applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -96,6 +96,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const onSharedFolders = adapter?.shareFolders === undefined ? undefined : (dir: string, folders: readonly string[]) => void adapter.shareFolders!(dir, folders);
     // A role created or deleted, a grant or revoke that changed a role's permissions, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
     const onRoles = adapter?.writeRoles === undefined ? undefined : (dir: string, roles: readonly SubagentRole[]) => void adapter.writeRoles!(dir, roles);
+    // A change to tmb_files reaches git's view of the agent and skill files of every host the project is set up for.
+    const onTmbFiles = (dir: string) => applyTmbFiles(dir, HOST_ADAPTERS);
     // The session's start and the planner's reads of the issues bring the remote's changes in, at most once a floor.
     const onRecordRead = syncTrigger();
     // A change to a mirrored issue is written to its remote first, through the syncer.
@@ -107,7 +109,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
     // A check that starts tmb must not find the host's variables naming the real project.
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName });
+    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, onTmbFiles });
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */
