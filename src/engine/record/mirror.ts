@@ -216,6 +216,24 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
+  /** The remote ids of the pull requests mirrored from one remote, not gone from it, that were opened at or after `since`, newest first. */
+  pullRequestsOpenedSince(remote: string, since: string): string[] {
+    const rows = this.log.db
+      .query(
+        `SELECT pull_requests.remote_id AS remoteId FROM pull_requests JOIN remotes ON remotes.id = pull_requests.remote
+         WHERE remotes.url = $remote AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
+           AND julianday(coalesce(pull_requests.remote_created_at, pull_requests.created_at)) >= julianday($since)
+         ORDER BY julianday(coalesce(pull_requests.remote_created_at, pull_requests.created_at)) DESC, pull_requests.id DESC`,
+      )
+      .all({ $remote: remote, $since: since }) as { remoteId: string }[];
+    return rows.map((row) => row.remoteId);
+  }
+
+  /** The pull requests the record holds with this number, on any remote, oldest first. */
+  pullRequestsNumbered(number: number): string[] {
+    return (this.log.db.query("SELECT id FROM pull_requests WHERE url LIKE ? ORDER BY id").all(`%/pull/${number}`) as { id: string }[]).map((row) => row.id);
+  }
+
   /**
    * Creates a mirrored row; its `remote`, as text, names the `remotes` row found or made for it. A
    * comment is on an issue or on a pull request, exactly one of the two (trustmybot/tmb#411). An issue

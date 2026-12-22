@@ -1,7 +1,8 @@
-// The failed checks of tmb's own pull requests (trustmybot/tmb#864): one row per failed attempt, written
-// by the syncer and only ever added, so a failure stays in the record when the pull request later passes.
+// The failed checks of pull requests (trustmybot/tmb#864): one row per failed attempt, written by the
+// syncer and never removed, so a failure stays in the record when the pull request later passes.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import type { FailedCheckFilter } from "./failed-check-work.ts";
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -49,12 +50,22 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
 export class FailedCheckRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Adds the failed attempts the record does not hold yet, found by their remote id, and returns how many; one it holds writes nothing. */
+  /**
+   * Adds the failed attempts the record does not hold yet, found by their remote id, and returns how many;
+   * one it holds writes nothing. Two pull requests can hold one commit, and its attempt is one row: it moves
+   * to this pull request only when this one is tied closer to the commit's local work.
+   */
   recordFailedChecks(actor: Actor, pullRequestId: string, checks: readonly NewFailedCheck[]): number {
     return this.log.transaction(() => {
       let added = 0;
       for (const check of checks) {
-        if (this.log.db.query("SELECT 1 FROM failed_checks WHERE remote_id = ?").get(check.remoteId) !== null) continue;
+        const held = this.log.db.query("SELECT id, pull_request_id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as Pick<FailedCheckRow, "id" | "pull_request_id"> | null;
+        if (held !== null) {
+          if (held.pull_request_id !== pullRequestId && this.tieOf(pullRequestId, check.headCommit) > this.tieOf(held.pull_request_id, check.headCommit)) {
+            this.log.update(actor, "failed_check", held.id, { pull_request_id: pullRequestId });
+          }
+          continue;
+        }
         this.log.create(actor, "failed_check", {
           pull_request_id: pullRequestId,
           remote_id: check.remoteId,
@@ -68,6 +79,39 @@ export class FailedCheckRepository {
       }
       return added;
     });
+  }
+
+  /** How closely a pull request ties a commit to local work: 2 when tmb made the commit a tip of its feature branch or task, 1 when it only has one of them, 0 with neither. */
+  private tieOf(pullRequestId: string, commit: string): number {
+    const row = this.log.db
+      .query(
+        `SELECT CASE
+           WHEN pr.feature_id IS NULL AND pr.task_id IS NULL THEN 0
+           WHEN EXISTS (SELECT 1 FROM tasks JOIN events ON events.record_id = tasks.id
+                         WHERE (tasks.id = pr.task_id OR tasks.feature_id = pr.feature_id) AND json_extract(events.data, '$.commit_sha') = $commit)
+             OR EXISTS (SELECT 1 FROM events WHERE events.record_id = pr.feature_id AND json_extract(events.data, '$.to') = $commit) THEN 2
+           ELSE 1 END AS tie
+         FROM pull_requests pr WHERE pr.id = $id`,
+      )
+      .get({ $id: pullRequestId, $commit: commit }) as { tie: number } | null;
+    return row?.tie ?? 0;
+  }
+
+  /** The ids of the pull requests opened for a feature branch, oldest first. */
+  pullRequestsOfFeature(featureId: string): string[] {
+    return (this.log.db.query("SELECT id FROM pull_requests WHERE feature_id = ? ORDER BY id").all(featureId) as { id: string }[]).map((row) => row.id);
+  }
+
+  /** One page of the failed checks the filter matches, the newest failure first, and how many it matches in all. */
+  pageFailedChecks({ id, pullRequestIds, limit, offset }: FailedCheckFilter): { checks: FailedCheck[]; total: number } {
+    const matching = "FROM failed_checks WHERE ($id IS NULL OR id = $id) AND ($pullRequests IS NULL OR pull_request_id IN (SELECT value FROM json_each($pullRequests)))";
+    const filter = { $id: id ?? null, $pullRequests: pullRequestIds === undefined ? null : JSON.stringify(pullRequestIds) };
+    // By time and not by id: the past is read newest pull request first, so an older failure can be recorded later.
+    const rows = this.log.db
+      .query(`SELECT * ${matching} ORDER BY julianday(coalesce(ended_at, created_at)) DESC, id DESC LIMIT $limit OFFSET $offset`)
+      .all({ ...filter, $limit: limit, $offset: offset }) as FailedCheckRow[];
+    const { total } = this.log.db.query(`SELECT count(*) AS total ${matching}`).get(filter) as { total: number };
+    return { checks: rows.map(toFailedCheck), total };
   }
 
   getFailedCheck(id: string): FailedCheck | null {

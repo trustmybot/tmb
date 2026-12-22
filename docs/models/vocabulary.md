@@ -32,6 +32,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:task_abandon | abandon a task, abandon the task, abandons the task, abandons a task, abandoning a task |  |
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
+| tool:failed_check_list | list the failed checks |  |
 | tool:task_history | a task's whole trail |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |

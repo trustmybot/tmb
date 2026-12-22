@@ -47,6 +47,37 @@ describe("failed checks", () => {
     expect(s.newestEventId()).toBe(newest);
   });
 
+  test("an attempt on a commit two pull requests hold is one row, on the one tied closest to local work, whichever is read first", () => {
+    const s = (store = openTestStore());
+    const planner = { kind: "agent", role: "planner", host: "h" } as const;
+    const [other, upper, lower] = [pullRequest(s, 1), pullRequest(s, 2), pullRequest(s, 3)];
+    const feature = (name: string, number: number): string => {
+      const id = s.createFeature(planner, { name, baseBranch: "dev", baseCommit: "abc1234" });
+      s.updateFeature(planner, id, { prUrl: `https://github.com/o/r/pull/${number}`, state: "pr_open" });
+      return id;
+    };
+    feature("feat/upper", 2);
+    const below = feature("feat/lower", 3);
+    const task = s.appendTask(planner, { issueId: s.createIssue(HUMAN, { title: "i" }), title: "t", featureId: below });
+    s.updateTask(planner, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "aaa1111" });
+
+    const holders = () => [other, upper, lower].map((id) => s.listFailedChecks(id).length);
+    s.recordFailedChecks(SYNCER, other, [check("CR1")]);
+    const { id } = s.listFailedChecks(other)[0]!;
+    expect(s.recordFailedChecks(SYNCER, upper, [check("CR1")])).toBe(0);
+    expect(holders()).toEqual([0, 1, 0]);
+    s.recordFailedChecks(SYNCER, lower, [check("CR1")]);
+    expect(holders()).toEqual([0, 0, 1]);
+    expect(s.listFailedChecks(lower)[0]!.id).toBe(id);
+
+    const newest = s.newestEventId();
+    for (const each of [other, upper, lower]) s.recordFailedChecks(SYNCER, each, [check("CR1")]);
+    expect(s.newestEventId()).toBe(newest);
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+
   test("the rows stay when the pull request passes, and a rebuild from the events gives them back", () => {
     const s = (store = openTestStore());
     const id = pullRequest(s, 1);

@@ -311,7 +311,9 @@ describe("finished checks on tmb's pull requests", () => {
     const id = featurePullRequest(32);
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "aaa1111", checks: "failure" });
-    expect(listed(takeOutsideChanges(store))[0]).toContain(`checks failed: "failure", read by tmb's syncer at`);
+    const unread = listed(takeOutsideChanges(store))[0]!;
+    expect(unread).toContain(`checks failed: "failure", read by tmb's syncer at`);
+    expect(unread).toEndWith(`; failed_check_list with pull_request "32" lists every failure read so far, with the tasks and runs each may come from`);
     store.recordFailedChecks(SYNCER, id, Array.from({ length: 12 }, (_, n) => ({ remoteId: `CR${n}`, name: `job ${n}`, headCommit: "bbb2222", conclusion: "failure", endedAt: null, url: null })));
     store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
     const line = listed(takeOutsideChanges(store))[0]!;

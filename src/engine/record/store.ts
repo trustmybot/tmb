@@ -28,6 +28,7 @@ import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.t
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
+import { type FailedCheckFilter, type FailedCheckPage, pageFailedCheckWork } from "./failed-check-work.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
@@ -64,6 +65,7 @@ export * from "./audit.ts";
 export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
+export * from "./failed-check-work.ts";
 export * from "./failed-checks.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
@@ -99,7 +101,7 @@ export class Store {
   readonly audit: AuditRepository;
   /** The rows mirrored from the remote and where each poll stopped: the syncer writes them, and a change tmb first made on the remote. */
   readonly mirror: MirrorRepository;
-  /** The failed checks of the pull requests tmb opened (trustmybot/tmb#864): the syncer adds them. */
+  /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
@@ -190,6 +192,8 @@ export class Store {
   recordFailedChecks(actor: Actor, pullRequestId: string, checks: readonly NewFailedCheck[]): number { return this.failedChecks.recordFailedChecks(actor, pullRequestId, checks); }
   getFailedCheck(id: string): FailedCheck | null { return this.failedChecks.getFailedCheck(id); }
   listFailedChecks(pullRequestId: string, headCommit?: string): FailedCheck[] { return this.failedChecks.listFailedChecks(pullRequestId, headCommit); }
+  /** Failed checks with the tasks each may come from, their runs and the reviews that had passed its commit (trustmybot/tmb#886), the newest failure first. */
+  pageFailedCheckWork(filter: FailedCheckFilter): FailedCheckPage { return pageFailedCheckWork(this, filter); }
 
   // --- the event log --------------------------------------------------------------------
 
@@ -349,6 +353,8 @@ export class Store {
   listRunReviews(runId: string): Review[] { return this.reviews.listRunReviews(runId); }
   listFeatureReviews(featureId: string): Review[] { return this.reviews.listFeatureReviews(featureId); }
   listTaskReviews(taskId: string): Review[] { return this.reviews.listTaskReviews(taskId); }
+  listCommitReviews(commitSha: string): Review[] { return this.reviews.listCommitReviews(commitSha); }
+  getReview(id: string): Review | null { return this.reviews.getReview(id); }
   listReviews(): Review[] { return this.reviews.listReviews(); }
   recordWaiver(actor: Actor, waiver: NewWaiver): string { return this.reviews.recordWaiver(actor, waiver); }
   listWaivers(): WaiverEntry[] { return this.reviews.listWaivers(); }

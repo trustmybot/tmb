@@ -498,6 +498,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_update`, `feature_abandon`, `feature_review`, `feature_waive`, `feature_pr`, `feature_merge` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_review`, `task_waive`, `task_pr`, `task_history` |
 | `run_` | `run_list` |
+| `failed_check_` | `failed_check_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |

@@ -47,6 +47,7 @@ export {
   type Comment,
   type CommentKind,
   type FailedCheck,
+  type FailedCheckWork,
   type Feature,
   type FeatureChanges,
   type NewFailedCheck,

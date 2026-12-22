@@ -121,10 +121,12 @@ function failedChecksNamed(store: Store, event: StoredEvent): string {
   return ` (${named.join("; ")})`;
 }
 
-/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, each failed check, and when. */
+/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, each failed check, when, and how to list what failed: the line can be told before the failed checks are read. */
 function checksLine(store: Store, event: StoredEvent): string {
   const result = event.data.checks === "success" ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event)}`;
-  return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}`;
+  const url = String(store.mirror.rowOf("pull_request", event.recordId)?.url ?? "");
+  const howToList = event.data.checks === "success" ? "" : `; failed_check_list with pull_request ${quoted(pullRequestNumber(url) ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
+  return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}${howToList}`;
 }
 
 /** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */

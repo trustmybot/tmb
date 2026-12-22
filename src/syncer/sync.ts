@@ -343,7 +343,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askLater, clock);
-    await askFailedChecks({ store, repo, ask, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold, ...missedBefore]), retryMissed: true, clock });
+    await askFailedChecks({ store, repo, ask, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold, ...missedBefore]), poll: true, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
@@ -398,7 +398,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
     await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
-    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], retryMissed: false, clock });
+    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], poll: false, clock });
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };

@@ -1,12 +1,14 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, CheckRun, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
+import type { Actor, CheckRun, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
+import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
+import { readSettings } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -126,6 +128,94 @@ export function runList(store: Store, _actor: Actor, input: unknown, context?: O
   const next = offset + runs.length;
   if (next >= page.total) return { runs, total: page.total };
   return { runs, total: page.total, more: `${page.total - next} more runs are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
+}
+
+// --- failed_check_list --------------------------------------------------------------------
+
+const FAILED_CHECKS_PAGE = 20;
+const FAILED_CHECKS_PAGE_MAX = 100;
+/** A candidate's title is cut here: a branch can hold dozens of tasks, each listed under each failure. */
+const CANDIDATE_TITLE_MAX = 80;
+
+export const failedCheckListSchema: InputSchema = {
+  type: "object",
+  properties: {
+    pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
+    id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
+    limit: { type: "integer", description: `At most this many; ${FAILED_CHECKS_PAGE} when left out.`, minimum: 1, maximum: FAILED_CHECKS_PAGE_MAX },
+    offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  },
+  required: [],
+  additionalProperties: false,
+};
+
+type RunRef = { id: string; outcome: string | null };
+
+/** One failed check with the local work it belongs to; its candidates are where it may come from, never who is to blame. */
+export type FailedCheckView = {
+  id: string;
+  pullRequest: string;
+  name: string;
+  conclusion: string;
+  commit: string;
+  endedAt: string | null;
+  url: string | null;
+  /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
+  ours: boolean | null;
+  linked: boolean;
+  mayComeFrom: { task: string; title: string; workerRuns: RunRef[] }[];
+  passedAt: string | null;
+  passedReviews: { id: string; at: string; reviewerRun: RunRef | null }[];
+};
+
+export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
+
+/** Whose a failure is: ours when tmb opened the pull request or its author is `account`; not known with no account set, or no author on the row. */
+function isOurs(linked: boolean, author: string | null, account: string | null): boolean | null {
+  if (linked) return true;
+  return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();
+}
+
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews }: FailedCheckWork, account: string | null): FailedCheckView {
+  const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
+  const clipped = (title: string): string => {
+    const chars = Array.from(title);
+    return chars.length <= CANDIDATE_TITLE_MAX ? title : `${chars.slice(0, CANDIDATE_TITLE_MAX - 1).join("")}…`;
+  };
+  return {
+    id: check.id,
+    pullRequest: pullRequestUrl,
+    name: check.name,
+    conclusion: check.conclusion,
+    commit: check.headCommit,
+    endedAt: check.endedAt,
+    url: check.url,
+    ours: isOurs(linked, author, account),
+    linked,
+    mayComeFrom: mayComeFrom.map(({ task, workerRuns }) => ({ task: task.id, title: clipped(task.title), workerRuns: workerRuns.map(runRef) })),
+    passedAt,
+    passedReviews: passedReviews.map(({ id, at, run }) => ({ id, at, reviewerRun: run === null ? null : runRef(run) })),
+  };
+}
+
+/** The pull requests an agent named by number, which several repos can share, or by address; refuses one the record does not hold. */
+function pullRequestsNamed(store: Store, named: string): string[] {
+  const address = named.startsWith("http");
+  const atAddress = address ? store.mirror.pullRequestAt(named.replace(/\/+$/, "")) : null;
+  const ids = address ? (atAddress === null ? [] : [atAddress.id]) : store.mirror.pullRequestsNumbered(Number(named.replace("#", "")));
+  if (ids.length === 0) throw new HandlerError("not_found", `the record holds no pull request ${named}; leave pull_request out to list the failed checks of all`);
+  return ids;
+}
+
+export function failedCheckList(store: Store, _actor: Actor, input: unknown): FailedCheckList {
+  const { pull_request, id, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
+  if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
+  const page = store.pageFailedCheckWork({ id, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
+  const account = readSettings(store).account ?? null;
+  const failedChecks = page.checks.map((work) => failedCheckView(work, account));
+  const next = offset + failedChecks.length;
+  if (next >= page.total) return { failedChecks, total: page.total };
+  return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
 }
 
 // --- task_history -------------------------------------------------------------------------

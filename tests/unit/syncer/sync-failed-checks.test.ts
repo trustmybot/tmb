@@ -1,10 +1,10 @@
-// The failed checks of the pull requests tmb opened (trustmybot/tmb#864), through a poll and a listener's
+// The failed checks of pull requests (trustmybot/tmb#864), through a poll and a listener's
 // fold: every failed attempt on every commit is a row, and an ask that fails loses nothing and is made
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Actor, openProjectStore, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { type Answer, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, readFailedChecks } from "../../../src/syncer/failed-checks.ts";
+import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, PAST_FAILED_CHECKS_ROW, readFailedChecks } from "../../../src/syncer/failed-checks.ts";
 import { dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -104,11 +104,14 @@ describe("a poll records the failed checks", () => {
     expect(eventCount()).toBe(before);
   });
 
-  test("a pull request tmb did not open is not asked about, nor is one that did not change", async () => {
+  test("a failure on a pull request tmb did not open is kept as not tied to local work, and one that did not change is not asked about again", async () => {
     opened(2);
-    const first = remote([pull(2), pull(3)], () => failedChecksAnswer([]));
+    const first = remote([pull(2), pull(3)], (request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]));
     await poll(first.ask);
-    expect(first.askedFor()).toEqual(["P2"]);
+    expect(first.askedFor().sort()).toEqual(["P2", "P3"]);
+    expect(rows(3)).toHaveLength(1);
+    const work = withStore((store) => store.pageFailedCheckWork({ limit: 10, offset: 0 }));
+    expect(Object.fromEntries(work.checks.map((each) => [each.pullRequestUrl, each.linked]))).toEqual({ [PR(2)]: true, [PR(3)]: false });
     const second = quiet();
     await poll(second.ask);
     expect(second.asked.some((request) => request.path === "graphql")).toBe(false);
@@ -239,6 +242,71 @@ describe("an ask for the failed checks that fails", () => {
     await foldNow(fold.ask);
     expect(fold.askedFor()).toEqual(["P2"]);
     expect(stillToAsk()).toEqual(["P3"]);
+  });
+});
+
+describe("the past", () => {
+  /** Pull requests the record held before the first ask for failed checks, each opened on a day; none is linked. */
+  const held = (days: Record<number, string>) =>
+    withStore((store) => {
+      const repo_id = store.mirror.repoId(PLANNER, ".");
+      for (const [number, day] of Object.entries(days)) {
+        const at = `${day}T00:00:00Z`;
+        store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { url: PR(Number(number)), repo_id, state: "merged", remote: REMOTE, remote_id: `P${number}`, remote_created_at: at, remote_updated_at: at });
+      }
+    });
+  const pastRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === PAST_FAILED_CHECKS_ROW));
+  const empty = () => failedChecksAnswer([]);
+
+  test("pull requests of the last 90 days are read once, newest first, after what the poll needs and within its limit, and none is told as new", async () => {
+    // 12 opened 10 to 21 December, and one on each side of the 90 days that end on 22 December.
+    held({ ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index + 10, `2026-12-${index + 10}`])), 5: "2026-09-24", 4: "2026-09-22" });
+    withStore((store) => takeOutsideChanges(store));
+    const failing = (request: Request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]);
+    const first = remote([pull(2)], failing);
+    await poll(first.ask);
+    expect(first.askedFor()).toEqual(["P2", "P21", "P20", "P19", "P18", "P17", "P16", "P15", "P14", "P13"]);
+    const second = remote([pull(2)], failing);
+    await poll(second.ask);
+    expect(second.askedFor()).toEqual(["P12", "P11", "P10", "P5"]);
+    expect(rows(5)).toHaveLength(1);
+    expect(rows(4)).toEqual([]);
+    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+
+    const before = eventCount();
+    const third = remote([pull(2)], failing);
+    await poll(third.ask);
+    expect(third.askedFor()).toEqual([]);
+    expect(eventCount()).toBe(before);
+    expect(pastRow()).toMatchObject({ resume: null, lastError: null });
+  });
+
+  test("a wait on the past holds back the whole ask until it ends, and loses nothing", async () => {
+    held({ 10: "2026-12-10", 11: "2026-12-11" });
+    await poll(remote([], () => json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] })).ask);
+    expect(pastRow()!.waitUntil).toBe("2026-12-22T00:01:00.000Z");
+    const early = remote([pull(2)], empty);
+    await poll(early.ask, new Date("2026-12-22T00:00:30Z"));
+    expect(early.askedFor()).toEqual([]);
+    const late = remote([pull(2)], empty);
+    await poll(late.ask, new Date("2026-12-22T00:05:00Z"));
+    expect(late.askedFor()).toEqual(["P2", "P10", "P11"]);
+    expect(pastRow()).toMatchObject({ resume: null, waitUntil: null });
+  });
+
+  test("a pull request that ended over 90 days ago and is new to the record is not asked about; an old one still open is", async () => {
+    const old = { created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" };
+    const first = remote([{ ...pull(2), ...old, state: "closed" }, { ...pull(3), ...old }], empty);
+    await poll(first.ask);
+    expect(first.askedFor()).toEqual(["P3"]);
+  });
+
+  test("a listener's fold asks about none of the past", async () => {
+    held({ 10: "2026-12-10" });
+    const fold = remote([pull(2)], empty);
+    await foldNow(fold.ask);
+    expect(fold.askedFor()).toEqual(["P2"]);
+    expect(pastRow()).toBeUndefined();
   });
 });
 

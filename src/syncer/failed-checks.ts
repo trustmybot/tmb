@@ -1,7 +1,7 @@
-// The failed checks of the pull requests tmb opened (trustmybot/tmb#864): asked for after the batched
-// ask, in queries of their own, so a refusal never costs that ask, and recorded as rows only added. What
+// The failed checks of pull requests (trustmybot/tmb#864, trustmybot/tmb#886): asked for after the batched
+// ask, in queries of their own, so a refusal never costs that ask, and recorded as rows never removed. What
 // was read is kept even when the rest of an ask fails, and a pull request not read to its end is asked
-// for again at a later poll.
+// for again at a later poll. Those the record held before the first such poll are read once, a few a poll.
 import { emptySyncRow, type NewFailedCheck, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
 import { FAILED_CHECKS_QUERY, GRAPHQL_PATH, MORE_RUNS_QUERY, MORE_SUITES_QUERY, type Repo, remoteName, runAsFailedCheck, statusAsFailedCheck } from "./github.ts";
@@ -13,7 +13,14 @@ import type { Ask } from "./transport.ts";
  * kept, with the remote ids of the pull requests still to ask in `resume`.
  */
 export const FAILED_CHECKS_ROW = "failed_checks";
-/** The most pull requests one poll asks about; the rest wait for the next. */
+/**
+ * The sync_state row of the past: `fullPassAt` is when the pull requests held then were listed, once, and
+ * `resume` holds the remote ids still to ask, newest first.
+ */
+export const PAST_FAILED_CHECKS_ROW = "failed_checks_past";
+/** How far back the past goes, in days: by when a pull request was opened, and for one that ended, by when it last changed. */
+export const PAST_DAYS = 90;
+/** The most pull requests one poll asks about, the past ones included; the rest wait for the next. */
 export const FAILED_CHECKS_ASKS_MAX = 10;
 
 type Json = Record<string, any>;
@@ -131,52 +138,67 @@ export type AskFailedChecksOptions = {
   store: Store;
   repo: Repo;
   ask: Ask;
-  /** The remote ids of the pull requests whose details were asked for; one tmb did not open is left out. */
+  /** The remote ids of the pull requests whose details were asked for. */
   wanted: readonly string[];
-  /** Whether to ask again for what earlier asks left, as a poll does and a listener's event does not. */
-  retryMissed: boolean;
+  /** A poll also asks for what earlier asks left and for the past; a listener's event does not. */
+  poll: boolean;
   clock: () => Date;
 };
 
+/** Of the pull requests wanted, those to ask, newest first: each the record holds, but one that ended and did not change since `cutoff`, as a first sync brings in by the hundred. */
+function recentOf(store: Store, wanted: readonly string[], cutoff: string): string[] {
+  const time = (value: string | number | null | undefined): number => Date.parse(String(value ?? ""));
+  return [...new Set(wanted)]
+    .flatMap((remoteId) => store.mirror.findMirrored("pull_request", remoteId) ?? [])
+    .filter((row) => row.state === "open" || !(time(row.remote_updated_at) < Date.parse(cutoff)))
+    .sort((a, b) => time(b.remote_created_at ?? b.created_at) - time(a.remote_created_at ?? a.created_at))
+    .map((row) => String(row.remote_id));
+}
+
 /**
- * Asks for the failed checks of the pull requests wanted that tmb opened, one at a time, and records
- * them. All are kept as still to ask before the first ask and each is taken off once read to its end, so
- * a run given up loses none. One that failed goes behind the others. A failure with no answer at all,
- * as with no network, a wait, or a server that does not know the query, ends the asking, so it costs one
- * request a poll; one that answered in part ends only its own. While the remote's wait on any row of it
- * lasts, nothing is asked. A failed ask is kept on the row and never thrown.
+ * Asks for the failed checks of the pull requests wanted, one at a time, and records them. All are kept as
+ * still to ask before the first ask and each is taken off once read to its end, so a run given up loses
+ * none. One that failed goes behind the others. The past comes last, within the same limit. A failure with
+ * no answer at all, as with no network, a wait, or a server that does not know the query, ends the asking,
+ * so it costs one request a poll; one that answered in part ends only its own. While the remote's wait on
+ * any row of it lasts, nothing is asked. A failed ask is kept on its row and never thrown.
  */
 export async function askFailedChecks(options: AskFailedChecksOptions): Promise<void> {
   const { store, repo, ask, clock } = options;
   const remote = remoteName(repo);
   const rows = store.mirror.syncRows(remote);
-  const rowNow = (): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === FAILED_CHECKS_ROW);
-  const keep = (pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void =>
+  const pendingOn = (list: string): string[] => pendingOf(rows.find((row) => row.list === list));
+  const keep = (list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void =>
     store.transaction(() => {
-      const row = rowNow();
+      const row = store.mirror.syncRows(remote).find((each) => each.list === list);
       const ids = [...new Set(pending(pendingOf(row)))];
-      store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, FAILED_CHECKS_ROW)), ...changes, resume: ids.length === 0 ? null : JSON.stringify(ids) });
+      store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, list)), ...changes, resume: ids.length === 0 ? null : JSON.stringify(ids) });
     });
 
-  const ours = options.wanted.filter((remoteId) => {
-    const held = store.mirror.findMirrored("pull_request", remoteId);
-    return held !== null && (held.feature_id !== null || held.task_id !== null);
-  });
-  const asking = [...new Set([...ours, ...(options.retryMissed ? pendingOf(rows.find((row) => row.list === FAILED_CHECKS_ROW)) : [])])];
-  if (asking.length === 0) return;
-  keep((held) => [...asking, ...held]);
-  const now = clock().getTime();
-  if (rows.some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > now)) return;
+  const now = clock();
+  const cutoff = new Date(now.getTime() - PAST_DAYS * 24 * 60 * 60_000).toISOString();
+  const due = [...new Set([...recentOf(store, options.wanted, cutoff), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
+  if (due.length > 0) keep(FAILED_CHECKS_ROW, (held) => [...due, ...held]);
+  let past: string[] = [];
+  if (options.poll) {
+    const listed = rows.some((row) => row.list === PAST_FAILED_CHECKS_ROW && row.fullPassAt !== null);
+    past = (listed ? pendingOn(PAST_FAILED_CHECKS_ROW) : store.mirror.pullRequestsOpenedSince(remote, cutoff)).filter((id) => !due.includes(id));
+    // One that is due anyway is no longer the past's to ask.
+    if (!listed || past.length < pendingOn(PAST_FAILED_CHECKS_ROW).length) keep(PAST_FAILED_CHECKS_ROW, () => past, listed ? {} : { fullPassAt: now.toISOString() });
+  }
+  if (rows.some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > now.getTime())) return;
 
-  let firstFailure: Refusal | null = null;
-  for (const id of asking.slice(0, FAILED_CHECKS_ASKS_MAX)) {
+  const firstFailures = new Map<string, Refusal>();
+  const asking = [...due.map((id) => ({ id, list: FAILED_CHECKS_ROW })), ...past.map((id) => ({ id, list: PAST_FAILED_CHECKS_ROW }))];
+  for (const { id, list } of asking.slice(0, FAILED_CHECKS_ASKS_MAX)) {
     const read = await readFailedChecks({ repo, ask, id, now: clock() });
     const held = store.mirror.findMirrored("pull_request", id);
     if (held !== null && read.found.length > 0) store.recordFailedChecks(syncerActor(null), held.id, read.found);
-    firstFailure ??= read.failure;
+    if (read.failure !== null && !firstFailures.has(list)) firstFailures.set(list, read.failure);
+    const firstFailure = firstFailures.get(list);
     const waitUntil = read.failure?.waitUntil ?? null;
-    const lastError = firstFailure === null ? null : `${firstFailure.cannot}: the failed checks: ${firstFailure.why}`.slice(0, 1000);
-    keep((pending) => [...pending.filter((each) => each !== id), ...(read.failure === null ? [] : [id])], { waitUntil, lastError });
+    const lastError = firstFailure === undefined ? null : `${firstFailure.cannot}: the failed checks: ${firstFailure.why}`.slice(0, 1000);
+    keep(list, (pending) => [...pending.filter((each) => each !== id), ...(read.failure === null ? [] : [id])], { waitUntil, lastError });
     if (read.failure !== null && (!read.answered || waitUntil !== null)) return;
   }
 }
