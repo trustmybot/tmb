@@ -67,7 +67,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 - **Example 1.** The planner lists the issues of a repo with 96 open and 165 closed. It gets the newest 50 open ones and a line saying 46 more are not shown and which offset reads them.
 - **Example 2.** The Human asks what was closed last week. The planner lists the closed ones.
-- **Edge case.** The dashboard is not a list of this kind: it shows every issue, and the closed ones on its own filter.
+- **Edge case.** The dashboard is not a list of this kind: it shows every issue, the closed ones on their own tab.
 
 ### When the syncer runs
 

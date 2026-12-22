@@ -4,3 +4,4 @@ export { ApiError, buildActive, endedBuilds, retryRead, type GraphBuild, useGrap
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
 export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type LinkedIssue, useIssueCreate } from './client.ts';
 export { type Milestone, type MilestoneDetail } from './client.ts';
+export { type LabelList, type ProjectLabels, useLabelsSave } from './client.ts';

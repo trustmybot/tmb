@@ -1,0 +1,212 @@
+// The Labels page (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
+// project's own, and the Human's edit of it, saved whole through the engine's setting write. Issue
+// sync is off before the server starts.
+import { afterAll, beforeEach, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { LabelList, ProjectLabels } from "../../../src/dashboard/web/api/index.ts";
+import { type Actor, DEFAULT_LABEL_LIST, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import type { LabelsAction, LabelsView } from "./labels-render.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(60_000);
+
+const HUMAN: Actor = { kind: "human" };
+const OWN: LabelList = { groups: { kind: { at_most: 1, labels: { "kind/chore": "Upkeep.", "kind/spike": "A trial." } } }, mapping: { Chore: "kind/chore" } };
+
+const folders: string[] = [];
+let dir: string;
+let dashboard: RunningDashboard;
+
+function inStore<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(dir, { create: true });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+beforeEach(async () => {
+  dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-labels-")));
+  folders.push(dir);
+  gitRepo(dir, { "README.md": "one\n" });
+  inStore((store) => {
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const repoId = store.registerRepo(HUMAN, null);
+    const issue = (title: string, labels: string[]) => store.createIssue(HUMAN, { title, labels, repoId });
+    issue("one", ["theme/tech-debt", "area/tests"]);
+    issue("two", ["theme/tech-debt"]);
+    issue("three", ["theme/regression"]);
+    store.updateIssue(HUMAN, issue("four", ["theme/tech-debt", "theme/docs-drift"]), { state: "closed" });
+  });
+  dashboard = await spawnDashboard(dir);
+});
+
+afterEach(() => void dashboard?.process.kill("SIGTERM"));
+afterAll(() => {
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
+
+const request = (route: string, init?: RequestInit) => fetch(new URL(`api/${route}`, dashboard.url), init);
+const read = async () => (await (await request("labels")).json()) as ProjectLabels;
+const configFile = () => path.join(dir, ".tmb", "config.toml");
+
+async function post(body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { token } = (await (await request("token")).json()) as { token: string };
+  const res = await request("labels", { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token, ...headers }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+async function page(actions: LabelsAction[], hash = "#/labels"): Promise<LabelsView[]> {
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "labels-render.ts"), dashboard.url, hash, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  return JSON.parse(out) as LabelsView[];
+}
+
+describe("the route", () => {
+  test("answers tmb's default list with the open issues that carry each label, and the built-in tests area", async () => {
+    const labels = await read();
+    expect(labels).toMatchObject({ list: DEFAULT_LABEL_LIST, default: true, problem: null });
+    expect(labels.open_issues).toEqual({ "theme/tech-debt": 2, "theme/regression": 1, "area/tests": 1 });
+    expect(labels.graph_areas.map((area) => area.name)).toEqual(["area/tests"]);
+  });
+
+  test("saves the whole list through the engine's setting write, as the Human", async () => {
+    expect(await post({ list: OWN, read: DEFAULT_LABEL_LIST })).toEqual({ status: 200, body: { changed: true } });
+    expect(await read()).toMatchObject({ list: OWN, default: false, problem: null });
+    const change = inStore((store) => store.newestSettingChange("labels", null));
+    expect(change).toMatchObject({ key: "labels", createdBy: HUMAN, oldValue: null });
+    expect(JSON.parse(change!.newValue!)).toEqual(OWN);
+  });
+
+  test("refuses a list the engine refuses in its words, one changed since it was read, and a change without the token; none writes", async () => {
+    const before = readFileSync(configFile(), "utf8");
+    const bad = await post({ list: { groups: { theme: { labels: { "theme/Two Words": "x" } } } }, read: DEFAULT_LABEL_LIST });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toStartWith('the label "theme/Two Words" in the group theme breaks the naming rule');
+    expect((await post({ list: OWN, read: OWN })).status).toBe(409);
+    expect((await post({ list: OWN })).status).toBe(400);
+    expect((await post({ list: OWN, read: DEFAULT_LABEL_LIST }, { "x-tmb-token": "wrong" })).status).toBe(403);
+    expect(readFileSync(configFile(), "utf8")).toBe(before);
+  });
+});
+
+describe("the page", () => {
+  test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
+    const [view] = await page([{ wait: "theme/tech-debt" }]);
+    expect(view!.title).toBe("Labels · TMB Dashboard");
+    expect(view!.dock).toEqual(["Issues"]);
+    expect(view!.text).toContain("This is tmb's default list.");
+    expect(view!.rows["theme/tech-debt"]).toContain("Code that works but costs more to change than it should.2 open issues");
+    expect(view!.rows["theme/regression"]).toContain("1 open issue");
+    expect(view!.rows["theme/docs-drift"]).toContain("0 open issues");
+    expect(view!.areas).toEqual(["area/testsFrom the code graphTest code.1 open issue"]);
+    expect(view!.buttons).toContain("Edit theme/tech-debt");
+    expect(view!.buttons).not.toContain("Edit area/tests");
+    expect(view!.buttons).not.toContain("Save");
+    expect(view!.links["Issues"]).toBe("#/issues");
+    expect(view!.selects).toBe(0);
+  });
+
+  test("shows a hand-edited list's problem at the top, with the default in force", async () => {
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    const { problem } = await read();
+    expect(problem).toContain("the label theme/x has no description");
+    const [view] = await page([{ wait: problem! }]);
+    expect(view!.text.indexOf(problem!)).toBeLessThan(view!.text.indexOf("theme/tech-debt"));
+    expect(view!.text).toContain("This is tmb's default list.");
+  });
+
+  test("adds, describes, renames and removes labels in one draft, says how many open issues carry them, and saves after a yes", async () => {
+    const views = await page([
+      { click: "Add a label to theme" },
+      { type: "Name of the new theme label, after theme/", text: "speed" },
+      { type: "Description of the new theme label", text: "It is slow." },
+      { click: "Done" },
+      { click: "Edit theme/regression" },
+      { type: "Name of theme/regression, after theme/", text: "broke-again" },
+      { type: "Description of theme/regression", text: "It worked before." },
+      { click: "Remove theme/tech-debt" },
+      { click: "Remove theme/docs-drift" },
+      { click: "Save" },
+      { click: "Keep editing" },
+      { click: "Save" },
+      { click: "Save anyway" },
+      { wait: "Saved to the project's labels setting." },
+    ]);
+    expect(views[8]!.rows["theme/tech-debt"]).toContain("Removed");
+    const asked = views[9]!;
+    expect(asked.text).toContain("1 open issue carries theme/regression, which this change renames to theme/broke-again.");
+    expect(asked.text).toContain("2 open issues carry theme/tech-debt, which this change takes out of the list.");
+    expect(asked.text).not.toContain("carry theme/docs-drift");
+    expect(views[10]!.text).not.toContain("Save anyway");
+    expect(views[10]!.rows["theme/tech-debt"]).toContain("Removed");
+    const saved = views.at(-1)!;
+    expect(saved.text).toContain("This is the project's own list, not tmb's default.");
+    expect(saved.buttons).not.toContain("Save");
+
+    const { list, open_issues } = await read();
+    expect(list.groups.theme!.labels).toEqual({
+      "theme/design-gap": DEFAULT_LABEL_LIST.groups.theme!.labels["theme/design-gap"]!,
+      "theme/broke-again": "It worked before.",
+      "theme/speed": "It is slow.",
+    });
+    expect(list.groups.status).toEqual(DEFAULT_LABEL_LIST.groups.status!);
+    // No issue was rewritten.
+    expect(open_issues).toEqual({ "theme/tech-debt": 2, "theme/regression": 1, "area/tests": 1 });
+  });
+
+  test("shows a refusal in the engine's words at the entry it names and keeps the draft; Discard drops it", async () => {
+    const views = await page([
+      { click: "Edit theme/docs-drift" },
+      { type: "Name of theme/docs-drift, after theme/", text: "Docs Drift" },
+      { click: "Done" },
+      { click: "Save" },
+      { wait: "breaks the naming rule" },
+      { click: "Discard" },
+    ]);
+    const refused = views[4]!;
+    expect(refused.alerts).toHaveLength(1);
+    expect(refused.alerts[0]!.row).toBe("theme/docs-drift");
+    expect(refused.alerts[0]!.text).toStartWith('the label "theme/Docs Drift" in the group theme breaks the naming rule');
+    expect(refused.fields["Name of theme/docs-drift, after theme/"]).toBe("Docs Drift");
+    expect(refused.buttons).toContain("Save");
+    expect(views[5]!.alerts).toEqual([]);
+    expect(views[5]!.rows["theme/docs-drift"]).not.toContain("Docs Drift");
+    expect((await read()).default).toBe(true);
+  });
+
+  test("shows a refusal that names no entry above Save and keeps the draft", async () => {
+    const views = await page([
+      { click: "Edit theme/docs-drift" },
+      { type: "Description of theme/docs-drift", text: "Mine." },
+      { savedElsewhere: { list: OWN, read: DEFAULT_LABEL_LIST } },
+      { click: "Save" },
+      { wait: "the label list changed since this page read it" },
+    ]);
+    const refused = views.at(-1)!;
+    expect(refused.alerts).toEqual([{ row: null, text: "the label list changed since this page read it; discard the draft to see the change" }]);
+    expect(refused.fields["Description of theme/docs-drift"]).toBe("Mine.");
+    expect((await read()).list).toEqual(OWN);
+  });
+
+  test("keeps two labels from taking one name, which a list would hold as one", async () => {
+    const views = await page([{ click: "Edit theme/regression" }, { type: "Name of theme/regression, after theme/", text: "tech-debt" }, { click: "Save" }]);
+    expect(views[2]!.alerts).toEqual([{ row: "theme/regression", text: "Two labels are named theme/tech-debt: give this one another name." }]);
+    expect((await read()).default).toBe(true);
+  });
+});
+
+test("the Issues page links to Labels and Milestones, and Milestones links back", async () => {
+  const [issues] = await page([{ wait: "New issue" }], "#/issues");
+  expect(issues!.links).toMatchObject({ Labels: "#/labels", Milestones: "#/milestones" });
+  const [milestones] = await page([{ wait: "Milestones are made when" }], "#/milestones");
+  expect(milestones!.links["Issues"]).toBe("#/issues");
+});

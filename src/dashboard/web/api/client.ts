@@ -654,3 +654,31 @@ export function usePinWrite(list: PinList) {
     onSettled: () => refetchRecordReads(client),
   });
 }
+
+/** The project's label list as the `labels` setting holds it: each label, `<group>/<value>`, with its description. */
+export interface LabelList {
+  groups: Record<string, { at_most?: number; labels: Record<string, string> }>;
+  mapping?: Record<string, string>;
+}
+
+/** GET /api/labels: the label list in force, and what the page says beside it. */
+export interface ProjectLabels {
+  list: LabelList;
+  /** Whether the list is tmb's default, as the project sets none, or sets one that breaks the rules. */
+  default: boolean;
+  /** The rule the project's own list breaks, or null. */
+  problem: string | null;
+  /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
+  graph_areas: { name: string; description: string; repos: string[] }[];
+  /** How many open issues carry each label; one none carries is left out. */
+  open_issues: Record<string, number>;
+}
+
+/** Saves the whole label list; `read` is the list the page read, so a list changed since is refused, never overwritten. */
+export function useLabelsSave() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { list: LabelList; read: LabelList }) => postJson('labels', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}

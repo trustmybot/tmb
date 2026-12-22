@@ -7,6 +7,7 @@ import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
+import { labelsInForce, saveLabels } from "./labels.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
 
@@ -32,9 +33,9 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
  * the list in its path, not an issue; a code graph build names its repo in the body, and a new
- * issue has no id yet.
+ * issue has no id yet, and a setting names no record.
  */
-type WriteOptions = { readonly fresh: boolean } | { readonly create: true } | { readonly pin: true } | { readonly build: true };
+type WriteOptions = { readonly fresh: boolean } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -80,6 +81,11 @@ export class DashboardRoutes {
       "/api/issues/:id": this.read((req) => refreshed(() => q.issueDetail(req.params.id!))),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
+      // The project's one label list, whatever the page's repo filter, and the Human's edit of it.
+      "/api/labels": {
+        GET: this.read(() => labelsInForce(this.store, this.context.projectDir, q)),
+        POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
+      },
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
@@ -221,8 +227,8 @@ export class DashboardRoutes {
   }
 
   /**
-   * A new issue, a change to an issue or a pin, run through the engine's operation, or a code graph
-   * build; a change to an issue is refused when the issue moved on since the page read it.
+   * A new issue, a change to an issue or a pin, run through the engine's operation, a code graph
+   * build or a setting; a change to an issue is refused when the issue moved on since the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
@@ -231,7 +237,7 @@ export class DashboardRoutes {
         this.guard.checkToken(req);
         const body = await readJson(req);
         if ("pin" in options) return json(await change(req.params.list!, body));
-        if ("build" in options || "create" in options) return json(await change("", body));
+        if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
         const id = req.params.id!;
         const issue = this.store.getIssue(id);
         if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);

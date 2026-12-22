@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'milestones' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 export interface HelpEntry {
   intro: string;
@@ -24,6 +24,10 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   milestones: {
     intro: 'Every milestone in the record, open or closed, with how many of its issues are open and closed and the percent complete, rounded down. A milestone is made when an issue names a new one; this page changes none.',
     uses: ['See how far each milestone is.', 'Switch between open and closed milestones.', 'Open a milestone to read its description and its issues, open ones first.'],
+  },
+  labels: {
+    intro: "The project's one list of issue labels, by group, with how many open issues in every repo carry each. It is tmb's default list until you save a change here, which writes the project's own list to its labels setting. A change here never touches GitHub or an issue.",
+    uses: ['Add, rename, describe or remove a label: your changes stay a draft until you press Save.', 'See how many open issues carry a label before you remove or rename it.', "See which area labels come from the code graph's areas; those are not edited here."],
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
@@ -59,6 +63,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
   issues: 'Issues',
   milestones: 'Milestones',
+  labels: 'Labels',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
   insights: 'Insights',

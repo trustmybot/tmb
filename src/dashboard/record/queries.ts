@@ -618,6 +618,12 @@ export class RecordQueries {
     };
   }
 
+  /** How many open issues carry each label, over every repo; a label none carries is left out. */
+  openIssuesByLabel(): Record<string, number> {
+    const rows = this.all("SELECT l.value AS label, count(DISTINCT i.id) AS n FROM issues i, json_each(i.labels) l WHERE i.state = 'open' GROUP BY l.value");
+    return Object.fromEntries(rows.map((r) => [String(r.label), Number(r.n)]));
+  }
+
   milestones(repo?: string): MilestoneRow[] {
     return this.allIn(repo, MILESTONE_SQL, MILESTONE_IN_REPO, [MILESTONE_PRESENT], "ORDER BY m.title COLLATE NOCASE, m.id") as MilestoneRow[];
   }

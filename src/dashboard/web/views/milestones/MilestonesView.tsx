@@ -1,6 +1,6 @@
 import { MilestoneIcon } from '@primer/octicons-react';
 import type { Milestone } from '../../api/index.ts';
-import { ENTITY_LINK, goQuery, inRepo, Loading, pageHref, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
+import { BackToIssues, ENTITY_LINK, goQuery, inRepo, Loading, pageHref, useChosenRepo, useHashParam, useRepoRead } from '../../shared/index.ts';
 import { Blankslate, Box } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
@@ -15,6 +15,7 @@ export function MilestonesView() {
   const q = useRepoRead<Milestone[]>('milestones');
   return (
     <div className="space-y-4">
+      <BackToIssues />
       <div className="space-y-1">
         <h2 className="text-xl font-normal text-fg">Milestones</h2>
         <p className="text-sm text-fg-muted">Milestones are made when an issue names a new one.</p>

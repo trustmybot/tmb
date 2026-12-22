@@ -45,12 +45,15 @@ function labelGroups(store: Store, projectDir: string, repo: string | null): Lab
   }));
   const own = listed.find((group) => group.name === AREA_GROUP);
   if (own !== undefined && own.labels.length > 0) return listed;
-  const labels = graphAreas(projectDir, repo).map(({ name, purpose }) => ({ name: `${AREA_GROUP}/${name}`, description: purpose }));
+  const labels = graphAreas(projectDir, repo).map(({ name, purpose }) => ({ name: areaLabel(name), description: purpose }));
   return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }];
 }
 
-/** The areas of the repo's code graph as last indexed: opening the form never starts a rebuild. */
-function graphAreas(projectDir: string, repo: string | null): { name: string; purpose: string }[] {
+/** The label of a code graph area. */
+export const areaLabel = (area: string) => `${AREA_GROUP}/${area}`;
+
+/** The areas of the repo's code graph as last indexed: reading them never starts a rebuild. */
+export function graphAreas(projectDir: string, repo: string | null): { name: string; purpose: string }[] {
   const areas = readAreas(projectDir, repo);
   return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: "Test code." }, ...areas];
 }

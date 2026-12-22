@@ -1,0 +1,111 @@
+// The Labels page's draft: the whole list a save sends, which labels open issues carry it would take
+// out of the list, and which label a refusal names.
+import { expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { DEFAULT_LABEL_LIST, SettingError, validateSetting } from "../../../src/engine/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const { helpKey, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
+const { carriedChanges, changeText, duplicateOf, isChanged, listOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } = await import(path.join(WEB, "views", "labels", "draft.ts"));
+
+const LIST = {
+  groups: {
+    theme: { labels: { "theme/a": "First.", "theme/b": "Second." } },
+    status: { at_most: 1, labels: { "status/triage": "Not triaged." } },
+    area: { labels: {} },
+  },
+  mapping: { "Old A": "theme/a" },
+};
+const AREAS = [{ name: "area/web", description: "The web pages.", repos: [] }];
+
+const refusal = (list: unknown): string => {
+  try {
+    validateSetting("labels", list);
+  } catch (error) {
+    if (error instanceof SettingError) return error.message;
+    throw error;
+  }
+  throw new Error("the list was not refused");
+};
+
+test("the page is named Labels", () => {
+  expect(PAGE_NAME[helpKey("labels", undefined)]).toBe("Labels");
+});
+
+test("a draft with no edit is unchanged and sends the list as it was read", () => {
+  for (const list of [LIST, DEFAULT_LABEL_LIST]) {
+    expect(isChanged(startDraft(list))).toBe(false);
+    expect(listOf(startDraft(list))).toEqual(list);
+  }
+});
+
+test("an added, renamed, described and removed label are all in the one list sent, limits kept and a mapping following its label", () => {
+  let draft = withNewEntry(startDraft(LIST), "n", "status");
+  draft = withEntry(draft, "n", { value: " blocked ", description: " Waits. " });
+  draft = withEntry(draft, "theme/a", { value: "first", description: "Changed." });
+  draft = withoutEntry(draft, "theme/b");
+  expect(isChanged(draft)).toBe(true);
+  expect(listOf(draft)).toEqual({
+    groups: {
+      theme: { labels: { "theme/first": "Changed." } },
+      status: { at_most: 1, labels: { "status/triage": "Not triaged.", "status/blocked": "Waits." } },
+      area: { labels: {} },
+    },
+    mapping: { "Old A": "theme/first" },
+  });
+  expect(() => validateSetting("labels", listOf(draft))).not.toThrow();
+});
+
+test("undoing every edit leaves the draft unchanged", () => {
+  let draft = withoutEntry(withNewEntry(startDraft(LIST), "n", "theme"), "n");
+  draft = withoutEntry(withEntry(draft, "theme/a", { value: "z", description: "" }), "theme/a");
+  draft = restored(draft, draft.entries[0]);
+  expect(isChanged(draft)).toBe(false);
+});
+
+test("a list with no area group gets one only when an area label is added", () => {
+  const bare = { groups: { theme: LIST.groups.theme } };
+  expect(listOf(startDraft(bare))).toEqual(bare);
+  const added = withEntry(withNewEntry(startDraft(bare), "n", "area"), "n", { value: "api", description: "The API." });
+  expect(listOf(added).groups.area).toEqual({ labels: { "area/api": "The API." } });
+});
+
+test("a renamed or removed label is told with its open issues, and one none carry is not", () => {
+  const data = { graph_areas: AREAS, open_issues: { "theme/a": 1, "theme/b": 3 } };
+  const draft = withoutEntry(withoutEntry(withEntry(startDraft(LIST), "theme/a", { value: "first" }), "theme/b"), "status/triage");
+  expect(carriedChanges(draft, data).map(changeText)).toEqual([
+    "1 open issue carries theme/a, which this change renames to theme/first.",
+    "3 open issues carry theme/b, which this change takes out of the list.",
+  ]);
+  expect(carriedChanges(withEntry(startDraft(LIST), "theme/a", { description: "New." }), data)).toEqual([]);
+});
+
+test("an own area label takes the code graph's areas out of the list, so the issues that carry them are told", () => {
+  const data = { graph_areas: AREAS, open_issues: { "area/web": 2 } };
+  const adding = (value: string) => withEntry(withNewEntry(startDraft(LIST), "n", "area"), "n", { value, description: "Mine." });
+  expect(carriedChanges(adding("api"), data)).toEqual([{ name: "area/web", to: null, issues: 2 }]);
+  expect(carriedChanges(adding("web"), data)).toEqual([]);
+});
+
+test("two labels of one name are found, as a list would silently keep only one", () => {
+  const draft = withEntry(startDraft(LIST), "theme/b", { value: "a" });
+  expect(duplicateOf(draft).id).toBe("theme/b");
+  expect(duplicateOf(withEntry(startDraft(LIST), "theme/a", { value: "b" })).id).toBe("theme/a");
+  expect(duplicateOf(startDraft(LIST))).toBeNull();
+  expect(duplicateOf(withoutEntry(draft, "theme/a"))).toBeNull();
+});
+
+test("the engine's own refusals name their entry: a bad name, a missing description and a mapped label removed", () => {
+  const start = startDraft(LIST);
+  const cases = [
+    [withEntry(start, "theme/b", { value: "Two Words" }), "theme/b"],
+    [withEntry(start, "theme/b", { value: "" }), "theme/b"],
+    [withEntry(start, "theme/b", { description: " " }), "theme/b"],
+    [withoutEntry(start, "theme/a"), "theme/a"],
+  ];
+  for (const [draft, id] of cases) expect(refusedEntry(draft, refusal(listOf(draft)))?.id).toBe(id);
+  expect(refusedEntry(start, "the label list changed since this page read it")).toBeNull();
+});
