@@ -75,16 +75,24 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
     },
   };
 
+  const own = data.own_repos ?? [];
+  const theirs = own.length === 0 ? '' : `${own.join(', ')} ${own.length === 1 ? 'has its own list' : 'have their own lists'}: choose a repo to see one.`;
   if (data.remote === 'each') {
-    return <p className="max-w-prose text-sm text-fg-muted">Each repo follows its own remote. Choose a repo to see its list in force.</p>;
+    return (
+      <p className="max-w-prose text-sm text-fg-muted">
+        Each repo follows its own remote. Choose a repo to see its list in force. {theirs}
+      </p>
+    );
   }
   if (data.remote !== undefined || data.of_repo !== undefined) {
+    const whose = data.of_repo === undefined ? 'This list follows the remote' : data.remote === undefined ? `This is ${data.of_repo}'s own list, written in config.toml for that repo` : `${data.of_repo}'s list follows the remote`;
     return (
       <>
         <p className="max-w-prose text-sm text-fg-muted">
-          {data.of_repo === undefined ? 'This list follows the remote' : `This is the list in force in ${data.of_repo}`}, so it is read only here.
-          {data.remote === 'unread' && " It was not read from the remote yet, so tmb's default list is in force."}
+          {whose}, so it is read only here.
+          {data.remote === 'unread' && " It was not read from the remote yet, so tmb's default list is in force."} {theirs}
         </p>
+        {data.problem !== null && <Flash variant="warning">The list breaks a rule, so tmb's default list is in force: {data.problem}</Flash>}
         <FollowedList data={data} />
       </>
     );
@@ -93,7 +101,7 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
   return (
     <>
       <p className="max-w-prose text-sm text-fg-muted">
-        {data.default ? "This is tmb's default list. Saving a change here gives the project its own list." : "This is the project's own list, not tmb's default."} It is one list for every repo, and a change here changes nothing on GitHub.
+        {data.default ? "This is tmb's default list. Saving a change here gives the project its own list." : "This is the project's own list, not tmb's default."} {theirs === '' ? 'It is one list for every repo, and a change' : `${theirs} A change`} here changes nothing on GitHub.
       </p>
       {data.problem !== null && (
         <Flash variant="warning">

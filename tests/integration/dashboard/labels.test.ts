@@ -5,10 +5,11 @@ import { afterAll, beforeEach, afterEach, describe, expect, setDefaultTimeout, t
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { LabelList, ProjectLabels } from "../../../src/dashboard/web/api/index.ts";
+import type { IssueOptions, LabelList, ProjectLabels } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, DEFAULT_LABEL_LIST, openProjectStore, keepRemoteLists, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { LabelsAction, LabelsView } from "./labels-render.ts";
+import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -249,4 +250,54 @@ test("a workspace default that follows the remote says each repo has its own, an
   expect(none!.buttons).not.toContain("Save");
   const [chosen] = await page([{ wait: "needs design" }], "#/labels?repo=api");
   expect(chosen!.text).toContain("needs design");
+});
+
+describe("a workspace whose repos name their own lists, as onboarding leaves it", () => {
+  const WEB: LabelList = { groups: { team: { labels: { "team/till": "The till." } } } };
+
+  /** api follows its remote, web has a written list, docs has none; returns an issue in api. */
+  function workspace(): string {
+    for (const name of ["api", "web", "docs"]) gitRepo(path.join(dir, name), { "README.md": "one\n" });
+    Bun.spawnSync(["git", "-C", path.join(dir, "api"), "remote", "add", "origin", "https://github.com/o/api.git"]);
+    return inStore((store) => {
+      writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", labels: "remote" }, web: { base_branch: "main", labels: WEB }, docs: { base_branch: "main" } });
+      keepRemoteLists(store, "github.com/o/api", { labels: [{ name: "needs design", description: null }], types: null, fields: null, openMilestone: null });
+      return store.createIssue(HUMAN, { title: "In api", repoId: store.registerRepo(HUMAN, "api") });
+    });
+  }
+  const readOf = async (repo: string) => (await (await request(`labels?repo=${repo}`)).json()) as ProjectLabels;
+
+  test("shows a chosen repo's own list, read only, and the project's for a repo with none", async () => {
+    workspace();
+    expect(await readOf("api")).toMatchObject({ of_repo: "api", remote: "read", list: { other: { "needs design": "needs design" } } });
+    expect(await readOf("web")).toMatchObject({ of_repo: "web", list: WEB });
+    expect((await readOf("docs")).of_repo).toBeUndefined();
+    const [api] = await page([{ wait: "needs design" }], "#/labels?repo=api");
+    expect(api!.text).toContain("api's list follows the remote, so it is read only here.");
+    const [web] = await page([{ wait: "team/till" }], "#/labels?repo=web");
+    expect(web!.text).toContain("This is web's own list, written in config.toml for that repo, so it is read only here.");
+    for (const view of [api!, web!]) expect(view.buttons.filter((name) => /^(Edit|Add|Remove|Save)/.test(name))).toEqual([]);
+    const [docs] = await page([{ wait: "theme/tech-debt" }], "#/labels?repo=docs");
+    expect(docs!.buttons.some((name) => name.startsWith("Add a label"))).toBe(true);
+  });
+
+  test("with no repo chosen names the repos with their own, and only then drops \"one list for every repo\"", async () => {
+    workspace();
+    const [all] = await page([{ wait: "theme/tech-debt" }]);
+    expect(all!.text).toContain("api, web have their own lists: choose a repo to see one.");
+    expect(all!.text).not.toContain("one list for every repo");
+    inStore((store) => writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" }, docs: { base_branch: "main" } }));
+    const [none] = await page([{ wait: "theme/tech-debt" }]);
+    expect(none!.text).toContain("It is one list for every repo");
+  });
+
+  test("offers a followed repo's list in the New issue form and the issue sidebar", async () => {
+    const id = workspace();
+    const options = (await (await request("issues/new?repo=api")).json()) as IssueOptions;
+    expect(options.label_groups.flatMap((group) => group.labels.map((label) => label.name))).toContain("needs design");
+    const actions: NewIssueAction[] = [{ click: "Edit labels" }, { wait: "needs design" }];
+    const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "new-issue-render.ts"), dashboard.url, `#/issues/${id}`, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
+    const views = JSON.parse(await new Response(child.stdout).text()) as NewIssueView[];
+    expect(views.at(-1)!.menus["Labels"]!.join(" ")).toContain("needs design");
+  });
 });

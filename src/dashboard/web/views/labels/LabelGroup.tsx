@@ -94,7 +94,7 @@ export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<strin
   );
 }
 
-/** A list that follows the issue remote: each group, then the labels with no group, none of them edited here. */
+/** A list the page does not edit: each group, then the labels with no group, none of them edited here. */
 export function FollowedList({ data }: { data: ProjectLabels }) {
   const { groups, other = {} } = data.list;
   return (

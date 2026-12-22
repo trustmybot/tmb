@@ -7,13 +7,17 @@ import { areaLabel, graphAreas } from "./issue-options.ts";
 
 type GraphAreaLabel = { name: string; description: string; repos: string[] };
 
-/** `repo` is the page's chosen repo: it matters only where the default has each repo follow its own remote. */
+/**
+ * The list the page shows: the project's, or the chosen `repo`'s own where it has one (`of_repo`,
+ * read only there), one it names or one its remote gives it under a default that follows.
+ */
 export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries, repo?: string) {
   return {
     ...inEnginesWords(() => {
       const settings = readSettings(store);
-      const whole = listInForce(store, settings);
-      return whole.remote === "each" && repo !== undefined ? { ...listInForce(store, settings, repo), of_repo: repo } : whole;
+      if (repo !== undefined && (settings.repos?.[repo]?.labels !== undefined || settings.labels === FROM_REMOTE)) return { ...listInForce(store, settings, repo), of_repo: repo };
+      const own_repos = workingRepos(settings.repos ?? {}).filter((name) => settings.repos![name]!.labels !== undefined);
+      return { ...listInForce(store, settings), own_repos };
     }),
     graph_areas: graphAreaLabels(store, projectDir),
     open_issues: queries.openIssuesByLabel(),
