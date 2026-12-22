@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
-import { dir, everyList, listRows, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,7 +23,7 @@ function standInGit(ok = true, said = ""): { git: FetchGit; calls: GitCall[] } {
 }
 
 /** The recorded lists, with the one pull request (into `dev`) merged on the remote. */
-function listsWithMerge(): [string, string][] {
+function listsWithMerge(): [string, Recording][] {
   const pulls = onePage(recorded("pulls")).replace('"state": "open"', '"state": "closed"').replace('"merged_at": null', '"merged_at": "2026-11-27T02:08:56Z"');
   return [["/pulls?", pulls], ...everyList()];
 }

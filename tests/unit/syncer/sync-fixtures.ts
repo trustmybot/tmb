@@ -90,8 +90,8 @@ export function pullRequestNode(fields: { state?: "OPEN" | "MERGED" | "CLOSED"; 
 /** The batched ask's answer when the remote holds none of the items asked for, as gh prints it. */
 export const noDetails = 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"data":{"nodes":[]}}';
 
-export const everyList = (): [string, string][] => [
-  ["graphql", noDetails],
+export const everyList = (): [string, Recording][] => [
+  ["graphql", (request) => (typeof request.graphql?.variables.id === "string" ? failedChecksAnswer([]) : readGhOutput(noDetails, ""))],
   ["/issues/comments", onePage(recorded("comments"))],
   ["/pulls/comments", recorded("review")],
   ["/issues?", onePage(recorded("issues"))],
