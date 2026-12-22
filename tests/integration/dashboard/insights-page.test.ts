@@ -1,6 +1,6 @@
 // The Insights page and the Overview's two small charts, rendered against `tmb dashboard` over a
 // record this file prepares, its times counted back from today: the dock's entry, the six
-// sections behind their tabs with the values the reads return, the old section links, the period and the role, model and effort filters in
+// sections behind the section dock with the values the reads return, the old section links, the period and the role, model and effort filters in
 // the address and on every read, a refused From and To, the not-measured notes, the no-data text,
 // and a failing read beside cards that keep working.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -26,9 +26,10 @@ const COMPARED = "[data-compare] [data-change]";
 const CHOSEN = '[aria-label="Charts over time by"] [aria-checked="true"]';
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Prompts", "Quality", "Flow"];
-const TAB_KEYS = ["summary", "work-mix", "models", "prompts", "quality", "flow"];
-const TABS = "[data-insights-tabs] a";
-const CURRENT_TAB = '[data-insights-tabs] a[aria-current="page"]';
+const SECTION_KEYS = ["summary", "work-mix", "models", "prompts", "quality", "flow"];
+const SECTION_NAV = 'nav[aria-label="Insights sections"]';
+const SECTION_LINKS = `${SECTION_NAV} a`;
+const CURRENT_SECTION = `${SECTION_NAV} a[aria-current="page"]`;
 const HEADING = "[data-insights-section] > h2";
 const CARDS = "[data-insights-card]";
 
@@ -129,25 +130,25 @@ describe("the Insights page", () => {
   beforeAll(() => {
     steps.push(
       ...render([
-        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_TAB, TABS, CARDS] },
-        { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS] },
+        { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
     [models, quality, flow] = [steps[2]!, steps[4]!, steps[5]!];
   });
 
-  test("the dock lists Insights right after Overview, and the tabs name its six sections, each open at its own address", () => {
+  test("the dock lists Insights right after Overview, and the section dock names its six sections, each open at its own address", () => {
     const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
     const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
-    expect(steps[0]!.found[TABS]).toEqual(SECTIONS);
+    expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CURRENT_TAB])).toEqual(SECTIONS.map((title) => [title]));
+    expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 6, 13, 4, 12, 9]);
     expect(steps[0]!.labels).toContain("Period");
     expect(steps[0]!.text).toContain("Last 30 Days");
@@ -165,13 +166,13 @@ describe("the Insights page", () => {
     }
   });
 
-  test("a tab keeps the period, the baseline, the filters and the repo of the address and drops the card a link named", () => {
+  test("a section link keeps the period, the baseline, the filters and the repo of the address and drops the card a link named", () => {
     const query = "days=7&compare=1&p1_days=30&by=day&role=worker&model=opus&effort=high";
-    const [step] = render([{ hash: `#/insights/models?${query}&section=calls-per-tool`, texts: ["Calls per tool"], selectors: TAB_KEYS.map((key) => `[data-insights-tabs] a[href="#/insights/${key}?${query}"]`) }]);
+    const [step] = render([{ hash: `#/insights/models?${query}&section=calls-per-tool`, texts: ["Calls per tool"], selectors: SECTION_KEYS.map((key) => `${SECTION_NAV} a[href="#/insights/${key}?${query}"]`) }]);
     expect(Object.values(step!.found)).toEqual(SECTIONS.map((title) => [title]));
   });
 
-  test("an address of no section opens Summary, and an old section link the tab that holds its card now", () => {
+  test("an address of no section opens Summary, and an old section link the section that holds its card now", () => {
     const old = [["tokens", "Models", "Output tokens"], ["time", "Models", "Run duration"], ["throughput", "Flow", "Closed tasks"], ["tools", "Models", "Calls per tool"], ["outcomes", "Quality", "Runs by outcome"], ["quality", "Quality", "First-time pass rate"], ["flow", "Flow", "Lead time per feature branch"], ["checks", "Flow", "Slowest check commands"]] as const;
     const rendered = render([{ hash: "#/insights/nonsense", texts: ["Summary shows two periods"], selectors: [HEADING] }, ...old.map(([key, , card]) => ({ hash: `#/insights?days=30&section=${key}`, texts: [card], selectors: [HEADING] }))]);
     expect(rendered.map((s) => s.found[HEADING])).toEqual([["Summary"], ...old.map(([, tab]) => [tab])]);

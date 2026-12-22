@@ -1,21 +1,22 @@
-// The Insights page's sections, each a tab at an address of its own, and which cards each holds.
-// A card stands on exactly one section.
+// The Insights page's sections, each at an address of its own, with its icon and the cards it
+// holds. A card stands on exactly one section.
+import { CommandPaletteIcon, CpuIcon, MeterIcon, ShieldCheckIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
 
 export const INSIGHT_SECTIONS = [
-  { key: 'summary', title: 'Summary', cards: ['headline-measures', 'compare-periods'] },
-  { key: 'work-mix', title: 'Work mix', cards: ['label-tokens', 'type-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
+  { key: 'summary', title: 'Summary', icon: MeterIcon, cards: ['headline-measures', 'compare-periods'] },
+  { key: 'work-mix', title: 'Work mix', icon: StackIcon, cards: ['label-tokens', 'type-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
   {
     key: 'models',
-    title: 'Models',
+    title: 'Models', icon: CpuIcon,
     cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
-  { key: 'prompts', title: 'Prompts', cards: ['prompt-pass-rate', 'prompt-tokens', 'prompt-durations', 'prompt-reviews'] },
+  { key: 'prompts', title: 'Prompts', icon: CommandPaletteIcon, cards: ['prompt-pass-rate', 'prompt-tokens', 'prompt-durations', 'prompt-reviews'] },
   {
     key: 'quality',
-    title: 'Quality',
+    title: 'Quality', icon: ShieldCheckIcon,
     cards: ['first-checks', 'rework-rates', 'reopen-causes', 'task-runs', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
-  { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
+  { key: 'flow', title: 'Flow', icon: WorkflowIcon, cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
 ] as const;
 
 /** The cards only Compare Periods shows. */
@@ -25,7 +26,7 @@ export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];
 export type InsightCardKey = InsightSection['cards'][number];
 
-/** The first card of each section the page had before its tabs, by the key an older link names it with. */
+/** The first card of each section the page had before it was split, by the key an older link names it with. */
 export const OLD_SECTION_CARD: Readonly<Record<string, InsightCardKey>> = {
   tokens: 'output-tokens',
   time: 'run-duration',

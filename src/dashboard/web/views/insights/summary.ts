@@ -1,4 +1,4 @@
-// The Summary tab's tiles: each headline measure's value, what it rests on, its line over the period,
+// The Summary section's tiles: each headline measure's value, what it rests on, its line over the period,
 // its change from Period 1, and the card that explains it. The read computes every figure.
 import type { InsightSummary, MeasureChange, SummaryValue } from '../../api/index.ts';
 import { queryHref } from '../../shared/index.ts';

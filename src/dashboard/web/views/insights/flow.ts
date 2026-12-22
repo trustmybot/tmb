@@ -1,4 +1,4 @@
-// The Flow tab's charts of issues and runs: today's issues by status, a milestone's burn-up, the
+// The Flow section's charts of issues and runs: today's issues by status, a milestone's burn-up, the
 // issues closed each day and the runs by weekday and hour. The read computes every count and step;
 // these only pick and name.
 import type { InsightFlow } from '../../api/index.ts';

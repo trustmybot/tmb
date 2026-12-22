@@ -35,7 +35,7 @@ const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
 const { LatestRefusals, StoppedRunList } = await import(path.join(INSIGHTS, "QualityCards.tsx"));
 const { WaitingList } = await import(path.join(INSIGHTS, "FlowCards.tsx"));
 const sections = await import(path.join(INSIGHTS, "sections.ts"));
-const { InsightTabs } = await import(path.join(INSIGHTS, "InsightTabs.tsx"));
+const { InsightSectionNav } = await import(path.join(INSIGHTS, "InsightSectionNav.tsx"));
 const { seriesLook } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -100,11 +100,11 @@ describe("the number formats", () => {
 });
 
 describe("the sections", () => {
-  type Section = { key: string; title: string; cards: readonly string[] };
+  type Section = { key: string; title: string; icon: unknown; cards: readonly string[] };
   const all = sections.INSIGHT_SECTIONS as readonly Section[];
   const at = (path?: string, param: string | null = null) => sections.openSection(path, sections.linkedCard(param)).key;
 
-  test("six, in the order of the tabs, each at its own address", () => {
+  test("six, in order, each at its own address", () => {
     expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"]]);
     for (const { key } of all) expect(at(key)).toBe(key);
     expect(at()).toBe("summary");
@@ -133,25 +133,34 @@ describe("the sections", () => {
     ["quality", "quality"],
     ["flow", "flow"],
     ["checks", "flow"],
-  ])("an old link to the section %s opens %s, the tab that holds its card", (old, section) => {
+  ])("an old link to the section %s opens %s, the section that holds its card", (old, section) => {
     expect(at(undefined, old)).toBe(section);
     expect(all.find((s) => s.key === section)!.cards).toContain(sections.linkedCard(old));
   });
 
-  test("a card's own key opens its tab; a name of neither, or of Object's own, opens Summary; the path's section wins over the link's", () => {
+  test("a card's own key opens its section; a name of neither, or of Object's own, opens Summary; the path's section wins over the link's", () => {
     expect(at(undefined, "issue-tokens")).toBe("work-mix");
     expect(at(undefined, "nonsense")).toBe("summary");
     expect(at(undefined, "constructor")).toBe("summary");
     expect(at("models", "checks")).toBe("models");
   });
 
-  test("the tabs are links, the current one marked for a screen reader and by a filled, bordered shape and a heavier name", () => {
-    const markup = renderToStaticMarkup(createElement(InsightTabs, { current: "quality" }));
-    expect([...markup.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(all.map((s) => `#/insights/${s.key}`));
-    expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(markup).toMatch(/href="#\/insights\/quality" aria-current="page" class="[^"]*tmb-selected font-semibold/);
-    expect(markup.match(/tmb-selected/g)).toHaveLength(1);
-    expect(markup).toContain("overflow-x-auto");
+  test.each(["SideDock", "SideTabRow"])("%s links every section in order, each with its own icon and its name, the current one marked for a screen reader", (nav) => {
+    const tabs = all.map((s) => [s.key, s.title, s.icon]);
+    const markup = renderToStaticMarkup(createElement(ui[nav], { label: "Insights sections", tabs, active: "quality", hrefOf: (key: string) => `#/insights/${key}` }));
+    const links = [...markup.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(([, attrs, inner]) => ({ href: /href="([^"]*)"/.exec(attrs!)![1], current: attrs!.includes('aria-current="page"'), name: inner!.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(inner!)?.[1] }));
+    expect(markup).toMatch(/<nav[^>]*aria-label="Insights sections"/);
+    expect(links.map((l) => l.href)).toEqual(all.map((s) => `#/insights/${s.key}`));
+    expect(links.map((l) => l.name)).toEqual(all.map((s) => s.title));
+    expect(links.filter((l) => l.current).map((l) => l.name)).toEqual(["Quality"]);
+    expect(links.every((l) => l.icon !== undefined)).toBe(true);
+    expect(new Set(links.map((l) => l.icon)).size).toBe(all.length);
+  });
+
+  test("the page's section navigation is the dock on a wide screen", () => {
+    const markup = renderToStaticMarkup(createElement(InsightSectionNav, { current: "quality" }));
+    expect(markup).toMatch(/<nav[^>]*aria-label="Insights sections"[^>]*class="[^"]*tmb-side-dock/);
+    expect(markup).toMatch(/href="#\/insights\/quality" aria-current="page"/);
   });
 });
 

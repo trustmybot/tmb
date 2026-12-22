@@ -43,6 +43,9 @@
   --tmb-rail-gap: 0.25rem;
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
+  --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
+  --tmb-side-dock-room: calc(var(--tmb-side-dock-edge) + 8rem + 2px);
+  --tmb-side-dock-top: 5rem;
   --tmb-table-head-text: 0.875rem;
   --tmb-table-head-h: 2.625rem;
   --tmb-table-sort-icon: 1.15em;
@@ -523,6 +526,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-dock-item[aria-current="page"] {
     color: var(--fgColor-default);
+    font-weight: 700;
   }
   .tmb-selected,
   .tmb-dock-item[aria-current="page"] {
@@ -539,6 +543,36 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-dock-name {
     line-height: 1.2;
     white-space: nowrap;
+  }
+
+  /* Centred on the window, or as near to it as the header and the page dock allow. */
+  .tmb-side-nav {
+    position: fixed;
+    top: 0;
+    left: var(--tmb-side-dock-edge);
+    z-index: 4;
+    display: grid;
+    grid-template-rows: minmax(var(--tmb-side-dock-top), 1fr) minmax(0, auto) minmax(var(--tmb-dock-clearance), 1fr);
+    height: 100dvh;
+    pointer-events: none;
+  }
+  .tmb-side-dock {
+    position: relative;
+    grid-row: 2;
+    flex-direction: column;
+    align-items: stretch;
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+  .tmb-side-dock .tmb-dock-item:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 1px;
+  }
+  .tmb-beside-side-dock:has(.tmb-side-dock) {
+    padding-left: max(0px, var(--tmb-side-dock-room) - var(--tmb-gutter) - max(0px, (100vw - var(--tmb-column)) / 2));
   }
 
   .tmb-tabbar {

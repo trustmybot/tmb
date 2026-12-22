@@ -8,7 +8,7 @@ import { ComparePickers, CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
 import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
-import { InsightTabs } from './InsightTabs.tsx';
+import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
 import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard } from './ModelCards.tsx';
 import { type InsightPeriod, periodWords } from './period.ts';
@@ -98,7 +98,7 @@ export function InsightsView({ section }: { section?: string }) {
   useScrollToCard(card, open);
   const period = periodWords(scope.period, scope.today);
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <SegmentedControl label="Mode" segments={MODE_CHOICES} value={mode} onChange={(next) => goQuery(modeChanges(next))} />
@@ -111,7 +111,7 @@ export function InsightsView({ section }: { section?: string }) {
           {mode === 'compare' ? `Summary compares the two periods, and Models each model's tokens per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
-      <InsightTabs current={open.key} />
+      <InsightSectionNav current={open.key} />
       <Section id={open.key} title={open.title}>
         <SectionBody section={open} scope={scope} mode={mode} period1={period1} />
       </Section>
