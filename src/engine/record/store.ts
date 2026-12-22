@@ -49,9 +49,10 @@ import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-reque
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
@@ -68,6 +69,7 @@ export * from "./reviews.ts";
 export * from "./runs.ts";
 export * from "./sessions.ts";
 export * from "./tasks.ts";
+export * from "./usage.ts";
 
 export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 /** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */

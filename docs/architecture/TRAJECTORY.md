@@ -119,7 +119,7 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day.
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-an-estimate-at-list-prices) that used its model again.
 
 - **When it starts.** After the session start has given its answer, when the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
 - **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning issue sync off does not: the copy reads no issue and sends nothing about the user.
@@ -328,13 +328,34 @@ stateDiagram-v2
 
 - **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is every cost from before parts were kept, and a model with one message without a time.
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
-- **tmb records no price.** Prices change, and a subscription has none per run.
+- **What it comes to** is stored beside it: [an amount is an estimate at list prices](#an-amount-is-an-estimate-at-list-prices).
 
 **A run names its host and, when the host says, its effort.** A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
 **A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the drop's reason as the detail; a start the host failed to make is `not_started`, with the host's words. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
+
+### An amount is an estimate at list prices
+
+**A cost is stored with its amount: what its tokens come to at the vendor's list API price in force when that day's usage began, in the vendor's currency.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+
+- **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
+- **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
+- **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
+
+| A gap's reason | Means |
+|---|---|
+| `not_measured` | The run or session ended with no cost |
+| `not_split` | The model's usage has no `parts`, so its days and conditions are not known |
+| `before_first_price` | The usage is from before the model's first known price. It is never priced at a later one |
+| `no_price` | No known price fits the model's usage that day |
+
+- **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
+- **Edge case 1.** A price changes at noon, after the model's first use that day. That usage keeps the morning's price; the new one applies from the next day's usage.
+- **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
+- **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
+- **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -391,7 +412,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
 - **A session with a start and no end is a finding,** like a run: `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
-- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
+- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-an-estimate-at-list-prices). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -458,7 +479,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Why did the close fail? | The task's newest check run: each command and its result |
 | Why did the gate let this push through? | The gate decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
-| What did this task cost? | The cost on its runs, in tokens per model |
+| What did this task cost? | Its runs: `cost` in tokens per model, and `costAmounts` for [the estimate at list prices](#an-amount-is-an-estimate-at-list-prices) |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
 | Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. `tmb doctor` names it |
@@ -831,7 +852,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `cost` | TEXT | nullable | Tokens per model. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript |  |
-| `amount` | TEXT | nullable | JSON: what `cost` comes to at the copied [`prices`](#prices). NULL on every run so far: nothing writes it yet. CHECK `amount IS NULL OR json_valid(amount)` |  |
+| `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-an-estimate-at-list-prices) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44, whose usage is not split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -1165,7 +1186,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue permission ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
-- **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends.
+- **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends, and its `amount` [the estimate of what they cost](#an-amount-is-an-estimate-at-list-prices). A total is a sum made when it is read.
 - **Nothing is dropped silently.** An abandoned task or feature branch keeps its row and its `abandon_reason`.
 - **Roles are enforced by the engine, not the schema.** Each operation checks that the caller's role holds its permission: tmb's defaults with the project's `role_changes` on top ([`PERMISSIONS.md`](PERMISSIONS.md)).
 

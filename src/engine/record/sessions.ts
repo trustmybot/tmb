@@ -5,7 +5,7 @@ import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { type Amount, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
-import { type ModelUsage, runCostOf } from "./runs.ts";
+import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */

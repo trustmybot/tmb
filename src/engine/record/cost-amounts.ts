@@ -4,7 +4,7 @@
 import { type Amount, type AmountLine, amountOf, storedAmountOf } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import type { PriceRepository } from "./prices.ts";
-import { type ModelUsage, runCostOf } from "./runs.ts";
+import { type ModelUsage, runCostOf } from "./usage.ts";
 
 /** The run or session tokens belong to. A session's `sessionId` is its own id, a run's is the session that started it. */
 export type CostSource = { of: "run" | "session"; id: string; role: string; host: string | null; taskId: string | null; sessionId: string | null };
@@ -58,9 +58,9 @@ export function costAmounts(log: EventLog, prices: PriceRepository, { from, to }
   const inPeriod = (day: string): boolean => (from === undefined || day >= from) && (to === undefined || day <= to);
   const lines: CostLine[] = [];
   const missing: (CostGap & { countedOn: string })[] = [];
-  for (const of of ["run", "session"] as const) {
-    for (const row of log.db.query(SOURCES[of]).all() as SourceRow[]) {
-      const source: CostSource = { of, id: row.id, role: row.role, host: row.host, taskId: row.task_id, sessionId: row.session_id };
+  for (const kind of ["run", "session"] as const) {
+    for (const row of log.db.query(SOURCES[kind]).all() as SourceRow[]) {
+      const source: CostSource = { of: kind, id: row.id, role: row.role, host: row.host, taskId: row.task_id, sessionId: row.session_id };
       const cost = runCostOf(row.cost);
       if (cost === null || cost.length === 0) {
         if (row.ended_at !== null) missing.push({ ...source, model: null, day: null, why: "not_measured", countedOn: row.started_day });

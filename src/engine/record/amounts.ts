@@ -1,5 +1,5 @@
 // What a run's or session's tokens cost: its usage priced by the vendors' rows, per model and UTC day.
-import type { ModelUsage, UsagePart } from "./runs.ts";
+import type { ModelUsage, UsagePart } from "./usage.ts";
 
 /**
  * One row of the published price file (docs/contributing/PRICE_LIST.md); `id` grows in the file's

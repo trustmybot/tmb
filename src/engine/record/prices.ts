@@ -4,7 +4,7 @@
 import type { Actor } from "./actor.ts";
 import { type Amount, amountOf, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
-import { type ModelUsage, runCostOf } from "./runs.ts";
+import { type ModelUsage, runCostOf } from "./usage.ts";
 
 /** A row of the file; its place in the list is its place in the file. */
 export type PublishedPrice = Omit<PriceRow, "id"> & { validFromBasis: string; fetchedAt: string; source: string };
