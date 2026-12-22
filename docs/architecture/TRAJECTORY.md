@@ -1097,6 +1097,11 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 **The syncer reads a repo's labels, enabled issue types, issue fields and whether it has an open milestone with GraphQL queries alone, and writes nothing to the remote.** It is one query, and one more for each further page of labels. [Onboarding](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) asks for it. The last read of each remote is kept, with its time and what each repo took from it, in the `remote_lists` row of `sync_state`. That row is no polled list: it has no claim, full pass, synced time or error.
 
+- **In step.** After a whole poll that succeeded, for a repo that took a list, the syncer reads the lists again when the last read is an hour old or more. A poll of some lists, such as the listener's tick, does not. A failed read changes nothing, is not repeated before the next hour and never fails the poll.
+- **As taken.** `labels`, `types` and `fields` are each taken alone. A setting that still equals what was taken is written to what the remote now holds, removals included, with tmb's syncer as the actor, and becomes what was taken. The settings are read from the config file in the write's own transaction, so an edit made to it meanwhile is kept.
+- **Edited.** A setting that differs is the Human's and is not written. The names new on the remote since it was taken, and not in the setting, are named once, one line per repo, at the planner's next session start.
+- **Not read.** A part that was not read changes nothing.
+
 - **Edge case.** A server or a repo refuses issue types or issue fields. The labels are still read, and what was not read is null, never an empty list. A read that gets no labels fails with its reason, and the kept row stays as it was.
 
 ### What the record takes from a GitHub issue

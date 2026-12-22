@@ -5,15 +5,25 @@ import { type Actor, emptySyncRow, type Store } from "../record/index.ts";
 import { settingsFromRemoteLists, type RemoteLists } from "./remote-lists.ts";
 import { repoDirOf, workingRepos } from "./repos.ts";
 import type { IssueFields, IssueTypes, LabelList, Settings } from "./setting-types.ts";
-import { issueRemoteOf, readSettings } from "./settings.ts";
+import { issueRemoteOf, readSettings, writeSetting } from "./settings.ts";
 
 export const REMOTE_LISTS_ROW = "remote_lists";
 
 /** The lists a repo took from its remote, each as it was written; one not taken is left out. */
 export type TakenLists = { labels?: LabelList; types?: IssueTypes; fields?: IssueFields };
 
-/** `taken` is by repo: its workspace name, or `.` for the project folder of a single-repo project. */
-export type KeptLists = { readAt: string; lists: RemoteLists; taken?: Record<string, TakenLists> };
+type ListName = keyof TakenLists;
+const LIST_NAMES: readonly ListName[] = ["labels", "types", "fields"];
+
+/** The names new on the remote beside a list the Human edited. */
+export type NewNames = { [K in ListName]?: string[] };
+
+/**
+ * `taken` and `news` are by repo: its workspace name, or `.` for the project folder of a single-repo
+ * project. `news` holds the new names the planner is still to be told and those it was told.
+ * `readAt` is when the remote was last asked, whether it answered or not.
+ */
+export type KeptLists = { readAt: string; lists: RemoteLists; taken?: Record<string, TakenLists>; news?: Record<string, { waiting: NewNames; told: NewNames }> };
 
 /** The last lists read of `remote`, a `host/owner/name`, or null when none is kept or the row cannot be read. */
 export function keptRemoteLists(store: Store, remote: string): KeptLists | null {
@@ -32,8 +42,88 @@ function keep(store: Store, remote: string, kept: KeptLists): void {
 
 /** Keeps a read as the last of `remote`, with its time; what was taken from earlier reads stays. */
 export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists, readAt: Date = new Date()): void {
-  const taken = keptRemoteLists(store, remote)?.taken;
-  keep(store, remote, { readAt: readAt.toISOString(), lists, ...(taken === undefined ? {} : { taken }) });
+  keep(store, remote, { ...keptRemoteLists(store, remote), readAt: readAt.toISOString(), lists });
+}
+
+/** The least time between two reads of one remote's lists by the syncer. */
+export const LISTS_EVERY_MS = 60 * 60_000;
+
+/** Whether the syncer should read the remote's lists again: the repo took one, and the last read is old enough. */
+export function listsReadDue(store: Store, remote: string, repo: string | null, now: Date): boolean {
+  const kept = keptRemoteLists(store, remote);
+  return kept?.taken?.[repo ?? "."] !== undefined && now.getTime() - Date.parse(kept.readAt) >= LISTS_EVERY_MS;
+}
+
+/** A read that failed changes nothing, and counts as the last one, so the next waits its turn. */
+export function listsReadFailed(store: Store, remote: string, now: Date): void {
+  const kept = keptRemoteLists(store, remote);
+  if (kept !== null) keep(store, remote, { ...kept, readAt: now.toISOString() });
+}
+
+function namesOf(name: ListName, list: TakenLists[ListName] | null): string[] {
+  if (list === null || list === undefined) return [];
+  if (name !== "labels") return Object.keys(list);
+  const { groups, other = {}, mapping = {} } = list as LabelList;
+  return [...Object.values(groups).flatMap((group) => Object.keys(group.labels)), ...Object.keys(other), ...Object.keys(mapping)];
+}
+
+/**
+ * Puts a new read of the remote in step with what `repo` took. A list still as taken is written to
+ * what the remote now holds, by `actor`; one the Human edited is left, and the names new on the
+ * remote are kept for the planner. A list that was not read is left. The settings are read inside
+ * the transaction that writes them, so an edit of the config file made before it is never undone.
+ */
+export function followRemoteLists(store: Store, actor: Actor, remote: string, repo: string | null, lists: RemoteLists, readAt: Date): void {
+  const converted = settingsFromRemoteLists(lists);
+  store.transaction(() => {
+    const kept = keptRemoteLists(store, remote);
+    const key = repo ?? ".";
+    const taken = kept?.taken?.[key];
+    const settings = readSettings(store);
+    const own = repo === null ? settings : settings.repos?.[repo];
+    if (kept === null || taken === undefined || own === undefined) return;
+    const told = kept.news?.[key]?.told ?? {};
+    const waiting: NewNames = {};
+    const writes: TakenLists = {};
+    for (const name of LIST_NAMES) {
+      const was = taken[name];
+      const now = converted[name];
+      if (was === undefined || now === null) continue;
+      if (own[name] !== undefined && own[name] !== null && Bun.deepEquals(own[name], was, true)) {
+        if (!Bun.deepEquals(now, was, true)) Object.assign(writes, { [name]: now });
+        continue;
+      }
+      const known = new Set([...namesOf(name, was), ...namesOf(name, own[name] ?? settings[name]), ...(told[name] ?? [])]);
+      const fresh = namesOf(name, now).filter((each) => !known.has(each));
+      if (fresh.length > 0) waiting[name] = fresh;
+    }
+    const written = Object.keys(writes) as ListName[];
+    if (repo === null) for (const name of written) writeSetting(store, actor, name, writes[name]);
+    else if (written.length > 0) writeSetting(store, actor, "repos", { ...settings.repos, [repo]: { ...settings.repos![repo]!, ...writes } });
+    // Read back, so what counts as taken is the list as the file holds it.
+    const after = readSettings(store);
+    const held = repo === null ? after : after.repos![repo]!;
+    const next = { ...taken, ...Object.fromEntries(written.map((name) => [name, held[name]])) };
+    keep(store, remote, { ...kept, lists, readAt: readAt.toISOString(), taken: { ...kept.taken, [key]: next }, news: { ...kept.news, [key]: { waiting, told } } });
+  });
+}
+
+/** The new names the planner is still to be told, by repo; they count as told from here. */
+export function takeNewRemoteNames(store: Store, projectDir: string): { repo: string | null; names: NewNames }[] {
+  return store.transaction(() => {
+    const settings = readSettings(store);
+    return listRepos(settings).flatMap((repo) => {
+      const { remote } = listsSource(projectDir, settings, repo);
+      const kept = remote === null ? null : keptRemoteLists(store, remote);
+      const key = repo ?? ".";
+      const news = kept?.news?.[key];
+      if (remote === null || kept === null || news === undefined || Object.keys(news.waiting).length === 0) return [];
+      const told: NewNames = { ...news.told };
+      for (const name of LIST_NAMES) if (news.waiting[name] !== undefined) told[name] = [...(told[name] ?? []), ...news.waiting[name]];
+      keep(store, remote, { ...kept, news: { ...kept.news, [key]: { waiting: {}, told } } });
+      return [{ repo, names: news.waiting }];
+    });
+  });
 }
 
 /** The repos tmb works in by their workspace names, or the one project folder, named null. */
@@ -72,7 +162,7 @@ export function markTaken(store: Store, actor: Actor, projectDir: string): void 
     const own = repo === null ? settings : settings.repos![repo]!;
     const taken: TakenLists = {};
     for (const name of ["labels", "types", "fields"] as const) {
-      const held = own[name] ?? settings[name];
+      const held = own[name] ?? null;
       if (held !== null && Bun.deepEquals(held, converted[name], true)) Object.assign(taken, { [name]: held });
     }
     if (Object.keys(taken).length === 0) continue;

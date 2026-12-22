@@ -89,6 +89,7 @@ A repo's `required` setting ([CONFIG.md](CONFIG.md#required)) names what a new i
 
 A value tmb has not read or cannot read is never named: a column still NULL, fields on a local issue, type, fields and relationships on a pull request, closed issues and links the syncer still owes a batched ask for, and projects, which tmb does not read.
 
+- **What the repo does not have.** By the last read of the repo's remote ([TRAJECTORY.md](TRAJECTORY.md#the-read-of-a-remotes-lists)), nothing is named that the repo cannot give: a milestone when it has no open one, a type when it has no types, an issue field it does not have, and a label group that the list in force has no label of. The area group is always asked, since its labels come from the code graph's areas. Where nothing was read, or a part was not, the setting holds as it is. A repo that took no list is not read again, so its last read is the onboarding one.
 - **Where it shows.** `lacks` on the answers of issue_create, issue_update and issue_get, only when not empty. On feature_pr and task_pr, which open a pull request with no label, assignee or milestone. At the planner's session start, after the open work: each open issue and open pull request that lacks something, newest first, at most 10.
 - **Example.** A repo requires `type` and a `theme` label. issue_create with neither answers with `lacks: ["theme label", "type"]`, and the issue is recorded.
 - **Edge case.** `required.projects = true` alone names nothing; a session start that lists other gaps says projects is not checked.

@@ -25,6 +25,7 @@ import {
 } from "../engine/index.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
+import { followLists } from "./lists.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
@@ -347,6 +348,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
     return { repo: path, remote, ok: false, cannot: "failed", why: failed };
   }
+  // Still under the claim, so no other poll reads the lists beside this one.
+  if (!lookupHeld) await followLists(store, path, remote, repo, ask, clock());
   // The claim is given back, and its end stays as the floor.
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is

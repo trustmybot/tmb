@@ -1,5 +1,5 @@
 // What one issue or pull request lacks of what its repo's `required` setting asks.
-import { REQUIRED_KEYS, type RequiredInForce } from "../workspace/index.ts";
+import { AREA_GROUP, type LabelList, type RemoteLists, REQUIRED_KEYS, type RequiredInForce } from "../workspace/index.ts";
 
 /**
  * What one item carries. Null is a value tmb has not read, cannot read, or the item cannot have: it
@@ -43,4 +43,28 @@ export function lacking(required: RequiredInForce, facts: RequiredFacts): string
         return required[key] && facts[key] === false ? [key] : [];
     }
   });
+}
+
+/**
+ * `required` narrowed to what the repo has, as the last read of its remote says: nothing is asked
+ * of an item that its repo cannot give it. With no read, or a part not read, the setting holds.
+ * The area group is always asked, since its labels come from the code graph's areas.
+ */
+export function requiredHere(required: RequiredInForce, lists: RemoteLists | null, list: LabelList): RequiredInForce {
+  if (lists === null) return required;
+  const { types, fields, openMilestone } = lists;
+  const next = { ...required };
+  if (openMilestone === false) next.milestone = false;
+  if (types?.length === 0) next.type = false;
+  if (fields !== null && next.fields !== false) {
+    const held = new Set(fields.map((field) => field.name.toLowerCase()));
+    const kept = next.fields === true ? held.size > 0 : next.fields.filter((name) => held.has(name.toLowerCase()));
+    next.fields = Array.isArray(kept) && kept.length === 0 ? false : kept;
+  }
+  if (Array.isArray(next.labels)) {
+    const labelled = new Set([AREA_GROUP, ...Object.entries(list.groups).filter(([, group]) => Object.keys(group.labels).length > 0).map(([name]) => name.toLowerCase())]);
+    const kept = next.labels.filter((group) => labelled.has(group.toLowerCase()));
+    next.labels = kept.length === 0 ? false : kept;
+  }
+  return next;
 }

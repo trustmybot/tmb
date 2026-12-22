@@ -1,6 +1,7 @@
 // A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
 // remote with GraphQL queries alone (the engine keeps the last read of each remote). Nothing here writes to the remote, and nothing here throws on a remote's answer.
-import { issueRepoOf, type RemoteLists } from "../engine/index.ts";
+import { followRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
+import { syncerActor } from "./fold.ts";
 import { GRAPHQL_PATH, type Repo } from "./github.ts";
 import { type Refusal, refusalOf } from "./reader.ts";
 import { type Answer, type Ask, askThroughGh, waitAsked } from "./transport.ts";
@@ -124,4 +125,28 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
 /** The lists of the repo a folder's issues come from, read through the user's own `gh`; `stop` ends the `gh` it waits on. */
 export function readListsThroughGh(repoDir: string, issueRemote: string | null, stop: AbortSignal): Promise<RemoteListsAnswer> {
   return readRemoteLists({ repo: issueRepoOf(repoDir, issueRemote), ask: askThroughGh(repoDir, stop) });
+}
+
+/**
+ * After a whole poll, puts the lists a repo took in step with its remote, at most once in
+ * LISTS_EVERY_MS. A failed read or write changes nothing and never fails the poll. `path` is the
+ * repo's workspace name, `.` for the project folder.
+ */
+export async function followLists(store: Store, path: string, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
+  const name = path === "." ? null : path;
+  try {
+    if (!listsReadDue(store, remote, name, now)) return;
+    const answer = await readRemoteLists({ repo, ask, now });
+    if (answer.ok) {
+      try {
+        followRemoteLists(store, syncerActor(null), remote, name, answer.lists, now);
+        return;
+      } catch {
+        // Lists the settings refuse, or a config file that does not parse: tried again in an hour.
+      }
+    }
+    listsReadFailed(store, remote, now);
+  } catch {
+    // The record would not take it; the poll stands.
+  }
 }

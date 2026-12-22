@@ -63,6 +63,12 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
 /** The label that marks an issue as needing triage, when the list in force has it. */
 export const TRIAGE_LABEL = "status/triage";
 
+/** Every label that marks an issue as needing triage: `status/triage`, then those the list maps to it, by name. */
+export function triageMarks(list: LabelList): string[] {
+  const own = Object.entries(list.mapping ?? {}).filter(([, target]) => target === TRIAGE_LABEL).map(([name]) => name).sort();
+  return [TRIAGE_LABEL, ...own.filter((name) => name !== TRIAGE_LABEL)];
+}
+
 /**
  * An issue's labels with the triage mark put right: added when the issue lacks a type, a priority
  * or an area, or left a required field of its issue form empty, and taken off once none of these
@@ -75,8 +81,8 @@ export const TRIAGE_LABEL = "status/triage";
 export function withTriageMark(list: LabelList, issue: Omit<IssueLabelFacts, "fromRemote"> & { emptyRequiredField?: boolean }): string[] {
   const inList = [...Object.values(list.groups).map((group) => group.labels), list.other ?? {}].some((labels) => Object.hasOwn(labels, TRIAGE_LABEL));
   if (!inList) return [...issue.labels];
-  const own = Object.entries(list.mapping ?? {}).filter(([, target]) => target === TRIAGE_LABEL).map(([name]) => name).sort();
-  const marks = new Set([TRIAGE_LABEL, ...own]);
+  const marks = new Set(triageMarks(list));
+  const own = [...marks].slice(1);
   const unmarked = issue.labels.filter((label) => !marks.has(label));
   const plain = checkIssueLabels(list, { ...issue, labels: unmarked, fromRemote: [] });
   if (!plain.needsTriage && issue.emptyRequiredField !== true) return unmarked;

@@ -182,7 +182,7 @@ How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 - **The card.** It names the repos that hold the same lists together, with what each holds, such as "99 labels, 3 types", names the labels that count as tmb's `status/triage`, and says that nothing on GitHub changes. So it is longer than the other cards.
 - **Where the pick goes.** The labels, and the types and fields not already set, go under `repos.<name>` in a workspace, else to the project's keys. tmb's pick writes its default labels, so the question does not come back.
-- **What was taken.** The record keeps each remote's last read lists, and beside them what each repo took from them, so a list the Human edited can be told from one as taken.
+- **What was taken.** The record keeps each remote's last read lists, and beside them what each repo took from them, so a list the Human edited can be told from one as taken. The syncer [keeps a list as taken in step with the remote](../architecture/TRAJECTORY.md#the-read-of-a-remotes-lists) and leaves an edited one.
 - **A slow remote.** The reads share one short time limit, so the tool never hangs on them.
 - **Unset.** Once lists were read and none is picked, each session start says so in one line. It reads the record only.
 - **Edge case.** An unattended run reads nothing for a card and stores no lists.

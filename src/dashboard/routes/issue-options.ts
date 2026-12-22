@@ -2,11 +2,9 @@
 // engine's issue_form_list reads them, its milestones, the types and assignees its issues use, and
 // the labels issue_create takes there.
 import { existsSync } from "node:fs";
-import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store } from "../../engine/index.ts";
+import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 
-/** The label the engine itself puts on an issue that needs triage, when the project's list has it. */
-const TRIAGE_LABEL = "status/triage";
 /** The area every repo has, with or without a code graph. */
 const TESTS_AREA = "tests";
 
@@ -16,11 +14,13 @@ type LabelGroupOptions = { name: string; at_most: number | null; labels: { name:
 export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined) {
   const repo = resolveRepo(store, context.projectDir, named).name;
   const groups = labelGroups(store, context.projectDir, repo);
+  // The engine puts the mark on itself, the project's own label where one is mapped to it.
+  const marks = new Set(triageMarks(labelListInForce(readSettings(store), repo).list));
   return {
     ...issueForms(store, actor, context, named),
     ...queries.issueChoices(named),
-    label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => label.name !== TRIAGE_LABEL) })),
-    triage_group: groups.find((group) => group.labels.some((label) => label.name === TRIAGE_LABEL))?.name ?? null,
+    label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => !marks.has(label.name)) })),
+    triage_group: groups.find((group) => group.labels.some((label) => marks.has(label.name)))?.name ?? null,
   };
 }
 
