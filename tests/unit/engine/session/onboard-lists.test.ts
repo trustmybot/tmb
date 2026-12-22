@@ -7,7 +7,7 @@ import path from "node:path";
 import type { AskUserQuestionLayout } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { ASK_TOOL } from "../../../../src/adapters/claude-code/host.ts";
 import { DEFAULT_LABEL_LIST, type LabelList, labelsInForce, handleEvent, keptRemoteLists, readSettings, type RemoteLists, type RemoteListsReader, writeSetting } from "../../../../src/engine/index.ts";
-import { onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { onboardAnswer, onboardQuestions, settingsGet, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -96,7 +96,7 @@ describe("one repo", () => {
     const { labels, types } = result.recommended;
     const view = settingsSet(store, PLANNER, { labels, types }, context());
     expect(view.settings.labels).toBe("remote");
-    expect(Object.keys(view.labels.list.groups)).toEqual(["status", "theme"]);
+    expect(Object.keys(settingsGet(store, PLANNER, {}, context()).labels.list.groups)).toEqual(["status", "theme"]);
   });
 
   test("does not overwrite types already set", async () => {

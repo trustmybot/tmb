@@ -49,21 +49,25 @@ function namesOf(lists: RemoteLists): Record<ListName, string[]> {
   return { labels: names(lists.labels), types: names(lists.types), fields: names(lists.fields) };
 }
 
-/** Keeps a read as the last of `remote`, with its time, and which of its names are new. */
+/**
+ * Keeps a read as the last of `remote`, with its time, and which of its names are new. Types or
+ * fields this read did not get stay as last read.
+ */
 export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists, readAt: Date = new Date()): void {
   store.transaction(() => {
     const kept = keptRemoteLists(store, remote);
     const before = kept === null ? null : namesOf(kept.lists);
-    const now = namesOf(lists);
+    const merged = { ...lists, types: lists.types ?? kept?.lists.types ?? null, fields: lists.fields ?? kept?.lists.fields ?? null };
+    const now = namesOf(merged);
     const added: NewNames = {};
     for (const name of LIST_NAMES) {
       // A part not read, now or before, says nothing about what is new.
       const unread = before === null || lists[name] === null || kept!.lists[name] === null;
       const fresh = unread ? [] : now[name].filter((each) => !before[name].includes(each));
-      const all = [...new Set([...(kept?.added?.[name] ?? []), ...fresh])].filter((each) => lists[name] === null || now[name].includes(each));
+      const all = [...new Set([...(kept?.added?.[name] ?? []), ...fresh])].filter((each) => merged[name] === null || now[name].includes(each));
       if (all.length > 0) added[name] = all;
     }
-    keep(store, remote, { ...kept, readAt: readAt.toISOString(), lists, ...(Object.keys(added).length === 0 && kept?.added === undefined ? {} : { added }) });
+    keep(store, remote, { ...kept, readAt: readAt.toISOString(), lists: merged, ...(Object.keys(added).length === 0 && kept?.added === undefined ? {} : { added }) });
   });
 }
 

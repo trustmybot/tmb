@@ -3,7 +3,7 @@
 // only, and never goes into a settings write.
 import path from "node:path";
 import type { Store } from "../record/index.ts";
-import { keptListsOf, type ListName, listRepos } from "./kept-lists.ts";
+import { keptListsOf, type ListName, listRepos, listsSource } from "./kept-lists.ts";
 import { type LabelListInForce, labelListInForce } from "./label-list.ts";
 import { type RemoteSettings, settingsFromRemoteLists } from "./remote-lists.ts";
 import { FROM_REMOTE, type IssueFields, type IssueTypes, type Settings } from "./setting-types.ts";
@@ -28,14 +28,18 @@ function followedOf(store: Store, settings: Settings, repo: string | null): Remo
 export function listsInForce(store: Store, settings: Settings, repo: string | null = null): ListsInForce {
   const set = { labels: (repo === null ? undefined : settings.repos?.[repo]?.labels) ?? settings.labels, types: typesOf(settings, repo), fields: fieldsOf(settings, repo) };
   // Finding the repo's remote asks git, so only a list that follows it is looked up.
-  const followed = Object.values(set).includes(FROM_REMOTE) ? followedOf(store, settings, repo) : null;
+  const follows = Object.values(set).includes(FROM_REMOTE);
+  // A workspace's default, asked for no repo, in a folder with no remote: there is no one list to read.
+  const each = follows && repo === null && settings.repos !== null && listsSource(path.dirname(store.folder), settings, null).remote === null;
+  const followed = follows && !each ? followedOf(store, settings, repo) : null;
   const unread: ListName[] = [];
   const resolve = <T>(name: "types" | "fields", value: T | typeof FROM_REMOTE, read: T | null): T | null => {
     if (value !== FROM_REMOTE) return value;
-    if (read === null) unread.push(name);
+    if (read === null && !each) unread.push(name);
     return read;
   };
-  const labels = labelListInForce(settings, repo, followed?.labels ?? null);
+  const found = labelListInForce(settings, repo, followed?.labels ?? null);
+  const labels: LabelListInForce = each && found.remote !== undefined ? { ...found, remote: "each" } : found;
   if (labels.remote === "unread") unread.push("labels");
   return { labels, types: resolve("types", set.types, followed?.types ?? null), fields: resolve("fields", set.fields, followed?.fields ?? null), unread };
 }

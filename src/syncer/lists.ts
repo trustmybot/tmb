@@ -61,8 +61,9 @@ function pageOf(answer: Answer, repo: Repo, now: Date): Page {
 /** The nodes of one part, or null when it was not read whole: an error on it, or no list of nodes. */
 function nodesOf(repository: Raw, errors: readonly Raw[], part: Optional): Raw[] | null {
   if (errors.some((error) => Array.isArray(error?.path) && error.path[1] === part)) return null;
-  // A null with no error is the remote saying the repo has no issue types or fields.
-  if (repository[part] === null && part !== "milestones") return [];
+  // A null with no error is the remote saying the repo has no issue types or fields; an error that
+  // names no path may be about any part, so a null beside one says nothing.
+  if (repository[part] === null && part !== "milestones" && errors.every((error) => Array.isArray(error?.path))) return [];
   const nodes = repository[part]?.nodes;
   return Array.isArray(nodes) && nodes.every((node) => typeof node?.name === "string") ? nodes : null;
 }

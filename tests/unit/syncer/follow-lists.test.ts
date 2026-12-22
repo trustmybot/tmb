@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, emptySyncRow, handleEvent, keepRemoteLists, keptRemoteLists, readSettings, type RemoteLists, type Settings, writeSetting } from "../../../src/engine/index.ts";
 import { openedPullRequestLacks } from "../../../src/engine/session/index.ts";
-import { settingsGet } from "../../../src/engine/tools/handlers/settings.ts";
+import { capAnswer, TOOL_ANSWER_CAP } from "../../../src/engine/tools/answer-cap.ts";
+import { settingsGet, settingsSet } from "../../../src/engine/tools/handlers/settings.ts";
 import { labelsInForce, listsInForce, settingLines, settingsFromRemoteLists, unreadLists } from "../../../src/engine/workspace/index.ts";
 import { type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -127,6 +128,47 @@ describe("repos that share a remote", () => {
   test("have lists never read read when only the second one polled follows or requires something", async () => {
     workspace({ required: { milestone: true } });
     expect(await poll(BEFORE, { force: false })).toBe(1);
+  });
+});
+
+describe("a workspace whose default follows the remote, in a folder with none", () => {
+  const names = Array.from({ length: 11 }, (_, index) => `repo${index + 10}`);
+  const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
+
+  function workspace(): void {
+    for (const name of names) {
+      execFileSync("git", ["init", "-q", "-b", "main", join(dir, name)]);
+      execFileSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${REMOTE}.git`]);
+    }
+    execFileSync("git", ["-C", dir, "remote", "remove", "origin"]);
+    set("repos", Object.fromEntries(names.map((name) => [name, { base_branch: "main" }])));
+    set("labels", "remote");
+    keep(lists(Array.from({ length: 50 }, (_, index) => `area/label number ${index}`)));
+  }
+
+  test("says each repo follows its own remote, and names each distinct list once", () => {
+    workspace();
+    withStore((store) => {
+      const view = settingsGet(store, PLANNER, {}, { projectDir: dir });
+      expect(view.labels).toMatchObject({ remote: "each", default: true });
+      expect(view.unread_lists).toBeUndefined();
+      expect(view.repo_lists!.filter((one) => one.labels !== undefined)).toEqual([expect.objectContaining({ repos: names })]);
+      expect(capAnswer(JSON.stringify(view)).length).toBeLessThan(TOOL_ANSWER_CAP);
+    });
+  });
+
+  test("has settings_set answer whole JSON with what changed and no other list", () => {
+    workspace();
+    withStore((store) => {
+      const answer = JSON.parse(capAnswer(JSON.stringify(settingsSet(store, PLANNER, { pr_merger: "planner" }, { projectDir: dir }))));
+      expect(answer.changed).toEqual(["pr_merger"]);
+      expect(answer).not.toHaveProperty("labels");
+      expect(answer).not.toHaveProperty("repo_lists");
+      expect(answer).not.toHaveProperty("answer_cut");
+      const written = settingsSet(store, PLANNER, { types: { Bug: "Broken." } }, { projectDir: dir });
+      expect(written.settings.types).toEqual({ Bug: "Broken." });
+      expect(settingsSet(store, PLANNER, { pr_merger: "human" }, { projectDir: dir }).settings).not.toHaveProperty("types");
+    });
   });
 });
 

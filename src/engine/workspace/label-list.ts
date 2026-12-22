@@ -30,9 +30,10 @@ export const DEFAULT_LABEL_LIST: LabelList = {
 /**
  * The label list in force, whether it is tmb's default, and why a set list was passed over: a
  * hand-edited list that fails the rules reads as the default rather than failing its readers.
- * `remote` is there for a list that follows the remote, and says whether it was read.
+ * `remote` is there for a list that follows the remote, and says whether it was read; `each`, for a
+ * workspace's default with no remote of its own, that each repo follows its own, so this is no repo's list.
  */
-export type LabelListInForce = { list: LabelList; default: boolean; problem: string | null; remote?: "read" | "unread" };
+export type LabelListInForce = { list: LabelList; default: boolean; problem: string | null; remote?: "read" | "unread" | "each" };
 
 /** `followed` is the list last read from the repo's remote; readers take it from labelsInForce (lists-in-force.ts). */
 export function labelListInForce(settings: Settings, repo: string | null = null, followed: LabelList | null = null): LabelListInForce {

@@ -7,9 +7,14 @@ import { areaLabel, graphAreas } from "./issue-options.ts";
 
 type GraphAreaLabel = { name: string; description: string; repos: string[] };
 
-export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries) {
+/** `repo` is the page's chosen repo: it matters only where the default has each repo follow its own remote. */
+export function labelsInForce(store: Store, projectDir: string, queries: RecordQueries, repo?: string) {
   return {
-    ...inEnginesWords(() => listInForce(store, readSettings(store))),
+    ...inEnginesWords(() => {
+      const settings = readSettings(store);
+      const whole = listInForce(store, settings);
+      return whole.remote === "each" && repo !== undefined ? { ...listInForce(store, settings, repo), of_repo: repo } : whole;
+    }),
     graph_areas: graphAreaLabels(store, projectDir),
     open_issues: queries.openIssuesByLabel(),
   };

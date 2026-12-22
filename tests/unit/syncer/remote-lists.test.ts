@@ -136,3 +136,17 @@ describe("the kept row", () => {
     });
   });
 });
+
+test("a read with the labels and not the types or fields keeps those last read", () => {
+  const read = { labels: [], types: [{ name: "Bug", description: null }], fields: [{ name: "Size", options: [] }], openMilestone: true };
+  withStore((store) => {
+    keepRemoteLists(store, REMOTE, read);
+    keepRemoteLists(store, REMOTE, { ...read, labels: [{ name: "b", description: null }], types: null, fields: null });
+    expect(keptRemoteLists(store, REMOTE)!.lists).toMatchObject({ labels: [{ name: "b" }], types: read.types, fields: read.fields });
+  });
+});
+
+test("a null beside an error that names no path is not read, never none", async () => {
+  const answer = await listsOf(() => said({ errors: [{ message: "Something went wrong" }], data: { repository: repository(["a"], { issueTypes: null, issueFields: null }) } }));
+  expect(answer).toMatchObject({ types: null, fields: null });
+});

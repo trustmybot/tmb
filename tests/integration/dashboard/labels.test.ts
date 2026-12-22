@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { LabelList, ProjectLabels } from "../../../src/dashboard/web/api/index.ts";
-import { type Actor, DEFAULT_LABEL_LIST, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, DEFAULT_LABEL_LIST, openProjectStore, keepRemoteLists, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { LabelsAction, LabelsView } from "./labels-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
@@ -231,4 +231,22 @@ test("a list that follows the remote is answered as such, and a save leaves the 
   const [view] = await page([{ wait: "follows the remote" }]);
   expect(view!.text).toContain("follows the remote");
   expect(view!.buttons).not.toContain("Save");
+});
+
+test("a workspace default that follows the remote says each repo has its own, and shows the chosen repo's", async () => {
+  for (const name of ["api", "web"]) {
+    gitRepo(path.join(dir, name), { "README.md": "one\n" });
+    Bun.spawnSync(["git", "-C", path.join(dir, name), "remote", "add", "origin", `https://github.com/o/${name}.git`]);
+  }
+  inStore((store) => {
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+    writeSetting(store, HUMAN, "labels", "remote");
+    keepRemoteLists(store, "github.com/o/api", { labels: [{ name: "needs design", description: null }], types: null, fields: null, openMilestone: null });
+  });
+  expect(await read()).toMatchObject({ remote: "each" });
+  expect(await (await request("labels?repo=api")).json()).toMatchObject({ remote: "read", list: { other: { "needs design": "needs design" } } });
+  const [none] = await page([{ wait: "Each repo follows its own remote" }]);
+  expect(none!.buttons).not.toContain("Save");
+  const [chosen] = await page([{ wait: "needs design" }], "#/labels?repo=api");
+  expect(chosen!.text).toContain("needs design");
 });

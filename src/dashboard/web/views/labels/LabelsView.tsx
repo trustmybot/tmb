@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { type ProjectLabels, useApi, useLabelsSave } from '../../api/index.ts';
-import { BackToIssues, Loading } from '../../shared/index.ts';
+import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
+import { BackToIssues, Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { carriedChanges, type Draft, duplicateOf, groupNames, isChanged, listOf, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } from './draft.ts';
 import { FollowedList, LabelGroup, type RowActions, UngroupedLabels } from './LabelGroup.tsx';
@@ -25,7 +25,7 @@ interface Editing {
 const IDLE: Editing = { draft: null, open: [], refusal: null, confirming: false, saved: false };
 
 export function LabelsView() {
-  const q = useApi<ProjectLabels>('labels');
+  const q = useRepoRead<ProjectLabels>('labels');
   // Held above Loading, which shows only the error while a refetch fails: the draft outlives it.
   const [editing, setEditing] = useState(IDLE);
   return (
@@ -75,12 +75,15 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
     },
   };
 
-  if (data.remote !== undefined) {
+  if (data.remote === 'each') {
+    return <p className="max-w-prose text-sm text-fg-muted">Each repo follows its own remote. Choose a repo to see its list in force.</p>;
+  }
+  if (data.remote !== undefined || data.of_repo !== undefined) {
     return (
       <>
         <p className="max-w-prose text-sm text-fg-muted">
-          This list follows the remote, so it is read only here.
-          {data.remote === 'unread' && " It was not read yet, so tmb's default list is in force."}
+          {data.of_repo === undefined ? 'This list follows the remote' : `This is the list in force in ${data.of_repo}`}, so it is read only here.
+          {data.remote === 'unread' && " It was not read from the remote yet, so tmb's default list is in force."}
         </p>
         <FollowedList data={data} />
       </>

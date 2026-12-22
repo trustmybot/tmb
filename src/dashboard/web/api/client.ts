@@ -672,8 +672,10 @@ export interface ProjectLabels {
   default: boolean;
   /** The rule the project's own list breaks, or null. */
   problem: string | null;
-  /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read. */
-  remote?: 'read' | 'unread';
+  /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
+  remote?: 'read' | 'unread' | 'each';
+  /** The chosen repo, where the list is that repo's alone and read only. */
+  of_repo?: string;
   /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
   graph_areas: { name: string; description: string; repos: string[] }[];
   /** How many open issues carry each label; one none carries is left out. */

@@ -20,7 +20,6 @@ import {
   type IssueTypes,
   listRepos,
   listsInForce,
-  type ListsInForce,
   unreadLists,
   PR_MERGERS,
   TMB_FILES_VALUES,
@@ -100,8 +99,10 @@ export const settingsGetSchema: InputSchema = { type: "object", properties: {}, 
 const labelNames = (list: LabelList): string[] => [...Object.values(list.groups).flatMap((group) => Object.keys(group.labels)), ...Object.keys(list.other ?? {})];
 
 /** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
-/** `repo_lists`, in a workspace with a list that follows a remote: each repo's lists in force. */
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: Record<string, ListsInForce>; session_areas?: string[] };
+/** One distinct list in force, of one kind, with the repos that hold it. */
+export type RepoLists = { repos: string[]; labels?: LabelListInForce; types?: IssueTypes; fields?: IssueFields };
+/** `repo_lists`, in a workspace with a list that follows a remote: the followers' lists in force. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: RepoLists[]; session_areas?: string[] };
 
 // --- settings_set -------------------------------------------------------------------------
 
@@ -239,7 +240,18 @@ export const settingsSetSchema: InputSchema = {
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas";
 const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas"];
 
-export type SettingsSetResult = SettingsView & { changed: SetName[] };
+/** A change's answer: no list in force, and of the settings' written lists only those it changed. */
+export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { changed: SetName[] };
+
+const LISTS = ["labels", "types", "fields"] as const;
+
+/** `after` without the written lists `before` already held, which a change's answer does not repeat. */
+function withoutUnchangedLists(after: Settings, before: Settings): Settings {
+  const strip = <T extends Partial<Pick<Settings, (typeof LISTS)[number]>>>(next: T, was: T | undefined): T =>
+    Object.fromEntries(Object.entries(next).filter(([key, value]) => !(LISTS.includes(key as never) && typeof value === "object" && value !== null && Bun.deepEquals(value, was?.[key as keyof T], true)))) as T;
+  const repos = after.repos === null ? null : Object.fromEntries(Object.entries(after.repos).map(([name, policy]) => [name, strip(policy, before.repos?.[name])]));
+  return { ...strip(after, before), repos };
+}
 
 /** The role models with the named hosts' maps replaced; a host not named keeps its own. A value that is no map is left for the setting's check to refuse. */
 function mergedHostModels(current: HostRoleModels | null, value: unknown): unknown {
@@ -333,8 +345,24 @@ export class SettingsService {
       ...(settings.types === FROM_REMOTE ? { types } : {}),
       ...(settings.fields === FROM_REMOTE ? { fields } : {}),
       ...(unread.length === 0 ? {} : { unread_lists: `The remote's lists are not read yet for ${unread.join("; ")}, so tmb's default labels and no types or fields are in force there.` }),
-      ...(settings.repos === null ? {} : { repo_lists: Object.fromEntries(following.map((repo) => [repo!, listsInForce(this.store, settings, repo)])) }),
+      ...(settings.repos === null ? {} : { repo_lists: this.distinctLists(settings, following as string[]) }),
     };
+  }
+
+  /** Each list in force in `repos`, named once with all that hold it. */
+  private distinctLists(settings: Settings, repos: readonly string[]): RepoLists[] {
+    const distinct: RepoLists[] = [];
+    for (const repo of repos) {
+      const inForce = listsInForce(this.store, settings, repo);
+      for (const kind of LISTS) {
+        const list = inForce[kind];
+        if (list === null) continue;
+        const same = distinct.find((one) => Bun.deepEquals(one[kind], list));
+        if (same === undefined) distinct.push({ repos: [repo], [kind]: list });
+        else same.repos.push(repo);
+      }
+    }
+    return distinct;
   }
 
   /** The record's id of the session the caller acts in; null when the call names none. */
@@ -432,7 +460,8 @@ export class SettingsService {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);
       throw error;
     }
-    return { ...this.get({}), changed };
+    const { settings, labels: _, types: __, fields: ___, repo_lists: ____, ...rest } = this.get({});
+    return { ...rest, settings: withoutUnchangedLists(settings, current), changed };
   }
 }
 
