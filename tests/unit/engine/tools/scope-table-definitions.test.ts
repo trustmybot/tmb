@@ -1,6 +1,6 @@
 // code_graph_scope follows table edges (trustmybot/tmb#309): through the tool, a function in scope that
-// reads or writes a table brings in the file that defines the table, with the reason `defines:<table>`;
-// the description says so, and the answer keeps its shape.
+// writes a table, or reads one the objective names, brings in the file that defines the table, with the
+// reason `defines:<table>` (trustmybot/code-graph#57); the description says so, and the answer keeps its shape.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,13 +55,16 @@ describe("code_graph_scope follows table edges", () => {
     expect(inputSchema.additionalProperties).toBe(false);
   });
 
-  test("a reader anchor: the defining file is in the draft with defines:<table>, the inserting file is not", async () => {
+  test("a reader anchor brings in no defining file for a table it only reads", async () => {
     const answer = await graphScope(store, PLANNER, { anchors: ["countOrders"] }, { projectDir: project });
-    expect(answer.files.map((f) => [f.path, f.via])).toEqual([
-      ["src/report.ts", ["anchor"]],
-      ["db/schema.sql", ["defines:orders"]],
-    ]);
-    expect(answer.draft).toEqual({ files: ["src/report.ts", "db/schema.sql"], tests: [] });
+    expect(answer.files.map((f) => [f.path, f.via])).toEqual([["src/report.ts", ["anchor"]]]);
+    expect(answer.draft).toEqual({ files: ["src/report.ts"], tests: [] });
+  });
+
+  test("a reader anchor with the table named in the objective: the defining file is in the draft with defines:<table>", async () => {
+    const answer = await graphScope(store, PLANNER, { anchors: ["countOrders"], objective: "add a column to orders" }, { projectDir: project });
+    expect(answer.files.find((f) => f.path === "db/schema.sql")?.via).toContain("defines:orders");
+    expect(answer.draft.files).toContain("db/schema.sql");
   });
 
   test("the answer's shape is unchanged: each file has path, lane, summary, via and areas", async () => {

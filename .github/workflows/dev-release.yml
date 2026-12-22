@@ -37,17 +37,9 @@ jobs:
 
   build:
     needs: version
-    strategy:
-      matrix:
-        include:
-          # Darwin binaries are built and ad-hoc signed on macOS so they run there.
-          - runner: macos-latest
-            targets: darwin-arm64 darwin-x64
-            sign: true
-          - runner: ubuntu-latest
-            targets: linux-x64 linux-arm64 windows-x64
-            sign: false
-    runs-on: ${{ matrix.runner }}
+    # Linux builds every target, the macOS ones included: scripts/darwin-signature.ts settles their
+    # signatures. So a build never waits for one of GitHub's Macs, which are scarce.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,15 +51,12 @@ jobs:
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.
       - run: bun scripts/code-graph-release.ts verify
-      - run: bun scripts/build.ts ${{ matrix.targets }}
+      - run: bun scripts/build.ts
         env:
           TMB_VERSION: ${{ needs.version.outputs.tmb_version }}
-      - name: Ad-hoc sign
-        if: matrix.sign
-        run: for f in dist/tmb-darwin-*; do codesign --force --sign - "$f"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: tmb-${{ matrix.runner }}
+          name: tmb-programs
           path: dist/tmb-*
           if-no-files-found: error
 

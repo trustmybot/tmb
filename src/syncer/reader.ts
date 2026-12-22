@@ -31,7 +31,7 @@ export type ReadOptions = {
 /** The resume mark of an issues list whose import of the open issues alone is not finished. */
 const OPEN_IMPORT = "open";
 
-type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
+export type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
 type Raw = Record<string, any>;
 
 export async function readRemote(options: ReadOptions): Promise<ReadAnswer> {
@@ -237,7 +237,7 @@ async function readNewestFirst(
 }
 
 /** Why an answer is no good, or null when it is one. */
-function refusalOf(answer: Answer, repo: Repo, now: Date): Refusal | null {
+export function refusalOf(answer: Answer, repo: Repo, now: Date): Refusal | null {
   const github = isGithubHost(repo.host);
   if (!answer.sent) {
     if (answer.why === "no_network" || github) return { cannot: answer.why, why: answer.said, waitUntil: null };

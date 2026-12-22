@@ -32,6 +32,8 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
   const refusals: string[] = [];
   const byGroup = new Map<string, Set<string>>();
   const countedAs = countedLabels(list, issue.labels);
+  const other = Object.keys(list.other ?? {});
+  const noGroup = other.length === 0 ? "" : `; the labels with no group are ${other.join(", ")}`;
   for (const [index, label] of issue.labels.entries()) {
     const counted = countedAs[index]!;
     const group = known.get(counted);
@@ -39,13 +41,13 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
       byGroup.set(group, (byGroup.get(group) ?? new Set()).add(counted));
       continue;
     }
-    if (remote.has(label)) continue;
+    if (other.includes(counted) || remote.has(label)) continue;
     const named = counted.split("/")[0]!;
     if (counted.includes("/") && Object.hasOwn(list.groups, named)) {
-      refusals.push(`the label ${label} is not in the project's list; the group ${named} allows ${groupValues(list, named)}`);
+      refusals.push(`the label ${label} is not in the project's list; the group ${named} allows ${groupValues(list, named)}${noGroup}`);
     } else {
       const groups = Object.keys(list.groups).map((name) => `${name} (${groupValues(list, name)})`);
-      refusals.push(`the label ${label} names no group in the project's list; the groups are ${groups.length === 0 ? "none" : groups.join("; ")}`);
+      refusals.push(`the label ${label} names no group in the project's list; the groups are ${groups.length === 0 ? "none" : groups.join("; ")}${noGroup}`);
     }
   }
   for (const [group, labels] of byGroup) {
@@ -61,21 +63,30 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
 /** The label that marks an issue as needing triage, when the list in force has it. */
 export const TRIAGE_LABEL = "status/triage";
 
+/** Every label that marks an issue as needing triage: `status/triage`, then those the list maps to it, by name. */
+export function triageMarks(list: LabelList): string[] {
+  const own = Object.entries(list.mapping ?? {}).filter(([, target]) => target === TRIAGE_LABEL).map(([name]) => name).sort();
+  return [TRIAGE_LABEL, ...own.filter((name) => name !== TRIAGE_LABEL)];
+}
+
 /**
- * An issue's labels with the triage mark put right: `status/triage` added when the issue lacks a
- * type, a priority or an area, or left a required field of its issue form empty, and taken off
- * once none of these holds. The mark is added only while
- * its group has room under its `at_most`, so the marked labels pass the check whenever the
- * unmarked ones do. A list in force without `status/triage` marks nothing, so the labels come back
- * as they were.
+ * An issue's labels with the triage mark put right: added when the issue lacks a type, a priority
+ * or an area, or left a required field of its issue form empty, and taken off once none of these
+ * holds. The mark is the project's own label where the mapping maps one to `status/triage`, the
+ * first by name of several, and `status/triage` where it maps none; all of them are taken off. It
+ * is added only while its group has room under its `at_most`, so the marked labels pass the check
+ * whenever the unmarked ones do. A list in force without `status/triage` marks nothing, so the
+ * labels come back as they were.
  */
 export function withTriageMark(list: LabelList, issue: Omit<IssueLabelFacts, "fromRemote"> & { emptyRequiredField?: boolean }): string[] {
-  const inList = Object.values(list.groups).some((group) => Object.hasOwn(group.labels, TRIAGE_LABEL));
+  const inList = [...Object.values(list.groups).map((group) => group.labels), list.other ?? {}].some((labels) => Object.hasOwn(labels, TRIAGE_LABEL));
   if (!inList) return [...issue.labels];
-  const unmarked = issue.labels.filter((label) => label !== TRIAGE_LABEL);
+  const marks = new Set(triageMarks(list));
+  const own = [...marks].slice(1);
+  const unmarked = issue.labels.filter((label) => !marks.has(label));
   const plain = checkIssueLabels(list, { ...issue, labels: unmarked, fromRemote: [] });
   if (!plain.needsTriage && issue.emptyRequiredField !== true) return unmarked;
-  const marked = [...unmarked, TRIAGE_LABEL];
+  const marked = [...unmarked, own[0] ?? TRIAGE_LABEL];
   // A refusal the unmarked labels lack is the mark's own: its group has no room left.
   const markRefused = checkIssueLabels(list, { ...issue, labels: marked, fromRemote: [] }).refusals.some((refusal) => !plain.refusals.includes(refusal));
   return markRefused ? unmarked : marked;

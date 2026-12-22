@@ -24,7 +24,9 @@ export type FieldSchema =
   | { type: "boolean"; description: string }
   | { type: "array"; description: string; items: Omit<TextSchema, "description"> | ItemObjectSchema; minItems?: number }
   /** A map the operation checks itself; here only its shape, an object, is checked. */
-  | { type: "object"; description: string; additionalProperties: Record<string, unknown> };
+  | { type: "object"; description: string; additionalProperties: Record<string, unknown> }
+  /** Such a map, or a word the operation checks. */
+  | { type: readonly ["object", "string"]; description: string; additionalProperties: Record<string, unknown> };
 
 export type InputSchema = {
   type: "object";
@@ -50,13 +52,14 @@ function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema):
 
 function describeField(name: string, field: FieldSchema): string {
   if (field.type === "object") return `${name} must be an object`;
+  if (Array.isArray(field.type)) return `${name} must be an object or a word`;
   if (field.type === "boolean") return `${name} must be true or false`;
   if (field.type === "integer") return `${name} must be an integer from ${field.minimum} to ${field.maximum}`;
   if (field.type === "array") {
     const least = field.minItems === undefined || field.minItems === 0 ? "" : ` of at least ${field.minItems}`;
     return `${name} must be a list${least}, each item ${describeItem(field.items)}`;
   }
-  return `${name} must be ${describeText(field)}`;
+  return `${name} must be ${describeText(field as TextSchema)}`;
 }
 
 function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
@@ -73,6 +76,10 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw refuse();
     return value;
   }
+  if (Array.isArray(field.type)) {
+    if (typeof value !== "string" && (typeof value !== "object" || value === null || Array.isArray(value))) throw refuse();
+    return value;
+  }
   if (field.type === "array") {
     if (!Array.isArray(value) || value.length < (field.minItems ?? 0)) throw refuse();
     const items = field.items;
@@ -84,8 +91,9 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
       return objectItem(items, item, refuse);
     });
   }
-  if (!textMatches(field, value)) throw refuse();
-  return field.pattern === RECORD_ID ? (value as string).toUpperCase() : value;
+  const text = field as TextSchema;
+  if (!textMatches(text, value)) throw refuse();
+  return text.pattern === RECORD_ID ? (value as string).toUpperCase() : value;
 }
 
 /** An object item with exactly its schema's fields, each matching, and ids in upper case. */

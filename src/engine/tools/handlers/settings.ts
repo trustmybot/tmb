@@ -13,7 +13,14 @@ import {
   chooseBranchingStrategy,
   ISSUE_REMOTE_PATTERN,
   ISSUE_SYNC_MODES,
-  labelListInForce,
+  type LabelList,
+  FROM_REMOTE,
+  followsRemote,
+  type IssueFields,
+  type IssueTypes,
+  listRepos,
+  listsInForce,
+  unreadLists,
   PR_MERGERS,
   TMB_FILES_VALUES,
   type LabelListInForce,
@@ -88,8 +95,14 @@ export function detectedSettings(projectDir: string): Detected {
 
 export const settingsGetSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
+/** Every label a list holds, in a group or in none. */
+const labelNames = (list: LabelList): string[] => [...Object.values(list.groups).flatMap((group) => Object.keys(group.labels)), ...Object.keys(list.other ?? {})];
+
 /** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; session_areas?: string[] };
+/** One distinct list in force, of one kind, with the repos that hold it. */
+export type RepoLists = { repos: string[]; labels?: LabelListInForce; types?: IssueTypes; fields?: IssueFields };
+/** `repo_lists`, in a workspace with a list that follows a remote: the followers' lists in force. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; types?: IssueTypes | null; fields?: IssueFields | null; unread_lists?: string; repo_lists?: RepoLists[]; session_areas?: string[] };
 
 // --- settings_set -------------------------------------------------------------------------
 
@@ -142,9 +155,9 @@ export const settingsSetSchema: InputSchema = {
       },
     },
     labels: {
-      type: "object",
+      type: ["object", "string"],
       description:
-        "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <listed label>}.",
+        "Only on the Human's word; replaces the label list: \"remote\" to follow the issue remote's, or groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     account: {
@@ -174,13 +187,13 @@ export const settingsSetSchema: InputSchema = {
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     types: {
-      type: "object",
-      description: "Only on the Human's word: {<GitHub issue type>: what it means}.",
+      type: ["object", "string"],
+      description: "Only on the Human's word: {<GitHub issue type>: what it means}, or \"remote\".",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     fields: {
-      type: "object",
-      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any.",
+      type: ["object", "string"],
+      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any. Or \"remote\".",
       additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
     },
     required: {
@@ -209,9 +222,9 @@ export const settingsSetSchema: InputSchema = {
             description: "Only on the Human's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
             additionalProperties: { type: "string", pattern: NOT_BLANK },
           },
-          labels: { type: "object", description: "As labels, for this repo.", additionalProperties: { type: "object" } },
-          types: { type: "object", description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
-          fields: { type: "object", description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
+          labels: { type: ["object", "string"], description: "As labels, for this repo.", additionalProperties: { type: "object" } },
+          types: { type: ["object", "string"], description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
+          fields: { type: ["object", "string"], description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
           required: { type: "object", description: "As required, for this repo, key by key.", additionalProperties: {} },
           exempt: { type: "boolean" },
         },
@@ -227,7 +240,18 @@ export const settingsSetSchema: InputSchema = {
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas";
 const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas"];
 
-export type SettingsSetResult = SettingsView & { changed: SetName[] };
+/** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
+export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
+
+const LISTS = ["labels", "types", "fields"] as const;
+
+/** `after` without the written lists `before` already held, which a change's answer does not repeat. */
+function withoutUnchangedLists(after: Settings, before: Settings): Settings {
+  const strip = <T extends Partial<Pick<Settings, (typeof LISTS)[number]>>>(next: T, was: T | undefined): T =>
+    Object.fromEntries(Object.entries(next).filter(([key, value]) => !(LISTS.includes(key as never) && typeof value === "object" && value !== null && Bun.deepEquals(value, was?.[key as keyof T], true)))) as T;
+  const repos = after.repos === null ? null : Object.fromEntries(Object.entries(after.repos).map(([name, policy]) => [name, strip(policy, before.repos?.[name])]));
+  return { ...strip(after, before), repos };
+}
 
 /** The role models with the named hosts' maps replaced; a host not named keeps its own. A value that is no map is left for the setting's check to refuse. */
 function mergedHostModels(current: HostRoleModels | null, value: unknown): unknown {
@@ -305,9 +329,40 @@ export class SettingsService {
       settings,
       empty: emptySettings(settings),
       detected: detectedSettings(this.context.projectDir),
-      labels: labelListInForce(settings),
+      ...this.listsView(settings),
       ...(areas.length === 0 ? {} : { session_areas: areas }),
     };
+  }
+
+  /** The lists in force; `settings` holds the word `remote` where a list follows one. */
+  private listsView(settings: Settings): Pick<SettingsView, "labels" | "types" | "fields" | "unread_lists" | "repo_lists"> {
+    const { labels, types, fields } = listsInForce(this.store, settings);
+    const following = listRepos(settings).filter((repo) => followsRemote(settings, repo));
+    if (following.length === 0) return { labels };
+    const unread = unreadLists(this.store, settings).map(({ repo, unread }) => `${repo ?? "this repo"} (${unread.join(", ")})`);
+    return {
+      labels,
+      ...(settings.types === FROM_REMOTE ? { types } : {}),
+      ...(settings.fields === FROM_REMOTE ? { fields } : {}),
+      ...(unread.length === 0 ? {} : { unread_lists: `The remote's lists are not read yet for ${unread.join("; ")}, so tmb's default labels and no types or fields are in force there.` }),
+      ...(settings.repos === null ? {} : { repo_lists: this.distinctLists(settings, following as string[]) }),
+    };
+  }
+
+  /** Each list in force in `repos`, named once with all that hold it. */
+  private distinctLists(settings: Settings, repos: readonly string[]): RepoLists[] {
+    const distinct: RepoLists[] = [];
+    for (const repo of repos) {
+      const inForce = listsInForce(this.store, settings, repo);
+      for (const kind of LISTS) {
+        const list = inForce[kind];
+        if (list === null) continue;
+        const same = distinct.find((one) => Bun.deepEquals(one[kind], list));
+        if (same === undefined) distinct.push({ repos: [repo], [kind]: list });
+        else same.repos.push(repo);
+      }
+    }
+    return distinct;
   }
 
   /** The record's id of the session the caller acts in; null when the call names none. */
@@ -345,7 +400,7 @@ export class SettingsService {
     const issues = new IssueService(this.store, this.actor, undefined, this.context.projectDir);
     const repos = [null, ...workingRepos(readSettings(this.store).repos ?? {})];
     return new Set([
-      ...repos.flatMap((name) => Object.values(issues.labelList({ name }).groups).flatMap((group) => Object.keys(group.labels))),
+      ...repos.flatMap((name) => labelNames(issues.labelList({ name }))),
       ...this.store.listIssues().flatMap((issue) => issue.labels),
     ]);
   }
@@ -405,7 +460,10 @@ export class SettingsService {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);
       throw error;
     }
-    return { ...this.get({}), changed };
+    const { settings, labels: _, types: __, fields: ___, repo_lists: ____, ...rest } = this.get({});
+    const kept = withoutUnchangedLists(settings, current);
+    const note = Bun.deepEquals(kept, settings) ? {} : { lists_left_out: "Written lists this call did not change are left out; settings_get has them." };
+    return { ...rest, settings: kept, ...note, changed };
   }
 }
 

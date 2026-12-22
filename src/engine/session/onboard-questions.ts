@@ -7,8 +7,9 @@ import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
-import type { Settings } from "../workspace/index.ts";
+import type { FromRemote, IssueFields, IssueTypes, LabelList, RepoPolicies, Settings } from "../workspace/index.ts";
 import { ONBOARD, type OnboardKind, onboardQuestionId } from "./onboard-question-ids.ts";
+import { listsQuestion, type ListsRead } from "./onboard-lists.ts";
 import { issueSyncQuestion } from "./onboard-mode-questions.ts";
 import { roleModelQuestions } from "./onboard-model-questions.ts";
 import { baseBranchQuestion, checksQuestion, pushGateQuestion, sharedFoldersQuestion } from "./onboard-repo-questions.ts";
@@ -19,6 +20,8 @@ export type OnboardInputs = {
   models?: ModelAdvice;
   /** The id of the host that gave `models`: the stored pairs its questions show are that host's. */
   host?: string;
+  /** The repos with no label list and their remotes' kept lists (listsReads); without them the lists are not asked. */
+  lists?: readonly ListsRead[];
 };
 
 /**
@@ -43,7 +46,8 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
       );
     }
   }
-  questions.push(issueSyncQuestion(settings.issue_sync), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
+  const lists = listsQuestion(inputs.lists ?? []);
+  questions.push(issueSyncQuestion(settings.issue_sync), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };
@@ -55,12 +59,13 @@ export function sessionQuestions(questionnaire: Questionnaire): Questionnaire {
 }
 
 /** The values tmb recommends for the settings that have no card in a session and are still empty. */
-export type OnboardRecommended = { base_branch?: string; checks?: string[] };
+export type OnboardRecommended = { base_branch?: string; checks?: string[]; labels?: LabelList | FromRemote; types?: IssueTypes | FromRemote; fields?: IssueFields | FromRemote; repos?: RepoPolicies };
 
 /**
  * What tmb recommends for the empty settings a session shows no card for: the base branch git
  * points at and the checks the project's files name. None in a workspace, where init gave each
- * repo its own; the shared folders are the planner's to name.
+ * repo its own; the shared folders are the planner's to name. The handler adds the lists of a repo
+ * that holds tmb's own.
  */
 export function onboardRecommended(questionnaire: Questionnaire, settings: Settings): OnboardRecommended {
   if (settings.repos !== null) return {};

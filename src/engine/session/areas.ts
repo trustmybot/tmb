@@ -1,6 +1,6 @@
 // Which open work falls to a session that owns areas: the labels the Human gave it.
 import type { Store } from "../record/index.ts";
-import { AREA_GROUP, countedLabels, labelListInForce, type LabelList, type Settings } from "../workspace/index.ts";
+import { AREA_GROUP, countedLabels, labelsInForce, type LabelList, type Settings } from "../workspace/index.ts";
 
 /** An item's labels as the list in force for its repo counts them. */
 export type CountedLabels = (repoId: string, labels: readonly string[]) => string[];
@@ -10,7 +10,7 @@ export function labelReader(store: Store, settings: Settings): CountedLabels {
   const lists = new Map<string, LabelList>();
   return (repoId, labels) => {
     let list = lists.get(repoId);
-    if (list === undefined) lists.set(repoId, (list = labelListInForce(settings, store.repoNameById(repoId)).list));
+    if (list === undefined) lists.set(repoId, (list = labelsInForce(store, settings, store.repoNameById(repoId)).list));
     return countedLabels(list, labels);
   };
 }
