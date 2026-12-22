@@ -42,10 +42,10 @@ const cell = (view: ListView, header: string) => {
 };
 
 const TASKS: Row[] = [
-  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
-  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
-  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
+  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, agent_runs: 0, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
+  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", agent_runs: 12, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
+  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", agent_runs: 3, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
 ];
 
 describe("the Tasks page", () => {
@@ -59,7 +59,7 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind, feature branch and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ feature: ["f1"] })).toEqual(["t1", "t2"]);
@@ -72,6 +72,14 @@ describe("the Tasks page", () => {
   test("names a feature branch and an issue by their names, not their ids", () => {
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "feature")!).map((o) => o.name)).toEqual(["feat/one", "feat/two", "No feature branch"]);
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "issue")!).map((o) => o.name)).toEqual(["Issue One", "Issue Two"]);
+  });
+
+  test("agent runs keeps the tasks with strictly more than the number, combined with the other filters", () => {
+    expect(filtered({ agent_runs: ["3"] })).toEqual(["t1", "t3"]);
+    expect(filtered({ agent_runs: ["0"] })).toEqual(["t1", "t3", "t4"]);
+    expect(filtered({ agent_runs: ["12"] })).toEqual([]);
+    expect(filtered({ agent_runs: ["2"], state: ["done"] })).toEqual(["t4"]);
+    expect(facets.facetOptions(TASKS, fields, { agent_runs: ["3"] }, fields.find((f) => f.key === "kind")!).map((o) => [o.value, o.count])).toEqual([["code", 2], ["docs", 0]]);
   });
 
   test("the title is the main column, and state sorts by its rank", () => {
@@ -139,6 +147,55 @@ describe("the Tasks page", () => {
       expect(cell(issue!, "Title")).toEqual(["Delta task", "Charlie task"]);
       const [inProgress] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?state=in_progress");
       expect(cell(inProgress!, "Title")).toEqual(["Alpha task"]);
+    });
+
+    test("a typed number of agent runs filters with the repo, the search and the other filters, in a chip and the address", async () => {
+      const typed = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?repo=shop&q=task", [
+        { type: "agent_runs", text: "3" },
+        { menu: "state", item: "In review" },
+        { removeChip: 1 },
+        { type: "agent_runs", text: "007" },
+        { clear: true },
+        { type: "agent_runs", text: "0" },
+        { type: "agent_runs", text: "" },
+      ]);
+      const at = (name: string) => typed.find((s) => s.step === name)!;
+      expect(at("loaded").numbers["agent_runs"]).toEqual({ label: "Agent runs more than", text: "", invalid: "false", refusal: null, described: false });
+      expect(cell(at("loaded"), "Agent runs")).toEqual(["3", "4", "12", "0"]);
+      expect(at("type 3").hash).toBe("#/tasks?repo=shop&q=task&agent_runs=3");
+      expect(cell(at("type 3"), "Title")).toEqual(["Alpha task", "Charlie task"]);
+      expect(at("type 3").chips).toEqual(["Agent runs: more than 3|Remove filter Agent runs: more than 3"]);
+      expect(at("state In review").hash).toBe("#/tasks?repo=shop&q=task&agent_runs=3&state=in_review");
+      expect(cell(at("state In review"), "Title")).toEqual(["Charlie task"]);
+      expect(at("chip 1 removed").hash).toBe("#/tasks?repo=shop&q=task&state=in_review");
+      expect(at("chip 1 removed").numbers["agent_runs"]!.text).toBe("");
+      expect(at("type 007").chips).toEqual(["State: In review|Remove filter State: In review", "Agent runs: more than 7|Remove filter Agent runs: more than 7"]);
+      expect(at("cleared").hash).toBe("#/tasks?repo=shop");
+      expect(at("cleared").numbers["agent_runs"]!.text).toBe("");
+      expect(at("cleared").rows).toHaveLength(4);
+      expect(cell(at("type 0"), "Title")).toEqual(["Delta task", "Alpha task", "Charlie task"]);
+      expect(at("type ").rows).toHaveLength(4);
+      expect(at("type ").hash).toBe("#/tasks?repo=shop");
+    });
+
+    test("a value that is not a whole number 0 or above is refused in words beside the field and filters nothing", async () => {
+      const values = ["-1", "2.5", "many", "1e3"];
+      const typed = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?agent_runs=3", values.map((text) => ({ type: "agent_runs", text })));
+      expect(typed[0]!.rows).toHaveLength(2);
+      for (const [i, text] of values.entries()) {
+        const refused = typed[i + 1]!;
+        expect(refused.numbers["agent_runs"]).toEqual({ label: "Agent runs more than", text, invalid: "true", refusal: "Type a whole number, 0 or above. This filter is not applied.", described: true });
+        expect(refused.rows).toHaveLength(4);
+        expect(refused.chips).toEqual([]);
+      }
+    });
+
+    test("a copied link restores the agent runs filter and its sort by number, and an empty result names it", async () => {
+      const [sorted] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?agent_runs=2&sort=agent_runs&order=desc");
+      expect(cell(sorted!, "Agent runs")).toEqual(["12", "4", "3"]);
+      expect(sorted!.numbers["agent_runs"]!.text).toBe("2");
+      const [empty] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?agent_runs=12");
+      expect(empty!.emptyDescription).toBe("Filters in force: Agent runs: more than 12.");
     });
 
     test("filters that leave no task name themselves and offer Clear filters", async () => {

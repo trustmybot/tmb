@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number };
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { type: string; text: string } | { clear: true };
 
 export type ListView = {
   step: string;
@@ -16,6 +16,7 @@ export type ListView = {
   sortWords: boolean;
   headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
   spotTones: Array<string | null>;
   empty: string | null;
   emptyDescription: string | null;
@@ -24,13 +25,16 @@ export type ListView = {
 
 type El = {
   textContent: string | null;
+  value?: string;
+  id: string;
+  dispatchEvent(event: Event): boolean;
   getAttribute(name: string): string | null;
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   click(): void;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string } };
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -72,6 +76,22 @@ async function main(): Promise<void> {
         },
       ]),
     ),
+    numbers: Object.fromEntries(
+      all(root, "[data-number-filter]").map((n) => {
+        const input = n.querySelector("input")!;
+        const refusal = n.querySelector("[role=alert]");
+        return [
+          n.getAttribute("data-number-filter")!,
+          {
+            label: n.querySelector("label")?.textContent ?? "",
+            text: input.value ?? "",
+            invalid: input.getAttribute("aria-invalid"),
+            refusal: refusal?.textContent ?? null,
+            described: refusal !== null && input.getAttribute("aria-describedby") === refusal.id,
+          },
+        ];
+      }),
+    ),
     spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
     empty: root.querySelector("tbody h2")?.textContent ?? null,
     emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
@@ -93,6 +113,20 @@ async function main(): Promise<void> {
     } else if ("header" in step) {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
+    } else if ("type" in step) {
+      const input = root.querySelector(`[data-number-filter="${step.type}"] input`);
+      if (!input) throw new Error(`no number filter: ${step.type}`);
+      // React reads a controlled input's change only when the value is set past its own setter.
+      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, step.text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      out.push(view(`type ${step.text}`));
+    } else if ("clear" in step) {
+      const link = all(bar(), "a").find((a) => a.textContent === "Clear filters");
+      if (!link) throw new Error("no Clear filters link");
+      dom.location.hash = link.getAttribute("href")!;
+      await settle();
+      out.push(view("cleared"));
     } else {
       await click(all(root, "[data-filter-chip] button")[step.removeChip], `chip ${step.removeChip}`);
       out.push(view(`chip ${step.removeChip} removed`));

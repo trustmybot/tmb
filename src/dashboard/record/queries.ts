@@ -165,14 +165,19 @@ FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m
 const ISSUE_SQL = "SELECT i.*, r.url AS remote, m.title AS milestone FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id";
 const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remotes r ON r.id = d.remote";
 
-const TASK_SQL = `
+const TASK_COLUMNS = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
   t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
   t.push_detail, t.created_by, t.created_at, t.updated_at,
-  (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check
+  (SELECT c.result FROM check_runs c WHERE c.task_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_check`;
+const TASK_FROM = `
 FROM tasks t
 JOIN issues i ON i.id = t.issue_id
 LEFT JOIN features f ON f.id = t.feature_id`;
+const TASK_SQL = `${TASK_COLUMNS}${TASK_FROM}`;
+/** The Tasks list's rows: each task with its number of agent runs, every role counted, from one grouped read. */
+const TASK_LIST_SQL = `${TASK_COLUMNS}, COALESCE(n.agent_runs, 0) AS agent_runs${TASK_FROM}
+LEFT JOIN (SELECT task_id, count(*) AS agent_runs FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) n ON n.task_id = t.id`;
 
 // A run's feature branch: its own, else its task's, else, for a reviewer run that names neither, the
 // branch its first review judged, or that review's task's branch.
@@ -529,7 +534,7 @@ const PIN_REPO_SQL: Record<PinKind, string> = {
 /** Each kind of pinned row as its list's own read gives it, by the row's id. */
 const PINNED_ROW: Record<PinKind, { sql: string; row: (r: Row) => Row }> = {
   issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
-  task: { sql: `${TASK_SQL} WHERE t.id = ?`, row: taskRow },
+  task: { sql: `${TASK_LIST_SQL} WHERE t.id = ?`, row: taskRow },
   run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
   audit: { sql: `SELECT * FROM (${AUDIT_SOURCES.map(([select]) => select).join(" UNION ALL ")}) WHERE id = ?`, row: (r) => ({ ...shape(r), value: parseJson(r.value, r.value) }) },
@@ -598,7 +603,7 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    return this.allIn(repo, TASK_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    return this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
   }
 
   taskDetail(id: string): Row | null {

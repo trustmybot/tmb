@@ -1,4 +1,4 @@
-import { GitBranchIcon, IssueOpenedIcon, PackageIcon, TasklistIcon } from '@primer/octicons-react';
+import { GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -9,8 +9,8 @@ import {
   ENTITY_LINK,
   FilterBar,
   FilteredEmpty,
-  type FilterField,
   hrefFor,
+  type ListField,
   Loading,
   matchesSearch,
   statusLook,
@@ -48,16 +48,19 @@ const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
   return (id: string) => names.get(id) ?? id;
 };
 
+const agentRuns = (task: Row) => (typeof task['agent_runs'] === 'number' ? task['agent_runs'] : null);
+
 /**
  * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under
  * `feature` and `issue`, so a link from a feature branch or an issue still shows its tasks.
  */
-export function taskFilters(rows: readonly Row[]): FilterField[] {
+export function taskFilters(rows: readonly Row[]): ListField[] {
   return [
     { key: 'state', label: 'State', icon: TasklistIcon, values: textValues('state'), name: capitalized, order: TASK_STATES },
     { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
     { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+    { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }
 
@@ -117,6 +120,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'md',
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
+  { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted' },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
 

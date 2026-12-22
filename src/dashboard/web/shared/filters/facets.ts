@@ -26,6 +26,26 @@ export interface FilterField {
   defaults?: readonly string[];
 }
 
+/** One number a list filters by: the rows whose number is strictly above the whole number typed, kept in the address under `key` as typed. */
+export interface NumberField {
+  kind: 'number';
+  key: string;
+  label: string;
+  icon: Icon;
+  number: (row: Row) => number | null;
+}
+
+export type ListField = FilterField | NumberField;
+
+export const isNumberField = (field: ListField): field is NumberField => 'kind' in field;
+
+/** A typed whole number 0 or above in its shortest digits, or null when the text is anything else. */
+const wholeNumber = (text: string): string | null => /^0*(\d+)$/.exec(text.trim())?.[1] ?? null;
+
+/** Why a typed number filters nothing, in words, or null when it is empty or a whole number 0 or above. */
+export const numberRefusal = (text: string): string | null =>
+  text.trim() === '' || wholeNumber(text) !== null ? null : 'Type a whole number, 0 or above. This filter is not applied.';
+
 /** A field's values from a row's own text column: none when it is empty. */
 export const textValues = (key: string) => (row: Row) => (row[key] === null || row[key] === undefined || row[key] === '' ? [] : [String(row[key])]);
 
@@ -49,19 +69,27 @@ export interface FacetOption {
   count: number;
 }
 
-export const valueName = (field: FilterField, value: string) => (value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value));
+export function valueName(field: ListField, value: string): string {
+  if (isNumberField(field)) return `more than ${value}`;
+  return value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value);
+}
 
-export function chosenValues(params: URLSearchParams, field: FilterField): string[] {
+export function chosenValues(params: URLSearchParams, field: ListField): string[] {
+  if (isNumberField(field)) {
+    const above = wholeNumber(params.get(field.key) ?? '');
+    return above === null ? [] : [above];
+  }
   const named = params.getAll(field.key).filter((v) => v !== '');
   if (named.includes(ANY_VALUE)) return [];
   return named.length > 0 ? [...new Set(named)] : [...(field.defaults ?? [])];
 }
 
-export const readChoice = (params: URLSearchParams, fields: readonly FilterField[]): FilterChoice =>
+export const readChoice = (params: URLSearchParams, fields: readonly ListField[]): FilterChoice =>
   Object.fromEntries(fields.map((f) => [f.key, chosenValues(params, f)]));
 
 /** What the address holds for `field` once `values` are chosen: nothing when they are its defaults. */
-export function paramValues(field: FilterField, values: readonly string[]): string[] {
+export function paramValues(field: ListField, values: readonly string[]): string[] {
+  if (isNumberField(field)) return [...values];
   const defaults = field.defaults ?? [];
   const same = values.length === defaults.length && values.every((v) => defaults.includes(v));
   if (same) return [];
@@ -70,8 +98,12 @@ export function paramValues(field: FilterField, values: readonly string[]): stri
 
 const applies = (field: FilterField, row: Row) => field.appliesTo?.(row) ?? true;
 
-function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean {
+function holds(row: Row, field: ListField, chosen: readonly string[]): boolean {
   if (chosen.length === 0) return true;
+  if (isNumberField(field)) {
+    const n = field.number(row);
+    return n !== null && n > Number(chosen[0]);
+  }
   if (!applies(field, row)) return false;
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
@@ -79,7 +111,7 @@ function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean
 }
 
 /** The rows that hold what is chosen in every field, but `except`. */
-export const applyFilters = (rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, except?: string): Row[] =>
+export const applyFilters = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, except?: string): Row[] =>
   rows.filter((row) => fields.every((f) => f.key === except || holds(row, f, choice[f.key] ?? [])));
 
 const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -91,7 +123,7 @@ export const byOptionName = (a: FacetOption, b: FacetOption) => Number(a.value =
  * The values `field` offers: each one any row holds, and any chosen, with how many rows hold it
  * under the other fields' filters.
  */
-export function facetOptions(rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, field: FilterField): FacetOption[] {
+export function facetOptions(rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] {
   const scoped = applyFilters(rows, fields, choice, field.key);
   const counts = new Map<string, number>();
   const note = (row: Row, n: number) => {
