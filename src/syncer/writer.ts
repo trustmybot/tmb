@@ -4,9 +4,9 @@
 // change, in plain words. The Human's `tmb issue publish` also creates a local issue on its repo's
 // remote here, or a note or a decision as a comment on its published issue, before the record takes
 // its address (trustmybot/tmb#409); nothing else sends a note or a decision.
-import type { RemoteIssueAnswer, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../engine/index.ts";
+import type { RemoteIssueAnswer, RemoteIssueEdit, RemoteIssueState, RemoteIssueTarget, RemoteIssueWriter } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
-import { type Repo, remoteName, toIssue } from "./github.ts";
+import { githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh, waitAsked } from "./transport.ts";
 
 type Sent = Extract<Answer, { sent: true }>;
@@ -75,7 +75,18 @@ async function milestoneNumber(ask: Ask, repo: Repo, remoteId: string, now: Date
   return { why: "the milestone is gone from GitHub; the next sync brings that in" };
 }
 
-/** Writes one change to a mirrored issue on its remote. Never throws. */
+/** What the remote holds of an issue, in the columns the syncer folds. */
+const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
+  title: issue.title,
+  body: issue.body,
+  state: issue.state,
+  stateReason: issue.stateReason,
+  status: issue.status,
+  milestoneRemoteId: issue.milestoneRemoteId,
+  remoteUpdatedAt: issue.remoteUpdatedAt,
+});
+
+/** Writes one change to a mirrored issue on its remote. With `onlyFrom` it writes nothing for an issue that is closed or shows another status, and answers what the remote holds. Never throws. */
 export async function writeIssue(options: { ask: Ask; send: Send; target: RemoteIssueTarget; edit: RemoteIssueEdit; now?: Date }): Promise<RemoteIssueAnswer> {
   const { ask, send, target, edit } = options;
   const now = options.now ?? new Date();
@@ -92,18 +103,27 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if ("why" in found) return { ok: false, why: found.why };
     fields.milestone = found.number;
   }
+  if (edit.status !== undefined) fields.status = githubStatusName(edit.status);
   const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
-  if (target.remoteUpdatedAt !== null) {
+  let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
+  if (target.remoteUpdatedAt !== null || edit.onlyFrom !== undefined) {
     const current = await ask({ host: repo.host, path });
     const unread = refusalOf(current, repo, now);
     if (unread !== null) return { ok: false, why: unread };
-    let heldNow: unknown;
+    let held: Record<string, unknown>;
     try {
-      heldNow = (JSON.parse((current as Sent).body) as { updated_at?: unknown }).updated_at;
+      held = JSON.parse((current as Sent).body) as Record<string, unknown>;
     } catch {
       return { ok: false, why: "GitHub's answer could not be read, so it is not known whether the issue changed there; try again" };
     }
-    if (heldNow !== target.remoteUpdatedAt) return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
+    if (edit.onlyFrom !== undefined) {
+      const remoteNow = toIssue(held, target.remote);
+      remoteUpdatedAtBeforeWrite = remoteNow.remoteUpdatedAt;
+      if (remoteNow.state === "closed" || !edit.onlyFrom.includes(remoteNow.status)) return { ok: true, issue: stateOf(remoteNow), remoteUpdatedAtBeforeWrite };
+    }
+    if (target.remoteUpdatedAt !== null && held.updated_at !== target.remoteUpdatedAt) {
+      return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
+    }
   }
   let answer: Answer;
   try {
@@ -115,10 +135,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   if (refused !== null) return { ok: false, why: refused };
   try {
     const issue = toIssue(JSON.parse((answer as Sent).body), target.remote);
-    return {
-      ok: true,
-      issue: { title: issue.title, body: issue.body, state: issue.state, stateReason: issue.stateReason, milestoneRemoteId: issue.milestoneRemoteId, remoteUpdatedAt: issue.remoteUpdatedAt },
-    };
+    return { ok: true, issue: stateOf(issue), remoteUpdatedAtBeforeWrite };
   } catch {
     return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds" };
   }

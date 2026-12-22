@@ -2,7 +2,7 @@
 
 The issue labels on trustmybot/tmb, tmb's own board, as [`.github/labels.toml`](../../.github/labels.toml) holds them, and how a contributor uses them. The design of fields and labels is in [ISSUES.md](../architecture/ISSUES.md).
 
-GitHub stores the issue type. A board can track priority in a Projects field. The local tmb priority is separate and does not sync with that field. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
+Type and status are not labels: GitHub stores both, as its issue type (trustmybot/tmb#403) and its [issue status](#status--exactly-one). A board can track priority in a Projects field. The local tmb priority is separate and does not sync with that field. `tmb feedback` sends the issue type Bug ([ISSUES.md](../architecture/ISSUES.md) has when it lands).
 
 ## Rule: one area label, the Priority field and the issue type
 
@@ -38,6 +38,12 @@ Type is GitHub's issue type, set on the issue, not a label.
 | Chore | Tooling, deps, release mechanics |
 | Research | Papers, experiments and open design questions |
 | Task | Work that fits none of the types above |
+
+### Status — exactly one
+
+Status is GitHub's issue status, set on the issue, not a label: Draft, Backlog, Todo, In progress or In review while it is open; Done, Not planned or Duplicate once it is closed. tmb moves it with the work, only forward ([ISSUES.md](../architecture/ISSUES.md#an-issues-status)). Set Draft or Todo by hand.
+
+`status/needs-triage` stays a label: it says a type, a priority or an area is missing, which no status says.
 
 ### Priority — at most one
 

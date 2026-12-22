@@ -9,6 +9,7 @@ export type IssueListView = {
   step: string;
   hash: string;
   titles: string[];
+  statuses: string[];
   chips: string[];
   clearFilters: boolean;
   selects: number;
@@ -50,6 +51,7 @@ async function main(): Promise<void> {
     step,
     hash: dom.location.hash,
     titles: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Title")]?.textContent ?? "").filter((t) => t !== ""),
+    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
@@ -84,6 +86,10 @@ async function main(): Promise<void> {
 
   await settle();
   const out: IssueListView[] = [view("loaded")];
+  await click(header("Status"), "Status header");
+  out.push(view("sorted by status"));
+  await click(header("Opened"), "Opened header");
+  await click(header("Opened"), "Opened header again");
   await click(menuItem("label", "ui"), "label ui");
   out.push(view("label ui"));
   await click(menuItem("priority", "High"), "priority High");

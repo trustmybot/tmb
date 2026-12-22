@@ -10,7 +10,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertValues } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -49,17 +49,17 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
       old.query("INSERT INTO runs (id, role, started_at, runner, created_by, created_at) VALUES (?, 'worker', ?, ?, ?, ?)").run(id, at(n), runner, by, at(n));
     }
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = old.query(EVENTS_SQL).all();
     old.close();
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null })));
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
+      expect(db.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
     expect(s.listExtensions()).toEqual([]);

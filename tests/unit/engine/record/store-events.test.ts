@@ -41,7 +41,7 @@ describe("events", () => {
     s.updateIssue(PLANNER, id, { milestone: "Level 1" });
     const events = s.history(id);
     expect(events.map((event) => event.type)).toEqual(["created", "updated", "updated"]);
-    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b", repo_id: expect.any(String) }, { title: "second" }, { milestone_id: expect.any(String) }]);
+    expect(events.map((event) => event.data)).toEqual([{ title: "first", body: "b", status: "backlog", repo_id: expect.any(String) }, { title: "second" }, { milestone_id: expect.any(String) }]);
     expect(events.every((event) => event.recordKind === "issue" && event.recordId === id)).toBe(true);
   });
 

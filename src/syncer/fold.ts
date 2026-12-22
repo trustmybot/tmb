@@ -351,6 +351,7 @@ export class Folder {
       body: issue.body,
       state: issue.state,
       state_reason: issue.stateReason,
+      status: issue.status,
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,

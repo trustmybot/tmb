@@ -1,8 +1,8 @@
 // `tmb issue`: list and show issues, and publish a local one to its repo's remote, or a note or a
 // decision as a comment on its published issue. The planner records and changes them, with its
 // tools; publishing is the Human's own step, with no tool (trustmybot/tmb#409).
-import { bareIdRefusal, type Comment, findBareIds, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, issueRemoteOf, issueRepoOf, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
-import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh } from "../../syncer/index.ts";
+import { bareIdRefusal, type Comment, findBareIds, type Issue, type IssueDetail, type IssueList, type IssueProgress, type IssueSummary, issueRemoteOf, issueRepoOf, OPEN_ISSUE_STATUSES, openProjectStore, projectRootOf, readSettings, repoDirOf, type Store } from "../../engine/index.ts";
+import { type Ask, askThroughGh, createComment, createIssue, type Send, sendThroughGh, writeIssue } from "../../syncer/index.ts";
 import { HUMAN, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest, who } from "./record.ts";
 
@@ -97,7 +97,7 @@ ${JSON_NOTE}`;
 }
 
 function issueLine(issue: IssueSummary | Issue): string {
-  return `${issue.id}  ${issue.state.padEnd(6)}  ${issue.title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
+  return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${issue.title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
 }
 
 function count(value: string | undefined, flag: string): number | undefined {
@@ -166,11 +166,11 @@ function capitalized(text: string): string {
 
 /**
  * A publish: the issue as the record holds it after, and what of it the remote does not show - the
- * title of a milestone left off, its type, which is never sent, and each label or assignee sent that
+ * title of a milestone left off, its type, which is never sent, its status when GitHub did not take it, and each label or assignee sent that
  * the remote's answer does not show; or why nothing was published.
  */
 export type PublishResult =
-  | { ok: true; issue: Issue; milestoneLeftOff: string | null; typeLeftOff: string | null; labelsLeftOff: string[]; assigneesLeftOff: string[] }
+  | { ok: true; issue: Issue; milestoneLeftOff: string | null; typeLeftOff: string | null; statusLeftOff: string | null; labelsLeftOff: string[]; assigneesLeftOff: string[] }
   | { ok: false; why: string };
 
 /** Each of `sent` that `shown` lacks; GitHub matches label names and logins whatever their case. */
@@ -241,9 +241,25 @@ export async function publishIssue(store: Store, projectDir: string, id: string,
     issue: store.getIssue(id)!,
     milestoneLeftOff,
     typeLeftOff: issue.type,
+    statusLeftOff: await setStatusOnRemote({ ask, send }, remote, remoteUrl, issue.status),
     labelsLeftOff: missingFrom(issue.labels, created.published.labels),
     assigneesLeftOff: missingFrom(issue.assignees, created.published.assignees),
   };
+}
+
+/**
+ * Sets an open issue's status, other than backlog, which a new issue has already, on the issue just published, as the Human.
+ * Returns the status when GitHub did not take it, and null when it did or there was none to set; a failure never fails the publish.
+ */
+async function setStatusOnRemote(gh: { ask: Ask; send: Send }, remote: string, url: string, status: string | null): Promise<string | null> {
+  if (status === null || status === "backlog" || !(OPEN_ISSUE_STATUSES as readonly string[]).includes(status)) return null;
+  const wanted = status as (typeof OPEN_ISSUE_STATUSES)[number];
+  try {
+    const answer = await writeIssue({ ...gh, target: { remote, url, remoteUpdatedAt: null }, edit: { status: wanted } });
+    return answer.ok && answer.issue.status === wanted ? null : status;
+  } catch {
+    return status;
+  }
 }
 
 /** A publish of an issue as the command prints it: its address, or with --json the issue. */
@@ -253,6 +269,7 @@ async function publishIssueAnswer(store: Store, projectDir: string, id: string, 
   const lines = [`Published issue ${id} as ${result.issue.remoteUrl}`];
   if (result.milestoneLeftOff !== null) lines.push(`Its milestone ${result.milestoneLeftOff} is not on the remote, so the issue there has none.`);
   if (result.typeLeftOff !== null) lines.push(`Its type ${result.typeLeftOff} is not sent, so the issue on the remote has no type.`);
+  if (result.statusLeftOff !== null) lines.push(`Its status ${result.statusLeftOff} is not on the remote, so the issue there shows none: GitHub did not take it.`);
   const leftOff = [...result.labelsLeftOff.map((label) => `label ${label}`), ...result.assigneesLeftOff.map((login) => `assignee ${login}`)];
   if (leftOff.length > 0) lines.push(`The remote does not show its ${leftOff.join(", ")}, so the issue there lacks them.`);
   return { ok: true, text: json ? JSON.stringify(result.issue, null, 2) : lines.join("\n") };

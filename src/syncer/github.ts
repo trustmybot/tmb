@@ -1,5 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
+import { ISSUE_STATUSES, type IssueStatus } from "../engine/index.ts";
 import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -89,6 +90,21 @@ function base(raw: Json, remote: string, author: unknown): RemoteItem {
 /** The issues list also holds pull requests. They come from their own list, so they are skipped here. */
 export const isPullRequestInIssues = (raw: Json): boolean => raw.pull_request !== undefined && raw.pull_request !== null;
 
+/**
+ * An issue's status as the record words it, from GitHub's name for it: "In progress" is `in_progress`.
+ * A name that is not on the record's list is kept as GitHub wrote it.
+ */
+export function statusFromGithub(name: string): string {
+  const word = name.toLowerCase().replace(/ /g, "_");
+  return (ISSUE_STATUSES as readonly string[]).includes(word) ? word : name;
+}
+
+/** GitHub's name for a status the record words: `in_progress` is "In progress". */
+export function githubStatusName(status: IssueStatus): string {
+  const spaced = status.replace(/_/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 export function toIssue(raw: Json, remote: string): RemoteIssue {
   return {
     ...base(raw, remote, raw.user),
@@ -97,6 +113,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     body: text(raw.body),
     state: raw.state === "closed" ? "closed" : "open",
     stateReason: textOrNull(raw.state_reason),
+    status: textOrNull(raw.status?.name) === null ? null : statusFromGithub(raw.status.name),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
     assignees: names(raw.assignees, "login"),

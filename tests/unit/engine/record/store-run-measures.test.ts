@@ -15,7 +15,7 @@ import { type Store, ValueError, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -82,14 +82,14 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     event("run", open, "created", { task_id: task, role: "worker", started_at: at(5), ended_at: null, outcome: null, cost: null, feature_id: null, tmb_version: "0.1.0" }, at(5));
     old.query("INSERT INTO runs (id, task_id, role, started_at, tmb_version, created_by, created_at) VALUES (?, ?, 'worker', ?, '0.1.0', ?, ?)").run(open, task, at(5), by, at(5));
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = old.query(EVENTS_SQL).all();
     old.close();
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null })));
       // No row changed, so no event was written before version 39.

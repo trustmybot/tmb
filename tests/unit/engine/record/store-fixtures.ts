@@ -47,9 +47,18 @@ export function peek<T>(read: (db: Database) => T): T {
   }
 }
 
+/** A WHERE condition that leaves out the events the upgrade to version 43 writes to give a local issue its status, which an older record never held. */
+export const NOT_STATUS_UPGRADE =
+  "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
+/** Every event but those NOT_STATUS_UPGRADE leaves out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} ORDER BY id`;
+
 export function snapshot(db: Database): Record<string, unknown[]> {
   const tables: Record<string, unknown[]> = {};
   for (const table of PROJECTION_TABLES) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+  // An upgrade from before version 43 sets each local issue's status from its tasks as they are then, which a
+  // record built at the current version need not equal; store-issue-status-upgrade.test.ts compares it.
+  for (const row of tables.issues as Record<string, unknown>[]) delete row.status;
   tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
   return tables;
 }
@@ -75,10 +84,23 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 42 stored: an issue has no `status`, in its row or in the
+ * events that wrote it, and the events that only set a status are gone. The caller sets the user_version.
+ */
+export function downgradeIssueStatusToV42(db: Database): void {
+  db.run("ALTER TABLE issues DROP COLUMN status");
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");
+    db.run("UPDATE events SET data = json_remove(data, '$.status') WHERE record_kind = 'issue'");
+  });
+}
+
+/**
  * Turns a current database back into what version 41 stored: a comment has no `author_association`, in its
  * row or in the events that wrote it. The caller sets the user_version.
  */
 export function downgradeAuthorAssociationToV41(db: Database): void {
+  downgradeIssueStatusToV42(db);
   db.run("ALTER TABLE comments DROP COLUMN author_association");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.author_association') WHERE record_kind = 'comment'");
@@ -238,10 +260,10 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
 
 /**
  * Checks that an upgrade kept every event of `before` and wrote no event of its own but version 39's: the
- * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`.
+ * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events are left out.
  */
 export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
-  const events = db.query("SELECT * FROM events ORDER BY id").all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];
+  const events = db.query(EVENTS_SQL).all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];
   expect(events.slice(0, before.length)).toEqual(before as typeof events);
   for (const event of events.slice(before.length)) {
     const shape = event.record_kind === "repo" ? ["created", ["path"]] : ["updated", ["repo_id"]];
