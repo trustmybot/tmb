@@ -491,6 +491,9 @@ describe("models", () => {
     ["claude-next-1", "Anthropic", "unknown"],
     ["gpt-6.2-sol", "OpenAI", "GPT"],
     ["gemini-3-pro", "Google", "Gemini"],
+    ["flash", "Google", "Gemini"],
+    ["o3", "OpenAI", "OpenAI o-series"],
+    ["prototype-1", "unknown", "unknown"],
     ["mystery-1", "unknown", "unknown"],
     [null, "unknown", "unknown"],
   ])("%s is of vendor %s and family %s", (model, vendor, family) => {
