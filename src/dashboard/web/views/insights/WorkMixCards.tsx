@@ -82,7 +82,7 @@ export function TypeTokensCard({ scope }: { scope: InsightScope }) {
 
 export function AreaByTypeCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Output tokens by area and type" subtitle="Each cell's tokens and runs, darker or brighter for more" q={useWorkMix(scope)} scope={scope} model={areaByType} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="Output tokens by area and type" subtitle="Each cell prints its tokens and runs; a stronger shade is more tokens" q={useWorkMix(scope)} scope={scope} model={areaByType} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel="hatched edge: few runs" />}
     </InsightCard>
   );

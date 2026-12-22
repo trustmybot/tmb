@@ -7,6 +7,7 @@ import { countWithExact, durationWords, exactCount, percentWords, plural, sample
 import { type BarListModel, type CardModel, notMeasuredNote } from './mappings.ts';
 
 const NOT_MEASURED = 'not measured';
+const UNMEASURED_SHORT = 'n/m';
 const FEW_RUNS = 'few runs';
 const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
 const BRANCH_REVIEW = 'branch review';
@@ -20,6 +21,8 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 export const labelGroupName = capitalized;
 const typeName = (type: string | null) => (type === null ? NO_TYPE : capitalized(type));
 const labelName = (label: string | null, group: string) => (label === null ? `no ${group}` : label);
+/** A label where its group is already named: "dashboard" for area/dashboard. */
+const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
 const keyOf = (name: string | null) => name ?? UNNAMED;
 const isAre = (count: number) => (count === 1 ? 'is' : 'are');
 
@@ -100,14 +103,14 @@ const leader = <T extends WorkName & WorkTally>(groups: readonly T[], minSample:
 export function labelTokens(read: InsightWorkMix): LabelTokensModel {
   const { labelGroup: group, minSample } = read;
   const top = leader(read.labels, minSample);
-  const rows = [...read.labels.map((label) => ({ key: `label:${keyOf(label.name)}`, name: labelName(label.name, group), apart: label.name === null, tally: label as WorkTally })), ...apartGroups(read).map((apart) => ({ ...apart, apart: true }))];
+  const rows = [...read.labels.map((label) => ({ key: `label:${keyOf(label.name)}`, name: labelName(label.name, group), mark: markName(label.name, group), apart: label.name === null, tally: label as WorkTally })), ...apartGroups(read).map((apart) => ({ ...apart, mark: apart.name, apart: true }))];
   const issuesOf = new Map(
     read.labels.map((label) => [
       `label:${keyOf(label.name)}`,
       { name: labelName(label.name, group), tiles: read.issues.filter((issue) => (label.name === null ? issue.labels.length === 0 : issue.labels.includes(label.name))).map((issue) => issueTile(issue, minSample)) },
     ]),
   );
-  const tiles = rows.map(({ key, name, apart, tally }): TreemapTile => ({ key, label: name, value: tally.outputTokens ?? 0, apart, basis: detailWords(tally, minSample) }));
+  const tiles = rows.map(({ key, mark, apart, tally }): TreemapTile => ({ key, label: mark, value: tally.outputTokens ?? 0, apart, basis: detailWords(tally, minSample) }));
   return {
     group,
     tiles,
@@ -167,13 +170,13 @@ export function areaByType(read: InsightWorkMix): AreaTypeModel {
   const { areas, types, cells, steps } = read.areaByType;
   const top = [...cells].sort((a, b) => (b.outputTokens ?? 0) - (a.outputTokens ?? 0)).find((cell) => cell.runs >= minSample && cell.outputTokens !== null);
   return {
-    rows: areas.map(({ name }) => ({ key: keyOf(name), label: labelName(name, AREA) })),
+    rows: areas.map(({ name }) => ({ key: keyOf(name), label: markName(name, AREA) })),
     columns: types.map(({ name }) => ({ key: keyOf(name), label: typeName(name) })),
     cells: cells.map((cell) => ({
       row: keyOf(cell.area),
       column: keyOf(cell.type),
       text: cell.outputTokens === null ? NOT_MEASURED : shortCount(cell.outputTokens),
-      ...(cell.outputTokens === null ? { short: 'n/m' } : {}),
+      ...(cell.outputTokens === null ? { short: UNMEASURED_SHORT } : {}),
       note: plural(cell.runs, 'run'),
       detail: `${cell.outputTokens === null ? `tokens ${NOT_MEASURED}` : `${countWithExact(cell.outputTokens)} output tokens`}, ${detailWords(cell, minSample)}`,
       step: cell.step,
@@ -186,7 +189,7 @@ export function areaByType(read: InsightWorkMix): AreaTypeModel {
     table: { columns: ['Area', 'Type', ...TALLY_COLUMNS], rows: cells.map((cell) => [labelName(cell.area, AREA), typeName(cell.type), ...tallyCells(cell)]) },
     basis: coverageWords(read, read.coverage.withArea, 'an area label'),
     note: notMeasuredNote(read.taskRuns.notMeasured),
-    remarks: [...severalWords(read.counted.severalAreas, AREA, 'rows'), ...apartWords(read)],
+    remarks: [...(cells.some((cell) => cell.outputTokens === null) ? [`${UNMEASURED_SHORT}: none of the cell's runs has its tokens measured.`] : []), ...severalWords(read.counted.severalAreas, AREA, 'rows'), ...apartWords(read)],
   };
 }
 

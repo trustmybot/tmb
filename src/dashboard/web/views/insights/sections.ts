@@ -3,7 +3,7 @@
 
 export const INSIGHT_SECTIONS = [
   { key: 'summary', title: 'Summary', cards: ['compare-periods'] },
-  { key: 'work-mix', title: 'Work mix', cards: ['label-tokens', 'type-tokens', 'area-by-type', 'top-issues', 'expensive-tasks', 'issue-tokens'] },
+  { key: 'work-mix', title: 'Work mix', cards: ['label-tokens', 'type-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
   {
     key: 'models',
     title: 'Models',

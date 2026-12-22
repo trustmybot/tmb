@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, DurationSpread, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, DurationSpread, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
 import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -15,6 +15,8 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const INSIGHTS = path.join(WEB, "views", "insights");
 const format = await import(path.join(INSIGHTS, "format.ts"));
+const workMix = await import(path.join(INSIGHTS, "workMix.ts"));
+const { LabelTiles } = await import(path.join(INSIGHTS, "WorkMixCards.tsx"));
 const map = await import(path.join(INSIGHTS, "mappings.ts"));
 const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const period = await import(path.join(INSIGHTS, "period.ts"));
@@ -109,7 +111,7 @@ describe("the sections", () => {
     expect(new Set(cards).size).toBe(cards.length);
     expect(Object.fromEntries(all.map((s) => [s.key, s.cards]))).toEqual({
       summary: ["compare-periods"],
-      "work-mix": ["expensive-tasks", "issue-tokens"],
+      "work-mix": ["label-tokens", "type-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
       models: ["output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
       prompts: [],
       quality: ["first-checks", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
@@ -157,6 +159,13 @@ describe("the reads", () => {
       "insights/time?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model=opus",
     );
   });
+});
+
+test("the label group chosen reaches the work mix read alone, and the default names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by: "day", labelGroup: "theme" };
+  expect(reads.insightRead("work-mix", scope, 0, null)).toBe("insights/work-mix?days=30&tz_offset=0&label_group=theme");
+  expect(reads.insightRead("work-mix", { ...scope, labelGroup: null }, 0, "tmb")).toBe("insights/work-mix?days=30&tz_offset=0&repo=tmb");
+  expect(reads.insightRead("tools", scope, 0, null)).not.toContain("label_group");
 });
 
 describe("Week or Day", () => {
@@ -1074,5 +1083,100 @@ describe("compare periods", () => {
     expect(markup).toContain('aria-label="Period 2"');
     expect(markup).toContain('name="p1_from"');
     expect(markup).toContain('value="2026-10-23"');
+  });
+});
+
+describe("work mix", () => {
+  const tally = (runs: number, issues: number, outputTokens: number | null, share: number | null = null, notMeasured = 0) => ({ runs, notMeasured, issues, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 40, durationMs: runs * 60_000, notEnded: 0, share });
+  const none = tally(0, 0, null);
+  const perIssue = (issues: number, median: number | null) => ({ issues, median, q1: median, q3: median, mean: median });
+  const read: InsightWorkMix = {
+    minSample: 10,
+    labelGroup: "area",
+    labelGroups: ["area", "theme"],
+    taskRuns: tally(25, 6, 9000, 0.9, 1),
+    withoutIssue: none,
+    branchReviews: tally(4, 3, 1000, 0.1),
+    coverage: { labelled: 20, withArea: 20, typed: 22 },
+    counted: { severalLabels: 1, severalAreas: 1 },
+    labels: [
+      { name: null, slot: 2, ...tally(5, 1, 5000, 0.5) },
+      { name: "area/dashboard", slot: 0, ...tally(15, 4, 3000, 0.3) },
+      { name: "area/docs", slot: 1, ...tally(6, 2, null, null, 6) },
+    ],
+    types: [
+      { name: "feature", slot: 1, ...tally(16, 4, 6000, 0.6), perIssue: perIssue(4, 1200) },
+      { name: null, slot: 2, ...tally(3, 1, 2000, 0.2), perIssue: perIssue(1, null) },
+    ],
+    areaByType: {
+      areas: [{ name: "area/dashboard", slot: 0 }, { name: null, slot: 2 }],
+      types: [{ name: "feature", slot: 1 }, { name: null, slot: 2 }],
+      cells: [
+        { area: "area/dashboard", type: "feature", step: 5, ...tally(12, 3, 3000, 0.3) },
+        { area: null, type: null, step: null, ...tally(2, 1, null, null, 2) },
+      ],
+      steps: [600, 1200, 1800, 2400, 3000],
+    },
+    issues: [
+      { id: "i1", title: "Charts", type: "feature", labels: [], ...tally(5, 1, 5000, 0.5) },
+      { id: "i2", title: "Tabs", type: null, labels: ["area/dashboard"], ...tally(2, 1, 3000, 0.3) },
+      { id: "i3", title: "Not measured", type: "bug", labels: ["area/docs"], ...tally(1, 1, null, null, 1) },
+    ],
+    topIssues: { count: 2, share: 0.8 },
+  };
+
+  test("by label: every group is a tile, no area and branch reviews named and apart, with coverage and what is counted twice in words", () => {
+    const m = workMix.labelTokens(read);
+    expect(m.tiles.map((t: { label: string; value: number; apart: boolean }) => [t.label, t.value, t.apart])).toEqual([["no area", 5000, true], ["dashboard", 3000, false], ["docs", 0, false], ["branch review", 1000, true]]);
+    expect(m.tiles[1].basis).toBe("30% of all run tokens, 15 runs on 4 issues, 15 min of run time");
+    expect(m.basis).toBe("25 runs on 6 issues: 20 with an area label, 5 without");
+    expect(m.note).toBe("1 run not measured");
+    expect(m.label).toStartWith("area/dashboard used the most output tokens by area, 3k");
+    expect(m.remarks.join(" ")).toContain("1 issue with several area labels is counted under each, so the tiles add up to more than the total.");
+    expect(m.remarks.join(" ")).toContain("Counted apart: 4 reviews of whole feature branches, with 3 issues on them, 1k tokens, 10%.");
+    expect(m.table.rows).toHaveLength(4);
+    expect(m.table.rows.find((row: string[]) => row[0] === "area/docs")).toEqual(["area/docs", 6, 6, 2, "not measured", "not measured", "not measured", "6 min", 0]);
+  });
+
+  test("a label opens the tiles of its own issues, each a link to its page; branch reviews open none", () => {
+    const m = workMix.labelTokens(read);
+    expect(m.issuesOf.get("label:area/dashboard").tiles).toMatchObject([{ label: "Tabs", value: 3000, href: "#/issues/i2" }]);
+    expect(m.issuesOf.get("label:").tiles.map((t: { label: string }) => t.label)).toEqual(["Charts"]);
+    const markup = renderToStaticMarkup(createElement(LabelTiles, { model: m }));
+    expect(markup).toMatch(/<g role="button"[^>]*aria-label="dashboard: 3,000/);
+    expect(markup).toMatch(/<g role="img"[^>]*aria-label="branch review: 1,000/);
+  });
+
+  test("by type: the median per issue with its issues and runs, and few runs in words in its place", () => {
+    const m = workMix.typeTokens(read);
+    expect(m.items).toEqual([
+      { key: "type:feature", label: "Feature", value: 6000, basis: "median 1.2k per issue · 4 issues · 16 runs" },
+      { key: "type:", label: "no type", value: 2000, basis: "3 runs on 1 issue, few runs" },
+    ]);
+    expect(m.basis).toContain("22 with a type, 3 without");
+    expect(m.table.rows[1].slice(-4)).toEqual(["few runs", "few runs", "few runs", "few runs"]);
+  });
+
+  test("by area and type: a cell prints its tokens and runs, one not measured says so and has no strength, and few runs are marked", () => {
+    const m = workMix.areaByType(read);
+    expect(m.rows.map((r: { label: string }) => r.label)).toEqual(["dashboard", "no area"]);
+    expect(m.cells).toMatchObject([{ row: "area/dashboard", column: "feature", text: "3k", note: "12 runs", step: 5, few: false }, { row: "", column: "", text: "not measured", note: "2 runs", step: null, few: true }]);
+    expect(m.cells[0].detail).toContain("12 runs on 3 issues");
+    expect(m.stepLabels[0]).toBe("up to 600");
+  });
+
+  test("the issues that used the most link to their pages with their share; one not measured is in the table alone", () => {
+    const m = workMix.topIssues(read);
+    expect(m.items).toMatchObject([{ label: "Charts", value: 5000, href: "#/issues/i1", basis: "50% · Feature · 5 runs" }, { label: "Tabs", href: "#/issues/i2", basis: "30% · no type · 2 runs" }]);
+    expect(m.remarks[0]).toBe("These 2 issues hold 80% of all run tokens.");
+    expect(m.table.rows.at(-1).slice(0, 2)).toEqual(["Not measured", "Bug"]);
+  });
+
+  test("with no runs every card is empty, and with none measured it says that instead of no data", () => {
+    const empty: InsightWorkMix = { ...read, taskRuns: none, branchReviews: none, labels: [], types: [], issues: [], areaByType: { areas: [], types: [], cells: [], steps: [] }, coverage: { labelled: 0, withArea: 0, typed: 0 }, topIssues: { count: 0, share: null } };
+    for (const model of [workMix.labelTokens, workMix.typeTokens, workMix.areaByType, workMix.topIssues]) {
+      expect(model(empty)).toMatchObject({ empty: true, emptyText: undefined });
+      expect(model({ ...empty, taskRuns: tally(2, 1, null, null, 2) })).toMatchObject({ empty: true, emptyText: "No run in this period has its tokens measured" });
+    }
   });
 });

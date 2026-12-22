@@ -149,6 +149,10 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools", repo)).tools.map((t) => t.tool)).toEqual([`tool-of-${repo}`]);
     expect((await read<{ buckets: Array<{ finished: number }> }>("insights/outcomes", repo)).buckets.reduce((n, d) => n + d.finished, 0)).toBe(1);
     expect((await read<{ commands: Array<{ command: string }> }>("insights/checks", repo)).commands.map((c) => c.command)).toEqual([`check-of-${repo}`]);
+    const mix = await read<{ taskRuns: Row; labels: Row[]; issues: Row[] }>("insights/work-mix", repo);
+    expect(mix.taskRuns).toMatchObject({ runs: 1, issues: 1, outputTokens: 1 });
+    expect(mix.labels).toMatchObject([{ name: null, runs: 1 }]);
+    expect(mix.issues.map((issue) => issue["id"])).toEqual([mine().issue]);
   });
 });
 
@@ -165,6 +169,7 @@ describe("without a repo", () => {
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools")).tools.map((t) => t.tool)).toEqual(REPOS.map((repo) => `tool-of-${repo}`));
     expect(await read<Row>("insights/quality")).toMatchObject({ reviewed: 2 });
+    expect(await read<Row>("insights/work-mix")).toMatchObject({ taskRuns: { runs: 2, issues: 2 } });
   });
 
   test("an empty repo parameter reads every repo", async () => {
@@ -172,7 +177,7 @@ describe("without a repo", () => {
   });
 });
 
-const INSIGHTS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"].map((read) => `insights/${read}`);
+const INSIGHTS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
   for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {

@@ -13,7 +13,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, ChartCard, ColumnChart, csvCell, Histogram, Legend, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, StackedBar, toCsv } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, ChartCard, ColumnChart, csvCell, Heatmap, Histogram, Legend, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -193,6 +193,91 @@ describe("each building block draws from its props alone, every value and label 
   });
 });
 
+describe("Treemap", () => {
+  const tiles = [
+    { key: "dashboard", label: "dashboard", value: 600, basis: "on 12 runs" },
+    { key: "engine", label: "engine", value: 300, href: "#/issues/1" },
+    { key: "none", label: "no area", value: 99, apart: true, onOpen: () => {} },
+    { key: "tiny", label: "host-adapters", value: 1 },
+  ];
+  const markup = html(createElement(Treemap, { label: "dashboard used the most", tiles, apartLabel: "Dashed: no area" }));
+
+  test("each tile carries its name and value as text, and its label says what it rests on", () => {
+    expect(markup).toContain('role="group" aria-label="dashboard used the most"');
+    for (const text of [">dashboard</text>", ">600</text>", ">engine</text>", ">300</text>", 'aria-label="dashboard: 600, on 12 runs"']) expect(markup).toContain(text);
+    expect(markup.match(/data-tile=/g)).toHaveLength(4);
+    expect(markup.match(/tabindex="0"/gi)).toHaveLength(4);
+  });
+
+  test("a tile opens a page as a link, does something as a button, or is neither", () => {
+    expect(markup).toMatch(/<a href="#\/issues\/1"[^>]*aria-label="engine: 300"/);
+    expect(markup).toMatch(/<g role="button"[^>]*aria-label="no area: 99"/);
+    expect(markup).toMatch(/<g role="img"[^>]*aria-label="dashboard/);
+  });
+
+  test("a tile that stands apart is told by a dashed outline the key names, and a tile too small for its name is named under the chart", () => {
+    expect(markup).toMatch(/data-tile="none"[^]*?stroke-dasharray:4 3/);
+    expect(markup).toMatch(/data-apart-key=""[^]*Dashed: no area/);
+    expect(markup).toMatch(/Tiles too small for a name: <?[^<]*host-adapters 1/);
+    expect(markup).not.toContain(">host-adapters</text>");
+  });
+
+  test("with no value there is no tile and nothing to focus", () => {
+    const empty = html(createElement(Treemap, { label: "x", tiles: [{ key: "a", label: "a", value: 0 }] }));
+    expect(empty).toContain('role="img"');
+    expect(empty).not.toContain("data-tile");
+  });
+
+  test("a tile shows as many whole lines as it has room for, and no name cut to nothing", () => {
+    expect(tileLines("dashboard", "1.2M", 200, 60)).toEqual(["dashboard", "1.2M"]);
+    expect(tileLines("dashboard", "1.2M", 200, 24)).toEqual(["dashboard"]);
+    expect(tileLines("dashboard", "1.2M", 24, 60)).toEqual([]);
+    expect(tileLines("dashboard", "1.2M", 200, 10)).toEqual([]);
+  });
+
+  test("squarify fills the whole rectangle, each cell's area its share", () => {
+    const cells = squarify([{ value: 6 }, { value: 3 }, { value: 1 }, { value: 0 }], { x: 0, y: 0, w: 100, h: 50 }) as { value: number; w: number; h: number }[];
+    expect(cells).toHaveLength(3);
+    for (const cell of cells) expect(cell.w * cell.h).toBeCloseTo((cell.value / 10) * 5000, 6);
+  });
+});
+
+describe("Heatmap", () => {
+  const markup = html(
+    createElement(Heatmap, {
+      label: "dashboard with Feature used the most",
+      rows: [{ key: "dashboard", label: "dashboard" }, { key: "", label: "no area" }],
+      columns: [{ key: "bug", label: "Bug" }, { key: "feature", label: "Feature" }],
+      cells: [
+        { row: "dashboard", column: "bug", text: "12k", note: "3 runs", detail: "12k on 3 runs, few runs", step: 1, few: true },
+        { row: "dashboard", column: "feature", text: "90k", note: "20 runs", detail: "90k on 20 runs", step: 5 },
+        { row: "", column: "bug", text: "not measured", short: "n/m", detail: "tokens not measured", step: null },
+      ],
+      stepLabels: ["up to 18k", "18k to 36k", "36k to 54k", "54k to 72k", "72k to 90k"],
+      fewLabel: "hatched edge: few runs",
+    }),
+  );
+
+  test("each cell prints its value and its count, and its label names its row and column", () => {
+    for (const text of [">12k</text>", ">3 runs</text>", ">90k</text>", ">not measured</text>", 'aria-label="dashboard, Feature: 90k on 20 runs"', 'aria-label="no area, Bug: tokens not measured"', ">Bug</text>", ">no area</text>"]) expect(markup).toContain(text);
+    expect(markup.match(/data-cell=/g)).toHaveLength(3);
+  });
+
+  test("a pair with no rows is an empty outline with no text and no focus", () => {
+    expect(markup.match(/data-empty-cell=/g)).toHaveLength(1);
+    expect(markup.match(/tabindex="0"/gi)).toHaveLength(3);
+  });
+
+  test("strength is one step of the ramp, each named in the key; a cell not measured has none, and few runs is a hatch and a word", () => {
+    expect(markup).toMatch(/aria-label="dashboard, Feature[^>]*>(?:<rect[^>]*fill:var\(--tmb-chart-heat-5\))/);
+    expect(markup).toMatch(/aria-label="no area, Bug[^>]*><rect[^>]*fill:transparent/);
+    expect(markup.match(/data-step=/g)).toHaveLength(5);
+    expect(markup).toContain("72k to 90k");
+    expect(markup.match(/data-few=/g)).toHaveLength(1);
+    expect(markup).toContain("hatched edge: few runs");
+  });
+});
+
 describe("series are told apart by pattern and word, not by colour alone", () => {
   test("the first four patterns are solid, diagonal hatch, dots and outline, and there is one for every legend entry", () => {
     expect([...SERIES_PATTERNS].slice(0, 4)).toEqual(["solid", "hatch", "dots", "outline"]);
@@ -214,14 +299,26 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     }
   });
 
-  test("slots past the patterns repeat one in another tint, no two looks alike under 28 apart and none drawn at another size", () => {
-    const many = named(28, "model");
-    const looks: { pattern: string; colour: string }[] = seriesLooks(many);
-    expect(new Set(looks.map((l) => `${l.pattern} ${l.colour}`)).size).toBe(28);
-    const drawn = new Map<string, Set<string>>();
-    for (const [, pattern, rest] of html(createElement(Legend, { entries: many.slice(0, MAX_LEGEND_ENTRIES).map((series) => ({ series })) })).matchAll(/<pattern[^>]*?data-pattern="([^"]+)"([^>]*)>/g)) drawn.set(pattern!, (drawn.get(pattern!) ?? new Set()).add(rest!));
-    expect(drawn.get("solid")!.size).toBe(1);
-    expect(html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values: { s0: 1, s1: 1 } }] }))).not.toContain("scale(");
+  test("every slot of one turn of the patterns has a pattern of its own, drawn unlike any other and never at another size", () => {
+    const turn = SERIES_PATTERNS.length - 1;
+    const looks: { pattern: string }[] = seriesLooks([...named(turn, "model"), MODELS[2]!]);
+    expect(new Set(looks.map((l) => l.pattern)).size).toBe(SERIES_PATTERNS.length);
+    const tiles = looks.map((_, slot) => html(createElement(Legend, { entries: [{ series: slot === turn ? MODELS[2]! : named(turn, "model")[slot]! }] })).match(/<pattern[^]*?<\/pattern>/)![0].replace(/ (?:id|data-pattern)="[^"]*"/g, "").replace(/var\([^)]*\)/g, ""));
+    expect(new Set(tiles).size).toBe(SERIES_PATTERNS.length);
+    expect(tiles.join("")).not.toContain("scale(");
+  });
+
+  test("no chart draws two series with one pattern: of two slots a whole turn apart the later folds into other, the first keeping its look", () => {
+    const turn = SERIES_PATTERNS.length - 1;
+    const clash = [{ key: "a", label: "a", slot: 2 }, { key: "b", label: "b", slot: 2 + turn }, { key: "c", label: "c", slot: 5 }];
+    expect(seriesLook(clash[0]!).pattern).toBe(seriesLook(clash[1]!).pattern);
+    const folded = foldSeries(clash);
+    expect(folded.series.map((s: Series) => s.key)).toEqual(["a", "c", "other"]);
+    expect(["a", "b", "c"].map(folded.drawnKey)).toEqual(["a", "other", "c"]);
+    const patternsOf = (markup: string) => [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1]);
+    const chart = patternsOf(html(createElement(ColumnChart, { label: "x", series: clash, categories: [{ key: "d", label: "Dec 1", values: { a: 1, b: 2, c: 3 } }] })));
+    expect(chart).toHaveLength(3);
+    expect(new Set(chart).size).toBe(3);
   });
 
   test("a chart whose marks take focus is a group, so a screen reader reaches them; one with none is an image", () => {
