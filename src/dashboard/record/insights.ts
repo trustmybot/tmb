@@ -277,13 +277,13 @@ export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: Measu
 
 /** The Summary tab's headline measures, in the order its tiles stand. */
 export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
-  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: FEW_RUNS } },
-  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: FEW_RUNS } },
-  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: FEW_RUNS } },
-  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: FEW_RUNS } },
-  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: FEW_RUNS } },
+  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
+  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
+  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: "few feature branches" } },
+  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: "few issues" } },
   { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS },
-  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: FEW_RUNS } },
+  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: "few items" } },
 ];
 
 /** The word a change is called by. */

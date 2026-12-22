@@ -1364,7 +1364,7 @@ describe("summary", () => {
     name: "First-time pass rate",
     unit: "rate",
     better: "higher",
-    basis: { one: "task with a check run", many: "tasks with a check run", few: "few runs" },
+    basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" },
     period: { value: 0.75, basis: 20, interval: { low: 0.53, high: 0.89 } },
     series: [{ ...day("2026-12-20"), value: null, basis: 0 }, { ...day("2026-12-21"), value: 0.75, basis: 20 }],
     notMeasured: 0,
@@ -1389,18 +1389,25 @@ describe("summary", () => {
     for (const card of Object.values(summary.MEASURE_CARD) as string[]) expect(sections.INSIGHT_SECTIONS.some((s: { cards: readonly string[] }) => s.cards.includes(card))).toBe(true);
   });
 
-  test("under the sample floor a tile keeps its value, says few runs and draws no line", () => {
+  test("under the sample floor a tile keeps its value, says few of what it counts and draws no line", () => {
     const markup = tiles([value({ period: { value: 1, basis: 9, interval: { low: 0.7, high: 1 } } })]);
-    expect(textOf(markup, " ")).toContain("few runs");
+    expect(textOf(markup, " ")).toMatch(/on 9 tasks with a check run\s*,\s*few tasks/);
+    expect(textOf(markup, " ")).not.toContain("few runs");
     expect(textOf(markup, " ")).toContain("100%");
     expect(markup).not.toContain("data-sparkline");
+  });
+
+  test("a tile that counts runs says few runs under the sample floor, in the table too", () => {
+    const runs = value({ key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", basis: { one: "measured run", many: "measured runs", few: "few runs" }, period: { value: 1_200, basis: 3, interval: null } });
+    expect(textOf(tiles([runs]), " ")).toMatch(/on 3 measured runs\s*,\s*few runs/);
+    expect(model([runs]).table.rows[0]).toContain("3 measured runs, few runs");
   });
 
   test("what waits on the Human is as of now: no line, no few runs and no baseline", () => {
     const waiting = value({ key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
     const text = textOf(tiles([waiting], before), " ");
     for (const words of ["As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
-    expect(text).not.toContain("few runs");
+    expect(text).not.toContain("few");
     expect(tiles([waiting], before)).not.toContain("data-sparkline");
   });
 

@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, burnUpOf, closesPerDayOf, meanValue, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -675,5 +675,19 @@ describe("the Flow tab's counts", () => {
     expect(cellOf(0)).toEqual([{ weekday: 6, block: 7, runs: 1, step: 5 }]);
     expect(cellOf(60)).toEqual([{ weekday: 0, block: 0, runs: 1, step: 5 }]);
     expect(cellOf(-480)).toEqual([{ weekday: 6, block: 5, runs: 1, step: 5 }]);
+  });
+});
+
+describe("the headline measures", () => {
+  test("each names what it counts when it rests on few, and only one that counts runs says few runs", () => {
+    expect(Object.fromEntries(SUMMARY_MEASURES.map((m) => [m.key, m.basis.few]))).toEqual({
+      firstCheckRate: "few tasks",
+      reopenRate: "few tasks",
+      closedTasks: "few tasks",
+      medianLeadMs: "few feature branches",
+      tokensPerClosedIssue: "few issues",
+      outputTokensPerRun: "few runs",
+      waitingOnHuman: "few items",
+    });
   });
 });

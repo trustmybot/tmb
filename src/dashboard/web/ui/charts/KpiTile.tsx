@@ -12,7 +12,7 @@ export interface KpiTileProps {
   exact?: string;
   /** What the value rests on, such as "on 12 tasks". */
   basis: string;
-  /** What a value on too few rows is called, such as "few runs"; left out when it rests on enough. */
+  /** What a value on too few rows is called, by what it counts, such as "few tasks"; left out when it rests on enough. */
   few?: string;
   /** The value's interval in words. */
   interval?: string;

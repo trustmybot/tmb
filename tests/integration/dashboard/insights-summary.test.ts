@@ -171,7 +171,7 @@ describe("the Summary tab", () => {
     ]);
     expect(single!.found[TILE]).toHaveLength(7);
     expect(single!.found[TILE]![0]).toContain("on 12 tasks with a check run");
-    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("few runs");
+    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("few feature branches");
     expect(single!.found[`${TILE} [data-sparkline]`]).toHaveLength(5);
     expect(single!.found["[data-compare]"] ?? []).toHaveLength(0);
     expect(compared!.found[TILE]).toHaveLength(7);

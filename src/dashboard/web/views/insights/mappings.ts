@@ -72,7 +72,7 @@ const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: FEW_
 const TOOL_RUNS: BasisWords = { one: 'run with tool counts', many: 'runs with tool counts', few: FEW_RUNS };
 const STOPPED_RUNS: BasisWords = { one: 'stopped run with a cause', many: 'stopped runs with a cause', few: FEW_RUNS };
 const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
-const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: FEW_RUNS };
+const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: 'few command runs' };
 const CLOSED_TASKS: BasisWords = { one: 'closed task', many: 'closed tasks', few: 'few tasks' };
 /** What a figure on fewer than the sample size's rows is called. */
 export const TOO_FEW = 'too few to compare';
