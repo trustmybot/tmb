@@ -96,6 +96,16 @@ function tokens(): Map<string, { day: string; night: string }> {
   return out;
 }
 
+/** The legend the page's edge kinds call for: one entry per dash pattern in DepGraph.tsx's DASH, "" for a solid line, naming every kind drawn with it. */
+async function expectedEdgeLegend(): Promise<{ label: string; dash: string }[]> {
+  const { FILE_EDGE_KINDS } = (await import(path.join(CODE, "types.ts"))) as { FILE_EDGE_KINDS: readonly string[] };
+  const table = /const DASH\b[^=]*= \{([^}]*)\}/.exec(readFileSync(path.join(CODE, "DepGraph.tsx"), "utf8"))?.[1] ?? "";
+  const dashes = new Map([...table.matchAll(/(\w+): '([^']*)'/g)].map((m) => [m[1]!, m[2]!]));
+  expect([...dashes.keys()].sort()).toEqual([...FILE_EDGE_KINDS].sort());
+  const kindsByDash = Map.groupBy(FILE_EDGE_KINDS, (kind) => dashes.get(kind)!);
+  return [...kindsByDash].map(([dash, kinds]) => ({ dash, label: kinds.map((kind) => kind[0]!.toUpperCase() + kind.slice(1)).join(", ") }));
+}
+
 describe("the code graph's colours come from one named palette with a day and a night value", () => {
   test("each palette entry is a skin token, and each graph token the skin defines takes its value from the skin", async () => {
     const { GRAPH_PALETTE } = await import(PALETTE_FILE);
@@ -139,8 +149,13 @@ describe("the code graph's colours come from one named palette with a day and a 
     expect(languages).toMatch(/data-lang="ts"[^]*?tmb-lang-swatch tmb-lang-0[^]*?>ts</);
     expect(languages).toMatch(/data-lang="py"[^]*?tmb-lang-swatch tmb-lang-1[^]*?>py</);
     const kinds = /aria-label="Edge kinds"[^]*?<\/div>/.exec(html)?.[0] ?? "";
-    for (const kind of ["Calls", "Imports", "Runs, Sources", "Instantiates"]) expect(kinds).toContain(kind);
-    expect(kinds.match(/stroke-dasharray="[^"]+"/g)).toHaveLength(3);
+    const legend = [...kinds.matchAll(/<span><svg[^>]*><path([^>]*)>[^]*?<\/svg>([^<]*)<\/span>/g)].map((m) => ({
+      label: m[2]!,
+      dash: /stroke-dasharray="([^"]+)"/.exec(m[1]!)?.[1] ?? "",
+    }));
+    const expected = await expectedEdgeLegend();
+    expect(legend).toEqual(expected);
+    expect(kinds.match(/stroke-dasharray="[^"]+"/g)).toHaveLength(expected.filter((entry) => entry.dash !== "").length);
     expect(html).not.toContain("rounded-full");
   });
 
