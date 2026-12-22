@@ -5,7 +5,7 @@
 // and to the open feature branches it waits on, derived from issue links (IP-13).
 import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { readSettings } from "../workspace/index.ts";
-import { inAreas } from "./areas.ts";
+import { inAreas, labelReader } from "./areas.ts";
 import { oneLineText } from "./project-map.ts";
 import { type FeatureTip, type FeatureTips, memoisedTipOf, needsAttention } from "./needs-attention.ts";
 
@@ -21,7 +21,8 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
   // The store lists issues by when each was opened on its remote (in the record, for a local one), so the newest come last.
   const open = store.listIssues({ state: "open" }).reverse();
   if (areas.length === 0) return open.length === 0 ? "No open issues." : issueList(store, max, open);
-  const owned = open.filter((issue) => inAreas(issue.labels, areas));
+  const counted = labelReader(store, readSettings(store));
+  const owned = open.filter((issue) => inAreas(counted(String(store.mirror.rowOf("issue", issue.id)!.repo_id), issue.labels), areas));
   const others = open.length - owned.length;
   const parts = [
     `This session owns ${areas.map(oneLineText).join(", ")}. Start from its open issues below. File a problem outside it under its own area, and leave it to that area's session.`,

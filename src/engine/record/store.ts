@@ -162,12 +162,12 @@ export class Store {
     return rows.map((row) => row.url);
   }
 
-  /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
   repoNameById(repoId: string): string | null { return repoNameById(this.log, repoId); }
   openPullRequests(): OpenPullRequest[] { return openPullRequests(this.log); }
   detailsPending(remoteId: string): boolean { return detailsPending(this.log, remoteId); }
   hasDevelopment(issueId: string, repoId: string, number: number | null): boolean { return hasDevelopment(this.log, issueId, repoId, number); }
 
+  /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
   ungatedMergedPullRequests(): UngatedPullRequest[] {
     return ungatedMergedPullRequests(this.log);
   }

@@ -7,7 +7,7 @@ export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProj
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
-export { AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, withTriageMark } from "./label-check.ts";
+export { countedLabels, AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf, withGraphAreas } from "./label-list.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
 export { type HostModelRules, registerHostModels } from "./host-models.ts";

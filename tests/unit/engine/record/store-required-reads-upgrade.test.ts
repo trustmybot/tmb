@@ -50,7 +50,7 @@ describe("an upgrade from v43 to what an item carries", () => {
     peek((upgraded) => {
       expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 44 });
       expect(upgraded.query("SELECT fields FROM issues").all()).toEqual([{ fields: null }]);
-      expect(upgraded.query("SELECT labels, assignees, milestone_id FROM pull_requests").all()).toEqual([{ labels: null, assignees: null, milestone_id: null }]);
+      expect(upgraded.query("SELECT labels, assignees, milestone_id, closes_read, remote_created_at FROM pull_requests").all()).toEqual([{ labels: null, assignees: null, milestone_id: null, closes_read: null, remote_created_at: null }]);
       expect(upgraded.query("SELECT areas FROM sessions").all()).toEqual([{ areas: null }]);
       expect(upgraded.query("SELECT * FROM events ORDER BY id").all()).toEqual(events);
       expect(upgraded.query("SELECT list, full_pass_at FROM sync_state ORDER BY list").all()).toEqual([

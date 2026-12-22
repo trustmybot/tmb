@@ -154,6 +154,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
 - **Edge case 1.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
 - **Edge case 2.** A label the mapping leaves out stays on its issues and is ignored by the rules.
+- **Edge case 3.** A mapped label counts as its target wherever an issue's or a pull request's area or missing label is read, such as for a session that owns the area. The label stored and shown is the project's own.
 - **Edge case 3.** The list is edited while issues carry a label it no longer has. The issues keep the label, and the next change to their labels is checked against the new list.
 
 **The record holds what each issue carries, never the list.** The list is a choice, so it is a setting. Which labels an issue has, and each change to them, is what happened, so it is in the record.

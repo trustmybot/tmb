@@ -272,12 +272,15 @@ export function toDetails(node: unknown): RemoteDetails | null {
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;
+  const numbers = Array.isArray(references) ? references.map((one) => Number(one?.number)).filter((number) => Number.isInteger(number) && number > 0) : null;
+  // A list GitHub did not give, or gave with no entry it let us read, is left out: not read, not empty.
+  const unread = numbers === null || (numbers.length === 0 && references.length > 0);
   const commits = raw.commits?.nodes;
   const head = Array.isArray(commits) && commits.length > 0 ? commits[commits.length - 1] : null;
   return {
     remoteId,
     closedBy,
-    closes: Array.isArray(references) ? references.map((one) => Number(one?.number)).filter((number) => Number.isInteger(number) && number > 0) : [],
+    ...(unread ? {} : { closes: numbers }),
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),
   };

@@ -9,13 +9,13 @@ export function repoNameById(log: EventLog, repoId: string): string | null {
 }
 
 /** An open pull request, with the title it came in with; a title is null on one tmb opened. */
-export type OpenPullRequest = { id: string; title: string | null; createdAt: string };
+export type OpenPullRequest = { id: string; title: string | null };
 
 /** Every pull request the record holds as open and not gone from the remote. */
 export function openPullRequests(log: EventLog): OpenPullRequest[] {
   return log.db
     .query(
-      `SELECT pr.id, pr.created_at AS createdAt,
+      `SELECT pr.id,
         (SELECT json_extract(events.data, '$.title') FROM events WHERE events.record_id = pr.id AND json_extract(events.data, '$.title') IS NOT NULL ORDER BY events.id DESC LIMIT 1) AS title
       FROM pull_requests pr WHERE pr.state = 'open' AND pr.remote_gone_at IS NULL`,
     )

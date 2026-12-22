@@ -41,6 +41,7 @@ import {
   type AreaOfGraph,
   checkIssueLabels,
   type LabelList,
+  countedLabels,
   labelListInForce,
   readSettings,
   resolveRepo,
@@ -84,7 +85,7 @@ function pathTokens(text: string): string[] {
 
 /** Whether any of the labels, read through the list's mapping, is an area label. */
 function hasAreaLabel(list: LabelList, labels: readonly string[]): boolean {
-  return labels.some((label) => (list.mapping?.[label] ?? label).startsWith(`${AREA_GROUP}/`));
+  return countedLabels(list, labels).some((label) => label.startsWith(`${AREA_GROUP}/`));
 }
 
 /** A blank milestone, priority or type means none. */

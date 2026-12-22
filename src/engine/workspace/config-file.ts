@@ -29,7 +29,7 @@ function withRepoDefaults(stored: Record<string, unknown>): { flat: Record<strin
   const inDefaults = new Set<string>();
   for (const [key, value] of Object.entries(stored)) {
     if (key !== REPO_DEFAULTS_KEY) {
-      flat[key] = value;
+      if (!inDefaults.has(key)) flat[key] = value;
       continue;
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) continue;

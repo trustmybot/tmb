@@ -359,6 +359,17 @@ describe("a hand edit a write would refuse", () => {
     expect([readSettings(store).branching_strategy, readSettings(store).issue_remote]).toEqual(["github-flow", "origin"]);
   });
 
+  test("a key set both at the top level and under [repo_defaults] reads from the table, in either order", () => {
+    const table = ["[repo_defaults]", 'branching_strategy = "trunk-based"', 'labels.groups.area.labels."area/table" = "T"'];
+    const top = ['branching_strategy = "github-flow"', 'labels.groups.area.labels."area/top" = "T"'];
+    const laterTop = ["[labels.groups.area.labels]", '"area/top" = "T"'];
+    for (const lines of [[...top, ...table], [...table, ...laterTop]]) {
+      handEdit(...lines);
+      expect(readSettings(store).labels).toEqual({ groups: { area: { labels: { "area/table": "T" } } } });
+      expect(readSettings(store).branching_strategy).toBe("trunk-based");
+    }
+  });
+
   test("the next write moves an old file's top-level defaults under [repo_defaults]", () => {
     handEdit('base_branch = "main"', 'branching_strategy = "github-flow"');
     writeSetting(store, HUMAN, "checks", ["bun test"]);

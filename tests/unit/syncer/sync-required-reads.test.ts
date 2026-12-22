@@ -2,8 +2,9 @@
 // milestone, on rows the record held before it read them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/fold.ts";
-import { toIssue } from "../../../src/syncer/github.ts";
-import { takeOutsideChanges } from "../../../src/engine/session/index.ts";
+import { toDetails, toIssue } from "../../../src/syncer/github.ts";
+import { writeSetting } from "../../../src/engine/index.ts";
+import { pullRequestLacks, takeOutsideChanges } from "../../../src/engine/session/index.ts";
 import { changes, item, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -48,7 +49,52 @@ const PULL = {
   milestoneRemoteId: "M1",
 };
 
+describe("whether a pull request's closing list was read", () => {
+  const PULL_URL = "https://github.com/trustmybot/tmb/pull/2";
+  const node = (closingIssuesReferences: unknown) => toDetails({ id: "P1", state: "OPEN", closingIssuesReferences, reviewDecision: null });
+
+  test("a list GitHub did not give is left unread, one it gave as empty is read", () => {
+    for (const unread of [null, { nodes: null }, { nodes: [null] }]) {
+      expect(node(unread)).not.toHaveProperty("closes");
+    }
+    expect(node({ nodes: [] })!.closes).toEqual([]);
+    expect(node({ nodes: [{ number: 3 }, null] })!.closes).toEqual([3]);
+  });
+
+  test("development is named only once a read gave an empty list, however many polls run", () => {
+    withStore((store) => {
+      writeSetting(store, { kind: "human" }, "required", { development: true });
+      const listed = changes({ pullRequests: [PULL] });
+      const lacks = () => pullRequestLacks(store, PULL_URL);
+      const asked = () => {
+        const { beforeFold, afterFold } = new Folder(store, ".").wanted(listed);
+        return [...beforeFold, ...afterFold].filter((entry) => entry.kind === "pull_request").map((entry) => entry.remoteId);
+      };
+      // Refused, a null node and a null list each leave the fold with no list to keep.
+      for (const details of [new Map(), new Map([["P1", node(null)!]])]) {
+        new Folder(store, ".").fold(listed, details);
+        new Folder(store, ".").fold(listed, details);
+        expect(lacks()).toEqual([]);
+        // The row holds its labels by now, so an unchanged one is not asked for again.
+        expect(asked()).toEqual([]);
+      }
+      new Folder(store, ".").settle([{ kind: "pull_request", remoteId: "P1", close: false }], new Map([["P1", node({ nodes: [] })!]]));
+      expect(lacks()).toEqual(["development"]);
+      store.rebuildProjections();
+      expect(lacks()).toEqual(["development"]);
+    });
+  });
+});
+
 describe("rows held before the values were read", () => {
+  test("an open pull request is asked for its closing list though the remote shows it unchanged", () => {
+    withStore((store) => {
+      const repo = store.mirror.repoId({ kind: "tmb", source: "syncer" }, ".");
+      store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { url: PULL.url, repo_id: repo, state: "open", remote: PULL.remote, remote_id: "P1", remote_updated_at: PULL.remoteUpdatedAt });
+      expect(new Folder(store, ".").wanted(changes({ pullRequests: [PULL] })).beforeFold.map((entry) => entry.remoteId)).toContain("P1");
+    });
+  });
+
   test("the next fold fills them, keeps them null where the answer has none, and tells the planner of nothing", () => {
     withStore((store) => {
       const folded = changes({ pullRequests: [PULL] });

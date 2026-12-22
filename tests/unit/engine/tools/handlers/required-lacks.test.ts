@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { MISSING_REQUIRED_HEADING, missingRequiredSection, pullRequestLacks } from "../../../../../src/engine/session/index.ts";
+import { MISSING_REQUIRED_HEADING, missingRequiredSection, openWork, pullRequestLacks } from "../../../../../src/engine/session/index.ts";
 import { issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -103,12 +103,43 @@ describe("lacks on the issue tools", () => {
   });
 });
 
+describe("a mapped label", () => {
+  const mapped = () => {
+    writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing", "area/cli": "CLI" } } }, mapping: { "Billing Bug": "area/billing" } } as never);
+    require({ labels: ["area"] });
+  };
+
+  test("counts as its target in what issue_create, issue_get and a pull request lack", () => {
+    mapped();
+    const created = issueCreate(store, PLANNER, { title: "Goal", labels: ["Billing Bug"] });
+    expect(created).not.toHaveProperty("lacks");
+    expect(issueGet(store, PLANNER, { id: created.id })).not.toHaveProperty("lacks");
+    pullRequest(2, { labels: ["Billing Bug"], assignees: [] });
+    expect(pullRequestLacks(store, "https://github.com/o/r/pull/2")).toEqual([]);
+    expect(section()).toBe("");
+  });
+
+  test("puts an issue and a pull request in its area for a session that owns it, and out of another's", () => {
+    mapped();
+    require({ type: true });
+    mirrored(1, { labels: ["Billing Bug"] });
+    pullRequest(2, { labels: ["Billing Bug"], assignees: [] });
+    pullRequest(3, { labels: [], assignees: [], closes: [1] });
+    require({ type: true, assignees: true });
+    const owned = missingRequiredSection(store, ["area/billing"])(20);
+    for (const named of ["issues/1", "pull/2", "pull/3"]) expect(owned).toContain(named);
+    expect(missingRequiredSection(store, ["area/cli"])(20)).not.toContain("issues/1");
+    expect(openWork(store, 20, undefined, ["area/billing"])).toContain("remote 1");
+    expect(openWork(store, 20, undefined, ["area/cli"])).toContain("No open issues in its areas.");
+  });
+});
+
 describe("the session start's section", () => {
   test("lists open issues and pull requests newest first, with link or id, title and what each lacks, and says projects is not checked", () => {
     require({ labels: true, type: true, projects: true, development: true });
     const local = issueCreate(store, PLANNER, { title: "Local goal" }).id;
     mirrored(1, { remote_created_at: "2000-01-01T00:00:00Z", labels: ["x"] });
-    pullRequest(2, { labels: [], assignees: [], closes: [] });
+    pullRequest(2, { labels: [], assignees: [], closes: [], closes_read: true });
     // Not read by the sync yet: nothing is named for it.
     store.mirror.createMirrored(SYNCER, "pull_request", { url: "https://github.com/o/r/pull/3", repo_id: store.mirror.repoId(SYNCER, "."), state: "open" });
     expect(section()).toBe(
@@ -122,6 +153,16 @@ describe("the session start's section", () => {
       ].join("\n"),
     );
     expect(pullRequestLacks(store, "https://github.com/o/r/pull/3")).toEqual([]);
+  });
+
+  test("orders pull requests by when each was opened on the remote, else by the row's own time", () => {
+    require({ type: true, development: true });
+    mirrored(1, { remote_created_at: "2001-01-01T00:00:00Z" });
+    pullRequest(2, { closes: [], closes_read: true, remote_created_at: "2000-01-01T00:00:00Z" });
+    pullRequest(3, { closes: [], closes_read: true, remote_created_at: "2002-01-01T00:00:00Z" });
+    pullRequest(4, { closes: [], closes_read: true });
+    const names = section().split("\n").flatMap((line) => /\/(pull|issues)\/\d+/.exec(line)?.[0] ?? []);
+    expect(names).toEqual(["/pull/4", "/pull/3", "/issues/1", "/pull/2"]);
   });
 
   test("names at most 10, and never more than the list size", () => {

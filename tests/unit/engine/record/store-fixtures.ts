@@ -90,11 +90,11 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
  */
 export function downgradeRequiredReadsToV43(db: Database): void {
   db.run("ALTER TABLE issues DROP COLUMN fields");
-  for (const column of ["labels", "assignees", "milestone_id"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
+  for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
   db.run("ALTER TABLE sessions DROP COLUMN areas");
   rewritingEvents(db, () => {
     db.run("UPDATE events SET data = json_remove(data, '$.fields') WHERE record_kind = 'issue'");
-    db.run("UPDATE events SET data = json_remove(data, '$.labels', '$.assignees', '$.milestone_id') WHERE record_kind = 'pull_request'");
+    db.run("UPDATE events SET data = json_remove(data, '$.labels', '$.assignees', '$.milestone_id', '$.closes_read', '$.remote_created_at') WHERE record_kind = 'pull_request'");
   });
 }
 
