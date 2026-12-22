@@ -65,42 +65,54 @@ function peakDay<T extends { day: string }>(days: readonly T[], value: (day: T) 
   return best;
 }
 
-const modelTokens = (m: { input: number; output: number }) => m.input + m.output;
+export const SESSION_SCOPE_NOTE = 'Main session usage is excluded when a repo or effort is selected: sessions have no repo or effort.';
+
+const modelTokens = (m: { input: number; output: number; cacheRead: number; cacheWrite: number }) => m.input + m.output + m.cacheRead + m.cacheWrite;
 
 export function tokensChart(read: InsightTokens, period: InsightPeriod): ColumnModel {
-  const totals = new Map<string, number>();
-  for (const day of read.days) for (const m of day.models) totals.set(m.model, (totals.get(m.model) ?? 0) + modelTokens(m));
-  const ranked = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const shownModels = ranked.length > TOP_MODELS + 1 ? ranked.slice(0, TOP_MODELS) : ranked;
-  const shown = new Set(shownModels.map(([model]) => model));
-  const otherTotal = sum(ranked.filter(([model]) => !shown.has(model)).map(([, n]) => n));
-  const series: Series[] = shownModels.map(([model]) => ({ key: `model:${model}`, label: model }));
-  if (shown.size < ranked.length) series.push({ key: 'other', label: OTHER_MODELS, other: true });
-  const keyOf = (model: string) => (shown.has(model) ? `model:${model}` : 'other');
+  const entries = read.days.flatMap((d) => [
+    ...d.models.map((m) => ({ ...m, day: d.day, source: 'Runs', key: `run:${m.model}`, label: `Runs · ${m.model}` })),
+    ...d.mainModels.map((m) => ({ ...m, day: d.day, source: `Main session · ${m.role}`, key: `main:${m.role}:${m.model}`, label: `Main session · ${m.role} · ${m.model}` })),
+  ]);
+  const totals = new Map<string, { label: string; total: number; main: boolean }>();
+  for (const e of entries) {
+    const held = totals.get(e.key) ?? { label: e.label, total: 0, main: e.source !== 'Runs' };
+    held.total += modelTokens(e);
+    totals.set(e.key, held);
+  }
+  const ranked = [...totals].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]));
+  const runs = ranked.filter(([, v]) => !v.main);
+  const main = ranked.filter(([, v]) => v.main);
+  const shownRuns = runs.length > TOP_MODELS + 1 ? runs.slice(0, TOP_MODELS) : runs;
+  const shownMain = main.length > TOP_MODELS + 1 ? main.slice(0, TOP_MODELS) : main;
+  const shown = new Set([...shownRuns, ...shownMain].map(([key]) => key));
+  const series: Series[] = [...shownRuns, ...shownMain].map(([key, v]) => ({ key, label: v.label }));
+  if (shownRuns.length < runs.length) series.push({ key: 'other-runs', label: 'Other run models', other: true });
+  if (shownMain.length < main.length) series.push({ key: 'other-main', label: 'Other main session models', other: true });
   const categories = read.days.map((d) => {
     const values: Record<string, number> = {};
-    for (const m of d.models) values[keyOf(m.model)] = (values[keyOf(m.model)] ?? 0) + modelTokens(m);
-    return { key: d.day, label: dayLabel(d.day), values };
+    for (const e of entries.filter((e) => e.day === d.day)) {
+      const key = shown.has(e.key) ? e.key : e.source === 'Runs' ? 'other-runs' : 'other-main';
+      values[key] = (values[key] ?? 0) + modelTokens(e);
+    }
+    return { day: d.day, key: d.day, label: dayLabel(d.day), values };
   });
-  const total = sum(ranked.map(([, n]) => n));
-  const peak = peakDay(read.days, (d) => sum(d.models.map(modelTokens)));
-  const top = ranked[0];
-  const legend = [...shownModels.map(([model, n]) => ({ series: series.find((s) => s.key === `model:${model}`)!, value: shortCount(n) }))];
-  if (shown.size < ranked.length) legend.push({ series: series.at(-1)!, value: shortCount(otherTotal) });
+  const total = sum(ranked.map(([, v]) => v.total));
+  const peak = peakDay(categories, (d) => sum(Object.values(d.values)));
+  const legend = series.map((s) => ({ series: s, value: shortCount(sum(categories.map((d) => d.values[s.key] ?? 0))) }));
+  const notes = [
+    read.notMeasured ? `${exactCount(read.notMeasured)} runs not measured` : '',
+    read.mainNotMeasured ? `${exactCount(read.mainNotMeasured)} main sessions not measured` : '',
+    read.sessionsInScope ? '' : SESSION_SCOPE_NOTE,
+  ].filter(Boolean);
   return {
-    series,
-    categories,
-    legend,
-    empty: total === 0,
-    label:
-      total === 0 || peak === null || top === undefined
-        ? `No tokens ${periodPhrase(period)}`
-        : `${shortCount(total)} input and output tokens ${periodPhrase(period)}, most on ${dayLabel(peak.day)} with ${shortCount(peak.value)}; ${top[0]} used ${percentWords(top[1] / total)} of them.`,
+    series, categories: categories.map(({ key, label, values }) => ({ key, label, values })), legend, empty: total === 0,
+    label: peak === null ? `No tokens ${periodPhrase(period)}` : `${shortCount(total)} tokens ${periodPhrase(period)}, most on ${dayLabel(peak.day)} with ${shortCount(peak.value)}.`,
     table: {
-      columns: ['Day', 'Model', 'Input tokens', 'Output tokens', 'Tokens'],
-      rows: read.days.flatMap((d) => d.models.map((m) => [d.day, m.model, m.input, m.output, modelTokens(m)])),
+      columns: ['Day', 'Source', 'Model', 'Input tokens', 'Output tokens', 'Cache read', 'Cache write', 'Tokens'],
+      rows: entries.map((m) => [m.day, m.source, m.model, m.input, m.output, m.cacheRead, m.cacheWrite, modelTokens(m)]),
     },
-    note: notMeasuredNote(read.notMeasured),
+    note: notes.length ? notes.join(' ') : undefined,
   };
 }
 

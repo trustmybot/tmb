@@ -61,6 +61,7 @@ export interface TaskDetail {
 
 /** One value an Insights filter offers, null for runs that name none, and how many of the period's runs hold it under the other filters. */
 export interface InsightFilterOption {
+  mainSession?: boolean;
   value: string | null;
   runs: number;
 }
@@ -100,8 +101,11 @@ export interface ModelTokens {
 
 /** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model; runs with no cost are notMeasured. */
 export interface InsightTokens {
-  days: Array<{ day: string; models: ModelTokens[] }>;
+  days: Array<{ day: string; models: ModelTokens[]; mainModels: Array<ModelTokens & { role: string }> }>;
   notMeasured: number;
+  mainNotMeasured: number;
+  mainMeasured: number;
+  sessionsInScope: boolean;
 }
 
 /** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */

@@ -25,6 +25,7 @@ import {
   valueWords,
 } from './compare.ts';
 import { exactCount, shortCount } from './format.ts';
+import { SESSION_SCOPE_NOTE } from './mappings.ts';
 import { BASELINE_NAMES, type InsightPeriod } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
 import { browserTzOffset, type InsightScope } from './reads.ts';
@@ -149,6 +150,7 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
               {line}
             </p>
           ))}
+          {(chosen !== null || scope.filters.effort?.length > 0) && <p className="text-xs text-fg-muted">{SESSION_SCOPE_NOTE}</p>}
           <DataTable rows={compareRows(read)} columns={COLUMNS} filter={false} />
           <p className="text-xs text-fg-muted">{thresholds}</p>
         </div>
