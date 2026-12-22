@@ -5,9 +5,9 @@
 export const PAINTING_RATIO = 2560 / 2034;
 /** The corner of the painting that stays in view: the moon's, with the whole sky above the hills. */
 export const PAINTING_ANCHOR = { x: 1, y: 0 };
-/** How long the sky takes to come back to the same picture. */
-export const PAINTING_LOOP_MS = 12_000;
-/** The furthest a stroke travels in one loop, as a share of the painting's width. */
+/** How long one copy of the painting slides before it starts again; two copies take turns, so the picture repeats twice in it. */
+export const PAINTING_SLIDE_MS = 12_000;
+/** The furthest a stroke travels in one slide, as a share of the painting's width. */
 export const PAINTING_TRAVEL = 0.02;
 
 export type Crop = { left: number; top: number; width: number; height: number };
@@ -125,7 +125,7 @@ export function flowAt(u: number, v: number): [number, number] {
 const FLOW_WIDTH = 160;
 const FLOW_HEIGHT = Math.round(FLOW_WIDTH / PAINTING_RATIO);
 
-/** The flow as pixels: red and green hold the velocity, 128 for none, and blue how far into the loop that place starts. */
+/** The flow as pixels: red and green hold the velocity, 128 for none, and blue how far into the slide that place starts. */
 function flowPixels(): Uint8Array {
   const pixels = new Uint8Array(FLOW_WIDTH * FLOW_HEIGHT * 4);
   for (let row = 0; row < FLOW_HEIGHT; row++) {
@@ -141,8 +141,8 @@ function flowPixels(): Uint8Array {
 }
 
 /**
- * Two copies of the painting slide along the flow half a loop apart, each fading out before it jumps
- * back, so the loop shows no seam and no stroke strays from its place by more than half the travel.
+ * Two copies of the painting slide along the flow half a slide apart, each fading out before it jumps
+ * back, so the motion shows no seam and no stroke strays from its place by more than half the travel.
  */
 export const PAINTING = `
 precision highp float;

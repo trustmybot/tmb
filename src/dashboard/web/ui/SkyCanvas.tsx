@@ -2,7 +2,7 @@
 // second at most, paused while the tab is hidden, a still frame when asked, and onFail when WebGL is missing.
 import { useEffect, useRef } from 'react';
 import { isNight } from '../theme/index.ts';
-import { bindPainting, paintingCrop, PAINTING, PAINTING_LOOP_MS } from './painting.ts';
+import { bindPainting, paintingCrop, PAINTING, PAINTING_SLIDE_MS } from './painting.ts';
 
 export type SkyScene = 'aurora' | 'stars' | 'painting';
 
@@ -280,7 +280,7 @@ export function SkyCanvas({ scene, still, onFail, image }: SkyCanvasProps) {
       if (image) {
         const crop = paintingCrop(canvas.width / canvas.height);
         gl.uniform4f(uniform.u_crop ?? null, crop.left, crop.top, crop.width, crop.height);
-        gl.uniform1f(uniform.u_phase ?? null, ((now - started) / PAINTING_LOOP_MS) % 1);
+        gl.uniform1f(uniform.u_phase ?? null, ((now - started) / PAINTING_SLIDE_MS) % 1);
       }
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
