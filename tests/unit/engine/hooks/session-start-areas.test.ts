@@ -1,9 +1,10 @@
 // The session start of a session that owns areas: its areas' open issues first, and only the gaps
 // that fall to it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { handleEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { missingRequiredSection, openWork } from "../../../../src/engine/session/index.ts";
+import { MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection, OPEN_WORK_MAX, openWork, STALLED_RUNS_MAX } from "../../../../src/engine/session/index.ts";
 import { HUMAN, onboarded, setUpEachTest, type Shared, withStore } from "./session-start-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -75,5 +76,43 @@ describe("the session start of a session that owns areas", () => {
       for (const left of ["issues/2 ", "pull/12 ", "pull/13 "]) expect(section).not.toContain(left);
       expect(missingRequiredSection(store)(20)).toContain("pull/13 ");
     });
+  });
+
+  test("shows its areas, the stalled runs and the missing metadata together, in that order, and shrinks all three to fit the budget", () => {
+    const issues = OPEN_WORK_MAX + 5;
+    const stalled = STALLED_RUNS_MAX + 2;
+    withStore((store) => {
+      onboarded(store);
+      writeSetting(store, HUMAN, "required", { assignees: true });
+      give(store, "one", ["area/dashboard"]);
+      for (let count = 0; count < issues; count++) store.createIssue(HUMAN, { title: `Issue ${count} ${"long words ".repeat(20)}`, labels: ["area/dashboard"] });
+      const startedAt = new Date(Date.now() - 5 * 60 * 60_000).toISOString();
+      for (let count = 0; count < stalled; count++) store.appendRun(PLANNER, { role: "worker", startedAt });
+    });
+    const text = (budget?: number) =>
+      handleEvent({ type: "session-start", projectDir: shared.project, unattended: false, host: "claude-code", hostSessionId: "one", texts: { withRole: false, budget } }).context;
+    const STALLED = "Open runs that may have stalled";
+    // How many lines each of the three parts lists, its count of the rest left out.
+    const listed = (shown: string) => {
+      const starts = [OWNS, STALLED, MISSING_REQUIRED_HEADING].map((part) => shown.indexOf(part));
+      expect(starts).not.toContain(-1);
+      expect(starts).toEqual([...starts].sort((a, b) => a - b));
+      const [owns, runs, missing] = starts as [number, number, number];
+      const lines = (part: string, holds: RegExp) => part.split("\n").filter((line) => holds.test(line)).length;
+      return [lines(shown.slice(owns, runs), /^- \w+ Issue /), lines(shown.slice(runs, missing), /^- run /), lines(shown.slice(missing), /: assignee$/)];
+    };
+
+    const whole = text();
+    expect(listed(whole)).toEqual([OPEN_WORK_MAX, STALLED_RUNS_MAX, MISSING_REQUIRED_MAX]);
+    expect(whole.length).toBeGreaterThan(SESSION_TEXT_BUDGET);
+    const fit = text(SESSION_TEXT_BUDGET);
+    expect(fit.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
+    expect(fit).not.toContain("…cut to fit");
+    const [shownIssues, shownRuns, shownGaps] = listed(fit) as [number, number, number];
+    for (const shown of [shownIssues, shownRuns, shownGaps]) expect(shown).toBeGreaterThan(0);
+    expect(shownIssues).toBeLessThan(OPEN_WORK_MAX);
+    expect(fit).toContain(`- …and ${issues - shownIssues} older open issues`);
+    expect(fit).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.\n\n${MISSING_REQUIRED_HEADING}`);
+    expect(fit).toContain(`- …and ${issues - shownGaps} more`);
   });
 });
