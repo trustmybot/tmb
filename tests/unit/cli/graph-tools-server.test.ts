@@ -56,3 +56,18 @@ test("the server answers its first call while the tools are still being installe
   writeFileSync(`${marker}.release`, "");
   while (!existsSync(`${marker}.done`)) await Bun.sleep(20);
 });
+
+test("the server ends within a few seconds of its stdin closing, whatever the install does", async () => {
+  const marker = path.join(scratch, "build");
+  // The stand-in's build is never released, as a download that never answers.
+  const server = Bun.spawn([process.execPath, path.join(import.meta.dir, "graph-tools-engine.ts"), project, marker], { stdin: "pipe", stdout: "ignore", stderr: "ignore", env: process.env as Record<string, string> });
+  try {
+    while (!existsSync(`${marker}.started`)) await Bun.sleep(20);
+    const closed = Date.now();
+    void server.stdin.end();
+    expect(await server.exited).toBe(0);
+    expect(Date.now() - closed).toBeLessThan(5000);
+  } finally {
+    server.kill();
+  }
+});

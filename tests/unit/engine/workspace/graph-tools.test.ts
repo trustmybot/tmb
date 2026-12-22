@@ -8,6 +8,7 @@ import path from "node:path";
 import { bringGraphTools, type GraphToolsOptions, indexProject, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { projectGapLines } from "../../../../src/engine/workspace/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
@@ -41,8 +42,10 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** A repo holding the files, indexed on a machine with no tool; installs are then on. */
-async function indexed(files: Record<string, string> = { "main.ts": "export function hello() {}\nexport const x = () => hello();\n" }): Promise<void> {
+const MAIN = { "main.ts": "export function hello() {}\nexport const x = () => hello();\n" };
+
+/** A repo holding the files, with no graph yet, on a machine with no tool; installs are off. */
+function committed(files: Record<string, string> = MAIN): void {
   project = path.join(scratch, "project");
   mkdirSync(project);
   git(project, "init", "-q", "-b", "main");
@@ -51,7 +54,15 @@ async function indexed(files: Record<string, string> = { "main.ts": "export func
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");
-  (await openView(project, store)).db.close();
+}
+
+const lookUp = async () => (await openView(project, store)).db.close();
+const installsOn = () => writeFileSync(path.join(state, "tools.json"), "{}");
+
+/** As committed, indexed; installs are then on. */
+async function indexed(files: Record<string, string> = MAIN): Promise<void> {
+  committed(files);
+  await lookUp();
   writeFileSync(path.join(state, "tools.json"), "{}");
 }
 
@@ -268,6 +279,113 @@ describe("nothing is downloaded", () => {
     setEnv("TMB_NO_UPDATE", "1");
     const stub = build();
     await bring({ index: stub.index });
+    expect(stub.calls).toHaveLength(0);
+  });
+});
+
+/** A build stand-in that fails as a download does, leaving the layer as it was. */
+const offline = () =>
+  build(async () => {
+    throw new Error("the build's install failed: https://registry.npmjs.org/typescript.tgz could not be downloaded");
+  });
+
+describe("after a failed install", () => {
+  test("a later build's words in the layer's note do not try it again", async () => {
+    await indexed();
+    const stub = offline();
+    await bring({ index: stub.index });
+    setBaseNote("typescript: the TypeScript compiler cannot run (the TypeScript compiler is missing: other words), so name-based resolution");
+    await lookUp();
+    await bring({ index: stub.index });
+    expect(stub.calls).toHaveLength(1);
+  });
+
+  test("a tool found on the machine since is a new cause", async () => {
+    await indexed({ ...MAIN, "go.mod": "module x\n\ngo 1.22\n", "main.go": "package main\n\nfunc main() {}\n" });
+    const stub = offline();
+    await bring({ index: stub.index });
+    writeFileSync(path.join(bin, "go"), "#!/bin/sh\necho go version go1.30.0 darwin/arm64\n", { mode: 0o755 });
+    await bring({ index: stub.index });
+    await bring({ index: stub.index });
+    expect(stub.calls).toHaveLength(2);
+  });
+
+  test("the warning says the download failed and when it is tried again", async () => {
+    await indexed();
+    await bring({ index: offline().index, now: () => Date.parse("2026-12-21T05:39:45Z") });
+    expect(record()[""]).toMatchObject({ download: true });
+    expect(projectGapLines(project, store)[0]).toContain(
+      "tmb's download of it failed on 2026-12-21 05:39 UTC; a session started after 2026-12-22 05:39 UTC tries again. Fix: run `tmb tools install`, then `tmb index`.",
+    );
+    // With downloads turned off, no retry is promised.
+    setEnv("TMB_NO_UPDATE", "1");
+    expect(projectGapLines(project, store)[0]).toContain("tmb's download of it failed on 2026-12-21 05:39 UTC. Fix:");
+  });
+
+  test("a failure that was no download is not called one", async () => {
+    await indexed();
+    await bring({
+      index: build(async () => {
+        throw new Error("disk full");
+      }).index,
+    });
+    expect(projectGapLines(project, store)[0]).toContain("tmb could not install it on ");
+  });
+});
+
+describe("while a server installs and rebuilds", () => {
+  test("the warning says so instead of a command, and the command is back once it ends", async () => {
+    await indexed();
+    const gate = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const stub = build(async () => {
+      started.resolve();
+      await gate.promise;
+    });
+    const done = bring({ index: stub.index });
+    await started.promise;
+    const during = projectGapLines(project, store)[0]!;
+    expect(during).toContain("Fix: nothing to run: tmb is installing language tools and rebuilding the graph in the background now");
+    expect(during).not.toContain("`tmb ");
+    gate.resolve();
+    await done;
+    expect(projectGapLines(project, store)[0]).toContain("`tmb tools install`");
+  });
+});
+
+describe("a session that starts with no graph file", () => {
+  test("installs once a lookup has built the graph", async () => {
+    committed();
+    installsOn();
+    const stub = installing();
+    const done = bring({ index: stub.index, pollMs: 10 });
+    await Bun.sleep(100);
+    expect(stub.calls).toHaveLength(0);
+    // The lookup builds without the tool: installs are off for it, as a read installs nothing.
+    writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
+    await lookUp();
+    installsOn();
+    await done;
+    expect(stub.calls).toHaveLength(1);
+    expect(baseNote()).toBeNull();
+  });
+
+  test("waits no longer once the session ends", async () => {
+    committed();
+    installsOn();
+    const ended = new AbortController();
+    const stub = build();
+    const done = bring({ index: stub.index, pollMs: 10, ended: ended.signal });
+    await Bun.sleep(50);
+    ended.abort();
+    await done;
+    expect(stub.calls).toHaveLength(0);
+  });
+
+  test("a session that ends before the work starts starts none", async () => {
+    await indexed();
+    const stub = build();
+    await bring({ index: stub.index, ended: AbortSignal.abort() });
     expect(stub.calls).toHaveLength(0);
   });
 });

@@ -19,6 +19,13 @@ const END_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 /** What a host is told to do when it names no way to reconnect its tool server. */
 const RECONNECT_FALLBACK = "restart this session";
 
+/**
+ * How long a server whose session ended waits for a build of the background install that is under way:
+ * enough for one near its end, and under the 2 seconds the MCP SDK's client gives a stdio server
+ * before it signals it. A build cut off leaves the graph as it was (SQLite rolls back), and the next
+ * server takes over its claim.
+ */
+const INSTALL_GRACE_MS = 1500;
 /** The host that runs the server, the project it serves, and whether this is the engine behind a front. */
 type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean };
 /** A session start's look for an update: in the background, with no progress hook, so it stays silent. */
@@ -37,6 +44,19 @@ export function applyAtSessionEnd(updater: Updater, err: (line: string) => void)
 
 /** The hidden probe `--schema-version`: print this build's record schema version, open nothing. Fronts of earlier builds ask it of the installed build before they move. */
 type SchemaProbe = { readonly schemaVersion: true };
+
+/** Whether `work` ends within `ms`. */
+async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
   readonly name = "mcp";
@@ -92,7 +112,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     return this.front(options, updater);
   }
 
-  private serve({ host, projectDir }: McpOptions): Promise<void> {
+  private async serve({ host, projectDir }: McpOptions): Promise<void> {
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
     // The report the planner's tools send names the host that runs them.
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
@@ -113,9 +133,13 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
     // The language tools the code graph misses are installed, and the graph rebuilt, while the server answers.
-    void bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ...this.graphTools });
+    const ended = new AbortController();
+    const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     // A check that starts tmb must not find the host's variables naming the real project.
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, onTmbFiles });
+    ended.abort();
+    // A download or a build still running would keep the process alive, however long it takes.
+    if (!(await endsWithin(installing, INSTALL_GRACE_MS))) this.runtime.ports.exit(0);
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */

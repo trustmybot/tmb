@@ -5,9 +5,10 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../platform/index.ts";
-import { BASE_LAYER, type CopyPlaces, EXTRACTOR_VERSION, graphDbPath, languageNamed, hasJsRuntime, layerNoteParts, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, type CopyPlaces, EXTRACTOR_VERSION, graphDbPath, languageNamed, hasJsRuntime, layerNoteParts, installsOff, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
 import { graphProblem, readFault } from "./graph-unusable.ts";
 import type { Store } from "../record/index.ts";
+import { failureOf, isBuilding, RETRY_AFTER_MS } from "./graph-tools-state.ts";
 import { workingRepos, workspaceRepos } from "./repos.ts";
 
 /** A language is warned about only when it holds at least this share of its repo's code files. */
@@ -195,9 +196,31 @@ export function gapText(gap: JoinedGap): string {
 /** The repo's name in a warning: the workspace's name for it, else the project folder's. */
 export const repoLabel = (projectDir: string, repo: string | null): string => repo ?? path.basename(path.resolve(projectDir));
 
+const minute = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/**
+ * Where the background install (graph-tools.ts) stands with a gap: `said`, a sentence on its last failure,
+ * "" when there is none, and `fix`, what the reader does, which is nothing while a server works on it.
+ */
+export function gapState(projectDir: string, repo: string | null, gap: JoinedGap, newer: boolean): { said: string; fix: string } {
+  const fix = gapFix(gap, newer);
+  const language = gap.languages[0];
+  // What a server's build can close: a tool tmb installs, or one installed since the build.
+  if (newer || language === undefined || NO_RUNTIME.test(gap.note) || !(gap.installedSince || (gap.why === "missing" && installsTool(language)))) return { said: "", fix };
+  const program = runningName();
+  if (isBuilding(projectDir, repo)) return { said: "", fix: `nothing to run: ${program} is installing language tools and rebuilding the graph in the background now, so look it up again in a few minutes` };
+  const failed = gap.installedSince ? null : failureOf(projectDir, repo);
+  if (failed === null) return { said: "", fix };
+  const what = failed.download === true ? `${program}'s download of it failed` : `${program} could not install it`;
+  const off = process.env.TMB_NO_UPDATE === "1" || installsOff(machinePlaces().stateDir);
+  const retry = off ? "" : `; a session started after ${minute(Date.parse(failed.at) + RETRY_AFTER_MS)} tries again`;
+  return { said: `${what} on ${minute(Date.parse(failed.at))}${retry}.`, fix };
+}
+
 /** One gap as a line that names the repo, the language, its file count, the cost and the fix. */
 export function gapLine(projectDir: string, repo: string | null, gap: JoinedGap, newer: boolean): string {
-  return `${repoLabel(projectDir, repo)}: ${gapText(gap)}. Fix: ${gapFix(gap, newer)}.`;
+  const { said, fix } = gapState(projectDir, repo, gap, newer);
+  return `${repoLabel(projectDir, repo)}: ${gapText(gap)}.${said === "" ? "" : ` ${said}`} Fix: ${fix}.`;
 }
 
 /** The warning a graph answer carries; null when the repo's graph has no gap. */
