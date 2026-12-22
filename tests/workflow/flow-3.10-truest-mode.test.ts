@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -31,6 +32,7 @@ const LINES = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 /** A truest project with an origin, its checks `true`. */
 function truestProject(): string {
   const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": LINES }, { origin: true });
+  pointGithubOrigin(project, git);
   tmb(["init"], project);
   writeSettings(project, { branching_strategy: "github-flow" });
   return project;
@@ -63,7 +65,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
   test("an unreviewed task cannot reach the base branch; fail reopens, pass opens its own pull request with the review carried over a rebase", async () => {
     const project = truestProject();
     const issue = tool(project, "issue_create", { title: "Fix the lines" });
-    const client = await connect(project);
+    const client = await connect(project, "claude-code");
     const startTask = (intent: string, files = ["src"]) =>
       callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent, files, criteria: ["SC1: it works"] });
     try {
@@ -136,7 +138,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       expect(pr.commit).not.toBe(second);
       expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(pr.commit);
       const ghCall = readFileSync(ghLog, "utf8");
-      expect(ghCall).toContain(`pr create --base main --head ${task.branch} --title Fix line two --body Quiet fix.`);
+      expect(ghCall).toContain(`pr create --repo example/project --base main --head ${task.branch} --title Fix line two --body Quiet fix.`);
       expect(ghCall).toContain(`Reviewed by the tmb reviewer: pass at ${second}, carried to ${pr.commit} by a rebase onto ${moved}`);
       // The task stays in review, with its worktree, while its pull request is open (trustmybot/tmb#458).
       expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "in_review", worktree: task.worktree, review: { prUrl: pr.url } });
@@ -154,7 +156,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       writeFileSync(ghFailOnce, "");
       const again = await callJson(client, "task_pr", { id: task.id, title: "Fix line two" });
       expect(again).toMatchObject({ url: pr.url, commit: third, rebasedOnto: null });
-      expect(readFileSync(ghLog, "utf8")).toContain(`pr list --head ${task.branch} --state open`);
+      expect(readFileSync(ghLog, "utf8")).toContain(`pr list --repo example/project --base main --head ${task.branch} --state open`);
       expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(third);
       expect(await callJson(client, "task_brief", { id: task.id })).toMatchObject({ state: "in_review", review: { prUrl: pr.url } });
     } finally {
@@ -165,7 +167,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
   test("a changed patch needs a new review, a conflict reopens the task, and the Human's waiver lets a task through", async () => {
     const project = truestProject();
     const issue = tool(project, "issue_create", { title: "More lines" });
-    const client = await connect(project);
+    const client = await connect(project, "claude-code");
     const startTask = (intent: string, files = ["src"]) =>
       callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent, files, criteria: ["SC1: it works"] });
     const passAt = async (id: string, commit: string) => {
@@ -206,7 +208,7 @@ describe("Truest mode: every task is reviewed before its own pull request", () =
       // gh pr create fails because the pull request is already open: task_pr takes that one.
       writeFileSync(ghFailOnce, "");
       expect((await callJson(client, "task_pr", { id: waived.id, title: "New file" })).url).toBe("https://github.com/example/project/pull/9");
-      expect(readFileSync(ghLog, "utf8")).toContain(`pr list --head ${waived.branch} --state open`);
+      expect(readFileSync(ghLog, "utf8")).toContain(`pr list --repo example/project --base main --head ${waived.branch} --state open`);
       expect(readFileSync(ghLog, "utf8")).toContain(`Review waived by the Human at ${waivedCommit}: A file the Human read`);
       expect(git(project, "ls-remote", "origin", `refs/heads/${waived.branch}`)).toStartWith(waivedCommit);
 

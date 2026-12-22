@@ -191,6 +191,14 @@ if (method === "GET" && rule) {
 fail("HTTP 404: Not Found (" + method + " " + endpoint + ")");
 `;
 
+/** Gives a bare origin a GitHub address while keeping git traffic local. */
+export function pointGithubOrigin(project: string, git: (cwd: string, ...args: string[]) => string): string {
+  const bare = git(project, "config", "--get", "remote.origin.url");
+  git(project, "config", `url.${bare}.insteadOf`, GITHUB_URL);
+  git(project, "config", "remote.origin.url", GITHUB_URL);
+  return bare;
+}
+
 /** Puts the stand-in's `gh` first on `env.PATH`; returns what a test reads and sets on it. */
 export function githubStandIn(scratch: string, env: Record<string, string>, git: (cwd: string, ...args: string[]) => string) {
   const folder = path.join(scratch, "github-stand-in");
@@ -351,9 +359,7 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
     },
     /** Gives the project's origin the stand-in's GitHub address; git still pushes to and fetches from the bare repository. */
     point(project: string): void {
-      const bare = git(project, "config", "--get", "remote.origin.url");
-      git(project, "config", `url.${bare}.insteadOf`, GITHUB_URL);
-      git(project, "config", "remote.origin.url", GITHUB_URL);
+      const bare = pointGithubOrigin(project, git);
       const state = read();
       state.origins.push(bare);
       writeFileSync(statePath, JSON.stringify(state));
