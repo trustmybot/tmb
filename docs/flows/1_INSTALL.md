@@ -60,7 +60,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 | OS | Builds | Installer | Notes |
 |---|---|---|---|
-| macOS | arm64, x64 | `install.sh` | Signed ad hoc |
+| macOS | arm64, x64 | `install.sh` | Signed ad hoc, except the dev channel's x64 build, which is unsigned |
 | Linux | x64, arm64 | `install.sh` | |
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
