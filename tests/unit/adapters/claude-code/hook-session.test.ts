@@ -126,3 +126,22 @@ describe("hook user-prompt-submit", () => {
     expect(prompt()).toBe("");
   });
 });
+
+test("a main prompt records transcript usage before end", () => {
+  createRecord();
+  const session_id = "main-session";
+  const input = { cwd: project, session_id };
+  adapter.answerHook("session-start", JSON.stringify(input), ATTENDED);
+  const transcript_path = path.join(project, "usage.jsonl");
+  writeFileSync(transcript_path, JSON.stringify({ type: "assistant", message: { id: "msg", model: "m", usage: { input_tokens: 100, output_tokens: 5, cache_read_input_tokens: 8, cache_creation_input_tokens: 2 } } }));
+  adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path, agent_type: "worker" }), ATTENDED);
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    expect(opened.store.sessionOf("claude-code", session_id)!.cost).toBeNull();
+    adapter.answerHook("user-prompt-submit", JSON.stringify({ ...input, transcript_path }), ATTENDED);
+    expect(opened.store.sessionOf("claude-code", session_id)).toMatchObject({ endedAt: null, cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 8, cacheWriteTokens: 2 }] });
+  } finally {
+    opened.store.close();
+  }
+});

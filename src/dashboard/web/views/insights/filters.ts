@@ -32,7 +32,7 @@ export const clearFilterChanges = (): Record<string, null> => Object.fromEntries
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
   (options?.[field.key as keyof InsightFilterOptions] ?? []).map((o) => {
     const value = o.value ?? NO_VALUE;
-    return { value, name: valueName(field, value), count: o.runs };
+    return { value, name: valueName(field, value) + (o.mainSession ? ' (main session)' : ''), count: o.runs };
   });
 
 /**
