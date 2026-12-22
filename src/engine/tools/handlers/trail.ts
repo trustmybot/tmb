@@ -1,7 +1,7 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
 import type { Actor, CheckRun, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -163,7 +163,8 @@ export type FailedCheckView = {
   /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
-  mayComeFrom: { task: string; title: string; workerRuns: RunRef[] }[];
+  /** `kind` tells a docs task, which the planner writes with no worker run, from a code task. */
+  mayComeFrom: { task: string; kind: string | null; title: string; workerRuns: RunRef[] }[];
   passedAt: string | null;
   passedReviews: { id: string; at: string; reviewerRun: RunRef | null }[];
 };
@@ -192,7 +193,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     url: check.url,
     ours: isOurs(linked, author, account),
     linked,
-    mayComeFrom: mayComeFrom.map(({ task, workerRuns }) => ({ task: task.id, title: clipped(task.title), workerRuns: workerRuns.map(runRef) })),
+    mayComeFrom: mayComeFrom.map(({ task, workerRuns }) => ({ task: task.id, kind: task.kind, title: clipped(task.title), workerRuns: workerRuns.map(runRef) })),
     passedAt,
     passedReviews: passedReviews.map(({ id, at, run }) => ({ id, at, reviewerRun: run === null ? null : runRef(run) })),
   };
@@ -210,7 +211,7 @@ function pullRequestsNamed(store: Store, named: string): string[] {
 export function failedCheckList(store: Store, _actor: Actor, input: unknown): FailedCheckList {
   const { pull_request, id, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
-  const page = store.pageFailedCheckWork({ id, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
+  const page = pageFailedCheckWork(store, { id, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
   const account = readSettings(store).account ?? null;
   const failedChecks = page.checks.map((work) => failedCheckView(work, account));
   const next = offset + failedChecks.length;

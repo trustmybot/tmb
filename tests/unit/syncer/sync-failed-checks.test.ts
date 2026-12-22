@@ -2,7 +2,7 @@
 // fold: every failed attempt on every commit is a row, and an ask that fails loses nothing and is made
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, openProjectStore, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, pageFailedCheckWork, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { type Answer, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, PAST_FAILED_CHECKS_ROW, readFailedChecks } from "../../../src/syncer/failed-checks.ts";
 import { dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -110,7 +110,7 @@ describe("a poll records the failed checks", () => {
     await poll(first.ask);
     expect(first.askedFor().sort()).toEqual(["P2", "P3"]);
     expect(rows(3)).toHaveLength(1);
-    const work = withStore((store) => store.pageFailedCheckWork({ limit: 10, offset: 0 }));
+    const work = withStore((store) => pageFailedCheckWork(store, { limit: 10, offset: 0 }));
     expect(Object.fromEntries(work.checks.map((each) => [each.pullRequestUrl, each.linked]))).toEqual({ [PR(2)]: true, [PR(3)]: false });
     const second = quiet();
     await poll(second.ask);
@@ -246,8 +246,8 @@ describe("an ask for the failed checks that fails", () => {
 });
 
 describe("the past", () => {
-  /** Pull requests the record held before the first ask for failed checks, each opened on a day; none is linked. */
-  const held = (days: Record<number, string>) =>
+  /** Pull requests the record held before the first ask for failed checks, each opened on a day, by tmb unless `byTmb` is false. */
+  const held = (days: Record<number, string>, byTmb = true) => {
     withStore((store) => {
       const repo_id = store.mirror.repoId(PLANNER, ".");
       for (const [number, day] of Object.entries(days)) {
@@ -255,12 +255,15 @@ describe("the past", () => {
         store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "pull_request", { url: PR(Number(number)), repo_id, state: "merged", remote: REMOTE, remote_id: `P${number}`, remote_created_at: at, remote_updated_at: at });
       }
     });
+    if (byTmb) opened(...Object.keys(days).map(Number));
+  };
   const pastRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === PAST_FAILED_CHECKS_ROW));
   const empty = () => failedChecksAnswer([]);
 
-  test("pull requests of the last 90 days are read once, newest first, after what the poll needs and within its limit, and none is told as new", async () => {
-    // 12 opened 10 to 21 December, and one on each side of the 90 days that end on 22 December.
-    held({ ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index + 10, `2026-12-${index + 10}`])), 5: "2026-09-24", 4: "2026-09-22" });
+  test("the pull requests tmb opened, of any age, are read once, newest first, after what the poll needs and within its limit, and none is told as new", async () => {
+    // 12 opened 10 to 21 December, one over a year before them, and one tmb did not open.
+    held({ ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index + 10, `2026-12-${index + 10}`])), 5: "2025-09-24" });
+    held({ 4: "2026-12-15" }, false);
     withStore((store) => takeOutsideChanges(store));
     const failing = (request: Request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]);
     const first = remote([pull(2)], failing);
@@ -292,13 +295,6 @@ describe("the past", () => {
     await poll(late.ask, new Date("2026-12-22T00:05:00Z"));
     expect(late.askedFor()).toEqual(["P2", "P10", "P11"]);
     expect(pastRow()).toMatchObject({ resume: null, waitUntil: null });
-  });
-
-  test("a pull request that ended over 90 days ago and is new to the record is not asked about; an old one still open is", async () => {
-    const old = { created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" };
-    const first = remote([{ ...pull(2), ...old, state: "closed" }, { ...pull(3), ...old }], empty);
-    await poll(first.ask);
-    expect(first.askedFor()).toEqual(["P3"]);
   });
 
   test("a listener's fold asks about none of the past", async () => {

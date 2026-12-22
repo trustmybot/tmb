@@ -2,7 +2,6 @@
 // syncer and never removed, so a failure stays in the record when the pull request later passes.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
-import type { FailedCheckFilter } from "./failed-check-work.ts";
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -20,6 +19,9 @@ export type NewFailedCheck = {
 };
 
 export type FailedCheck = NewFailedCheck & { id: string; pullRequestId: string; createdBy: Actor; createdAt: string };
+
+/** Which failed checks a page holds: one by its id, those of some pull requests, or all. */
+export type FailedCheckFilter = { id?: string; pullRequestIds?: readonly string[]; limit: number; offset: number };
 
 type FailedCheckRow = {
   id: string;

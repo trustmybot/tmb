@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
-import { dir, everyList, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -77,8 +77,7 @@ describe("fetching the base branch after a poll that records a merge", () => {
     expect(calls).toHaveLength(1);
     withStore((store) => {
       expect(store.mirror.findMirrored("pull_request", "PR_kwDOVzoTK88AAAABQ3OThw")).toMatchObject({ state: "merged" });
-      const lists = store.mirror.syncRows(REMOTE).filter((row) => row.list !== FETCH_ROW);
-      expect(lists.every((row) => row.syncedAt !== null && row.claimedBy === null && row.lastError === null)).toBe(true);
+      expect(listRows(store).every((row) => row.syncedAt !== null && row.claimedBy === null && row.lastError === null)).toBe(true);
     });
     expect(fetchRow()?.lastError).toMatch(/^fetch_failed at \d{4}-\d\d-\d\dT[\d:.]+Z: git fetch origin dev: fatal: unable to access/);
     expect(fetchRow()).toMatchObject({ claimedBy: null, claimUntil: null, waitUntil: null });

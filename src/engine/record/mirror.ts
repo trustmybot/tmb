@@ -216,16 +216,16 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
-  /** The remote ids of the pull requests mirrored from one remote, not gone from it, that were opened at or after `since`, newest first. */
-  pullRequestsOpenedSince(remote: string, since: string): string[] {
+  /** The remote ids of the pull requests tmb opened for a feature branch or a task on one remote, not gone from it, the newest opened first. */
+  pullRequestsTmbOpened(remote: string): string[] {
     const rows = this.log.db
       .query(
         `SELECT pull_requests.remote_id AS remoteId FROM pull_requests JOIN remotes ON remotes.id = pull_requests.remote
-         WHERE remotes.url = $remote AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
-           AND julianday(coalesce(pull_requests.remote_created_at, pull_requests.created_at)) >= julianday($since)
+         WHERE remotes.url = ? AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
+           AND (pull_requests.feature_id IS NOT NULL OR pull_requests.task_id IS NOT NULL)
          ORDER BY julianday(coalesce(pull_requests.remote_created_at, pull_requests.created_at)) DESC, pull_requests.id DESC`,
       )
-      .all({ $remote: remote, $since: since }) as { remoteId: string }[];
+      .all(remote) as { remoteId: string }[];
     return rows.map((row) => row.remoteId);
   }
 

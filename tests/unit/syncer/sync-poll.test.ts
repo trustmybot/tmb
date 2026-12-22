@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, syncProject } from "../../../src/syncer/index.ts";
-import { dir, eventCount, everyList, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,7 +18,7 @@ describe("polling the remote", () => {
       expect(store.listIssues().map((issue) => issue.title)).toEqual([expect.stringContaining("mirror docs"), expect.stringContaining("hardcode")]);
       expect(store.mirror.findMirrored("milestone", "MI_kwDOVzoTK84BLK3l")).toMatchObject({ title: "v1.x", state: "open" });
       expect(store.mirror.findMirrored("pull_request", "PR_kwDOVzoTK88AAAABQ3OThw")).toMatchObject({ url: "https://github.com/trustmybot/tmb/pull/299", author: "Zax-TMB" });
-      expect(store.mirror.syncRows(REMOTE).every((row) => row.syncedAt !== null && row.claimedBy === null && row.lastError === null)).toBe(true);
+      expect(listRows(store).every((row) => row.syncedAt !== null && row.claimedBy === null && row.lastError === null)).toBe(true);
     });
     const before = eventCount();
     const second = recordedAsk(nothingChanged());

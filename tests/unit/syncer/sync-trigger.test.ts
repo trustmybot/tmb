@@ -6,7 +6,7 @@ import { writeSetting } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, syncBriefly, syncTrigger } from "../../../src/syncer/index.ts";
 import { RECORD_READ_WAIT_MS, SYNC_RUNNING_NOTE } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -64,7 +64,7 @@ describe("when the syncer runs", () => {
     // The remote's answer to every list of a new repository whose issues the remote does not list yet.
     const empty = 'HTTP/2.0 200 OK\r\nEtag: "47df56b9c7de2ab750dadaa2936448fa8f7c58b2742726f48e60bfb2ab4468eb"\r\n\r\n[]';
     const t0 = Date.parse("2026-11-28T09:00:00Z");
-    const syncedAt = () => withStore((store) => store.mirror.syncRows(REMOTE).map((row) => row.syncedAt).sort().at(-1));
+    const syncedAt = () => withStore((store) => listRows(store).map((row) => row.syncedAt).sort().at(-1));
     try {
       setSystemTime(new Date(t0));
       // The first session's poll: every list is empty, and its tag is kept.

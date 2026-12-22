@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { type Actor, pageFailedCheckWork, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -36,7 +36,7 @@ afterEach(() => {
 
 const list = (input: Record<string, unknown> = {}) => OPERATIONS.failed_check_list.run(store, PLANNER, input) as FailedCheckList;
 /** The failure with this remote id, as the tool lists it alone. */
-const only = (remoteId: string) => list({ id: store.pageFailedCheckWork({ limit: 100, offset: 0 }).checks.find((each) => each.check.remoteId === remoteId)!.check.id }).failedChecks[0]!;
+const only = (remoteId: string) => list({ id: pageFailedCheckWork(store, { limit: 100, offset: 0 }).checks.find((each) => each.check.remoteId === remoteId)!.check.id }).failedChecks[0]!;
 const candidates = (remoteId: string) => only(remoteId).mayComeFrom.map((each) => each.task);
 
 function branch(number = 1): { feature: string; pullRequest: string } {
@@ -124,10 +124,10 @@ describe("the tasks a failed check may come from", () => {
   });
 
   test("a task's own pull request gives that task; one with neither is not tied to local work", () => {
-    const task = store.appendTask(PLANNER, { issueId, title: "alone", state: "in_review", commitSha: "aaa" });
+    const task = store.appendTask(PLANNER, { issueId, title: "alone", kind: "docs", state: "in_review", commitSha: "aaa" });
     store.updateTask(PLANNER, task, { prUrl: url(2) });
     fail(store.mirror.pullRequestAt(url(2))!.id, "CR1", "aaa");
-    expect(only("CR1")).toMatchObject({ linked: true, mayComeFrom: [{ task, title: "alone", workerRuns: [] }] });
+    expect(only("CR1")).toMatchObject({ linked: true, mayComeFrom: [{ task, kind: "docs", title: "alone", workerRuns: [] }] });
 
     fail(foreign(3, "octocat"), "CR2", "zzz");
     expect(only("CR2")).toMatchObject({ pullRequest: url(3), linked: false, mayComeFrom: [], passedReviews: [], passedAt: null });

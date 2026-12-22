@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type Changes, type Request } from "../../../src/syncer/index.ts";
+import { openProjectStore, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import { type Answer, type Ask, type Changes, LISTS, type Request } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 
 export const REMOTE = "github.com/trustmybot/tmb";
@@ -56,6 +56,12 @@ export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = 
     return { sent: true, status: 200, headers: {}, body: JSON.stringify(errors.length === 0 ? { data: { nodes: answered } } : { data: { nodes: answered }, errors }) };
   };
 }
+
+/** The batched asks among the requests made, without the asks for one pull request's failed checks. */
+export const batchedAsks = (asked: readonly Request[]): Request[] => asked.filter((request) => request.graphql?.variables.ids !== undefined);
+
+/** The rows of the lists a poll reads, without those of the asks that follow it. */
+export const listRows = (store: Store): SyncRow[] => store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
 
 /** The remote's answer to the ask for a pull request's failed checks: its commits, each in GitHub's GraphQL shape. */
 export const failedChecksAnswer = (commits: Record<string, unknown>[], more: Record<string, unknown> = {}): Answer => ({

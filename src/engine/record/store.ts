@@ -28,7 +28,6 @@ import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.t
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
-import { type FailedCheckFilter, type FailedCheckPage, pageFailedCheckWork } from "./failed-check-work.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
@@ -65,7 +64,6 @@ export * from "./audit.ts";
 export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
-export * from "./failed-check-work.ts";
 export * from "./failed-checks.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
@@ -192,8 +190,6 @@ export class Store {
   recordFailedChecks(actor: Actor, pullRequestId: string, checks: readonly NewFailedCheck[]): number { return this.failedChecks.recordFailedChecks(actor, pullRequestId, checks); }
   getFailedCheck(id: string): FailedCheck | null { return this.failedChecks.getFailedCheck(id); }
   listFailedChecks(pullRequestId: string, headCommit?: string): FailedCheck[] { return this.failedChecks.listFailedChecks(pullRequestId, headCommit); }
-  /** Failed checks with the tasks each may come from, their runs and the reviews that had passed its commit (trustmybot/tmb#886), the newest failure first. */
-  pageFailedCheckWork(filter: FailedCheckFilter): FailedCheckPage { return pageFailedCheckWork(this, filter); }
 
   // --- the event log --------------------------------------------------------------------
 

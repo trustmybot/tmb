@@ -1,7 +1,7 @@
 // What a failed check belongs to (trustmybot/tmb#886): the tasks it may come from, their worker runs and
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check.
-import type { FailedCheck } from "./failed-checks.ts";
+import type { FailedCheck, FailedCheckFilter } from "./failed-checks.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
@@ -31,7 +31,6 @@ export type FailedCheckWork = {
   passedReviews: PassedReview[];
 };
 
-export type FailedCheckFilter = { id?: string; pullRequestIds?: readonly string[]; limit: number; offset: number };
 export type FailedCheckPage = { checks: FailedCheckWork[]; total: number };
 
 /** One move of a feature branch's tip that tmb made: a task's fold, or a merge of the base branch. */

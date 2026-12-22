@@ -1,8 +1,8 @@
 // The failed checks of pull requests (trustmybot/tmb#864, trustmybot/tmb#886): asked for after the batched
 // ask, in queries of their own, so a refusal never costs that ask, and recorded as rows never removed. What
 // was read is kept even when the rest of an ask fails, and a pull request not read to its end is asked
-// for again at a later poll. Those the record held before the first such poll are read once, a few a poll.
-import { emptySyncRow, type NewFailedCheck, type Store, type SyncRow } from "../engine/index.ts";
+// for again at a later poll. Those tmb opened before the first such poll are read once, a few a poll.
+import { emptySyncRow, type MirroredRow, type NewFailedCheck, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
 import { FAILED_CHECKS_QUERY, GRAPHQL_PATH, MORE_RUNS_QUERY, MORE_SUITES_QUERY, type Repo, remoteName, runAsFailedCheck, statusAsFailedCheck } from "./github.ts";
 import { graphqlBody, type Refusal, refusalOf } from "./reader.ts";
@@ -14,12 +14,10 @@ import type { Ask } from "./transport.ts";
  */
 export const FAILED_CHECKS_ROW = "failed_checks";
 /**
- * The sync_state row of the past: `fullPassAt` is when the pull requests held then were listed, once, and
+ * The sync_state row of the past: `fullPassAt` is when the pull requests tmb had opened were listed, once, and
  * `resume` holds the remote ids still to ask, newest first.
  */
 export const PAST_FAILED_CHECKS_ROW = "failed_checks_past";
-/** How far back the past goes, in days: by when a pull request was opened, and for one that ended, by when it last changed. */
-export const PAST_DAYS = 90;
 /** The most pull requests one poll asks about, the past ones included; the rest wait for the next. */
 export const FAILED_CHECKS_ASKS_MAX = 10;
 
@@ -145,13 +143,12 @@ export type AskFailedChecksOptions = {
   clock: () => Date;
 };
 
-/** Of the pull requests wanted, those to ask, newest first: each the record holds, but one that ended and did not change since `cutoff`, as a first sync brings in by the hundred. */
-function recentOf(store: Store, wanted: readonly string[], cutoff: string): string[] {
-  const time = (value: string | number | null | undefined): number => Date.parse(String(value ?? ""));
+/** Of the pull requests wanted, those the record holds, the newest opened first. */
+function heldOf(store: Store, wanted: readonly string[]): string[] {
+  const openedAt = (row: MirroredRow): number => Date.parse(String(row.remote_created_at ?? row.created_at));
   return [...new Set(wanted)]
     .flatMap((remoteId) => store.mirror.findMirrored("pull_request", remoteId) ?? [])
-    .filter((row) => row.state === "open" || !(time(row.remote_updated_at) < Date.parse(cutoff)))
-    .sort((a, b) => time(b.remote_created_at ?? b.created_at) - time(a.remote_created_at ?? a.created_at))
+    .sort((a, b) => openedAt(b) - openedAt(a))
     .map((row) => String(row.remote_id));
 }
 
@@ -176,13 +173,12 @@ export async function askFailedChecks(options: AskFailedChecksOptions): Promise<
     });
 
   const now = clock();
-  const cutoff = new Date(now.getTime() - PAST_DAYS * 24 * 60 * 60_000).toISOString();
-  const due = [...new Set([...recentOf(store, options.wanted, cutoff), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
+  const due = [...new Set([...heldOf(store, options.wanted), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
   if (due.length > 0) keep(FAILED_CHECKS_ROW, (held) => [...due, ...held]);
   let past: string[] = [];
   if (options.poll) {
     const listed = rows.some((row) => row.list === PAST_FAILED_CHECKS_ROW && row.fullPassAt !== null);
-    past = (listed ? pendingOn(PAST_FAILED_CHECKS_ROW) : store.mirror.pullRequestsOpenedSince(remote, cutoff)).filter((id) => !due.includes(id));
+    past = (listed ? pendingOn(PAST_FAILED_CHECKS_ROW) : store.mirror.pullRequestsTmbOpened(remote)).filter((id) => !due.includes(id));
     // One that is due anyway is no longer the past's to ask.
     if (!listed || past.length < pendingOn(PAST_FAILED_CHECKS_ROW).length) keep(PAST_FAILED_CHECKS_ROW, () => past, listed ? {} : { fullPassAt: now.toISOString() });
   }
