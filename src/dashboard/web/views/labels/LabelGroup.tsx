@@ -1,5 +1,5 @@
 import { PlusIcon } from '@primer/octicons-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import type { ProjectLabels } from '../../api/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button, Flash, Label } from '../../ui/index.ts';
@@ -47,7 +47,7 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
           ) : (
             <EntryRow entry={entry} issues={data.open_issues[entry.was?.name ?? nameOf(entry)] ?? 0} busy={busy} actions={actions} />
           )}
-          {refusal?.entry === entry.id && <Flash variant="danger">{refusal.message}</Flash>}
+          {refusal?.entry === entry.id && <EntryRefusal message={refusal.message} />}
         </BoxRow>
       ))}
       {areas.length > 0 && (
@@ -72,6 +72,17 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
         </BoxRow>
       )}
     </Box>
+  );
+}
+
+/** Why the save was refused, brought into view: Save is pressed from anywhere on the page. */
+function EntryRefusal({ message }: { message: string }) {
+  const at = useRef<HTMLDivElement>(null);
+  useEffect(() => at.current?.scrollIntoView({ block: 'center' }), [message]);
+  return (
+    <div ref={at}>
+      <Flash variant="danger">{message}</Flash>
+    </div>
   );
 }
 

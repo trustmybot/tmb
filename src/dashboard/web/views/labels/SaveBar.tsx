@@ -16,9 +16,12 @@ interface Props {
   onDiscard: () => void;
 }
 
+/** Held above the dock while there is something to say, so a change to any label on a long page keeps Save in view. */
+const BAR = 'sticky bottom-(--tmb-dock-clearance) z-10 flex max-h-[60dvh] flex-col gap-3 overflow-y-auto rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-3 shadow-(--tmb-hl)';
+
 export function SaveBar({ changed, saved, busy, refusal, confirming, onSave, onConfirm, onKeepEditing, onDiscard }: Props) {
   return (
-    <div className="space-y-3">
+    <div className={changed || saved || refusal !== null ? BAR : undefined}>
       {refusal !== null && <Flash variant="danger">{refusal}</Flash>}
       {confirming !== null ? (
         <Confirm changes={confirming} busy={busy} onConfirm={onConfirm} onKeepEditing={onKeepEditing} />
@@ -35,7 +38,7 @@ export function SaveBar({ changed, saved, busy, refusal, confirming, onSave, onC
           </div>
         )
       )}
-      <p role="status" className="text-sm text-fg-muted">
+      <p role="status" className={saved ? 'text-sm text-fg' : 'sr-only'}>
         {saved && "Saved to the project's labels setting."}
       </p>
     </div>
