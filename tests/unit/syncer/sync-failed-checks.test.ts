@@ -462,7 +462,7 @@ describe("an open pull request that nothing changed", () => {
     const closing = remote([{ ...open, state: "closed", updated_at: "2026-12-22T21:00:00Z" }], excerpt, "FAILURE", none);
     await poll(closing.ask);
     expect([closing.askedFor(), closing.askedForPasses()]).toEqual([["P888"], ["P888"]]);
-    expect(work()).toMatchObject({ linked: false, mayComeFrom: [], ending: "closed" });
+    expect(work()).toMatchObject({ linked: false, mayComeFrom: [], fixedBy: [], ending: "closed" });
 
     const before = eventCount();
     const after = remote([open], excerpt, "FAILURE", none);
@@ -486,7 +486,7 @@ describe("an open pull request that nothing changed", () => {
     withStore((store) => store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/2")!.id, { state: "abandoned" }));
     await poll(remote([pull(2, "aaa1111", at("05:00:00"), "closed")], failing({ id: "CR1" }), "FAILURE", none).ask);
     const [work] = withStore((store) => pageFailedCheckWork(store, { limit: 10, offset: 0 }).checks);
-    expect(work).toMatchObject({ linked: true, ending: "closed", mayComeFrom: [{ task: { id: task }, workerRuns: [{ role: "worker" }] }] });
+    expect(work).toMatchObject({ linked: true, ending: "closed", fixedBy: [], mayComeFrom: [{ task: { id: task }, workerRuns: [{ role: "worker" }] }] });
     const after = remote([], () => down);
     await unchanged(after);
     expect(after.asked).toEqual([]);
