@@ -9,6 +9,8 @@ import { taskTimeline, type TimelineEntry } from './timeline.ts';
 const OUTPUT_LINES = 20;
 /** A review's verdict under the status whose word a reader knows. */
 const VERDICT_STATUS: Record<string, string> = { pass: 'passed', fail: 'failed' };
+/** Every entry's marker size: `tile` and `icon` repeat the medium Avatar's, for the marker that is not a role's. */
+const MARKER = { avatar: 'medium', tile: 'size-10 rounded-control', icon: 20 } as const;
 const RUN_DETAILS = RUN_COLUMNS.filter((c) => c.key !== 'task_title');
 
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -81,7 +83,7 @@ function findingsText(findings: ReviewFinding[]): string {
 function drawnReview(number: number, review: TaskReview): Drawn {
   const verdict = String(review['verdict']);
   return {
-    marker: <Avatar author="reviewer" />,
+    marker: <Avatar author="reviewer" size={MARKER.avatar} />,
     head: (
       <>
         <span className="font-semibold">Review {number}</span>
@@ -139,15 +141,15 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   const commands = counted(check.commands.length, 'command');
   return {
     marker: (
-      <span className="grid size-5 place-items-center tmb-control rounded-chip text-fg-muted">
-        <ChecklistIcon size={12} aria-hidden="true" />
+      <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
+        <ChecklistIcon size={MARKER.icon} aria-hidden="true" />
       </span>
     ),
     head: (
       <>
         <span>Check run</span>
         <Badge value={check['ended_at'] ? check['result'] : 'running'} />
-        <Sha sha={check['commit_sha']} />
+        <span className="text-xs"><Sha sha={check['commit_sha']} /></span>
       </>
     ),
     facts: [failed > 0 ? `${failed} of ${commands} failed` : commands],
@@ -158,30 +160,28 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
 function drawn(entry: TimelineEntry): Drawn {
   switch (entry.kind) {
     case 'work':
-      return drawnRun(`Work ${entry.number}`, <Avatar author="worker" />, entry.run);
+      return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
     case 'review':
       return drawnReview(entry.number, entry.review);
     case 'check':
       return drawnCheck(entry.check);
     case 'run': {
       const role = String(entry.run['role']);
-      return drawnRun(`Run by the ${role}`, <Avatar author={role} size="small" />, entry.run);
+      return drawnRun(`Run by the ${role}`, <Avatar author={role} size={MARKER.avatar} />, entry.run);
     }
   }
 }
 
 function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
   const { marker, head, facts, details } = drawn(entry);
-  const small = entry.kind === 'check' || entry.kind === 'run';
   return (
     <li className="flex gap-3" data-timeline={entry.kind}>
       <div className="flex w-10 shrink-0 flex-col items-center">
-        <span className={`grid shrink-0 place-items-center ${small ? 'h-7' : 'h-10'}`}>{marker}</span>
+        {marker}
         {last ? null : <span aria-hidden="true" className="w-0.5 flex-1 bg-(--tmb-line)" />}
       </div>
       <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
         <Disclosure
-          size={small ? 'small' : 'medium'}
           summary={
             <>
               {head}

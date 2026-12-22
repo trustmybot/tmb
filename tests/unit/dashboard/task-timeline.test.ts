@@ -119,6 +119,33 @@ describe("the Timeline section", () => {
     expect(icon(failed)).not.toBe(icon(passed));
   });
 
+  test("draws every kind of entry at one marker, icon and row size, and tells a check run apart by its own icon and words", () => {
+    const parts: Partial<Detail>[] = [
+      { runs: [run("w1", "10:00", "10:30")] },
+      { reviews: [review("v1", "11:10", null)] },
+      { check_runs: [check("c1", "10:20", "passed", ["passed"])] },
+      { runs: [reviewer("r1", "11:00", "11:20")] },
+    ];
+    const drawn = parts.map((part) => {
+      const markup = html(part);
+      const [, tile, svg, icon] = /<li[^>]*><div[^>]*><span[^>]*class="([^"]*)"[^>]*>(<svg[^>]*>)(.*?)<\/svg>/.exec(markup)!;
+      const sizes = (classes: string) => classes.split(" ").filter((c) => /^(size|h|w|text-(xs|sm)|p[xy]?|gap|rounded)\b/.test(c)).sort();
+      return {
+        size: { tile: sizes(tile!), icon: [/ width="(\d+)"/.exec(svg!)![1], / height="(\d+)"/.exec(svg!)![1]], row: /<summary class="([^"]*)"/.exec(markup)![1] },
+        icon,
+        words: markup,
+      };
+    });
+    const [work, reviewed, checked, reviewerRun] = drawn;
+    expect(work!.size.tile).toContain("size-10");
+    for (const other of [reviewed, checked, reviewerRun]) expect(other!.size).toEqual(work!.size);
+    expect(checked!.words).toContain("Check run");
+    for (const other of [work, reviewed]) {
+      expect(other!.icon).not.toBe(checked!.icon);
+      expect(other!.words).not.toContain("Check run");
+    }
+  });
+
   test("shows a worker run's facts and link, and running with no length while it has no end", () => {
     const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", tokens: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 } })] });
     for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "1,200", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
