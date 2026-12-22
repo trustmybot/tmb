@@ -1,6 +1,6 @@
 // Two measures of many items against each other, each item a point on two log axes, linking to its
 // page. A point's shape and fill say its group, keyed in words, and points with the same count on
-// the x axis stand side by side so that none hides another. The chart is one tab stop: the arrow
+// the x axis stand side by side while their column has room. The chart is one tab stop: the arrow
 // keys move between its points.
 import { scaleLog } from '@visx/scale';
 import { type CSSProperties, type KeyboardEvent, useRef, useState } from 'react';
@@ -148,7 +148,7 @@ function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, 
               return (
                 <g key={point.key} data-scatter-point={point.key} data-shape-name={shape.name} onFocus={() => setReached(i)}>
                   <Mark words={`${point.label}: ${point.words}`} href={point.href} tabIndex={i === current ? 0 : -1} tip={{ x: Math.min(Math.max(place.x, width / 3), (2 * width) / 3), y: place.y - SHAPE }} onShow={show} onHide={hide}>
-                    <circle cx={place.x} cy={place.y} r={HIT} style={{ fill: 'transparent' }} />
+                    <rect x={place.x - HIT} y={place.y - HIT} width={2 * HIT} height={2 * HIT} style={{ fill: 'transparent' }} />
                     <path data-shape="" d={shape.path(place.x, place.y)} style={shape.style} strokeWidth={1.5} />
                   </Mark>
                 </g>

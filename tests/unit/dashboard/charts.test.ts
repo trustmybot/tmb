@@ -389,7 +389,7 @@ describe("ScatterPlot", () => {
   const point = (key: string, x: number, y: number, group = "ok") => ({ key, label: `Task ${key}`, x, y, group, href: `#/tasks/${key}`, words: `${x} runs, ${y} output tokens` });
   const chart = (points: unknown[]) => html(createElement(ScatterPlot, { label: "Runs and tokens", points, groups, xLabel: "runs per task", yLabel: "output tokens" }));
   const shapes = (markup: string) => [...markup.matchAll(/data-shape-name="(\w+)"/g)].map((m) => m[1]);
-  const placeOf = (markup: string, key: string) => new RegExp(`data-scatter-point="${key}".*?cx="([\\d.]+)" cy="([\\d.]+)"`).exec(markup)!.slice(1).map(Number) as [number, number];
+  const placeOf = (markup: string, key: string) => new RegExp(`data-scatter-point="${key}".*?<rect x="([\\d.]+)" y="([\\d.]+)"`).exec(markup)!.slice(1).map(Number) as [number, number];
 
   test("each point links to its page with its values in words, and its group is a shape keyed in words", () => {
     const markup = chart([point("a", 1, 100), point("b", 5, 5000, "bad"), point("c", 1, 900, "none")]);

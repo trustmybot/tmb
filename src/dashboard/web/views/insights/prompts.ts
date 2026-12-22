@@ -93,7 +93,7 @@ export function promptPanels(read: InsightPrompts, measure: PromptMeasure): Prom
       }),
     };
   });
-  const basis = measured.flatMap((role) => role.versions).reduce((sum, held) => sum + held[measure].basis, 0);
+  const basisOf = ({ role, versions }: InsightPrompts['roles'][number]) => `${sampleWords(versions.reduce((sum, held) => sum + held[measure].basis, 0), words.basis, read.minSample)} (${role})`;
   return {
     sections,
     empty: sections.length === 0,
@@ -109,7 +109,7 @@ export function promptPanels(read: InsightPrompts, measure: PromptMeasure): Prom
         }),
       ),
     },
-    basis: sampleWords(basis, words.basis, read.minSample),
+    basis: measured.map(basisOf).join('; ') || undefined,
     remarks: unmeasured.map(({ role }) => `${role}: ${NOT_MEASURED}, as ${words.missing.replace('No run in this period', 'no run of this role')}.`),
   };
 }
