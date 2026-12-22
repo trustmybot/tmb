@@ -1,5 +1,5 @@
-// The two floating docks hide by themselves: each leaves a handle at its edge, returns to the pointer
-// and to keyboard focus, and leaves after a delay, unless the Docks setting keeps them shown.
+// The two floating docks hide by themselves: each leaves a handle at its edge, returns to a pointer
+// at that edge and to keyboard focus, and leaves after a delay, unless the Docks setting keeps them shown.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -35,12 +35,24 @@ describe("a dock not in use", () => {
     });
   });
 
-  test("returns when the pointer comes within its reach, and only that dock", () => {
-    expect(step("just outside the page dock's reach").pageAway).toBe(true);
-    expect(step("within the page dock's reach")).toMatchObject({ pageAway: false, sideAway: true, handles: [{ expanded: "false" }, { expanded: "true" }] });
-    expect(step("bottom edge beside the dock").pageAway).toBe(true);
-    expect(step("left edge")).toMatchObject({ pageAway: true, sideAway: false });
-    expect(step("left edge above the dock").sideAway).toBe(true);
+  test("opens at once when the pointer enters the strip along its window edge, and only that dock", () => {
+    expect(step("bottom strip")).toMatchObject({ pageAway: false, sideAway: true, handles: [{ expanded: "false" }, { expanded: "true" }] });
+    expect(step("left strip")).toMatchObject({ pageAway: true, sideAway: false });
+  });
+
+  test("opens along the whole of its edge, not only at its handle", () => {
+    expect(step("bottom edge beside the dock")).toMatchObject({ pageAway: false, sideAway: true });
+    expect(step("left edge above the dock")).toMatchObject({ pageAway: true, sideAway: false });
+  });
+
+  test("stays away while the pointer rests on the page outside the strip, even where the dock would lie", () => {
+    for (const name of ["content where the side dock hides", "content where the page dock hides", "just right of the left strip", "just above the bottom strip", "outside the window"])
+      expect(step(name)).toMatchObject({ pageAway: true, sideAway: true });
+  });
+
+  test("stays out while the pointer is over the dock itself", () => {
+    expect(step("from the strip onto the page dock").pageAway).toBe(false);
+    expect(step("from the strip onto the side dock").sideAway).toBe(false);
   });
 
   test("leaves only after a delay, which a pointer that comes back cancels", () => {

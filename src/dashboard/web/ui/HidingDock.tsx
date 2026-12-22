@@ -3,24 +3,27 @@
 import { type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { DOCKS } from '../theme/index.ts';
 
-/** How far outside its own footprint a dock still answers the pointer. */
-export const DOCK_REVEAL_DISTANCE_PX = 12;
+/** How thick the strip along a window edge is that opens the dock hidden there: as deep as the dock's handle. */
+export const DOCK_EDGE_STRIP_PX = 14;
 /** How long a dock stays once the pointer and keyboard focus have left it. */
 export const DOCK_LEAVE_DELAY_MS = 500;
 export const DOCK_SLIDE_MS = 260;
 
 export type DockEdge = 'bottom' | 'left';
 
-/** Whether a point lies in the dock's footprint at rest, wherever the dock is drawn now, or between that and its edge. */
-function isNear(box: HTMLElement, edge: DockEdge, x: number, y: number): boolean {
+function isInEdgeStrip(edge: DockEdge, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+  return edge === 'bottom' ? y >= window.innerHeight - DOCK_EDGE_STRIP_PX : x < DOCK_EDGE_STRIP_PX;
+}
+
+/** Whether a point lies where the dock rests once it is out, even while it still slides there. */
+function isInFootprint(box: HTMLElement, x: number, y: number): boolean {
   const dock = box.querySelector<HTMLElement>('nav');
   if (!dock) return false;
   const origin = box.getBoundingClientRect();
-  const left = origin.left + dock.offsetLeft - DOCK_REVEAL_DISTANCE_PX;
-  const right = origin.left + dock.offsetLeft + dock.offsetWidth + DOCK_REVEAL_DISTANCE_PX;
-  const top = origin.top + dock.offsetTop - DOCK_REVEAL_DISTANCE_PX;
-  const bottom = origin.top + dock.offsetTop + dock.offsetHeight + DOCK_REVEAL_DISTANCE_PX;
-  return edge === 'bottom' ? x >= left && x <= right && y >= top : x <= right && y >= top && y <= bottom;
+  const left = origin.left + dock.offsetLeft;
+  const top = origin.top + dock.offsetTop;
+  return x >= left && x < left + dock.offsetWidth && y >= top && y < top + dock.offsetHeight;
 }
 
 function useReveal(box: RefObject<HTMLElement | null>, edge: DockEdge, hides: boolean) {
@@ -40,7 +43,10 @@ function useReveal(box: RefObject<HTMLElement | null>, edge: DockEdge, hides: bo
     if (!hides) return;
     const onPointer = (e: PointerEvent) => {
       const dock = box.current;
-      if (dock) hold('pointer', dock.contains(e.target as Node) || isNear(dock, edge, e.clientX, e.clientY));
+      if (!dock) return;
+      const isOut = !dock.hasAttribute('data-dock-away');
+      const isOnDock = isOut && (dock.contains(e.target as Node) || isInFootprint(dock, e.clientX, e.clientY));
+      hold('pointer', isOnDock || isInEdgeStrip(edge, e.clientX, e.clientY));
     };
     const onLeaveWindow = () => hold('pointer', false);
     const root = document.documentElement;

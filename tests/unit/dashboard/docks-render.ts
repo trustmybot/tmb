@@ -40,7 +40,7 @@ const SIDE_DOCK: Rect = { left: 14, top: 160, width: 88, height: 480 };
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/insights", width: WIDTH, height: HEIGHT });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ PageNav, SideNav, DOCK_LEAVE_DELAY_MS, DOCK_REVEAL_DISTANCE_PX }, { DOCKS }, { TABS }, { createRoot }, react] = await Promise.all([
+  const [{ PageNav, SideNav, DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS }, { DOCKS }, { TABS }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "index.ts")),
     import(path.join(web, "theme", "index.ts")),
     import(path.join(web, "App.tsx")),
@@ -115,22 +115,30 @@ async function main(): Promise<void> {
   const tiles = (box: string) => document.querySelectorAll(`${box} nav a`);
 
   record("at rest");
-  await run("just outside the page dock's reach", point(WIDTH / 2, PAGE_DOCK.top - DOCK_REVEAL_DISTANCE_PX - 1));
-  await run("within the page dock's reach", point(WIDTH / 2, PAGE_DOCK.top - DOCK_REVEAL_DISTANCE_PX));
+  await run("content where the side dock hides", point(SIDE_DOCK.left + SIDE_DOCK.width / 2, HEIGHT / 2), settled);
+  await run("content where the page dock hides", point(WIDTH / 2, PAGE_DOCK.top + PAGE_DOCK.height / 2), settled);
+  await run("just right of the left strip", point(DOCK_EDGE_STRIP_PX, HEIGHT / 2), settled);
+  await run("just above the bottom strip", point(WIDTH / 2, HEIGHT - DOCK_EDGE_STRIP_PX - 1), settled);
+  await run("outside the window", point(-1, HEIGHT / 2));
+  await run("bottom strip", point(WIDTH / 2, HEIGHT - DOCK_EDGE_STRIP_PX));
+  await run("from the strip onto the page dock", point(WIDTH / 2, PAGE_DOCK.top + 1), settled);
   await run("pointer just left", away);
   await run("back before the delay ends", point(WIDTH / 2, HEIGHT - 1), settled);
   await run("pointer long gone", away, settled);
-  await run("bottom edge beside the dock", point(PAGE_DOCK.left - DOCK_REVEAL_DISTANCE_PX - 1, HEIGHT - 1));
-  await run("left edge", point(0, HEIGHT / 2));
+  await run("bottom edge beside the dock", point(PAGE_DOCK.left - 100, HEIGHT - 1));
+  await run("page dock gone again", away, settled);
+  await run("left strip", point(DOCK_EDGE_STRIP_PX - 1, HEIGHT / 2));
+  await run("from the strip onto the side dock", point(SIDE_DOCK.left + SIDE_DOCK.width - 1, HEIGHT / 2), settled);
   await run("pointer leaves the window", () => document.documentElement.dispatchEvent(new PointerEvent("pointerleave", {})), settled);
   await run("left edge above the dock", point(0, 20));
+  await run("side dock gone again", away, settled);
   await run("keyboard on the side handle", () => handle(".tmb-side-nav").focus(), settled);
   await run("press the side handle", () => handle(".tmb-side-nav").click());
   await run("keyboard on a page tile", () => tiles(".tmb-nav")[3]!.focus(), settled);
   await run("keyboard leaves", () => outside.focus(), settled);
   byKeyboard = false;
   await run("click a page tile", () => {
-    point(WIDTH / 2, HEIGHT - 20)();
+    point(WIDTH / 2, HEIGHT - 1)();
     tiles(".tmb-nav")[2]!.focus();
   });
   await run("pointer leaves the clicked tile", away, settled);

@@ -13,7 +13,7 @@ export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
 export { Flash } from './Flash.tsx';
-export { DOCK_LEAVE_DELAY_MS, DOCK_REVEAL_DISTANCE_PX, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
+export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { Markdown } from './Markdown.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
