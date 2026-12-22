@@ -119,3 +119,15 @@ Two commands, run in your checkout of the branch:
 - **Example 3.** It never updates itself, like a pinned version, and keeps its own state folder beside the other programs ([install](../flows/1_INSTALL.md#install-one-program-three-channels)).
 - **Example 4.** `tmb doctor` names a project tied to it as tied to `tmb-local`, and lists a `tmb-local` on the PATH beside the other programs.
 - **Edge case 1.** There is one `tmb-local` per machine: a new build replaces it. A session that is running keeps the build it started with, since the new file is written beside the old one and renamed over it.
+
+### Recover Codex usage
+
+From the repository checkout, preview explicitly selected local rollout files:
+
+```sh
+bun scripts/reconcile-codex-usage.ts --project /path/to/workspace /path/to/rollout.jsonl
+```
+
+Review the target IDs and rejection reasons, then repeat with `--apply` before the file paths to write the matched measurements. Apply rechecks matches in one transaction. The project must already have a current record schema. No directories are searched. Use only rollouts you are authorized to read.
+
+Main rollouts can checkpoint active Codex sessions. Subagent rollouts must name a recorded parent session and an unambiguous ended worker or reviewer run; a thread binding, when present, must agree. Existing run measurements are retained. Missing metadata, ambiguous runs and duplicate inputs are rejected. Tests use synthetic rollouts only.

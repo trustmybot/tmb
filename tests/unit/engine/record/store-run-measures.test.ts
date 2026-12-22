@@ -307,13 +307,15 @@ describe("a session's own tokens (trustmybot/tmb#254)", () => {
 test("run and session reads preserve arbitrary models and optional usage times, including legacy costs", () => {
   withProject((s) => {
     const old = { model: "vendor/new-model", inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4 };
-    const timed = { ...old, firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" };
+    const timed = { ...old, model: "vendor/timed-model", firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" };
     const run = s.appendRun(WORKER, { role: "worker", cost: [old, timed] });
     expect(s.getRun(run)?.cost).toEqual([old, timed]);
     const legacy = s.appendRun(WORKER, { role: "worker", cost: { model: "legacy", tokens_in: 7 } });
     expect(s.getRun(legacy)?.cost).toEqual([{ model: "legacy", inputTokens: 7, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
     s.openSession({ host: HOST_ID, hostSessionId: "times", role: "planner" });
     s.endSession(HOST_ID, "times", [timed, old]);
-    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([timed, old]);
+    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
+    expect(s.sessions.recordUsage(HOST_ID, "times", [timed, old], true)).toBe(false);
+    expect(s.sessionOf(HOST_ID, "times")?.cost).toEqual([old, timed]);
   }, true);
 });
