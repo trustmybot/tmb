@@ -1131,6 +1131,7 @@ describe("work mix", () => {
     expect(m.tiles[1].basis).toBe("30% of all run tokens, 15 runs on 4 issues, 15 min of run time");
     expect(m.basis).toBe("25 runs on 6 issues: 20 with an area label, 5 without");
     expect(m.note).toBe("1 run not measured");
+    expect(m.apartLabel).toBe("Dashed: in no area, or counted apart");
     expect(m.label).toStartWith("area/dashboard used the most output tokens by area, 3k");
     expect(m.remarks.join(" ")).toContain("1 issue with several area labels is counted under each, so the tiles add up to more than the total.");
     expect(m.remarks.join(" ")).toContain("Counted apart: 4 reviews of whole feature branches, with 3 issues on them, 1k tokens, 10%.");

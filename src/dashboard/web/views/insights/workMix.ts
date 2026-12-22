@@ -115,7 +115,7 @@ export function labelTokens(read: InsightWorkMix): LabelTokensModel {
     group,
     tiles,
     issuesOf,
-    apartLabel: `Dashed: runs with no ${group} label`,
+    apartLabel: `Dashed: in no ${group}, or counted apart`,
     empty: tiles.every((tile) => tile.value === 0),
     emptyText: noneMeasured(read),
     label: top === undefined ? `Output tokens by ${group}: no ${group} has enough runs to compare.` : `${top.name} used the most output tokens by ${group}, ${shortCount(top.outputTokens!)}${top.share === null ? '' : `, ${percentWords(top.share)} of all run tokens`}, over ${restsOn(top, minSample)}.`,
