@@ -42,7 +42,7 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
-import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
+import { MirrorRepository } from "./mirror.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
@@ -212,8 +212,6 @@ export class Store {
   pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage { return this.issues.pageIssues(filter); }
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor, stage?: IssueLinkStage): string { return this.issues.linkIssues(issueId, kind, targetId, actor, stage); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
-  publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
-  publishComment(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishComment(actor, id, published); }
   appendComment(actor: Actor, comment: NewComment): string { return this.issues.appendComment(actor, comment); }
   listComments(issueId: string): Comment[] { return this.issues.listComments(issueId); }
   listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }

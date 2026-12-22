@@ -78,7 +78,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue. Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record; nothing is sent to GitHub (for an issue there, use `gh`; the syncer brings it in). Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -125,7 +125,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue. Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (comment there with `gh`). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },

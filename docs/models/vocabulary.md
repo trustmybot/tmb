@@ -177,7 +177,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:issue.create | `issue.create` |  |
 | act:issue.update | `issue.update` |  |
 | act:issue.note | `issue.note` |  |
-| act:issue.publish | tmb issue publish, publishing an issue |  |
 | act:doc.manage |  |  |
 | act:feature.start | `feature.start` |  |
 | act:feature.update | `feature.update` |  |

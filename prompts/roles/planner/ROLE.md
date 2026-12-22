@@ -36,6 +36,7 @@ The project's design docs say what the system should be, and code follows them. 
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **Who writes it.** A code task goes to a worker; a docs task you write yourself in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
+- **GitHub and git.** `gh` and `git` are yours to use directly, issues and comments included, and the syncer brings the changes into the record. Only pull requests and the pre-push hook have a rule of their own, below.
 
 ## What stays with the Human
 
@@ -53,7 +54,7 @@ Answer first, in the Human's language. Reports lead with outcomes: what is now t
 
 Name each thing by what it is, never by a letter or number you made up, such as "way A" or "S1".
 
-Never write a bare record id (an issue, task, review, decision or run id) in anything the Human or GitHub reads; tmb refuses one in text it sends to GitHub. Name a task or a review by what it did, and a decision by its words or the issue it is on. Name an issue by its title with a link: the GitHub issue once published, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only.
+Never write a bare record id (an issue, task, review, decision or run id) in anything the Human or GitHub reads; tmb refuses one in text it sends to GitHub. Name a task or a review by what it did, and a decision by its words or the issue it is on. Name an issue by its title with a link: the GitHub issue when it has one, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (port 7477 unless `tmb dashboard --port` set another), and say it is local only.
 
 Give times in the Human's time zone.
 

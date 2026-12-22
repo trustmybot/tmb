@@ -44,8 +44,8 @@ const at = (offset: number) => new Date(committedAt + offset).toISOString();
 
 /** trustmybot/tmb#7 in the record, closed at `closedOffset` from the commit's time, with a decision a day before it and one a day after. */
 function recordIssue(closedOffset: number): string {
-  const id = store.backdated(at(-3 * DAY), () => store.createIssue(HUMAN, { title: "cache" }));
-  store.publishIssue(HUMAN, id, { remote: "github.com/trustmybot/tmb", remoteId: "I_7", remoteUrl: "https://github.com/trustmybot/tmb/issues/7" });
+  const onGitHub = { title: "cache", state: "open", remote: "github.com/trustmybot/tmb", remote_id: "I_7", remote_url: "https://github.com/trustmybot/tmb/issues/7" };
+  const id = store.backdated(at(-3 * DAY), () => store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", onGitHub));
   store.backdated(at(-DAY), () => store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "keep the cache" }));
   store.backdated(at(DAY), () => store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "drop the cache" }));
   store.backdated(at(closedOffset), () => store.updateIssue(HUMAN, id, { state: "closed" }));

@@ -55,11 +55,11 @@ A person working with agents needs a memory that a remote has no place for: whic
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
 | Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and an issue, a note or a decision the Human publishes |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
-- **A row with no remote id is local.** Publishing an issue gives it one: the record fills its remote, remote id and address once, and refuses an issue that has a remote id already. The Human publishes one with `tmb issue publish <id>` (trustmybot/tmb#409).
-- **Teammates see only what is on the remote.** A note or a decision is local until the Human publishes it with `tmb issue publish --note <id>`, as a comment on its issue once that issue is published (trustmybot/tmb#409). The record fills its remote and remote id once, keeps the comment's address in that event, and keeps it a note or a decision. The record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
+- **A row with no remote id is local, and stays local.** To put a local issue on GitHub, an agent or the Human creates it there with `gh`, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
+- **Teammates see only what is on the remote.** A note or a decision stays in the record. To say it on GitHub, comment there with `gh`, and the syncer brings the comment into the record. A note or a decision an older tmb published as a comment keeps its kind and its remote id, and the record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
 
 ### A list of issues is one page of the open ones
 
@@ -151,7 +151,7 @@ flowchart LR
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Issue sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
-- **Not sent.** A note or a decision stays local on every issue, unless the Human publishes it as a comment with `tmb issue publish --note <id>` (trustmybot/tmb#409). Its text in the record stands after that, whatever the remote's comment becomes.
+- **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, use `gh`; the syncer brings the comment into the record.
 
 ### Every kind of repo
 
@@ -177,7 +177,7 @@ flowchart LR
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
 
-- **Edge case 3.** A repo gains a remote later. Its local issues stay local until the Human publishes each one.
+- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there with `gh`.
 - **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
 ## 1. Outcomes are recorded at gates
@@ -225,14 +225,14 @@ flowchart TD
 - **Example 1, synced.** A teammate assigns the user an issue on the remote. The syncer brings it into the record, the planner cuts tasks under it, and its state and comments follow the remote.
 - **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote.
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
-- **Edge case 1.** The exploratory fix proves worth sharing. The Human says publish, and the issue is created on the remote and tied to it. From then on it is synced.
+- **Edge case 1.** The exploratory fix proves worth sharing. The planner creates it on the remote with `gh`, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
 - **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the Human; it never opens an issue to cover a chat.
 - **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them; no task does.
 
 | Work | In the record | On the remote |
 |---|---|---|
 | A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone or state is written to the remote first |
-| A local issue | Issue and tasks | Nothing, until the Human publishes it with `tmb issue publish` (trustmybot/tmb#409) |
+| A local issue | Issue and tasks | Nothing |
 | Ad hoc work in the chat | Nothing | Nothing |
 
 ## 2. A start and an end are two events
@@ -579,7 +579,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
 
-- **Example.** The Human publishes a local issue. Its `remote_id` and `remote_url` are filled, and from then on the syncer follows it.
+- **Example.** An issue an older tmb published has its `remote_id` and `remote_url` filled by one updated event, and the syncer follows it.
 - **Edge case.** The repo's issues are kept in another repository. `remote_url` names that one and `repo_id` still names the code's.
 
 #### `issue_links`
@@ -681,7 +681,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
 | `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). Only OWNER, MEMBER and COLLABORATOR comments may be sorted into fix tasks; NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
-| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision that was not published |  |
+| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -689,7 +689,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
 - **Edge case.** A decision is local even on a mirrored issue. The syncer never sends it, and never changes it.
-- **Edge case.** The Human publishes a note or a decision with `tmb issue publish --note`. One `updated` event fills its `remote` and `remote_id` once and carries its address, `remote_url`, in the event's data only, since the table has no column for it. The syncer then meets it as a held row and skips it, so the record's text stands.
+- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table has no column for it, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
 
 #### `pull_requests`
 
@@ -1102,7 +1102,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision the Human publishes, which changes once, by the event that fills its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
+- **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision an older tmb published, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue permission ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.

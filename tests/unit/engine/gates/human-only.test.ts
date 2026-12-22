@@ -24,9 +24,7 @@ describe("humanOnlyStep", () => {
     }
   });
 
-  test("publishing an issue is the Human's; listing and showing issues are not", () => {
-    expect(humanOnlyStep(["issue", "publish", "01KA0000000000000000000000"])).toMatchObject({ permission: "issue.publish", command: "tmb issue publish" });
-    expect(humanOnlyStep(["issue", "publish", "X", "--json"])?.permission).toBe("issue.publish");
-    for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
+  test("no `tmb issue` command is the Human's step", () => {
+    for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue", "publish", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
   });
 });

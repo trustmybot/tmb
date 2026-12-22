@@ -25,7 +25,6 @@ export const PERMISSIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
-  "issue.publish": "publish a local issue to its repo's remote",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.update": "bring the base branch into a feature branch",
@@ -55,7 +54,7 @@ export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.rea
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "issue.publish", "extension.install", "extension.remove"];
+export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
 
 /**
  * The waivers: the Human's alone, by the command line after a typed yes, and no role is granted one.

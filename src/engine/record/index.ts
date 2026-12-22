@@ -26,7 +26,6 @@ export {
   type ClaimRefusal,
   type MirrorKind,
   type MirroredRow,
-  type PublishedIssue,
   type SyncRow,
   emptySyncRow,
   type CheckRunEnd,
