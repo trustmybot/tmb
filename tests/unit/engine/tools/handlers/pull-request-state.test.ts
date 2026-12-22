@@ -506,3 +506,95 @@ describe("a squash merge on origin with issue sync off (trustmybot/tmb#438)", ()
     expect(store.getFeature(id)!.state).toBe(MERGED);
   });
 });
+
+describe("reviewed work merged without tmb's pull request tools", () => {
+  let origin: string;
+
+  afterEach(() => {
+    rmSync(origin, { recursive: true, force: true });
+  });
+
+  /** A project pushed to a bare origin, and `branch` cut from main with one commit. */
+  function pushedBranch(branch: string): { base: string; tip: string } {
+    origin = mkdtempSync(path.join(tmpdir(), "tmb-pr-elsewhere-"));
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "main");
+    git(project, "checkout", "-q", "-b", branch);
+    const tip = commitFiles(project, { "b.txt": "b\n" }, "the change");
+    git(project, "checkout", "-q", "main");
+    writeSetting(store, HUMAN, "base_branch", "main");
+    return { base, tip };
+  }
+
+  /** The pull request is merged on the remote: a merge commit or a squash on origin's main, the local main left behind. */
+  function mergeElsewhere(branch: string, base: string, how: "merge" | "squash"): void {
+    git(project, "merge", "-q", how === "merge" ? "--no-ff" : "--squash", ...(how === "merge" ? ["-m", "merge"] : []), branch);
+    if (how === "squash") git(project, "commit", "-q", "-m", "squash (#1)");
+    git(project, "push", "-q", "origin", "main");
+    git(project, "reset", "-q", "--hard", base);
+    git(project, "update-ref", "refs/remotes/origin/main", base);
+  }
+
+  /** An open feature branch holding one done task's commit. */
+  function openFeature(): { id: string; base: string; tip: string; issueId: string } {
+    const { base, tip } = pushedBranch("feat/x");
+    const id = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: base });
+    const issueId = store.createIssue(PLANNER, { title: "agile" });
+    store.appendTask(PLANNER, { issueId, title: "t", state: "done", commitSha: tip, baseCommit: base, featureId: id, branch: "tmb/t" });
+    return { id, base, tip, issueId };
+  }
+
+  for (const sync of ["off", "open"]) {
+    for (const how of ["merge", "squash"] as const) {
+      test(`an open feature whose reviewed tip is merged by ${how}, issue sync ${sync}, is merged`, () => {
+        writeSetting(store, HUMAN, "issue_sync", sync);
+        const { id, base, tip } = openFeature();
+        store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
+        expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+        mergeElsewhere("feat/x", base, how);
+        const moved = refreshPullRequestStates(store, PLANNER, project);
+        expect(moved).toHaveLength(1);
+        expect(moved[0]).toContain("feat/x");
+        expect(store.getFeature(id)!.state).toBe(MERGED);
+      });
+    }
+  }
+
+  test("an unreviewed tip, or a task still open on the branch, leaves the feature open", () => {
+    const { id, base, tip, issueId } = openFeature();
+    mergeElsewhere("feat/x", base, "merge");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
+    store.appendTask(PLANNER, { issueId, title: "next", state: "in_progress", baseCommit: base, featureId: id, branch: "tmb/next" });
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    expect(store.getFeature(id)!.state).toBe("open");
+  });
+
+  test("a new round with no task of its own stays open, though an old round's task is done", () => {
+    const { id, base, tip } = openFeature();
+    mergeElsewhere("feat/x", base, "merge");
+    git(project, "fetch", "-q", "origin");
+    const newBase = git(project, "rev-parse", "origin/main");
+    git(project, "branch", "-f", "feat/x", newBase);
+    store.updateFeature(HUMAN, id, { baseCommit: newBase });
+    store.appendReview(PLANNER, { featureId: id, commitSha: newBase, verdict: "pass" });
+    expect(tip).not.toBe(newBase);
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    expect(store.getFeature(id)!.state).toBe("open");
+  });
+
+  for (const how of ["merge", "squash"] as const) {
+    test(`a truest task in review with no pull request is done once its waived commit is merged by ${how}`, () => {
+      const { base, tip } = pushedBranch("tmb/t1");
+      writeSetting(store, HUMAN, "issue_sync", "open");
+      const id = truestTask(null, null, { commitSha: tip, baseCommit: base, branch: "tmb/t1" });
+      mergeElsewhere("tmb/t1", base, how);
+      expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+      store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the Human waived it" });
+      expect(refreshPullRequestStates(store, PLANNER, project).join("\n")).toContain(`task ${id}`);
+      expect(store.history(id).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
+    });
+  }
+});
