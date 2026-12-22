@@ -13,7 +13,8 @@ const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", r
 /**
  * The model and effort a subagent role runs on: the pairs the host's adapter offers, its recommended
  * one first, then the session's own. `stored` is the role's pair, the session's included, or
- * undefined while the role has none stored, so it runs on its header's.
+ * undefined while the role has none stored, so it runs on its header's or the host's counterpart
+ * of it.
  */
 function roleModelQuestion(role: string, advice: ModelAdvice, stored: RoleModel | undefined): Question | null {
   const choices = advice.choices(role);
