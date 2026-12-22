@@ -44,7 +44,7 @@ export function graphUnusable(projectDir: string, repo: string | null, error: un
   if (NOT_WRITABLE.test(said)) return notWritable(repo, file, said);
   if (DISK_FULL.test(said)) return new GraphUnusable(repo, `the disk refused a write (${said})`, "free disk space and try again");
   if (LOCKED.test(said)) return new GraphUnusable(repo, `another process holds its graph file ${file} (${said})`, "try again once that process has finished");
-  return new GraphUnusable(repo, `the build failed (${said})`, `run \`${runningName()} index-code\` to see the whole failure and fix what it names`);
+  return new GraphUnusable(repo, `the build failed (${said})`, "fix what the failure names, after which the next lookup builds the graph again");
 }
 
 /** The refusal when what a lookup read is damaged or could not be written, else null: a lookup's other errors are its own. */

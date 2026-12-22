@@ -138,7 +138,7 @@ describe("a graph behind its base branch", () => {
         throw new Error("the parser panicked\n  at parse");
       });
       const other = await asyncRefusal(lookup);
-      expect(other.message).toContain("the build failed (the parser panicked at parse). To fix it, run `tmb index-code` to see the whole failure");
+      expect(other.message).toContain("the build failed (the parser panicked at parse). To fix it, fix what the failure names, after which the next lookup builds the graph again");
       expectNothingWritten();
     } finally {
       spy.mockRestore();
