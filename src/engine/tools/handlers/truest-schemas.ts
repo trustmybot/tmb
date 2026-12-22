@@ -31,9 +31,9 @@ export const taskReviewSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export type TaskReviewResult = { review: ReviewSummary; task: string; state: string; covered: boolean; next: string; mark: MarkResult };
+export type TaskReviewResult = { review: ReviewSummary; task: string; state: string; covered: boolean; next: string; localMerge: LocalMerge | null; mark: MarkResult };
 /** A waiver as task_waive records it, with what became of its mark on GitHub. */
-export type TaskWaiveResult = TaskWaiver & { mark: MarkResult };
+export type TaskWaiveResult = TaskWaiver & { mark: MarkResult; next: string; localMerge: LocalMerge | null };
 
 export type TaskReviewInput = { id: string; commit: string; verdict: Verdict; blocking?: string[]; notes?: string[] };
 

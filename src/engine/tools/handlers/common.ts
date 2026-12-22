@@ -23,7 +23,7 @@ import { HandlerError } from "../errors.ts";
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
-/** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of feature_pr's pr_tests command; tests set them, and unset each keeps its own default. */
+/** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of the pr_tests command; tests set them, and unset each keeps its own default. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;

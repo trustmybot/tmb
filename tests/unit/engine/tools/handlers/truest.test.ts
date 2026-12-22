@@ -85,10 +85,10 @@ async function inReview(file = "a.txt") {
   return { ...started, sha };
 }
 
-function review(id: string, sha: string, verdict: "pass" | "fail") {
+async function review(id: string, sha: string, verdict: "pass" | "fail") {
   const run = store.appendRun(REVIEWER, { role: "reviewer" });
   try {
-    return taskReview(store, REVIEWER, { id, commit: sha, verdict, ...(verdict === "fail" ? { blocking: ["a.txt:1 wrong"] } : {}) }, context());
+    return await taskReview(store, REVIEWER, { id, commit: sha, verdict, ...(verdict === "fail" ? { blocking: ["a.txt:1 wrong"] } : {}) }, context());
   } finally {
     store.endRun(REVIEWER, run);
   }
@@ -133,12 +133,15 @@ describe("truest mode", () => {
 
   test("a fail reopens the task, and a later pass covers only the commit it names", async () => {
     const task = await inReview();
-    expect(review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });
+    expect(await review(task.id, task.sha, "fail")).toMatchObject({ state: "in_progress", covered: false });
     expect(truestCoveredCommits(store)).toEqual([]);
     const rework = commit(task.worktree, "a.txt", "better\n");
     await taskClose(store, WORKER, { id: task.id }, context());
     expect((await refusal(() => review(task.id, task.sha, "pass"))).message).toContain(`in review at ${rework}`);
-    expect(review(task.id, rework, "pass")).toMatchObject({ state: "in_review", covered: true });
+    // With no remote the pass itself approves the task, for the Human to merge locally.
+    const passed = await review(task.id, rework, "pass");
+    expect(passed).toMatchObject({ state: "approved", covered: true });
+    expect(passed.localMerge).not.toBeNull();
     expect(truestCoveredCommits(store)).toEqual([rework]);
   });
 
@@ -151,7 +154,7 @@ describe("truest mode", () => {
       "no reviewer run is open",
     );
     expect((await refusal(() => OPERATIONS.task_waive.run(store, WORKER, { id: task.id, reason: "small" }, context()))).message).toContain("the worker may not waive a task's review (task.waive)");
-    expect(taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id, commit: task.sha, reason: "small", by: HUMAN });
+    expect(await taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id, commit: task.sha, reason: "small", by: HUMAN });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).review).toMatchObject({ covered: true, coveredBy: "waiver" });
     expect(truestCoveredCommits(store)).toEqual([task.sha]);
   });
@@ -169,7 +172,7 @@ describe("truest mode", () => {
     const task = await inReview();
     expect((await refusal(() => OPERATIONS.task_pr.run(store, WORKER, { id: task.id, title: "x" }, context()))).message).toContain("the worker may not open a task's pull request (task.pr)");
     expect((await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()))).message).toContain("no reviewer has reviewed it");
-    review(task.id, task.sha, "pass");
+    await review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null, push: expect.stringContaining("no remote named origin") });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
   });
@@ -189,7 +192,7 @@ describe("truest mode", () => {
       };
       const service = new TruestService(store, PLANNER, context(), pullRequests);
       const task = await inReview();
-      review(task.id, task.sha, "pass");
+      await review(task.id, task.sha, "pass");
       const first = await service.pr({ id: task.id, title: "x" });
       expect(first).toMatchObject({ url: URL, commit: task.sha, cleanedUp: [], cleanupProblems: [] });
       expect(store.getTask(task.id)).toMatchObject({ state: "in_review", worktree: task.worktree, prUrl: URL });
@@ -199,7 +202,7 @@ describe("truest mode", () => {
       taskStart(store, PLANNER, { reopen: task.id, note: "a review comment asks for a fix" }, context());
       const fix = commit(task.worktree, "a.txt", "work, fixed\n");
       await taskClose(store, WORKER, { id: task.id }, context());
-      review(task.id, fix, "pass");
+      await review(task.id, fix, "pass");
       const second = await service.pr({ id: task.id, title: "x" });
       expect(second).toMatchObject({ url: URL, commit: fix });
       expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(fix);
@@ -225,7 +228,7 @@ describe("truest mode", () => {
         existing: () => null,
       };
       const task = await inReview();
-      review(task.id, task.sha, "pass");
+      await review(task.id, task.sha, "pass");
       writeSetting(store, HUMAN, "required", { labels: true, type: true });
       const opened = await new TruestService(store, PLANNER, context(), pullRequests).pr({ id: task.id, title: "x", body: "What it does." });
       expect(opened.lacks).toEqual(["label"]);
@@ -250,7 +253,7 @@ describe("truest mode", () => {
         existing: () => null,
       };
       const task = await inReview();
-      review(task.id, task.sha, "pass");
+      await review(task.id, task.sha, "pass");
       const service = new TruestService(store, PLANNER, context(), pullRequests);
       for (const given of [{ title: `Task ${task.id}` }, { title: "x", body: `Done in ${task.id.toLowerCase()}.` }]) {
         const error = await refusal(() => service.pr({ id: task.id, ...given }));
@@ -284,7 +287,7 @@ describe("truest mode", () => {
       const service = new TruestService(store, PLANNER, context(), pullRequests);
 
       const plain = await inReview();
-      review(plain.id, plain.sha, "pass");
+      await review(plain.id, plain.sha, "pass");
       await service.pr({ id: plain.id, title: "x" });
       const originTarget = { repo: { host: "github.com", owner: "me", name: "r" } };
       expect(calls[0]!.target).toEqual(originTarget);
@@ -293,7 +296,7 @@ describe("truest mode", () => {
 
       writeSetting(store, HUMAN, "issue_remote", "upstream");
       const task = await inReview("c.txt");
-      review(task.id, task.sha, "pass");
+      await review(task.id, task.sha, "pass");
       expect(await service.pr({ id: task.id, title: "x" })).toMatchObject({ url: "https://github.com/up/r/pull/7" });
       const upstream = { repo: { host: "github.com", owner: "up", name: "r" }, headOwner: "me" };
       expect(calls[1]!.target).toEqual(upstream);
@@ -322,8 +325,8 @@ describe("truest mode", () => {
     const task = await inReview();
     const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
     const at = store.activeFreeze()!.createdAt;
-    expect(review(task.id, task.sha, "pass")).toMatchObject({ state: "in_review", covered: true });
-    expect(taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id });
+    expect(await review(task.id, task.sha, "pass")).toMatchObject({ state: "in_review", covered: true });
+    expect(await taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context())).toMatchObject({ task: task.id });
 
     const error = await refusal(() => OPERATIONS.task_pr.run(store, PLANNER, { id: task.id, title: "x" }, context()));
     expect(error.code).toBe("refused");
@@ -338,13 +341,24 @@ describe("truest mode", () => {
   });
 });
 
+describe("with no remote, the pass or the waiver is the last step", () => {
+  test("a waiver alone approves the task and gives its local merge", async () => {
+    const task = await inReview();
+    const waived = await taskWaive(store, HUMAN, { id: task.id, reason: "small" }, context());
+    expect(store.getTask(task.id)!.state).toBe("approved");
+    expect(waived.localMerge!.command).toContain(store.getTask(task.id)!.branch!);
+    expect(waived.next).toContain("merge locally");
+    expect(waived.next).not.toContain("task_pr");
+  });
+});
+
 describe("a migrated truest task's checkout is left alone (trustmybot/tmb#551)", () => {
   const markMigrated = (id: string) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
 
   test("task_pr with no remote records it ready and keeps its worktree", async () => {
     const task = await inReview();
-    review(task.id, task.sha, "pass");
     markMigrated(task.id);
+    await review(task.id, task.sha, "pass");
     expect(await taskPr(store, PLANNER, { id: task.id, title: "x" }, context())).toMatchObject({ url: null });
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).state).toBe("approved");
     expect(existsSync(task.worktree)).toBe(true);
@@ -352,15 +366,14 @@ describe("a migrated truest task's checkout is left alone (trustmybot/tmb#551)",
 
   test("task_pr when the base already holds the change closes it with no pull request and keeps its worktree", async () => {
     const task = await inReview();
-    review(task.id, task.sha, "pass");
     markMigrated(task.id);
     // The same change, landed on the base branch as its own commit.
     writeFileSync(path.join(project, "a.txt"), "work\n");
     git(project, "add", "a.txt");
     git(project, "commit", "-q", "-m", "the same change, landed another way");
-    const error = await refusal(() => taskPr(store, PLANNER, { id: task.id, title: "x" }, context()));
-    expect(error.message).toContain(`already holds the change of task ${task.id}`);
-    expect(error.message).not.toContain("Not cleaned up");
+    const answer = await review(task.id, task.sha, "pass");
+    expect(answer.next).toContain(`already holds the change of task ${task.id}`);
+    expect(answer.next).not.toContain("Not cleaned up");
     expect(store.getTask(task.id)!.state).toBe("done");
     expect(existsSync(task.worktree)).toBe(true);
   });

@@ -27,7 +27,7 @@ function freeze(): string {
 describe("the freeze at the tools", () => {
   test("feature_pr refuses naming who froze the project, when, why and unfreeze, changing nothing; after unfreeze it goes through", async () => {
     const tip = await featureWithWork();
-    OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
+    await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
     const freezeId = freeze();
     const at = store.activeFreeze()!.createdAt;
     const before = store.findFeature(FEATURE)!.state;

@@ -58,8 +58,10 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
       expect(passed.next).not.toContain("pull request may open");
+      // The pass itself approved the branch.
+      expect(passed.localMerge).toEqual({ dir: project, command: "git switch main && git merge --no-ff feat/greet", otherwise: expect.any(String) });
 
-      // 3. feature_pr records the branch ready and gives the merge command; nothing reached GitHub.
+      // 3. feature_pr still answers the same on the approved branch; nothing reached GitHub.
       const ready = await callAnswer(client, "feature_pr", { feature: "feat/greet", title: "Greet" });
       expect(ready).toMatchObject({ url: null, tip: brief.tip, localMerge: { dir: project, command: "git switch main && git merge --no-ff feat/greet" } });
       expect((await callAnswer(client, "feature_brief", { feature: "feat/greet" })).state).toBe("approved");
@@ -103,17 +105,19 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const commit = commitFile(task.worktree, "src/lines.txt", "one\nTWO\n", "fix two");
       await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
 
-      // 1. The reviewer's pass says no pull request opens.
+      // 1. The local base branch moved. The reviewer's pass rebases the task onto it, keeps the review, and records it ready.
+      commitFile(project, "OTHER.md", "other\n", "someone else's change");
       expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
       const passed = await callAnswer(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
       expect(passed.next).toContain("no remote");
+      expect(passed).toMatchObject({ state: "approved", localMerge: { dir: project, command: `git switch main && git merge --no-ff ${task.branch}` } });
 
-      // 2. The local base branch moved: task_pr rebases onto it, keeps the review, and records the task ready.
-      commitFile(project, "OTHER.md", "other\n", "someone else's change");
+      // 2. task_pr still answers the same on the approved task.
       const ready = await callAnswer(client, "task_pr", { id: task.id, title: "Fix" });
-      expect(ready).toMatchObject({ url: null, coveredBy: "review", rebasedOnto: git(project, "rev-parse", "main"), localMerge: { dir: project, command: `git switch main && git merge --no-ff ${task.branch}` } });
+      expect(ready).toMatchObject({ url: null, coveredBy: "review", localMerge: passed.localMerge });
       expect(ready.commit).not.toBe(commit);
+      expect(git(project, "merge-base", "main", ready.commit)).toBe(git(project, "rev-parse", "main"));
       expect(await callAnswer(client, "task_brief", { id: task.id })).toMatchObject({ state: "approved", commitSha: ready.commit });
       expect(existsSync(task.worktree)).toBe(false);
       expect(git(project, "rev-parse", task.branch)).toBe(ready.commit);

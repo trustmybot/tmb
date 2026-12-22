@@ -112,7 +112,7 @@ CRITICAL: record before you write the report, in the same turn.
 For a feature branch:
 Call MCP tool: `feature_review`
 Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
-Wait for: the review's id
+Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
 
 For one task:
 Call MCP tool: `task_review`

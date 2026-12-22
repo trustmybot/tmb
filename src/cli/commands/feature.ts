@@ -45,7 +45,7 @@ ${JSON_NOTE}`;
         const { values, positionals } = parseWithJson(rest, { reason: { type: "string" } });
         if (values.reason === undefined) throw new UsageError("feature waive needs --reason <text>: why the review is waived");
         const format = (waiver: WaiveResult) =>
-          [`Waived the review of ${waiver.feature} at ${waiver.commit}; its pull request may open now.`, markLine(waiver.mark)].filter((line) => line !== null).join("\n");
+          [`Waived the review of ${waiver.feature} at ${waiver.commit}.`, `Next: ${waiver.next}.`, ...(waiver.localMerge === null ? [] : [`Merge in ${waiver.localMerge.dir} with: ${waiver.localMerge.command}`]), markLine(waiver.mark)].filter((line) => line !== null).join("\n");
         return { operation: "feature_waive", input: { feature: only(positionals, "feature branch name"), reason: values.reason }, json: values.json === true, format };
       }
       default:

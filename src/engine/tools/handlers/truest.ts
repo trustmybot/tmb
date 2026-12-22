@@ -12,7 +12,7 @@ import { requireNotFrozen } from "../../gates/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task, TaskMove } from "../../record/index.ts";
 import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts";
-import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, localMergeCommand, type OperationContext, TRUEST, lacksEntry } from "./common.ts";
+import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, type LocalMerge, localMergeCommand, type OperationContext, TRUEST, lacksEntry } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { noBaseBranch } from "./feature-branches.ts";
@@ -80,7 +80,7 @@ export class TruestService {
     return { ...closeResult(store, context.projectDir, task.id, runs, { fold: null, push: null, cleanupProblems: [], ...findings }), next };
   }
 
-  review(input: unknown): TaskReviewResult {
+  async review(input: unknown): Promise<TaskReviewResult> {
     const { store, actor } = this;
     const given = validateInput<TaskReviewInput>("task_review", taskReviewSchema, input);
     if (actor.kind !== "agent" || actor.role !== "reviewer") {
@@ -125,22 +125,43 @@ export class TruestService {
     const review = summaryOf(store.listTaskReviews(task.id).find((each) => each.id === reviewId)!);
     const mark = markReviewed(store, actor, dir, { taskId: task.id }, task.commitSha!, given.verdict, blocking.length);
     const covered = given.verdict === "pass";
-    const next = covered
-      ? hasOrigin(dir)
-        ? `the pull request may open: the planner calls task_pr for task ${task.id}`
-        : `the repository has no remote, so no pull request opens: the planner calls task_pr for task ${task.id}, which records it approved for the Human to merge locally`
-      : `task ${task.id} is open again: the planner starts a worker on it with the task_id=${task.id} line to rework each blocking finding, and its close sends it back to review`;
-    return { review, task: task.id, state: covered ? IN_REVIEW : IN_PROGRESS, covered, next, mark };
+    const { localMerge, next } = covered
+      ? await this.afterCoverage(task)
+      : { localMerge: null, next: `task ${task.id} is open again: the planner starts a worker on it with the task_id=${task.id} line to rework each blocking finding, and its close sends it back to review` };
+    return { review, task: task.id, state: requireTask(store, task.id).state, covered, next, localMerge, mark };
   }
 
-  waive(input: unknown): TaskWaiveResult {
+  /**
+   * What a pass or a waiver of the task allows. In a repo with no remote no pull request opens
+   * (trustmybot/tmb#183), so the task is brought onto the base and approved here; when it cannot be,
+   * the review or waiver stands and the answer says why.
+   */
+  private async afterCoverage(task: Task): Promise<{ localMerge: LocalMerge | null; next: string }> {
+    const repo = repoOfRow(this.store, this.context.projectDir, task);
+    if (hasOrigin(repo.dir)) return { localMerge: null, next: `the pull request may open, from ${task.branch} into ${repo.baseBranch}` };
+    const notYet = (why: string) => ({ localMerge: null, next: `the repository has no remote, and task ${task.id} is not approved yet: ${why}` });
+    // The freeze holds here too: approving is this repo's opening of a pull request.
+    if (this.store.activeFreeze() !== null) return notYet("the project is frozen; once the Human unfreezes it, a pass or a waiver recorded again approves it");
+    if (repo.baseBranch === null) return notYet(noBaseBranch(repo.name));
+    if (task.branch === null || !worktreeReady({ ...task, state: IN_PROGRESS })) return notYet(`its worktree ${task.worktree ?? "(none)"} is missing`);
+    try {
+      const { localMerge } = await this.readyForLocalMerge(task, repo.dir, repo.baseBranch);
+      return { localMerge, next: `the repository has no remote, so no pull request opens: task ${task.id} is approved, for the Human to merge locally as localMerge says` };
+    } catch (error) {
+      if (error instanceof HandlerError) return notYet(error.message);
+      throw error;
+    }
+  }
+
+  async waive(input: unknown): Promise<TaskWaiveResult> {
     const { store, actor } = this;
     const given = validateInput<{ id: string; reason: string }>("task_waive", taskWaiveSchema, input);
     const task = this.requireInReview(given.id, "there is no review to waive");
     const reason = given.reason.trim();
     const id = store.recordWaiver(actor, { taskId: task.id, commitSha: task.commitSha!, reason });
     const waiver = allTaskWaivers(store).find((each) => each.id === id)!;
-    return { ...waiver, mark: markReviewed(store, actor, repoOfRow(store, this.context.projectDir, task).dir, { taskId: task.id }, task.commitSha!, "waiver", reason) };
+    const mark = markReviewed(store, actor, repoOfRow(store, this.context.projectDir, task).dir, { taskId: task.id }, task.commitSha!, "waiver", reason);
+    return { ...waiver, mark, ...(await this.afterCoverage(task)) };
   }
 
   async pr(input: unknown): Promise<TaskPrResult> {
@@ -291,7 +312,7 @@ export class TruestService {
       const now = requireTask(store, task.id);
       if (now.state !== IN_REVIEW || now.commitSha !== reviewed) {
         const back = undo();
-        throw new HandlerError("refused", `task ${task.id} changed while task_pr rebased it (it is ${now.state} at ${now.commitSha}), so nothing was recorded. ${back ?? ""}`.trim());
+        throw new HandlerError("refused", `task ${task.id} changed while tmb rebased it (it is ${now.state} at ${now.commitSha}), so nothing was recorded. ${back ?? ""}`.trim());
       }
     };
     if (before === null || after === null || before !== after) {
@@ -368,6 +389,6 @@ export class TruestService {
 
 // The operations as the operation table and task_close call them.
 export const truestClose = (store: Store, actor: Actor, task: Task, context: OperationContext): Promise<TaskCloseResult> => new TruestService(store, actor, context).close(task);
-export const taskReview = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskReviewResult => new TruestService(store, actor, context).review(input);
-export const taskWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskWaiveResult => new TruestService(store, actor, context).waive(input);
+export const taskReview = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskReviewResult> => new TruestService(store, actor, context).review(input);
+export const taskWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskWaiveResult> => new TruestService(store, actor, context).waive(input);
 export const taskPr = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskPrResult> => new TruestService(store, actor, context).pr(input);

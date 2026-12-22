@@ -109,9 +109,11 @@ export type ReviewRecordResult = {
   mark: MarkResult;
   /** Why the review worktree could not be removed once the verdict was recorded; absent when it was. */
   cleanupProblem?: string;
+  /** The local merge the Human makes, once a pass approved the branch of a repo with no remote. */
+  localMerge: LocalMerge | null;
 };
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
-export type WaiveResult = Waiver & { mark: MarkResult };
+export type WaiveResult = Waiver & { mark: MarkResult; next: string; localMerge: LocalMerge | null };
 export type FeaturePrResult = {
   feature: string;
   /** The pull request's address; null in a repo with no remote, where none opens. */

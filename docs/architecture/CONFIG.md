@@ -208,9 +208,9 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 ### `pr_tests`
 
 - **Type:** object: `{"command": string, "report": string}`
-- **Default:** unset: `feature_pr` runs no tests
+- **Default:** unset: no tests run
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** The project's full test suite, which `feature_pr` runs on the feature tip and on the base commit the tip holds before it pushes ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pull request. A test that fails on the tip and passed on the base, or is new, refuses the pull request; one failing on both does not. The base's outcomes are kept under `.tmb/pr-tests/` per base commit and command. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
+- **Effect:** The project's full test suite, which tmb runs on the feature tip and on the base commit the tip holds before it records a pass or a waiver of that tip ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pass or waiver. A test that fails on the tip and passed on the base, or is new, refuses it; one failing on both does not. Outcomes are kept under `.tmb/pr-tests/` per commit and command: the base's always, the tip's when nothing regressed. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
 
 ### `labels`
 
@@ -286,7 +286,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
-| `pr_tests` | `{"command": string, "report": string}` | The full test suite `feature_pr` runs for the repo's feature branches, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
+| `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
 | `labels` | object, as the workspace key `labels` | The repo's own label list, which replaces the default whole; a repo that names none uses the default. One that breaks the rules reads as tmb's default list, and `tmb doctor` names it. |
 | `types` | object, as the workspace key `types` | The repo's own issue types, replacing the default whole. |
 | `fields` | object, as the workspace key `fields` | The repo's own issue fields, replacing the default whole. |

@@ -66,7 +66,7 @@ describe("the issue's status follows its tasks", () => {
     await taskClose(store, WORKER, { id: started.id }, context());
     expect(statusOfIssue()).toBe("in_progress");
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
-    taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
     await taskPr(store, PLANNER, { id: started.id, title: "x" }, context());
     expect(store.getTask(started.id)!.state).toBe("approved");

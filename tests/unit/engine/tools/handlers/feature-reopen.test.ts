@@ -56,9 +56,9 @@ async function foldedRound(how: "merged" | "closed"): Promise<string> {
 }
 
 /** review_feature's pass at `commit`, from a reviewer run this host started. */
-function passFeature(commit: string) {
+async function passFeature(commit: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 /** The detail of the feature's newest event. */
@@ -212,7 +212,7 @@ describe("review_feature at the reopened tip", () => {
     expect(reopenedTip).not.toBe(oldTip);
     expect(newestEvent(id)).toMatchObject({ data: { how: "merged", from: oldTip, to: reopenedTip } });
 
-    expect(passFeature(reopenedTip).covered).toBe(true);
+    expect((await passFeature(reopenedTip)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(reopenedTip);
   });
 
@@ -223,7 +223,7 @@ describe("review_feature at the reopened tip", () => {
     expect(tip()).toBe(base);
     expect(newestEvent(id)).toMatchObject({ data: { how: "fast_forward", to: base } });
 
-    expect(passFeature(base).covered).toBe(true);
+    expect((await passFeature(base)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
   });
 });
@@ -323,7 +323,7 @@ describe("after a reopen, the previous round's end", () => {
     expect(refused.message).toContain(`its newest review was at ${oldTip}, and the branch has moved since`);
     expect(calls).toHaveLength(1);
 
-    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the second round is a test" }, context());
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the second round is a test" }, context());
     const opened = await service.pr({ feature: FEATURE, title: "Round two" });
     expect(opened.url).toBe(NEW_PR);
     expect(calls).toHaveLength(2);
@@ -411,7 +411,7 @@ describe("feature_start reopens a squash-merged feature branch", () => {
 
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).toBe(base);
-    expect(passFeature(base).covered).toBe(true);
+    expect((await passFeature(base)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
 
     const opened = await service.pr({ feature: FEATURE, title: "Round two" });
@@ -437,7 +437,7 @@ describe("feature_start reopens a squash-merged feature branch", () => {
 
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).toBe(base);
-    passFeature(base);
+    await passFeature(base);
     const error = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
     expect(error.message).toContain("the push did not happen");
     expect(git(origin, "rev-parse", FEATURE)).toBe(other);

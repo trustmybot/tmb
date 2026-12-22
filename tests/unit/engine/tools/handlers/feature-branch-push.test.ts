@@ -149,7 +149,7 @@ describe("feature_pr while a task on the branch is open", () => {
   test("with needed_by the early pull request opens, its body and the record naming the branch that needs it", async () => {
     addOrigin();
     startTask(["src/c"]);
-    waive();
+    await waive();
     const pullRequests = fakePullRequests();
     const result = await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: ` ${NEEDER} ` });
     expect(result.url).toBe("https://github.com/o/r/pull/1");
@@ -163,7 +163,7 @@ describe("feature_pr while a task on the branch is open", () => {
   test("the body names the preset's merge style after the caller's body and the needed_by line, before tmb's review line", async () => {
     addOrigin();
     startTask(["src/c"]);
-    waive();
+    await waive();
     const pullRequests = fakePullRequests();
     await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body: "What it does.", needed_by: NEEDER });
     const args = pullRequests.calls[0]!;
@@ -174,7 +174,7 @@ describe("feature_pr while a task on the branch is open", () => {
 
   test("with no remote, needed_by makes the branch ready and stays in the record", async () => {
     startTask(["src/c"]);
-    waive();
+    await waive();
     expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", needed_by: NEEDER }, context())).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "approved", needed_by: NEEDER });
@@ -183,7 +183,7 @@ describe("feature_pr while a task on the branch is open", () => {
   test("with `required` set, feature_pr names what the pull request it just opened lacks, and opens it anyway", async () => {
     addOrigin();
     startTask(["src/c"]);
-    waive();
+    await waive();
     writeSetting(store, HUMAN, "required", { assignees: true, labels: ["area"], type: true, fields: true, projects: true, milestone: true, relationships: true, development: true });
     const result = await new FeatureReviewService(store, PLANNER, context(), fakePullRequests()).pr({ feature: FEATURE, title: "The goal", needed_by: NEEDER });
     expect(result).toMatchObject({ url: "https://github.com/o/r/pull/1", lacks: ["assignee", "area label", "milestone"] });
@@ -193,7 +193,7 @@ describe("feature_pr while a task on the branch is open", () => {
     const closed = startTask(["src/a"]);
     commitFile(closed.worktree, "src/a/one.ts");
     await taskClose(store, WORKER, { id: closed.id }, context());
-    waive();
+    await waive();
     expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, context())).url).toBeNull();
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "approved" });
     expect(featureEvents().at(-1)!.data).not.toHaveProperty("needed_by");
@@ -202,7 +202,7 @@ describe("feature_pr while a task on the branch is open", () => {
   test("a bare record id in the title or body is refused, naming it and how to name it instead, before any push or record write", async () => {
     const origin = addOrigin();
     startTask(["src/c"]);
-    waive();
+    await waive();
     const events = featureEvents().length;
     const pullRequests = fakePullRequests();
     const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
@@ -221,7 +221,7 @@ describe("feature_pr while a task on the branch is open", () => {
   test("an id inside a dashboard link is not bare: the pull request opens", async () => {
     addOrigin();
     startTask(["src/c"]);
-    waive();
+    await waive();
     const pullRequests = fakePullRequests();
     const body = "Local only: http://localhost:7477/#/issues/01M9XVA5B5T2183QBHN0BNTTPJ";
     expect((await new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", body, needed_by: NEEDER })).url).toBe("https://github.com/o/r/pull/1");
@@ -260,9 +260,9 @@ describe("feature_pr on a fork (trustmybot/tmb#411)", () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
   });
 
-  const openIt = (pullRequests: PullRequests) => {
+  const openIt = async (pullRequests: PullRequests) => {
     startTask(["src/c"]);
-    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
     return new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, title: "The goal", needed_by: "feat/other" });
   };
   const pullRequestRows = () => {

@@ -21,7 +21,8 @@ async function featureBrief(): Promise<FeatureBrief> {
 
 /** Starts a task, commits `file` in its worktree and closes it, folding it into the feature branch; returns the new tip. */
 async function landTask(file: string): Promise<string> {
-  const started = taskStart(store, PLANNER, spec(), context());
+  // Named: with no remote a waiver approves the branch, and only a named task opens it again.
+  const started = taskStart(store, PLANNER, spec({ feature: FEATURE }), context());
   commitWork(started.worktree, file);
   await taskClose(store, WORKER, { id: started.id }, context());
   return git(project, "rev-parse", FEATURE);
@@ -99,7 +100,7 @@ describe("feature_brief's reviewRange", () => {
     recordReview(first, "pass");
     const second = await landTask("src/a/two.ts");
     recordReview(second, "fail");
-    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
     const third = await landTask("src/a/three.ts");
     const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: second, to: third, round: "later" });

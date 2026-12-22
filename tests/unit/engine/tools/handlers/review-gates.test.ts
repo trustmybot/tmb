@@ -27,9 +27,9 @@ async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
 }
 
 /** A pass at `commit` by `reviewer`, from a reviewer run that reviewer's host started. */
-function passFeature(commit: string, reviewer: Actor = REVIEWER) {
+async function passFeature(commit: string, reviewer: Actor = REVIEWER) {
   store.appendRun(reviewer, { role: "reviewer" });
-  return reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, reviewer, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 type AgentActor = Extract<Actor, { kind: "agent" }>;
@@ -50,7 +50,7 @@ describe("no review while a task on the branch is open", () => {
   test("a task in progress refuses the verdict, names the task, and records nothing", async () => {
     const goal = await featureWithWork();
     const open = startTask(["b.txt"], { feature: FEATURE });
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(open.id);
     expect(error.message).toContain("not done or abandoned");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
@@ -61,7 +61,7 @@ describe("no review while a task on the branch is open", () => {
     const open = startTask(["b.txt"], { feature: FEATURE });
     commitFile(open.worktree, "b.txt");
     await taskClose(store, WORKER, { id: open.id }, context());
-    expect(passFeature(tip()).covered).toBe(true);
+    expect((await passFeature(tip())).covered).toBe(true);
   });
 });
 
@@ -69,7 +69,7 @@ describe("no review or pull request unless the tip holds the base", () => {
   test("feature_review refuses a tip that does not hold the local base, and says to run feature_update", async () => {
     const goal = await featureWithWork();
     const base = commitFile(project, "base.txt");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(base);
     expect(error.message).toContain("feature_update");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
@@ -79,21 +79,22 @@ describe("no review or pull request unless the tip holds the base", () => {
     await featureWithWork();
     commitFile(project, "base.txt");
     const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(passFeature(updated.to).covered).toBe(true);
+    expect((await passFeature(updated.to)).covered).toBe(true);
   });
 
   test("feature_pr refuses a tip that does not hold the base, even with a waiver at the tip", async () => {
     await featureWithWork();
-    waive();
+    await waive();
     commitFile(project, "base.txt");
     const error = await asyncRefusal(() => openPr());
     expect(error.message).toContain("feature_update");
-    expect(store.findFeature(FEATURE)!.state).toBe("open");
+    // With no remote the waiver itself approved the branch.
+    expect(store.findFeature(FEATURE)!.state).toBe("approved");
   });
 
   test("feature_pr with needed_by refuses a tip that does not hold the base too", async () => {
     await featureWithWork();
-    waive();
+    await waive();
     commitFile(project, "base.txt");
     const error = await asyncRefusal(() => openPr({ needed_by: "feat/other" }));
     expect(error.message).toContain("feature_update");
@@ -112,7 +113,7 @@ describe("no review or pull request unless the tip holds the base", () => {
     const theirs = commitFile(other, "theirs.txt");
     git(other, "push", "-q", "origin", "main");
     git(project, "fetch", "-q", "origin");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(theirs);
     expect(error.message).toContain("feature_update");
   });
@@ -122,7 +123,7 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
   test("feature_waive refuses an outside commit after the last fold, and records no waiver", async () => {
     const goal = await featureWithWork();
     const theirs = outsideCommit();
-    const error = refusal(waive);
+    const error = await asyncRefusal(waive);
     expect(error.message).toContain(`is at ${theirs}`);
     expect(error.message).toContain(`last tip tmb made is ${goal.tip}`);
     expect(store.listWaivers()).toEqual([]);
@@ -150,16 +151,16 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
     expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
   });
 
-  test("a branch with no fold yet, still at the commit it was cut at, is waived", () => {
+  test("a branch with no fold yet, still at the commit it was cut at, is waived", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
-    expect(waive().commit).toBe(tip());
+    expect((await waive()).commit).toBe(tip());
   });
 
   test("the tip a feature_update made counts as tmb's at the waiver", async () => {
     await featureWithWork();
     commitFile(project, "base.txt");
     const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(waive().commit).toBe(updated.to);
+    expect((await waive()).commit).toBe(updated.to);
   });
 });
 
@@ -180,15 +181,15 @@ describe("a merge of the base that any tool made", () => {
     mergeIntoFeature("main");
     commitFile(project, "base2.txt");
     const merge = mergeIntoFeature("main");
-    expect(passFeature(merge).covered).toBe(true);
+    expect((await passFeature(merge)).covered).toBe(true);
   });
 
-  test("is taken on a branch tmb made no tip on", () => {
+  test("is taken on a branch tmb made no tip on", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     commitFile(project, "base.txt");
     // The branch has no commit of its own, so --no-ff is what makes a merge of the base.
     const merge = mergeIntoFeature("main");
-    expect(waive().commit).toBe(merge);
+    expect((await waive()).commit).toBe(merge);
   });
 
   test("leaves a plain commit on top of it refused, with no tool named", async () => {
@@ -196,7 +197,7 @@ describe("a merge of the base that any tool made", () => {
     commitFile(project, "base.txt");
     mergeIntoFeature("main");
     const theirs = outsideCommit();
-    const error = refusal(() => passFeature(theirs));
+    const error = await asyncRefusal(() => passFeature(theirs));
     expect(error.message).toContain(`last tip tmb made is ${goal.tip}`);
     expect(error.message).not.toMatch(/feature_update|git |gh /);
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
@@ -207,7 +208,7 @@ describe("a merge of the base that any tool made", () => {
     outsideCommit();
     commitFile(project, "base.txt");
     const merge = mergeIntoFeature("main");
-    expect(refusal(() => passFeature(merge)).message).toContain(`is at ${merge}`);
+    expect((await asyncRefusal(() => passFeature(merge))).message).toContain(`is at ${merge}`);
   });
 
   test("a merge of any other branch is refused", async () => {
@@ -216,7 +217,7 @@ describe("a merge of the base that any tool made", () => {
     commitFile(project, "other.txt");
     git(project, "checkout", "-q", "main");
     const merge = mergeIntoFeature("other");
-    expect(refusal(() => passFeature(merge)).message).toContain(`is at ${merge}`);
+    expect((await asyncRefusal(() => passFeature(merge))).message).toContain(`is at ${merge}`);
   });
 });
 
@@ -235,7 +236,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     commitFile(started.worktree, "a.txt");
     await taskClose(store, worker, { id: started.id }, context());
     const sameSession: AgentActor = { ...worker, role: "reviewer" };
-    const error = refusal(() => passFeature(tip(), sameSession));
+    const error = await asyncRefusal(() => passFeature(tip(), sameSession));
     expect(error.message).toContain(started.id);
     expect(error.message).toContain("wrote");
     expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
@@ -247,7 +248,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     const started = taskStart(store, maker, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
     commitFile(started.worktree, "a.txt");
     await taskClose(store, WORKER, { id: started.id }, context());
-    const error = refusal(() => passFeature(tip(), { ...maker, role: "reviewer" }));
+    const error = await asyncRefusal(() => passFeature(tip(), { ...maker, role: "reviewer" }));
     expect(error.message).toContain(started.id);
   });
 
@@ -258,7 +259,7 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
     await taskClose(store, worker, { id: started.id }, context());
-    expect(passFeature(tip(), sessionActor("host-r", "reviewer", "reviewer")).covered).toBe(true);
+    expect((await passFeature(tip(), sessionActor("host-r", "reviewer", "reviewer"))).covered).toBe(true);
   });
 
   test("subagents of one planner session cannot be told apart, so a reviewer subagent there is recorded", async () => {
@@ -269,12 +270,12 @@ describe("the reviewer wrote none of the branch's tasks", () => {
     store.appendRun(worker, { role: "worker", taskId: started.id });
     commitFile(started.worktree, "a.txt");
     await taskClose(store, worker, { id: started.id }, context());
-    expect(passFeature(tip(), { ...planner, role: "reviewer" }).covered).toBe(true);
+    expect((await passFeature(tip(), { ...planner, role: "reviewer" })).covered).toBe(true);
   });
 
   test("a reviewer whose session is unknown is not refused on this rule", async () => {
     const goal = await featureWithWork();
-    expect(passFeature(goal.tip).covered).toBe(true);
+    expect((await passFeature(goal.tip)).covered).toBe(true);
   });
 });
 
@@ -286,7 +287,7 @@ function report(cases: Record<string, "passed" | "failed">): string {
   return `<?xml version="1.0"?><testsuites><testsuite name="suite.test.ts">${body}</testsuite></testsuites>`;
 }
 
-describe("feature_pr runs pr_tests on the tip and the base", () => {
+describe("a pass and a waiver run pr_tests on the tip and the base", () => {
   /**
    * The base commits `results.xml`, the feature branch's task replaces it, and pr_tests copies it to
    * the report, logging each run in `runs.log` outside the worktrees.
@@ -300,93 +301,161 @@ describe("feature_pr runs pr_tests on the tip and the base", () => {
     await taskClose(store, WORKER, { id: started.id }, context());
     const log = path.join(scratch, "runs.log");
     if (setPrTests) writeSetting(store, HUMAN, "pr_tests", { command: `cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
-    waive();
     return { runs: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "").length : 0) };
   }
 
-  test("a test that fails on the tip and passes on the base refuses, naming it and both commits, and opens nothing", async () => {
-    const { runs } = await featureWithResults({ greets: "passed", waves: "failed" }, { greets: "failed", waves: "failed" });
-    const base = git(project, "rev-parse", "main");
-    const error = await asyncRefusal(() => openPr());
-    expect(error.code).toBe("refused");
-    expect(error.message).toContain("1 test fails on its tip");
-    expect(error.message).toContain('"suite.test.ts > greets"');
-    expect(error.message).not.toContain("waves");
-    expect(error.message).toContain(tip());
-    expect(error.message).toContain(base);
-    expect(error.message).toContain(`fixes them in a task on ${FEATURE}`);
-    expect(store.findFeature(FEATURE)!.state).toBe("open");
-    expect(runs()).toBe(2);
-    expect(readdirSync(path.join(project, ".tmb", "worktrees")).filter((name) => name.startsWith("pr-tests-"))).toEqual([]);
-  });
+  const state = () => store.findFeature(FEATURE)!.state;
+  const recorded = () => store.listFeatureReviews(store.findFeature(FEATURE)!.id).length;
+  const prTestsWorktrees = () => readdirSync(path.join(project, ".tmb", "worktrees")).filter((name) => name.startsWith("pr-tests-"));
+  const calls = [
+    { what: "pass", call: () => passFeature(tip()), refused: "the pass was not recorded" },
+    { what: "waiver", call: () => waive(), refused: "the waiver was not recorded" },
+  ];
 
-  test("with a remote, the refusal pushes nothing", async () => {
-    await featureWithResults({ greets: "passed" }, { greets: "failed" });
+  for (const { what, call, refused } of calls) {
+    test(`a ${what} is refused, nothing recorded, when a test newly fails on the tip, naming it and both commits`, async () => {
+      const { runs } = await featureWithResults({ greets: "passed", waves: "failed" }, { greets: "failed", waves: "failed" });
+      const base = git(project, "rev-parse", "main");
+      const error = await asyncRefusal(call);
+      expect(error.code).toBe("refused");
+      expect(error.message).toStartWith(`${refused}: 1 test fails on the tip ${tip()}`);
+      expect(error.message).toContain('"suite.test.ts > greets"');
+      expect(error.message).not.toContain("waves");
+      expect(error.message).toContain(base);
+      expect(error.message).toContain(`The planner fixes them in a task on ${FEATURE}.`);
+      expect(error.message).not.toContain("feature_pr");
+      expect(state()).toBe("open");
+      expect(recorded()).toBe(0);
+      expect(store.listWaivers()).toEqual([]);
+      expect(runs()).toBe(2);
+      expect(prTestsWorktrees()).toEqual([]);
+    });
+
+    test(`a ${what} is recorded when no test newly fails, and without a remote approves the branch with its local merge`, async () => {
+      const { runs } = await featureWithResults({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "failed" });
+      const answer = await call();
+      expect(runs()).toBe(2);
+      expect(state()).toBe("approved");
+      expect(answer.localMerge!.command).toBe(`git switch main && git merge --no-ff ${FEATURE}`);
+      expect(answer.next).toContain("merge locally");
+      expect(answer.next).not.toContain("feature_pr");
+    });
+  }
+
+  test("with a remote, the pull request may open and the branch stays open", async () => {
+    await featureWithResults({ greets: "passed" }, { greets: "passed" });
     const origin = path.join(scratch, "origin.git");
     git(scratch, "init", "-q", "--bare", origin);
     git(project, "remote", "add", "origin", origin);
-    expect((await asyncRefusal(() => openPr())).message).toContain('"suite.test.ts > greets"');
-    expect(git(origin, "for-each-ref", "refs/heads")).toBe("");
-    expect(store.findFeature(FEATURE)).toMatchObject({ state: "open", prUrl: null });
+    const answer = await passFeature(tip());
+    expect(answer.localMerge).toBeNull();
+    expect(answer.next).toContain("the pull request may open");
+    expect(state()).toBe("open");
   });
 
   test("a new test that fails on the tip refuses too", async () => {
     await featureWithResults({ greets: "passed" }, { greets: "passed", fresh: "failed" });
-    expect((await asyncRefusal(() => openPr())).message).toContain('"suite.test.ts > fresh"');
+    expect((await asyncRefusal(() => passFeature(tip()))).message).toContain('"suite.test.ts > fresh"');
   });
 
-  test("a test failing on both the tip and the base does not block: the branch is ready", async () => {
-    await featureWithResults({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "failed" });
-    expect((await openPr()).url).toBeNull();
-    expect(store.findFeature(FEATURE)!.state).toBe("approved");
-  });
-
-  test("a second feature_pr against the same base commit reuses the base's outcomes, running only the tip", async () => {
+  test("a fail verdict runs no suite", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
-    await asyncRefusal(() => openPr());
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    expect(runs()).toBe(0);
+  });
+
+  test("feature_pr runs no suite", async () => {
+    const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" }, false);
+    await waive();
+    writeSetting(store, HUMAN, "pr_tests", { command: "echo run >> runs.log; exit 1", report: "out.xml" });
+    await openPr();
+    expect(runs()).toBe(0);
+  });
+
+  test("a refused result is not kept: the tip runs again, the base does not", async () => {
+    const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
+    await asyncRefusal(() => waive());
     expect(runs()).toBe(2);
-    await asyncRefusal(() => openPr());
+    await asyncRefusal(() => waive());
     expect(runs()).toBe(3);
   });
 
-  test("a report that is missing refuses with the command's output, opening nothing", async () => {
-    await featureWithResults({ greets: "passed" }, { greets: "passed" });
-    writeSetting(store, HUMAN, "pr_tests", { command: "echo no report here", report: "out.xml" });
-    const error = await asyncRefusal(() => openPr());
-    expect(error.message).toContain("tmb cannot compare its tests");
-    expect(error.message).toContain("wrote no report at out.xml");
-    expect(error.message).toContain("no report here");
-    expect(store.findFeature(FEATURE)!.state).toBe("open");
+  const changes = [
+    { what: "the tip moved", change: () => git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${FEATURE}^{tree}`, "-p", FEATURE, "-m", "moved")), says: FEATURE },
+    { what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "base" },
+    { what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "task" },
+  ];
+  for (const { what, change, says } of changes) {
+    for (const { what: kind, call } of calls) {
+      test(`${what} while the suite ran: the ${kind} is refused, nothing recorded`, async () => {
+        const { runs } = await featureWithResults({ greets: "passed" }, { greets: "passed" });
+        const pending = asyncRefusal(call);
+        change();
+        const error = await pending;
+        expect(runs()).toBe(2);
+        expect(error.message).toContain(says);
+        expect(state()).toBe("open");
+        expect(recorded()).toBe(0);
+        expect(store.listWaivers()).toEqual([]);
+        expect(error.code).toBe("refused");
+      });
+    }
+  }
+
+  test("a second call after a clean run that did not record passes without running the suite again", async () => {
+    const { runs } = await featureWithResults({ greets: "passed" }, { greets: "passed" });
+    const before = tip();
+    const pending = asyncRefusal(() => passFeature(before));
+    git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${FEATURE}^{tree}`, "-p", FEATURE, "-m", "moved"));
+    await pending;
+    git(project, "update-ref", `refs/heads/${FEATURE}`, before);
+    expect((await passFeature(before)).covered).toBe(true);
+    expect(runs()).toBe(2);
   });
 
-  test("pr_tests time limit: feature_pr runs the suite under the gate's own limit, not a close check's", async () => {
+  test("a report that is missing refuses with the command's output, recording nothing", async () => {
+    await featureWithResults({ greets: "passed" }, { greets: "passed" });
+    writeSetting(store, HUMAN, "pr_tests", { command: "echo no report here", report: "out.xml" });
+    const error = await asyncRefusal(() => passFeature(tip()));
+    expect(error.message).toContain("tmb cannot compare the tests");
+    expect(error.message).toContain("wrote no report at out.xml");
+    expect(error.message).toContain("no report here");
+    expect(recorded()).toBe(0);
+  });
+
+  const under = (limits: Record<string, number>) => {
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    return reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "pass" }, { ...context(), ...limits });
+  };
+
+  test("pr_tests time limit: the suite runs under the gate's own limit, not a close check's", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "passed" });
     const log = path.join(scratch, "runs.log");
     writeSetting(store, HUMAN, "pr_tests", { command: `sleep 1 && cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
     // A close check's limit far below the run's length does not reach the gate.
-    expect((await featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, { ...context(), checkTimeoutMs: 100, prTestsTimeoutMs: 20_000 })).url).toBeNull();
+    expect((await under({ checkTimeoutMs: 100, prTestsTimeoutMs: 20_000 })).covered).toBe(true);
     expect(runs()).toBe(2);
   });
 
-  test("pr_tests time limit: a run past the gate's limit refuses as before, opening nothing", async () => {
+  test("pr_tests time limit: a run past the gate's limit refuses, recording nothing", async () => {
     await featureWithResults({ greets: "passed" }, { greets: "passed" });
     writeSetting(store, HUMAN, "pr_tests", { command: "sleep 10 && cp results.xml out.xml", report: "out.xml" });
-    const error = await asyncRefusal(() => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal" }, { ...context(), checkTimeoutMs: 60_000, prTestsTimeoutMs: 1000 }));
-    expect(error.code).toBe("refused");
-    expect(error.message).toContain("tmb cannot compare its tests");
+    const error = await asyncRefusal(() => under({ checkTimeoutMs: 60_000, prTestsTimeoutMs: 1000 }));
+    expect(error.message).toContain("tmb cannot compare the tests");
     expect(error.message).toContain("stopped after the 1 s time limit");
-    expect(store.findFeature(FEATURE)!.state).toBe("open");
+    expect(recorded()).toBe(0);
   });
 
-  test("with pr_tests unset, feature_pr runs no tests and the branch is ready as before", async () => {
+  test("with pr_tests unset, a pass runs no tests", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" }, false);
     expect(readSettings(store).pr_tests).toBeNull();
-    expect((await openPr()).url).toBeNull();
+    expect((await passFeature(tip())).covered).toBe(true);
     expect(runs()).toBe(0);
   });
 });
 
-describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's repo", () => {
+describe("per-repo pr_tests: a waiver runs the setting of the feature branch's repo", () => {
   /**
    * A workspace of the repos api and web, each committing `results.xml` with one passing test; the
    * pr_tests command copies it to the report and logs each run, with the repo's name, in `runs.log`.
@@ -414,11 +483,10 @@ describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's
     };
   }
 
-  /** Opens the pull request of a waived feature branch cut in `repo`. */
+  /** Waives a feature branch cut in `repo`. */
   async function prIn(own: Store, dir: string, repo: string) {
     featureStart(own, HUMAN, { name: FEATURE, repo }, { projectDir: dir });
-    featureWaive(own, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, { projectDir: dir });
-    return await featurePr(own, PLANNER, { feature: FEATURE, title: "The goal" }, { projectDir: dir });
+    return await featureWaive(own, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, { projectDir: dir });
   }
 
   test("per-repo pr_tests: a branch of a repo with its own pr_tests runs that repo's command, not the project-wide one", async () => {
@@ -427,7 +495,7 @@ describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
       writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
-      expect((await prIn(own, dir, "api")).url).toBeNull();
+      expect((await prIn(own, dir, "api")).localMerge).not.toBeNull();
       expect(runs()).toEqual(["api", "api"]);
     } finally {
       own.close();
@@ -440,7 +508,7 @@ describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's
     try {
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
       writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
-      expect((await prIn(own, dir, "web")).url).toBeNull();
+      expect((await prIn(own, dir, "web")).localMerge).not.toBeNull();
       expect(own.findFeature(FEATURE)!.state).toBe("approved");
       expect(runs()).toEqual([]);
     } finally {
@@ -455,7 +523,7 @@ describe("per-repo pr_tests: feature_pr runs the setting of the feature branch's
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
       writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
-      expect((await prIn(own, dir, "web")).url).toBeNull();
+      expect((await prIn(own, dir, "web")).localMerge).not.toBeNull();
       expect(runs()).toEqual(["project-wide", "project-wide"]);
     } finally {
       own.close();

@@ -305,7 +305,7 @@ describe("settingLines", () => {
       "account: (not set; every issue is the user's)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; feature_pr runs no tests)",
+      "pull request tests: (not set; a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
     ]);
     const none = { account: null, pr_merger: null, pr_tests: null, tmb_files: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, labels: null, types: null, fields: null, required: null } as const;
@@ -324,7 +324,7 @@ describe("settingLines", () => {
       "account: (not set; every issue is the user's)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; feature_pr runs no tests)",
+      "pull request tests: (not set; a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
     ]);
   });
