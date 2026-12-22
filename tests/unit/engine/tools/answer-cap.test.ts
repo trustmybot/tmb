@@ -352,10 +352,3 @@ describe("the tool server's answers", () => {
     }
   });
 });
-
-test("an object no cut of an item or a string fits is still whole JSON, its largest field left out", () => {
-  const labels = Object.fromEntries(Array.from({ length: 2_000 }, (_, index) => [`label ${index}`, "x"]));
-  const answer = JSON.parse(capAnswer(JSON.stringify({ changed: ["labels"], settings: { labels } })));
-  expect(answer.changed).toEqual(["labels"]);
-  expect(answer.answer_cut).toContain('"settings"');
-});

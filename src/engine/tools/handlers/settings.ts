@@ -240,8 +240,8 @@ export const settingsSetSchema: InputSchema = {
 type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas";
 const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas"];
 
-/** A change's answer: no list in force, and of the settings' written lists only those it changed. */
-export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { changed: SetName[] };
+/** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
+export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
 
 const LISTS = ["labels", "types", "fields"] as const;
 
@@ -461,7 +461,9 @@ export class SettingsService {
       throw error;
     }
     const { settings, labels: _, types: __, fields: ___, repo_lists: ____, ...rest } = this.get({});
-    return { ...rest, settings: withoutUnchangedLists(settings, current), changed };
+    const kept = withoutUnchangedLists(settings, current);
+    const note = Bun.deepEquals(kept, settings) ? {} : { lists_left_out: "Written lists this call did not change are left out; settings_get has them." };
+    return { ...rest, settings: kept, ...note, changed };
   }
 }
 

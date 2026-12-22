@@ -37,7 +37,7 @@ export function capAnswer(
   } catch {
     return cutPlainText(text, howToRest, cap);
   }
-  return cutArray(root, howToRest, pageOffset, cap) ?? cutString(root, howToRest, cap) ?? cutFields(root, howToRest, cap) ?? cutPlainText(text, howToRest, cap);
+  return cutArray(root, howToRest, pageOffset, cap) ?? cutString(root, howToRest, cap) ?? cutPlainText(text, howToRest, cap);
 }
 
 function restAdvice(inputFields: readonly string[]): string {
@@ -177,20 +177,6 @@ function skipFirstItem(root: Json, path: readonly Step[], items: Json[], pageOff
   const note = `${header(cap)} left out the last ${items.length} of ${items.length} items of ${fieldName(path)}: the item at offset ${pageOffset} alone passes the cap. Read that item by narrowing the query or by reading it with its own tool; ask again with offset ${next} to read the next items.`;
   const answer = render(correctPaging(root, next), path, [], note);
   return answer.length <= cap ? answer : null;
-}
-
-/** Leaves out an object answer's largest fields until what is left fits, so it stays whole JSON. */
-function cutFields(root: Json, howToRest: string, cap: number): string | null {
-  if (root === null || typeof root !== "object" || Array.isArray(root)) return null;
-  const kept = { ...root };
-  const left: string[] = [];
-  for (const [key] of Object.entries(root).sort(([, a], [, b]) => JSON.stringify(b).length - JSON.stringify(a).length)) {
-    delete kept[key];
-    left.push(`"${key}"`);
-    const answer = render(kept, [], kept, `${header(cap)} left out ${left.join(", ")}. ${howToRest}`);
-    if (answer.length <= cap) return answer;
-  }
-  return null;
 }
 
 /** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. */
