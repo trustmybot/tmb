@@ -1,5 +1,5 @@
 // The Insights page and the Overview's two small charts, rendered against `tmb dashboard` over a
-// record this file prepares, its times counted back from today: the dock's entry, the six
+// record this file prepares, its times counted back from today: the dock's entry, the seven
 // sections behind the section dock with the values the reads return, the old section links, the period and the role, model and effort filters in
 // the address and on every read, a refused From and To, the not-measured notes, the no-data text,
 // and a failing read beside cards that keep working.
@@ -31,8 +31,8 @@ const CHOICES = ".tmb-theme-face .tmb-theme-choice";
 const MARKED = `${CHOICES}[aria-pressed="true"]`;
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
-const SECTIONS = ["Summary", "Work mix", "Models", "Prompts", "Quality", "Flow"];
-const SECTION_KEYS = ["summary", "work-mix", "models", "prompts", "quality", "flow"];
+const SECTIONS = ["Summary", "Work mix", "Models", "Hosts", "Prompts", "Quality", "Flow"];
+const SECTION_KEYS = ["summary", "work-mix", "models", "hosts", "prompts", "quality", "flow"];
 const SECTION_NAV = 'nav[aria-label="Insights sections"]';
 const SECTION_LINKS = `${SECTION_NAV} a`;
 const CURRENT_SECTION = `${SECTION_NAV} a[aria-current="page"]`;
@@ -139,15 +139,16 @@ describe("the Insights page", () => {
         { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
+        { hash: "#/insights/hosts?by=day", texts: ["Share of runs by host", "No data in the last 30 days"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days", "Issues closed against all issues of the milestone", "Agent runs by the weekday and hour"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
       ]),
     );
-    [models, quality, flow] = [steps[2]!, steps[4]!, steps[5]!];
+    [models, quality, flow] = [steps[2]!, steps[5]!, steps[6]!];
   });
 
-  test("the dock lists Insights right after Overview, and the section dock names its six sections, each open at its own address", () => {
+  test("the dock lists Insights right after Overview, and the section dock names its seven sections, each open at its own address", () => {
     const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
     const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
@@ -155,7 +156,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 6, 13, 4, 14, 9]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 4, 4, 14, 9]);
   });
 
   test("the period is one folded button that says the choice in words and shows no option until it opens", () => {
@@ -190,7 +191,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "work-mix"], ["models", "time", "tokens", "tools"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
+    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "time", "tools"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

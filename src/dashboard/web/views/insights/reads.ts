@@ -22,7 +22,7 @@ export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }
   { value: 'day', label: 'Day' },
 ];
 
-export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'prompts' | 'filters';
+export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'hosts' | 'prompts' | 'filters';
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */
 const TIMED_READS: ReadonlySet<InsightName> = new Set(['summary', 'tokens', 'flow', 'throughput', 'outcomes']);

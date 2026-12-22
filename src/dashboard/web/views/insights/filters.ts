@@ -85,6 +85,7 @@ export const IGNORED_FILTERS = {
   checks: { note: 'The role, vendor, family, model and effort filters do not apply here: a check run names no agent run.', all: true },
   rework: { note: 'The role, vendor, family, model and effort filters do not apply here: a task or a feature branch has no one role, model or effort.', all: true },
   rerunTasks: { note: 'The role filter does not apply here: only worker runs are counted.', all: false },
+  hostFirstChecks: { note: 'The role filter does not apply here: a task counts by its worker run.', all: false },
   leadTime: { note: 'The role, vendor, family, model and effort filters do not apply here: a feature branch has no one role, model or effort.', all: true },
   waiting: { note: 'The role, vendor, family, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
   backlog: { note: 'The role, vendor, family, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },

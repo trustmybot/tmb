@@ -1,10 +1,12 @@
 // The work mix read's answer as the props its cards draw: tokens by label, by type, by area and type,
 // and by issue. The read computes every sum, share, median and step; these only pick and name.
-import type { BasisWords, InsightWorkMix, WorkIssue, WorkName, WorkTally } from '../../api/index.ts';
+import type { BasisWords, InsightTokens, InsightWorkMix, WorkIssue, WorkName, WorkTally } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
-import type { HeatmapAxisItem, HeatmapCell, TreemapTile } from '../../ui/index.ts';
-import { countWithExact, durationWords, exactCount, percentWords, plural, sampleWords, shortCount } from './format.ts';
-import { type BarListModel, type CardModel, notMeasuredNote } from './mappings.ts';
+import { foldValues, type HeatmapAxisItem, type HeatmapCell, type TreemapTile } from '../../ui/index.ts';
+import { sessionsLeftOutWords } from './filters.ts';
+import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords, shortCount } from './format.ts';
+import { type BarListModel, bucketColumn, type CardModel, type ColumnModel, notMeasuredNote, perWords, unitsNotMeasuredNote } from './mappings.ts';
+import { type InsightPeriod, periodPhrase } from './period.ts';
 
 const NOT_MEASURED = 'not measured';
 const UNMEASURED_SHORT = 'n/m';
@@ -214,5 +216,41 @@ export function topIssues(read: InsightWorkMix): TopIssuesModel {
     basis: `${sampleWords(read.taskRuns.runs, RUNS, read.minSample)} on ${plural(read.taskRuns.issues, 'issue')}`,
     note: notMeasuredNote(read.taskRuns.notMeasured),
     remarks: [...(share === null ? [] : [`${count === 1 ? 'This issue holds' : `These ${count} issues hold`} ${percentWords(share)} of all run tokens${rest > 0 ? `; ${plural(rest, 'more measured issue')} ${isAre(rest)} in the table` : ''}.`]), ...apartWords(read)],
+  };
+}
+
+/** Output tokens over time, stacked by role, the one that used the most at the bottom: the runs' and the main sessions', which hold most planning. */
+export function roleTokens(read: InsightTokens, period: InsightPeriod): ColumnModel {
+  const values = read.roles.map((held) => ({ series: { key: held.role, label: held.role, slot: held.slot }, value: held.outputTokens }));
+  const shareOf = (key: string) => read.roles.find((held) => held.role === key)?.share ?? null;
+  const top = read.roles[0];
+  return {
+    series: values.map(({ series }) => series),
+    categories: read.buckets.map((bucket) => {
+      const measured = bucket.runs + bucket.sessions > 0;
+      return {
+        ...bucketColumn(bucket),
+        values: Object.fromEntries(bucket.roles.map((held) => [held.role, held.outputTokens])),
+        ...(measured ? { basis: `column on ${measuredUnitWords(bucket, read.minSample)}` } : bucket.notMeasured + bucket.sessionsNotMeasured > 0 ? { notMeasured: true } : {}),
+      };
+    }),
+    legend: foldValues(values).map(({ series, value }) => {
+      const share = shareOf(series.key);
+      return { series, value: share === null ? shortCount(value) : `${shortCount(value)}, ${percentWords(share)}` };
+    }),
+    empty: top === undefined || top.outputTokens === 0,
+    emptyText: read.runs + read.sessions > 0 ? `0 output tokens ${periodPhrase(period)}` : undefined,
+    subtitle: `Output tokens ${perWords(read.granularity)}, stacked by role`,
+    label: top === undefined || top.share === null ? `No output tokens ${periodPhrase(period)}` : `The ${top.role} role used the most output tokens ${periodPhrase(period)}, ${shortCount(top.outputTokens)}, ${percentWords(top.share)} of every role's.`,
+    table: {
+      columns: [GRANULARITY_NAME[read.granularity], 'Role', 'Runs', 'Main sessions', 'Output tokens', 'Share'],
+      rows: read.buckets.flatMap((bucket) => [
+        ...bucket.roles.map((held) => [bucketCell(bucket), held.role, held.runs, held.sessions, held.outputTokens, held.share === null ? NOT_MEASURED : percentWords(held.share)]),
+        ...(bucket.notMeasured + bucket.sessionsNotMeasured > 0 ? [[bucketCell(bucket), NOT_MEASURED, bucket.notMeasured, bucket.sessionsNotMeasured, NOT_MEASURED, NOT_MEASURED]] : []),
+      ]),
+    },
+    basis: measuredUnitWords(read, read.minSample),
+    note: unitsNotMeasuredNote({ runs: read.notMeasured, sessions: read.sessionsNotMeasured }),
+    leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
   };
 }

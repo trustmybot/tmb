@@ -5,6 +5,7 @@ import { SlowestChecksCard } from './ChecksCard.tsx';
 import { baselineOf, type InsightMode, modeChanges, modeOf } from './compare.ts';
 import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
+import { HostBoxCard, HostPassRateCard, HostShareCard } from './HostCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
@@ -22,13 +23,14 @@ import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
 import { TokensCard } from './TokensCard.tsx';
 import { ToolsCard } from './ToolsCard.tsx';
-import { AreaByTypeCard, LabelTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
+import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
 const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'compare-periods'>, ScopedCard>> = {
   'label-tokens': LabelTokensCard,
   'type-tokens': TypeTokensCard,
+  'role-tokens': RoleTokensCard,
   'area-by-type': AreaByTypeCard,
   'top-issues': TopIssuesCard,
   'expensive-tasks': ExpensiveTasksCard,
@@ -47,6 +49,10 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'output-tokens-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="outputTokens" />,
   'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
   'calls-per-tool': ToolsCard,
+  'host-share': HostShareCard,
+  'host-tokens': ({ scope }) => <HostBoxCard scope={scope} measure="outputTokens" />,
+  'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,
+  'host-pass-rate': HostPassRateCard,
   'prompt-pass-rate': ({ scope }) => <PromptCard scope={scope} measure="firstPassRate" />,
   'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure="outputTokens" />,
   'prompt-durations': ({ scope }) => <PromptCard scope={scope} measure="durationMs" />,

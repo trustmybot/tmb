@@ -180,7 +180,7 @@ describe("without a repo", () => {
   });
 });
 
-const INSIGHTS = ["summary", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "prompts"].map((read) => `insights/${read}`);
+const INSIGHTS = ["summary", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "hosts", "prompts"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
   for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {

@@ -216,9 +216,20 @@ export interface WithSessions {
   sessionsLeftOut: SessionsLeftOut[];
 }
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted. A series' slot is its place among every series the record holds. */
+/** One role's output tokens and their part of every role's, null of nothing, over its measured runs and main sessions; its slot is its place among every role the record holds. */
+export interface RoleTokens {
+  role: string;
+  slot: number;
+  runs: number;
+  sessions: number;
+  outputTokens: number;
+  share: number | null;
+}
+
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted; `roles` are each role's output tokens, most first, in a bucket and over the whole period. A series' slot is its place among every series the record holds. */
 export interface InsightTokens extends Timed, WithSessions, TokenCounts {
-  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }> }>;
+  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }>; roles: RoleTokens[] }>;
+  roles: RoleTokens[];
 }
 
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
@@ -607,6 +618,27 @@ export interface InsightModels extends Sampled, WithSessions {
   sessionsMeasured: number;
   sessionsNotMeasured: number;
   baseline: { from: string; to: string; changes: ModelChange[] } | null;
+}
+
+/** One host's runs of one role, null for runs that name no host. */
+export interface HostGroup {
+  host: string | null;
+  slot: number;
+  runs: number;
+  share: number;
+  outputTokens: MeasureSummary;
+  durationMs: MeasureSummary;
+}
+
+/** GET /api/insights/hosts: the runs by host, each role apart, and how many of the tasks each host's workers built passed their first check run; `notChecked` tasks have one with no result, and `withoutWorker` ones no worker run before it. */
+export interface InsightHosts extends Sampled {
+  runs: number;
+  notMeasured: number;
+  notEnded: number;
+  roles: Array<{ role: string; runs: number; hosts: HostGroup[] }>;
+  firstChecks: Array<{ host: string | null; slot: number; passed: number; tasks: number; interval: Interval | null }>;
+  notChecked: number;
+  withoutWorker: number;
 }
 
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */

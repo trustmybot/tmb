@@ -67,6 +67,9 @@ import {
   type ClosesPerDay,
   closesPerDayOf,
   type RunHours,
+  type RoleTokens,
+  roleTokensOf,
+  type RoleUse,
   runHoursOf,
   type Interval,
   type IntervalValue,
@@ -86,6 +89,9 @@ import {
   offeredUnder,
   passesFilters,
   highPercentile,
+  type HostsMix,
+  hostsMixOf,
+  type HostTask,
   percentile,
   slotsOf,
   type Period,
@@ -473,10 +479,10 @@ type Timed = Sampled & { granularity: Granularity };
 type TokenCounts = { runs: number; notMeasured: number; sessions: number; sessionsNotMeasured: number };
 /** What a read with token figures says of main sessions: why they are left out, empty when they are counted. */
 type WithSessions = { sessionsLeftOut: SessionsLeftOut[] };
-/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }> };
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in. */
-export type InsightTokens = Timed & WithSessions & TokenCounts & { buckets: TokenBucket[] };
+/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; its output tokens per role over both; and how many of its runs and sessions were measured and not. */
+export type TokenBucket = TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }>; roles: RoleTokens[] };
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in; `roles` are each role's output tokens over the whole period. */
+export type InsightTokens = Timed & WithSessions & TokenCounts & { buckets: TokenBucket[]; roles: RoleTokens[] };
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
 export type TokenSpread = Spread & { sessions: number; sessionsNotMeasured: number };
 /** One role's runs and main sessions in the period, each measure's spread over the rows that have it; only the token measures count sessions. */
@@ -616,6 +622,8 @@ export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause
 export type InsightWorkMix = Sampled & WorkMix;
 /** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it. */
 export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: { from: string; to: string; changes: ModelChange[] } | null };
+/** GET /api/insights/hosts: the period's runs, each role apart, by the host they ran on, and the first check runs of tasks by the host of the worker run they judged; notChecked tasks have a first check run with no result, and withoutWorker ones no worker run before it. */
+export type InsightHosts = Sampled & HostsMix & { notChecked: number; withoutWorker: number };
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
@@ -1169,12 +1177,14 @@ export class RecordQueries {
     return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), effort: optionsOf("effort") };
   }
 
-  /** The slot of every token series the record holds in the scope's repo, whatever the period and filters. */
-  private tokenSeriesSlots({ tzOffset, repo }: InsightScope): Map<string, number> {
+  /** The slot of every token series, and of every role, the record holds in the scope's repo, whatever the period and filters. */
+  private tokenSlots({ tzOffset, repo }: InsightScope): { series: Map<string, number>; roles: Map<string, number> } {
     const window = this.insightWindow({ period: { from: null, to: this.today(tzOffset) }, filters: NO_FILTERS, tzOffset, repo });
-    const ofRuns = this.runsInWindow(window, repo, "r.cost, r.usage_source").flatMap((run) => (measuredCost(run) ?? []).map((usage) => runSeries(usage.model)));
-    const ofSessions = this.sessionsInWindow(window, repo).flatMap(({ role, models }) => models.map((model) => sessionSeries(role, model)));
-    return slotsOf([...ofRuns, ...ofSessions]);
+    const runs = this.runsInWindow(window, repo, "r.cost, r.usage_source");
+    const sessions = this.sessionsInWindow(window, repo);
+    const ofRuns = runs.flatMap((run) => (measuredCost(run) ?? []).map((usage) => runSeries(usage.model)));
+    const ofSessions = sessions.flatMap(({ role, models }) => models.map((model) => sessionSeries(role, model)));
+    return { series: slotsOf([...ofRuns, ...ofSessions]), roles: slotsOf([...runs.map((run) => dimensionValues(run).role!), ...sessions.map((session) => session.role)]) };
   }
 
   /**
@@ -1184,16 +1194,18 @@ export class RecordQueries {
    */
   insightTokens(scope: InsightScope): InsightTokens {
     const window = this.insightWindow(scope);
-    const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>() }));
+    const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), uses: [] as RoleUse[] }));
     const heldOn = (day: string) => held[window.bucketOf.get(day)!]!;
     for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source")) {
       const into = heldOn(run.day);
       const cost = measuredCost(run);
       into[cost === null ? "notMeasured" : "runs"] += 1;
-      if (cost !== null) into.ofRuns.add(cost);
+      if (cost === null) continue;
+      into.ofRuns.add(cost);
+      into.uses.push({ role: dimensionValues(run).role!, session: null, outputTokens: tokensOf(cost)!.output });
     }
     const sessions = this.sessionsInWindow(window, scope.repo);
-    for (const session of sessions) {
+    for (const [i, session] of sessions.entries()) {
       if (session.used.length === 0) heldOn(session.startDay).sessionsNotMeasured += 1;
       const perBucket = new Map<(typeof held)[number], ModelUsage[]>();
       for (const { day, cost } of session.used) perBucket.set(heldOn(day), [...(perBucket.get(heldOn(day)) ?? []), ...cost]);
@@ -1202,19 +1214,22 @@ export class RecordQueries {
         let ofRole = into.ofSessions.get(session.role);
         if (ofRole === undefined) into.ofSessions.set(session.role, (ofRole = new CountedTokens()));
         ofRole.add(cost);
+        into.uses.push({ role: session.role, session: i, outputTokens: tokensOf(cost)!.output });
       }
     }
-    const slots = this.tokenSeriesSlots(scope);
+    const slots = this.tokenSlots(scope);
     const measuredSessions = sessions.filter((session) => session.used.length > 0).length;
     return {
       granularity: window.granularity,
       minSample: MIN_SAMPLE,
-      buckets: held.map(({ bucket, ofRuns, ofSessions, ...counts }) => ({
+      buckets: held.map(({ bucket, ofRuns, ofSessions, uses, ...counts }) => ({
         ...bucket,
         ...counts,
-        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users, slot: slots.get(runSeries(tokens.model))! })),
-        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users, slot: slots.get(sessionSeries(role, tokens.model))! }))),
+        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users, slot: slots.series.get(runSeries(tokens.model))! })),
+        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users, slot: slots.series.get(sessionSeries(role, tokens.model))! }))),
+        roles: roleTokensOf(uses, slots.roles),
       })),
+      roles: roleTokensOf(held.flatMap((h) => h.uses), slots.roles),
       runs: held.reduce((sum, h) => sum + h.runs, 0),
       notMeasured: held.reduce((sum, h) => sum + h.notMeasured, 0),
       sessions: measuredSessions,
@@ -2010,6 +2025,33 @@ export class RecordQueries {
     };
   }
 
+  /** The runs the filters keep by host, and how often the tasks each host's workers built passed their first check run. */
+  insightHosts(scope: InsightScope): InsightHosts {
+    const window = this.insightWindow(scope);
+    const recorded = this.allIn(scope.repo, `SELECT DISTINCT r.host AS host${RUN_FROM}`, RUN_IN_REPO, [], "").flatMap((row) => (row.host as string | null) || []);
+    const { tasks, notChecked, withoutWorker } = this.hostTasks(window, scope.repo);
+    return { minSample: MIN_SAMPLE, ...hostsMixOf(this.modelRuns(window, scope.repo), tasks, recorded), notChecked, withoutWorker };
+  }
+
+  /**
+   * Each task once, in the period its first check run started in, under the host of the last worker
+   * run that had started by then, whose work that check run judged. Only worker runs count, so this
+   * read ignores the role filter; the others keep the tasks whose worker run they keep.
+   */
+  private hostTasks(window: InsightWindow, repo: string | undefined): { tasks: HostTask[]; notChecked: number; withoutWorker: number } {
+    const select = `SELECT c.started_at AS at, c.result, r.id AS run_id, r.host, ${dimensionColumns("r")}
+       FROM check_runs c JOIN tasks t ON t.id = c.task_id
+       LEFT JOIN runs r ON r.id = (SELECT w.id FROM runs w WHERE w.task_id = c.task_id AND w.role = '${WORKER}' AND w.started_at <= c.started_at ORDER BY w.started_at DESC, w.id DESC LIMIT 1)`;
+    const checks = this.inWindow(window, repo, select, TASK_IN_REPO, "c.started_at", [FIRST_CHECK_RUN]);
+    const kept = checks.filter((check) => check.run_id !== null && passesFilters(dimensionValues(check), window.filters, "role"));
+    const checked = kept.filter((check) => check.result === CHECK_PASSED || check.result === CHECK_FAILED);
+    return {
+      tasks: checked.map((check) => ({ host: (check.host as string | null) || null, passed: check.result === CHECK_PASSED })),
+      notChecked: kept.length - checked.length,
+      withoutWorker: checks.filter((check) => check.run_id === null).length,
+    };
+  }
+
   private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
     return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, ${ISSUE_KEY_COLUMNS}`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
@@ -2171,7 +2213,7 @@ export class RecordQueries {
       return { ...total, value: total.basis === 0 ? null : total.value, sessions: sessions.length };
     };
     const durations = ofRuns((run) => run.ms);
-    const buckets = tokens.buckets.map(({ models, mainModels, ...bucket }): ComparedBucket => {
+    const buckets = tokens.buckets.map(({ models, mainModels, roles: _, ...bucket }): ComparedBucket => {
       const output = [...models, ...mainModels].reduce((sum, m) => sum + m.output, 0);
       const noneMeasured = bucket.runs + bucket.sessions === 0 && bucket.notMeasured + bucket.sessionsNotMeasured > 0;
       return { ...bucket, outputTokens: noneMeasured ? null : output };

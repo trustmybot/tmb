@@ -1,0 +1,76 @@
+// The hosts read's answer as the props its cards draw: the share of runs, tokens and time per run, and
+// the first-time pass rate by host. The read computes every share, median, quartile and interval; these only pick and name.
+import type { BasisWords, InsightHosts } from '../../api/index.ts';
+import { measuredWords, percentWords, plural, sampleWords } from './format.ts';
+import { type CardModel, intervalCell, joined, NOT_MEASURED, notMeasuredNote, tileInterval, type TileRate, TOO_FEW } from './mappings.ts';
+import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, MEASURED_RUNS, MEASURES, nothingMeasured, roleShare, type RoleShareModel, type RunMeasure, RUNS } from './models.ts';
+
+const NO_HOST = 'No host';
+const nameOf = (host: string | null) => host ?? NO_HOST;
+
+const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: RUNS.few };
+const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
+
+export interface HostShareModel extends CardModel {
+  roles: RoleShareModel[];
+}
+
+export function hostShares(read: InsightHosts): HostShareModel {
+  return {
+    roles: read.roles.map(({ role, runs, hosts }) => roleShare(role, runs, hosts.map(({ host, ...part }) => ({ ...part, name: nameOf(host) })), read.minSample, (count) => plural(count, 'host'))),
+    empty: read.runs === 0,
+    label: 'Share of runs by host, each role apart',
+    table: { columns: ['Role', 'Host', 'Runs', 'Share'], rows: read.roles.flatMap(({ role, hosts }) => hosts.map(({ host, runs, share }) => [role, nameOf(host), runs, percentWords(share)])) },
+    basis: measuredWords(read.runs, RUNS, read.minSample),
+  };
+}
+
+/** The spread of one measure per run, a row per host that has it, each role a chart of its own. */
+export function hostBoxes(read: InsightHosts, measure: RunMeasure): BoxModel {
+  const { words, missing, format, exact } = MEASURES[measure];
+  const tokens = measure === 'outputTokens';
+  const basis = tokens ? MEASURED_RUNS : ENDED_RUNS;
+  const roles = read.roles.map(({ role, hosts }) => ({ role, hosts: hosts.filter((group) => group[measure].count > 0) })).filter(({ hosts }) => hosts.length > 0);
+  const finding = ({ role, hosts }: (typeof roles)[number]) => {
+    const top = hosts.filter((group) => group[measure].count >= read.minSample).sort((a, b) => b[measure].median! - a[measure].median!)[0];
+    return top === undefined ? `${role}: no host has enough runs to compare its ${words}.` : `${role}: ${nameOf(top.host)} has the highest median ${words} per run, ${format(top[measure].median!)}, over ${plural(top[measure].count, basis.one, basis.many)}.`;
+  };
+  return {
+    sections: roles.map(({ role, hosts }) => ({
+      key: role,
+      title: `${role} runs`,
+      rows: hosts.map((group) => {
+        const { count, notMeasured: _, ...figures } = group[measure];
+        return { key: nameOf(group.host), label: nameOf(group.host), ...figures, basis: plural(count, basis.one, basis.many) };
+      }),
+    })),
+    empty: roles.length === 0,
+    emptyText: nothingMeasured(read, missing),
+    label: roles.map(finding).join(' '),
+    table: {
+      columns: ['Role', 'Host', 'Runs measured', 'Runs not measured', ...FIGURE_NAMES],
+      rows: read.roles.flatMap(({ role, hosts }) => hosts.map((group) => [role, nameOf(group.host), group[measure].count, group[measure].notMeasured, ...FIGURES.map((figure) => figureCell(group[measure], group[measure][figure], exact))])),
+    },
+    basis: measuredWords(read.runs - (tokens ? read.notMeasured : read.notEnded), basis, read.minSample),
+    note: notMeasuredNote(tokens ? read.notMeasured : read.notEnded),
+  };
+}
+
+export interface HostPassRateModel extends CardModel {
+  tiles: Array<TileRate & { key: string; title: string }>;
+  remarks: string[];
+}
+
+export function hostPassRates(read: InsightHosts): HostPassRateModel {
+  const { firstChecks, minSample } = read;
+  const tasks = firstChecks.reduce((sum, held) => sum + held.tasks, 0);
+  return {
+    tiles: firstChecks.map(({ host, passed, tasks: of, interval }) => ({ key: nameOf(host), title: nameOf(host), numerator: passed, denominator: of, ...(of < minSample ? { few: TOO_FEW } : {}), ...tileInterval(interval) })),
+    empty: tasks === 0,
+    label: `First-time pass rate by host: ${firstChecks.map(({ host, passed, tasks: of }) => `${nameOf(host)} ${percentWords(passed / of)} of ${sampleWords(of, CHECKED_TASKS, minSample)}`).join('; ')}.`,
+    table: { columns: ['Host', 'Passed', 'Of', 'Percent', '95% interval'], rows: firstChecks.map(({ host, passed, tasks: of, interval }) => [nameOf(host), passed, of, of === 0 ? NOT_MEASURED : percentWords(passed / of), intervalCell(interval)]) },
+    basis: measuredWords(tasks, CHECKED_TASKS, minSample),
+    note: joined(notMeasuredNote(read.notChecked, 'task'), read.withoutWorker > 0 ? `${plural(read.withoutWorker, 'task')} with no worker run left out` : undefined),
+    remarks: ['A task counts once, under the host of the worker run its first check run judged. A first check run that failed on the worktree’s setup did not pass.'],
+  };
+}

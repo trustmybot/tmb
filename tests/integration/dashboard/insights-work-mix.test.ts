@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type InsightWorkMix } from "../../../src/dashboard/record/index.ts";
+import { type InsightTokens, type InsightWorkMix } from "../../../src/dashboard/record/index.ts";
 import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -120,4 +120,21 @@ test("the tab: tiles by area, bars by type, area by type and the issues that use
   expect(theme!.found[CHOSEN]).toEqual(["Theme"]);
   expect(theme!.labels.join("\n")).toContain("tech-debt: 600");
   expect(theme!.reads.some((url) => url.includes("/api/insights/work-mix?") && url.includes("role=worker&label_group=theme"))).toBe(true);
+});
+
+test("the tab: output tokens over time stacked by role, each role's share beside its name, from the tokens read", async () => {
+  const tokens = (await (await fetch(new URL("api/insights/tokens?by=week", dashboard.url))).json()) as InsightTokens;
+  expect(tokens.roles).toEqual([
+    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 800, share: 0.8 },
+    { role: "reviewer", slot: 0, runs: 2, sessions: 0, outputTokens: 200, share: 0.2 },
+  ]);
+  const inBuckets = tokens.buckets.flatMap((bucket) => bucket.roles);
+  expect(inBuckets.reduce((sum, held) => sum + held.outputTokens, 0)).toBe(1000);
+  const CARD = '[data-insights-card="role-tokens"]';
+  const [week, reviews] = render([
+    { hash: "#/insights/work-mix?by=week", texts: ["Output tokens per week, stacked by role", "200, 20%"], selectors: [`${CARD} [aria-label="Legend"] li`] },
+    { hash: "#/insights/work-mix?by=day&role=reviewer", texts: ["Output tokens per day, stacked by role", "200, 100%"], selectors: [`${CARD} [aria-label="Legend"] li`] },
+  ]);
+  expect(week!.found[`${CARD} [aria-label="Legend"] li`]).toEqual(["worker800, 80%", "reviewer200, 20%"]);
+  expect(reviews!.found[`${CARD} [aria-label="Legend"] li`]).toEqual(["reviewer200, 100%"]);
 });

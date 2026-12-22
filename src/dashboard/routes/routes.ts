@@ -107,6 +107,7 @@ export class DashboardRoutes {
         const scope = this.insightScopeOf(req);
         return q.insightModels(scope, this.namedBaselineOf(req, scope.tzOffset));
       }),
+      "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
         const scope = this.insightScopeOf(req);
         const baseline = this.namedBaselineOf(req, scope.tzOffset);

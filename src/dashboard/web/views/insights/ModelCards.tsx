@@ -5,7 +5,7 @@ import { BarList, BoxPlot, Donut } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { durationWords, exactCount, plural, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf } from './models.ts';
+import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf } from './models.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
@@ -17,10 +17,10 @@ const DURATION_TICKS = [1, 10, 100, SECOND, 5 * SECOND, 15 * SECOND, 30 * SECOND
 
 const useModels = (scope: InsightScope) => useInsight<InsightModels>('models', scope);
 
-const Wide = ({ children }: { children: ReactNode }) => <div className="min-w-0 space-y-2 md:col-span-2">{children}</div>;
+export const Wide = ({ children }: { children: ReactNode }) => <div className="min-w-0 space-y-2 md:col-span-2">{children}</div>;
 
 /** One chart per role and host, each under its own heading. */
-function Sections<T>({ sections, children }: { sections: readonly ModelSection<T>[]; children: (section: ModelSection<T>) => ReactNode }) {
+export function Sections<T>({ sections, children }: { sections: readonly ModelSection<T>[]; children: (section: ModelSection<T>) => ReactNode }) {
   return (
     <div className="space-y-4">
       {sections.map((section) => (
@@ -33,40 +33,49 @@ function Sections<T>({ sections, children }: { sections: readonly ModelSection<T
   );
 }
 
+/** One ring with its bars per role. */
+export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
+  <div className="space-y-4">
+    {roles.map((role) => (
+      <section key={role.role} data-share-role={role.role} className="min-w-0 space-y-2">
+        <h4 className="text-xs font-semibold text-fg">{role.title}</h4>
+        <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
+          <Donut label={role.label} slices={role.slices} unit="runs" format={exactCount} />
+          <BarList label={role.label} items={role.items} series={{ key: 'runs', label: 'runs' }} format={(value) => plural(value, 'run')} />
+        </div>
+      </section>
+    ))}
+  </div>
+);
+
 export function ModelShareCard({ scope }: { scope: InsightScope }) {
   const by = shareByOf(useListParams());
   return (
     <Wide>
       <SegmentedControl label="Share of runs by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
       <InsightCard title={`Share of runs by ${by}`} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by)} footer={(m) => <Remarks remarks={m.remarks} />}>
-        {(m) => (
-          <div className="space-y-4">
-            {m.roles.map((role) => (
-              <section key={role.role} data-share-role={role.role} className="min-w-0 space-y-2">
-                <h4 className="text-xs font-semibold text-fg">{role.title}</h4>
-                <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
-                  <Donut label={role.label} slices={role.slices} unit="runs" format={exactCount} />
-                  <BarList label={role.label} items={role.items} series={{ key: 'runs', label: 'runs' }} format={(value) => plural(value, 'run')} />
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
+        {(m) => <RoleShares roles={m.roles} />}
       </InsightCard>
     </Wide>
   );
 }
 
-const BOX_CARDS: Record<RunMeasure, { title: string; subtitle: string; format: (value: number) => string; tipFormat: (value: number) => string; ticks?: readonly number[] }> = {
-  outputTokens: { title: 'Output tokens per run by model', subtitle: 'How output tokens per run spread, on a log axis', format: shortCount, tipFormat: (value) => exactCount(Math.round(value)) },
-  durationMs: { title: 'Run time by model', subtitle: 'How long runs took, on a log axis', format: durationWords, tipFormat: durationWords, ticks: DURATION_TICKS },
+/** How a box plot of each measure writes its values and marks its axis. */
+export const BOX_CHARTS: Record<RunMeasure, { format: (value: number) => string; tipFormat: (value: number) => string; ticks?: readonly number[] }> = {
+  outputTokens: { format: shortCount, tipFormat: (value) => exactCount(Math.round(value)) },
+  durationMs: { format: durationWords, tipFormat: durationWords, ticks: DURATION_TICKS },
+};
+
+const BOX_CARDS: Record<RunMeasure, { title: string; subtitle: string }> = {
+  outputTokens: { title: 'Output tokens per run by model', subtitle: 'How output tokens per run spread, on a log axis' },
+  durationMs: { title: 'Run time by model', subtitle: 'How long runs took, on a log axis' },
 };
 
 export function ModelBoxCard({ scope, measure }: { scope: InsightScope; measure: RunMeasure }) {
-  const { title, subtitle, ...chart } = BOX_CARDS[measure];
+  const { title, subtitle } = BOX_CARDS[measure];
   return (
     <InsightCard title={title} subtitle={subtitle} q={useModels(scope)} scope={scope} model={(read) => modelBoxes(read, measure)}>
-      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" {...chart} />}</Sections>}
+      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" {...BOX_CHARTS[measure]} />}</Sections>}
     </InsightCard>
   );
 }

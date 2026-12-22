@@ -1,15 +1,16 @@
 // The Insights page's sections, each at an address of its own, with its icon and the cards it
 // holds. A card stands on exactly one section.
-import { CommandPaletteIcon, CpuIcon, MeterIcon, ShieldCheckIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
 
 export const INSIGHT_SECTIONS = [
   { key: 'summary', title: 'Summary', icon: MeterIcon, cards: ['headline-measures', 'compare-periods'] },
-  { key: 'work-mix', title: 'Work mix', icon: StackIcon, cards: ['label-tokens', 'type-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
+  { key: 'work-mix', title: 'Work mix', icon: StackIcon, cards: ['label-tokens', 'type-tokens', 'role-tokens', 'issue-tokens', 'area-by-type', 'top-issues', 'expensive-tasks'] },
   {
     key: 'models',
     title: 'Models', icon: CpuIcon,
     cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
+  { key: 'hosts', title: 'Hosts', icon: ServerIcon, cards: ['host-share', 'host-tokens', 'host-durations', 'host-pass-rate'] },
   { key: 'prompts', title: 'Prompts', icon: CommandPaletteIcon, cards: ['prompt-pass-rate', 'prompt-tokens', 'prompt-durations', 'prompt-reviews'] },
   {
     key: 'quality',

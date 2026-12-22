@@ -45,7 +45,7 @@ export interface HistogramModel extends CardModel {
 }
 
 /** A rate as a RateTile draws it. */
-interface TileRate {
+export interface TileRate {
   numerator: number;
   denominator: number;
   few?: string;
@@ -324,7 +324,7 @@ export const RATE_WORDS = {
   checks: { title: 'Check pass rate', of: 'check runs', did: 'passed' },
 } as const;
 
-const tileInterval = (interval: Interval | null) => (interval === null ? {} : { interval: intervalWords(interval) });
+export const tileInterval = (interval: Interval | null) => (interval === null ? {} : { interval: intervalWords(interval) });
 /** A table's cell for a rate's interval. */
 export const intervalCell = (interval: Interval | null) => (interval === null ? 'not measured' : `${percentWords(interval.low)} to ${percentWords(interval.high)}`);
 

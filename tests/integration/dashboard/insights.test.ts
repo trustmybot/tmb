@@ -452,7 +452,7 @@ describe("the filters", () => {
     expect(await runsOf("family=Claude+Sonnet&family=Claude+Opus&role=worker")).toEqual([["worker", 2]]);
     expect(await runsOf("vendor=OpenAI&model=opus")).toEqual([]);
     for (const [vendor, model] of [["family=Claude+Opus", "model=opus"], ["vendor=Anthropic", "model=opus&model=sonnet"]]) {
-      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "prompts", "work-mix", "summary", "flow"]) expect(await read<object>(`${route}?${vendor}`)).toEqual(await read<object>(`${route}?${model}`));
+      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "hosts", "prompts", "work-mix", "summary", "flow"]) expect(await read<object>(`${route}?${vendor}`)).toEqual(await read<object>(`${route}?${model}`));
     }
   });
 
@@ -631,7 +631,7 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [] })), runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [] })), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
     expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,

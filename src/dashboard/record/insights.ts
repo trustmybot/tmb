@@ -601,6 +601,29 @@ export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number)
 /** Each name's slot, its place in their alphabetical order: a chart draws a series by it, so the look follows the name and not the answer. */
 export const slotsOf = (names: Iterable<string>): Map<string, number> => new Map([...new Set(names)].sort((a, b) => a.localeCompare(b)).map((name, slot) => [name, slot]));
 
+/** What one role used in one run, or in one main session, `session` naming which and null for a run. */
+export type RoleUse = { role: string; session: number | null; outputTokens: number };
+/** One role's output tokens and their part of every role's, null of nothing, over its measured runs and main sessions. */
+export type RoleTokens = { role: string; slot: number; runs: number; sessions: number; outputTokens: number; share: number | null };
+
+/** The output tokens of each role, most first; a main session with several uses counts once. */
+export function roleTokensOf(uses: readonly RoleUse[], slots: ReadonlyMap<string, number>): RoleTokens[] {
+  const total = uses.reduce((sum, use) => sum + use.outputTokens, 0);
+  return [...Map.groupBy(uses, (use) => use.role)]
+    .map(([role, held]) => {
+      const outputTokens = held.reduce((sum, use) => sum + use.outputTokens, 0);
+      return {
+        role,
+        slot: slots.get(role)!,
+        runs: held.filter((use) => use.session === null).length,
+        sessions: new Set(held.flatMap((use) => use.session ?? [])).size,
+        outputTokens,
+        share: total === 0 ? null : outputTokens / total,
+      };
+    })
+    .sort((a, b) => b.outputTokens - a.outputTokens || a.slot - b.slot);
+}
+
 /** The label group the work mix is read by when none is named, and the one its heatmap always reads. */
 export const DEFAULT_LABEL_GROUP = "area";
 /** How many of the issues that used the most the page lists, and whose share of the tokens it gives. */
@@ -911,6 +934,56 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
         totalTokens: summaryOf(held.map((session) => session.totalTokens), 0),
       }))
       .sort((a, b) => a.role.localeCompare(b.role) || a.host.localeCompare(b.host) || b.sessions - a.sessions || a.slot - b.slot),
+  };
+}
+
+/** One host's runs of one role, null for runs that name no host, at its slot among the hosts the record holds. */
+export type HostGroup = { host: string | null; slot: number; runs: number; share: number; outputTokens: Summary; durationMs: Summary };
+/** A checked task under the host of the worker run its first check run judged. */
+export type HostTask = { host: string | null; passed: boolean };
+/** The tasks of one host whose first check run passed, of those that have one. */
+export type HostPassRate = { host: string | null; slot: number; passed: number; tasks: number; interval: Interval | null };
+
+export type HostsMix = {
+  runs: number;
+  /** The runs whose tokens were not measured, and those with no end. */
+  notMeasured: number;
+  notEnded: number;
+  /** Each role's runs by host, most first: roles do different work, so their figures are never pooled. */
+  roles: Array<{ role: string; runs: number; hosts: HostGroup[] }>;
+  firstChecks: HostPassRate[];
+};
+
+/**
+ * How the runs of each role, and the first check runs of tasks, divide by host. `recorded` are all
+ * the hosts the record holds in the scope, whatever the period, so that a slot does not change with it.
+ */
+export function hostsMixOf(runs: ReadonlyArray<Pick<ModelRun, "host" | "role" | "outputTokens" | "durationMs">>, tasks: readonly HostTask[], recorded: Iterable<string>): HostsMix {
+  const slots = slotsOf(recorded);
+  const slotOf = (host: string | null) => (host === null ? slots.size : slots.get(host)!);
+  const spread = (held: ReadonlyArray<number | null>) => {
+    const values = held.filter((value) => value !== null);
+    return summaryOf(values, held.length - values.length);
+  };
+  return {
+    runs: runs.length,
+    notMeasured: runs.filter((run) => run.outputTokens === null).length,
+    notEnded: runs.filter((run) => run.durationMs === null).length,
+    roles: [...Map.groupBy(runs, (run) => run.role)]
+      .map(([role, ofRole]) => ({
+        role,
+        runs: ofRole.length,
+        hosts: [...Map.groupBy(ofRole, (run) => run.host)]
+          .map(([host, held]) => ({ host, slot: slotOf(host), runs: held.length, share: held.length / ofRole.length, outputTokens: spread(held.map((run) => run.outputTokens)), durationMs: spread(held.map((run) => run.durationMs)) }))
+          .sort((a, b) => b.runs - a.runs || a.slot - b.slot),
+      }))
+      .sort((a, b) => a.role.localeCompare(b.role)),
+    firstChecks: [...Map.groupBy(tasks, (task) => task.host)]
+      .map(([host, held]) => {
+        const passed = held.filter((task) => task.passed).length;
+        return { host, slot: slotOf(host), passed, tasks: held.length, interval: wilsonInterval(passed, held.length) };
+      })
+      .sort((a, b) => a.slot - b.slot),
   };
 }
 
