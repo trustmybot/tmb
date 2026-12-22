@@ -81,6 +81,62 @@ describe("failed pull request checks", () => {
     }
   });
 
+  test("checks the current head first when the commits endpoint omits it, then resumes history", async () => {
+    let head = "first";
+    const paths: string[] = [];
+    const ask: Ask = async (request) => {
+      paths.push(request.path);
+      if (request.path.includes("/pulls/2/commits?")) {
+        return response(Array.from({ length: 100 }, (_, index) => ({ sha: `old-${index}` })), true);
+      }
+      if (request.path.includes("/check-runs?")) {
+        const sha = request.path.split("/commits/")[1]!.split("/")[0]!;
+        return response({ check_runs: [run(sha === "first" ? 101 : sha === "second" ? 102 : Number(sha.split("-")[1]) + 1, sha, "failure")] });
+      }
+      if (request.path.includes("/pulls/2")) return response({ ...pull, head: { ...pull.head, sha: head } });
+      return response({ data: { nodes: [] } });
+    };
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      const fold = () => foldPullRequest(opened.store, ".", repo, ask, 2);
+      await fold();
+      const pr = opened.store.mirror.findMirrored("pull_request", "P2")!;
+      const checks = () => opened.store.listFailedPullRequestChecks(pr.id);
+      expect(checks()).toEqual(expect.arrayContaining([expect.objectContaining({ headCommit: "first" }), expect.objectContaining({ headCommit: "old-0" })]));
+      const firstHistory = paths.findIndex((path) => path.includes("/commits?"));
+      expect(paths.findIndex((path) => path.includes("/first/check-runs"))).toBeLessThan(firstHistory);
+      head = "second";
+      paths.length = 0;
+      await fold();
+      expect(checks()).toEqual(expect.arrayContaining([expect.objectContaining({ headCommit: "second" }), expect.objectContaining({ headCommit: "old-6" })]));
+      expect(paths.filter((path) => path.includes("/commits?")).length).toBeLessThanOrEqual(1);
+      expect(paths.filter((path) => path.includes("/check-runs?")).length).toBeLessThanOrEqual(12);
+    } finally { opened.store.close(); }
+  });
+
+  test("rejects mismatched SHAs and explicitly unrelated pull requests", async () => {
+    const ask: Ask = async (request) => {
+      if (request.path.includes("/pulls/2/commits?")) return response([]);
+      if (request.path.includes("/check-runs?")) return response({ check_runs: [
+        run(1, "wrong", "failure"),
+        { ...run(2, "new", "failure"), pull_requests: [{ number: 99 }] },
+        { ...run(3, "new", "failure"), pull_requests: [] },
+        { ...run(4, "new", "failure"), pull_requests: [{ number: 99 }, { number: 2 }] },
+        run(5, "new", "failure"),
+      ] });
+      if (request.path.includes("/pulls/2")) return response(pull);
+      return response({ data: { nodes: [] } });
+    };
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      await foldPullRequest(opened.store, ".", repo, ask, 2);
+      const pr = opened.store.mirror.findMirrored("pull_request", "P2")!;
+      expect(opened.store.listFailedPullRequestChecks(pr.id).map((check) => check.remoteRunId).sort()).toEqual(["3", "4", "5"]);
+    } finally { opened.store.close(); }
+  });
+
   test("bounds each refresh and resumes long histories after a rate limit", async () => {
     let time = new Date("2026-01-04T00:00:00Z");
     let limited = false;

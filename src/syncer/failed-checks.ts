@@ -13,6 +13,8 @@ type Target = {
   commitPage: number;
   commitIndex: number;
   checkPage: number;
+  headSha?: string;
+  headPage?: number;
 };
 
 export type CheckTarget = Pick<Target, "id" | "number">;
@@ -77,52 +79,100 @@ export async function refreshFailedChecks(options: {
     }
   };
   const root = `repos/${repo.owner}/${repo.name}`;
-  while (queue.length > 0 && remaining > 0) {
-    const target = queue[0]!;
-    const commits = await get(`${root}/pulls/${target.number}/commits?per_page=100&page=${target.commitPage}`);
-    if (commits === null || !Array.isArray(commits.body)) {
-      error ??= "invalid pull request commits response";
-      if (waitUntil === null) queue.push(queue.shift()!);
-      break;
-    }
-    if (target.commitIndex >= commits.body.length) {
-      if (commits.next) { target.commitPage++; target.commitIndex = 0; continue; }
-      queue.shift();
-      continue;
-    }
-    const sha = commits.body[target.commitIndex]?.sha;
-    if (typeof sha !== "string" || !sha) { error = "commit has no SHA"; break; }
-    const checks = await get(`${root}/commits/${encodeURIComponent(sha)}/check-runs?filter=all&per_page=100&page=${target.checkPage}`);
-    if (checks === null || !Array.isArray(checks.body?.check_runs)) {
-      error ??= "invalid check runs response";
-      if (waitUntil === null) queue.push(queue.shift()!);
-      break;
-    }
-    for (const run of checks.body.check_runs) {
+  const commitPages = new Map<string, { body: any; next: boolean }>();
+  const headsChecked = new Set<string>();
+  const failedHeads = new Set<string>();
+  const retryHeads: Target[] = [];
+  const completeTarget = () => {
+    const completed = queue.shift()!;
+    if (failedHeads.has(completed.id)) retryHeads.push(completed);
+  };
+  const ingest = (target: Target, sha: string, runs: any[]) => {
+    for (const run of runs) {
       const conclusion = typeof run?.conclusion === "string" ? run.conclusion.toLowerCase() : "";
-      if (!FAILURES.has(conclusion) || !Number.isSafeInteger(run.id) ||
-        [run.completed_at, run.name, run.html_url, run.head_sha].some((value) => typeof value !== "string" || !value.trim())) continue;
+      if (run?.head_sha !== sha || !FAILURES.has(conclusion) || !Number.isSafeInteger(run.id) ||
+        [run.completed_at, run.name, run.html_url].some((value) => typeof value !== "string" || !value.trim())) continue;
+      if (Array.isArray(run.pull_requests) && run.pull_requests.length > 0 &&
+        run.pull_requests.every((pr: any) => Number.isSafeInteger(pr?.number) && pr.number !== target.number)) continue;
       store.ingestFailedPullRequestCheck(syncerActor(null), {
         pullRequestId: target.id,
         remoteRunId: String(run.id),
         attempt: Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1,
-        headCommit: run.head_sha,
+        headCommit: sha,
         name: run.name,
         conclusion,
         endedAt: run.completed_at,
         url: run.html_url,
       });
     }
+  };
+  while (queue.length > 0 && remaining > 0) {
+    const target = queue[0]!;
+    const head = store.mirror.rowOf("pull_request", target.id)?.head_commit;
+    if (typeof head === "string" && head && !headsChecked.has(target.id)) {
+      if (target.headSha !== head) { target.headSha = head; target.headPage = 1; }
+      const page = target.headPage ?? 1;
+      const checks = await get(`${root}/commits/${encodeURIComponent(head)}/check-runs?filter=all&per_page=100&page=${page}`);
+      if (checks === null || !Array.isArray(checks.body?.check_runs)) {
+        error ??= "invalid head check runs response";
+        if (waitUntil !== null || remaining === 0) break;
+        failedHeads.add(target.id);
+        headsChecked.add(target.id);
+        continue;
+      }
+      ingest(target, head, checks.body.check_runs);
+      if (checks.next) target.headPage = page + 1;
+      else { target.headPage = 1; headsChecked.add(target.id); }
+      continue;
+    }
+    const pageKey = `${target.number}:${target.commitPage}`;
+    let commits = commitPages.get(pageKey);
+    if (!commits) {
+      const fetched = await get(`${root}/pulls/${target.number}/commits?per_page=100&page=${target.commitPage}`);
+      if (fetched !== null && Array.isArray(fetched.body)) {
+        commits = fetched;
+        commitPages.set(pageKey, fetched);
+      }
+    }
+    if (!commits) {
+      error ??= "invalid pull request commits response";
+      if (waitUntil === null) queue.push(queue.shift()!);
+      break;
+    }
+    if (target.commitIndex >= commits.body.length) {
+      if (commits.next) { target.commitPage++; target.commitIndex = 0; continue; }
+      completeTarget();
+      continue;
+    }
+    const sha = commits.body[target.commitIndex]?.sha;
+    if (typeof sha !== "string" || !sha) { error = "commit has no SHA"; break; }
+    if (sha === head && headsChecked.has(target.id)) {
+      target.checkPage = 1;
+      target.commitIndex++;
+      if (target.commitIndex >= commits.body.length) {
+        if (commits.next) { target.commitPage++; target.commitIndex = 0; }
+        else completeTarget();
+      }
+      continue;
+    }
+    const checks = await get(`${root}/commits/${encodeURIComponent(sha)}/check-runs?filter=all&per_page=100&page=${target.checkPage}`);
+    if (checks === null || !Array.isArray(checks.body?.check_runs)) {
+      error ??= "invalid check runs response";
+      if (waitUntil === null) queue.push(queue.shift()!);
+      break;
+    }
+    ingest(target, sha, checks.body.check_runs);
     if (checks.next) target.checkPage++;
     else {
       target.checkPage = 1;
       target.commitIndex++;
       if (target.commitIndex >= commits.body.length) {
         if (commits.next) { target.commitPage++; target.commitIndex = 0; }
-        else queue.shift();
+        else completeTarget();
       }
     }
     if (queue[0] === target) queue.push(queue.shift()!);
   }
+  queue.push(...retryHeads);
   store.mirror.putSyncRow({ ...row, resume: JSON.stringify(queue), syncedAt: error === null ? now().toISOString() : row.syncedAt, waitUntil, lastError: error, claimedBy: null, claimUntil: null });
 }

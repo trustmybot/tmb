@@ -24,7 +24,7 @@ describe("polling the remote", () => {
     const second = recordedAsk(nothingChanged());
     const [again] = await syncProject(dir, { askFor: () => second.ask, force: true });
     expect(again).toMatchObject({ ok: true, changed: false, count: { created: 0, updated: 0 } });
-    expect(second.asked.filter((request) => !request.path.includes("/commits?")).every((request) => request.tag !== undefined && request.tag !== null)).toBe(true);
+    expect(second.asked.filter((request) => !request.path.includes("/commits?") && !request.path.includes("/check-runs?")).every((request) => request.tag !== undefined && request.tag !== null)).toBe(true);
     expect(eventCount()).toBe(before);
   });
 

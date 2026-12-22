@@ -75,6 +75,7 @@ export function pullRequestNode(fields: { state?: "OPEN" | "MERGED" | "CLOSED"; 
 export const noDetails = 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"data":{"nodes":[]}}';
 
 export const everyList = (): [string, string][] => [
+  ["/check-runs?", 'HTTP/2.0 200 OK\r\n\r\n{"check_runs":[]}'],
   ["/commits?", 'HTTP/2.0 200 OK\r\n\r\n[]'],
   ["graphql", noDetails],
   ["/issues/comments", onePage(recorded("comments"))],
@@ -86,6 +87,7 @@ export const everyList = (): [string, string][] => [
 
 /** Every list answers "not modified", as the remote does for a tag when nothing changed. */
 export const nothingChanged = (): [string, string][] => [
+  ["/check-runs?", 'HTTP/2.0 200 OK\r\n\r\n{"check_runs":[]}'],
   ["/commits?", 'HTTP/2.0 200 OK\r\n\r\n[]'],
   ["repos/", recorded("not-modified")],
 ];

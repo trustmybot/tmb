@@ -889,9 +889,12 @@ remote run ID, attempt and head commit together identify a failure. Repeated pol
 the local ID without writing another event; later passing checks do not remove failures.
 The rows are rebuilt from their created events. Older records start with no rows.
 
-The syncer reads check runs with `filter=all` for each commit GitHub lists on an open
-pull request, including earlier commits and reruns. It also reads a pull request on a
-focused refresh or when it closes. The aggregate `checks` field still comes from the
+The syncer reads check runs with `filter=all` for the current head first, then
+for commits GitHub lists on an open pull request, including earlier commits and reruns.
+It also reads a pull request on a focused refresh or when it closes. A run must match
+the requested SHA; an explicit link only to other pull requests excludes it. Missing
+or empty pull request links do not exclude a run. Commit pages are reused within a
+scan, and the head is checked independently of the commit list. The aggregate `checks` field still comes from the
 head commit's status rollup. An independent sync state row resumes the check scan
 after at most 12 requests per poll; a failed read retains its cursor and a rate limit
 holds subsequent reads until the requested wait ends. Historical closed pull requests
