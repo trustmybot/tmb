@@ -350,6 +350,81 @@ describe("a card over the painting of the starry night", () => {
   });
 });
 
+/** A `--name: N%` token as a share. */
+const share = (name: string) => Number(new RegExp(`${name}: (\\d+)%;`).exec(SKIN)?.[1]) / 100;
+const primerText = (name: string, mode: "light" | "dark") =>
+  hex(new RegExp(`\\[data-color-mode="${mode}"\\][^]*?${name}: (#[0-9a-f]{6});`).exec(readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8"))![1]!);
+
+describe("a card over the digital rain", () => {
+  /** How much more than the gap beside it, of 255, a card may change between two frames. */
+  const FLASH_TOLERANCE = 1;
+  /** The strongest share the wash's teal reaches, at the centre of its top left glow. */
+  const WASH = { day: 0.36, night: 0.24 };
+  const RAIN_RULE = /:root\[data-background="rain"\] \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+  const rainOpacity = { day: Number(/:root \{[^]*?--tmb-rain-opacity: ([\d.]+);/.exec(SKIN)![1]), night: Number(/\[data-color-mode="dark"\] \{[^}]*--tmb-rain-opacity: ([\d.]+);/.exec(SKIN)![1]) };
+
+  /** The page under a card, with and without a glyph's brightest pixel on it, and the card drawn over each. */
+  async function levels(mode: "day" | "night", glyph: "teal" | "green") {
+    const { RAIN_PALETTE } = (await import(path.join(WEB, "theme", "palette.ts"))) as { RAIN_PALETTE: Record<"day" | "night", Record<"teal" | "green", string>> };
+    const t = tokens();
+    const [page] = rgba(t.get("--tmb-bg")![mode]);
+    const teal = hex(t.get("--tmb-teal")![mode]);
+    const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")![mode]);
+    const veil = over(teal, share("--tmb-rain-card-tint"), page);
+    const card = (under: number[]) => over(surface, surfaceAlpha, over(veil, share("--tmb-rain-card-fill"), under));
+    const bare = over(hex("#2dd4bf"), WASH[mode], page);
+    const lit = over(hex(RAIN_PALETTE[mode][glyph]), rainOpacity[mode], bare);
+    return { bare, lit, card, nested: (under: number[]) => over(surface, surfaceAlpha, card(under)) };
+  }
+
+  test("nothing on the page filters its backdrop, whichever class asks for it", () => {
+    const rule = /:root\[data-background="rain"\] \*,\n:root\[data-background="rain"\] \*::before,\n:root\[data-background="rain"\] \*::after \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(rule).toContain("  backdrop-filter: none !important;");
+    expect(rule).toContain("-webkit-backdrop-filter: none !important;");
+    const others = [...code(SKIN).replace(code(rule), "").matchAll(/backdrop-filter:[^;]*!important/g)];
+    expect(others).toEqual([]);
+  });
+
+  test("a passing glyph changes a card by no more than the gap beside it plus the tolerance, by day and by night", async () => {
+    for (const mode of ["day", "night"] as const) {
+      for (const glyph of ["teal", "green"] as const) {
+        const { bare, lit, card, nested } = await levels(mode, glyph);
+        const change = (a: number[], b: number[]) => Math.max(...a.map((c, i) => Math.abs(c - b[i]!)));
+        for (const surface of [card, nested]) expect(change(surface(lit), surface(bare))).toBeLessThanOrEqual(change(lit, bare) + FLASH_TOLERANCE);
+      }
+    }
+  });
+
+  test("keeps plain and muted text at 4.5:1 over a glyph at the wash's strongest, on a card and on a card inside it", async () => {
+    expect(RAIN_RULE).toContain("--tmb-card-veil: rgb(from color-mix(in srgb, var(--tmb-teal) var(--tmb-rain-card-tint), var(--tmb-bg)) r g b / var(--tmb-rain-card-fill));");
+    expect(SKIN).toMatch(/:root\[data-background="rain"\] \.tmb-card \.tmb-card \{\s*--tmb-card-veil: transparent;/);
+    for (const mode of ["day", "night"] as const) {
+      for (const glyph of ["teal", "green"] as const) {
+        const { lit, card, nested } = await levels(mode, glyph);
+        for (const name of ["--fgColor-default", "--fgColor-muted"]) {
+          const text = primerText(name, mode === "day" ? "light" : "dark");
+          for (const under of [card(lit), nested(lit)]) expect(contrast(text, under)).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+});
+
+describe("a card over the aurora by night", () => {
+  /** The aurora's brightest colour once a card's glass has blurred it, measured over 30 seconds. */
+  const CURTAIN = [13, 125, 88];
+
+  test("keeps plain and muted text at 4.5:1 over the brightest curtain", () => {
+    expect(SKIN).toContain("--tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));");
+    expect(SKIN.match(/\[data-background="aurora"\] \{\s*--tmb-card-veil: var\(--tmb-aurora-veil\);/g)).toHaveLength(2);
+    const t = tokens();
+    const [page] = rgba(t.get("--tmb-bg")!.night);
+    const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")!.night);
+    const card = over(surface, surfaceAlpha, over(page, share("--tmb-aurora-card-fill"), CURTAIN));
+    for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, "dark"), card)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("the skin's reported defects stay fixed", () => {
   test("the running badge's word keeps 4.5:1 against the badge's fill at the shimmer's trough and peak, by day and by night", () => {
     const t = tokens();
