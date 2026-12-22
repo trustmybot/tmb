@@ -2,7 +2,7 @@
 // topological order of their dependencies with readiness and reasons, derived on each read and never stored.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Feature, type IssueLinkStage, type Store, integrationOrder } from "../../../../src/engine/record/index.ts";
-import { HUMAN, peek, snapshot, openTestStore, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, peek, snapshot, openTestStore, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -262,7 +262,7 @@ describe("integrationOrder", () => {
     const down = branch(s, "feat/down");
     blocks(s, up, down, "integration");
     pass(s, "feat/up");
-    const written = () => peek((db) => ({ ...snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all() }));
+    const written = () => peek((db) => ({ ...snapshot(db), events: db.query(EVENTS_SQL).all() }));
     const before = written();
     expect(order(s)[0]!.nextCandidate).toBe("feat/up");
     expect(written()).toEqual(before);

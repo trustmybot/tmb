@@ -9,7 +9,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, dir, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, dir, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -64,7 +64,7 @@ const indexesOf = (db: Database, table: string) =>
 const foreignKeysOf = (db: Database, table: string) => db.query(`PRAGMA foreign_key_list(${table})`).all();
 const rowsOf = (db: Database, table: string) => db.query(`SELECT id, repo_id, updated_at FROM ${table} ORDER BY id`).all() as { id: string; repo_id: string; updated_at: string }[];
 const upgradeEvents = (db: Database) =>
-  (db.query("SELECT record_kind, record_id, type, data, at FROM events WHERE actor_source = 'upgrade' ORDER BY id").all() as { record_kind: string; record_id: string; type: string; data: string; at: string }[]).map(
+  (db.query(`SELECT record_kind, record_id, type, data, at FROM events WHERE actor_source = 'upgrade' AND ${NOT_STATUS_UPGRADE} ORDER BY id`).all() as { record_kind: string; record_id: string; type: string; data: string; at: string }[]).map(
     (row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data), row.at],
   );
 const folderOf = (db: Database) => (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string } | null)?.id;
@@ -90,12 +90,12 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
     feature("feat/api", api);
     const before = Object.fromEntries(TABLES.map((table) => [table, { rows: rowsOf(db, table), indexes: indexesOf(db, table), keys: foreignKeysOf(db, table) }]));
     expect(TABLES.map((table) => repoColumn(db, table)?.notnull)).toEqual([0, 0, 0]);
-    const oldEvents = db.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = db.query(EVENTS_SQL).all();
     db.close();
 
     const s = upgrade();
     const folder = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       for (const table of TABLES) expect(repoColumn(d, table)).toMatchObject({ type: "TEXT", notnull: 1 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const id = folderOf(d)!;
@@ -106,7 +106,7 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
         expect(indexesOf(d, table)).toEqual(before[table]!.indexes);
         expect(foreignKeysOf(d, table)).toEqual(before[table]!.keys);
       }
-      expect(d.query("SELECT * FROM events ORDER BY id").all().slice(0, oldEvents.length)).toEqual(oldEvents);
+      expect(d.query(EVENTS_SQL).all().slice(0, oldEvents.length)).toEqual(oldEvents);
       return id;
     });
     peek((d) => {

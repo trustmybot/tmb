@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, ValueError, featureDependencies, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,7 +20,7 @@ const stagesOf = (s: Store, issueId: string) => s.getIssue(issueId)!.links.filte
 
 describe("an upgrade from v37 to issue_links.stage", () => {
   test("a v37 record opens at v38 with every link kept and its stage NULL, reading uncertain; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(42);
+    expect(SCHEMA_VERSION).toBe(43);
     const current = openTestStore();
     const a = current.createIssue(HUMAN, { title: "A" });
     const b = current.createIssue(HUMAN, { title: "B" });
@@ -35,19 +35,19 @@ describe("an upgrade from v37 to issue_links.stage", () => {
     } finally {
       db.close();
     }
-    const v37Events = peek((d) => d.query("SELECT * FROM events ORDER BY id").all());
+    const v37Events = peek((d) => d.query(EVENTS_SQL).all());
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(snapshot(d)).toEqual(expected);
       expect(d.query("SELECT kind, stage FROM issue_links ORDER BY id").all()).toEqual([
         { kind: "blocked_by", stage: null },
         { kind: "parent", stage: null },
       ]);
-      expect(d.query("SELECT * FROM events ORDER BY id").all()).toEqual(v37Events);
+      expect(d.query(EVENTS_SQL).all()).toEqual(v37Events);
     });
     expect(stagesOf(s, b)).toEqual([
       ["blocked_by", "uncertain"],
@@ -173,7 +173,7 @@ describe("feature branch dependencies derived from issue links (IP-13)", () => {
     s.linkIssues(downstream, "blocked_by", upstream, HUMAN);
     const a = branch(s, downstream, { name: "feat/a" });
     branch(s, upstream, { name: "feat/b" });
-    const written = () => peek((db) => ({ ...snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all() }));
+    const written = () => peek((db) => ({ ...snapshot(db), events: db.query(EVENTS_SQL).all() }));
     const before = written();
     expect(depsOf(s, a)).toHaveLength(1);
     expect(written()).toEqual(before);

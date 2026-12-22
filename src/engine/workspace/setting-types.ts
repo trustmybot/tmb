@@ -105,8 +105,8 @@ void REPO_POLICY_FIELDS_COMPLETE;
 export type RoleModel = { model: string; effort?: string };
 /**
  * One host's subagent roles' own models by the role's name, the session word for the session's
- * model and effort; a role left out runs on its header's pair, or on the session's when its header
- * names none.
+ * model and effort; a role left out runs on its header's pair, or on the host's counterpart of it,
+ * and on the session's when its header names none.
  */
 export type RoleModels = Record<string, RoleModel>;
 /** The role models of every host, by the host's id: one table per host in the config file. */

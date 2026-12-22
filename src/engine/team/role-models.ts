@@ -5,7 +5,8 @@ import { type HostRoleModels, type RoleModel, SESSION_MODEL, SettingError } from
 
 /**
  * The model a role stores to run on the session's model and effort, whatever the role's header names.
- * A role with nothing stored runs on its header's pair; one whose header names none, on the session's.
+ * A role with nothing stored runs on its header's pair, or on the host's counterpart of it; one
+ * whose header names none, on the session's.
  */
 export { SESSION_MODEL };
 

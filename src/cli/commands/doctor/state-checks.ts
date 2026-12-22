@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, codeGraphUnavailableParts, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, codeGraphUnavailableParts, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -122,9 +122,19 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
     const repoDir = repoDirOf(projectDir, repo);
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
+      const summary = `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`;
+      const blocker = taskCheckoutBlocker(store, kept.task, repoDir, kept.worktree, kept.branch);
+      if (blocker !== null) {
+        findings.push(finding("done tasks", {
+          status: "warn",
+          summary: `${summary}: ${blocker.reason}`,
+          fix: { say: blocker.settle },
+        }));
+        continue;
+      }
       findings.push(finding("done tasks", {
         status: "warn",
-        summary: `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`,
+        summary,
         fix: {
           say: `remove ${kept.listed && kept.branch !== null ? "them" : "it"} with \`${env.program.name} doctor --fix\`; tmb keeps a worktree with work nobody committed`,
           ask: `Remove ${what} of ${kept.task.state} task ${kept.task.id}?`,

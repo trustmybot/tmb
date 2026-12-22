@@ -7,7 +7,7 @@ import { type Actor, type Store, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
 import { branchingStrategyChosenVia } from "../../../../src/engine/workspace/branching-strategy-choice.ts";
-import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -103,7 +103,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
 
   test("an upgraded database has a new one's shape, no audit table, and every old event as it was", () => {
     version12Database();
-    const oldEvents = peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+    const oldEvents = peek((db) => db.query(EVENTS_SQL).all());
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     store = result.store;
@@ -112,10 +112,10 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-      const all = db.query("SELECT * FROM events ORDER BY id").all();
+      const all = db.query(EVENTS_SQL).all();
       // Version 16 gives every event a remote account and version 23 a session, empty on the ones before each.
       expect(all.slice(0, oldEvents.length)).toEqual(oldEvents.map((event) => ({ ...(event as object), actor_remote: null, actor_session: null })));
     });
@@ -128,7 +128,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     store = result.store;
     const moved = peek(
       (db) =>
-        db.query("SELECT record_kind, data, actor_kind, actor_source, at FROM events WHERE actor_source = 'upgrade' ORDER BY id").all() as {
+        db.query(`SELECT record_kind, data, actor_kind, actor_source, at FROM events WHERE actor_source = 'upgrade' AND ${NOT_STATUS_UPGRADE} ORDER BY id`).all() as {
           record_kind: string;
           data: string;
           actor_kind: string;

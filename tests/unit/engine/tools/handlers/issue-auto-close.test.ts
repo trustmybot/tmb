@@ -172,7 +172,7 @@ describe("closeIssuesIfDone", () => {
       const asked: [RemoteIssueTarget, RemoteIssueEdit][] = [];
       const writer: RemoteIssueWriter = async (target, edit) => {
         asked.push([target, edit]);
-        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
       };
       const pending = closeIssuesIfDone(store, LIFECYCLE, [id], writer);
       expect(store.getIssue(id)!.state).toBe("open");
@@ -206,6 +206,18 @@ describe("closeIssuesIfDone", () => {
       expect((await closeIssuesIfDone(store, LIFECYCLE, [id], thrown)).join("\n")).toContain("network down");
       expect(store.getIssue(id)!.state).toBe("open");
       expect(store.listComments(id).map((comment) => comment.body).join("\n")).toContain("network down");
+    });
+
+    test("a close a poll recorded while the write was out gets no second close event", async () => {
+      const id = mirrored();
+      const writer: RemoteIssueWriter = async () => {
+        store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed", state_reason: "completed", remote_updated_at: "2026-02-01T00:00:00Z" });
+        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+      };
+      await closeIssuesIfDone(store, LIFECYCLE, [id], writer);
+      const closes = store.history(id).filter((event) => (event.data as { state?: string }).state === "closed");
+      expect(closes).toHaveLength(1);
+      expect(closes[0]!.actor).toEqual(SYNCER);
     });
 
     test("with no writer, as in the syncer's fold, it is left open for the remote to close", async () => {

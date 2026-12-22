@@ -237,6 +237,119 @@ describe("the project", () => {
     expect(git(project, "branch", "--list", "task/1")).toBe("");
   });
 
+  test("a done task's worktree with uncommitted tracked changes is not offered by --fix and names blocker and settlement", async () => {
+    const worktree = path.join(root, "wt-dirty");
+    git(project, "worktree", "add", "-q", "-b", "task/dirty", worktree);
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/dirty", worktree, commitSha: git(worktree, "rev-parse", "HEAD") });
+    });
+    writeFileSync(path.join(worktree, "a.ts"), "export function a(): number { return 2; }\n");
+
+    const [kept] = of(runChecks(env()), "done tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain("changes that are not committed: a.ts");
+    expect(kept!.fix!.apply).toBeUndefined();
+    expect(kept!.fix!.ask).toBeUndefined();
+    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/dirty`);
+
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
+    expect(asked.asked).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+    expect(git(project, "branch", "--list", "task/dirty")).toContain("task/dirty");
+  });
+
+  test("a done task's worktree with untracked non-ignored files is not offered by --fix", async () => {
+    const worktree = path.join(root, "wt-untracked");
+    git(project, "worktree", "add", "-q", "-b", "task/untracked", worktree);
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/untracked", worktree, commitSha: git(worktree, "rev-parse", "HEAD") });
+    });
+    writeFileSync(path.join(worktree, "notes.txt"), "wip\n");
+
+    const [kept] = of(runChecks(env()), "done tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain("files git does not ignore");
+    expect(kept!.summary).toContain("notes.txt");
+    expect(kept!.fix!.apply).toBeUndefined();
+    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/untracked`);
+
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
+    expect(asked.asked).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  test("a locked done-task worktree is not offered by --fix and says how to unlock it", async () => {
+    const worktree = path.join(root, "wt-locked");
+    git(project, "worktree", "add", "-q", "-b", "task/locked", worktree);
+    git(project, "worktree", "lock", worktree);
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/locked", worktree, commitSha: git(worktree, "rev-parse", "HEAD") });
+    });
+
+    const [kept] = of(runChecks(env()), "done tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain("locked the worktree");
+    expect(kept!.fix!.apply).toBeUndefined();
+    expect(kept!.fix!.say).toContain(`git worktree unlock ${worktree}`);
+
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
+    expect(asked.asked).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  test("a done task's branch with commits past its recorded commit is not offered by --fix", async () => {
+    const worktree = path.join(root, "wt-ahead");
+    git(project, "worktree", "add", "-q", "-b", "task/ahead", worktree);
+    const recorded = git(worktree, "rev-parse", "HEAD");
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "done", state: "done", branch: "task/ahead", worktree, commitSha: recorded });
+    });
+    writeFileSync(path.join(worktree, "extra.ts"), "export const extra = 1;\n");
+    git(worktree, "add", "extra.ts");
+    git(worktree, "commit", "-q", "-m", "after close");
+
+    const [kept] = of(runChecks(env()), "done tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain(`1 commit past the task's commit ${recorded}`);
+    expect(kept!.fix!.apply).toBeUndefined();
+    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/ahead`);
+
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
+    expect(asked.asked).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  test("an abandoned task's worktree with uncommitted changes is not offered by --fix", async () => {
+    const worktree = path.join(root, "wt-abandoned");
+    git(project, "worktree", "add", "-q", "-b", "task/abandoned", worktree);
+    const base = git(worktree, "rev-parse", "HEAD");
+    withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      store.appendTask(PLANNER, { issueId: issue, title: "dropped", state: "abandoned", branch: "task/abandoned", worktree, baseCommit: base });
+    });
+    writeFileSync(path.join(worktree, "a.ts"), "export function a(): number { return 3; }\n");
+
+    const [kept] = of(runChecks(env()), "done tasks");
+    expect(kept!.status).toBe("warn");
+    expect(kept!.summary).toContain("abandoned");
+    expect(kept!.summary).toContain("changes that are not committed: a.ts");
+    expect(kept!.fix!.apply).toBeUndefined();
+    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/abandoned`);
+
+    const asked = answering("y");
+    await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
+    expect(asked.asked).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
   test("another tool's pre-push hook gets tmb's line first after a yes, and an older line at its end is moved there (trustmybot/tmb#218)", async () => {
     const hook = path.join(project, ".git", "hooks", "pre-push");
     const other = '#!/bin/sh\ncat > /dev/null\n';

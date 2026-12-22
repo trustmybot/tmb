@@ -66,6 +66,11 @@ export const ISSUE_STATES = ["open", "closed"] as const;
  */
 export const ISSUE_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+/** An issue's status in GitHub's words, lower case with `_` for a space: the open ones, then the closed ones. */
+export const OPEN_ISSUE_STATUSES = ["draft", "backlog", "todo", "in_progress", "in_review"] as const;
+export const CLOSED_ISSUE_STATUSES = ["done", "not_planned", "duplicate"] as const;
+export const ISSUE_STATUSES = [...OPEN_ISSUE_STATUSES, ...CLOSED_ISSUE_STATUSES] as const;
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 /** How an issue links to another (trustmybot/tmb#402): the other is its parent, blocks it, or is the issue it duplicates. */
 export const ISSUE_LINK_KINDS = ["parent", "blocked_by", "duplicate_of"] as const;
 export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];

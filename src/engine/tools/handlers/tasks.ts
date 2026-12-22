@@ -21,6 +21,7 @@ import { namedRepoOf, resolveIssueRef } from "./operations.ts";
 import { dropMainFolderSnapshot, snapshotMainFolder } from "./main-folder.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { moveIssues } from "./issue-status.ts";
 import { truestClose } from "./truest.ts";
 import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
@@ -201,6 +202,7 @@ export class TaskService {
       dropMainFolderSnapshot(dir, id);
       throw error;
     }
+    moveIssues(store, lifecycleActor(actor), [request.issue_id], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, repo.name, feature?.id ?? null);
     return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
@@ -267,6 +269,7 @@ export class TaskService {
       }
       throw error;
     }
+    moveIssues(store, lifecycleActor(actor), [task.issueId], "in_progress", this.context?.remoteIssues);
     const warnings = this.areaWarnings(spec.files, task.repo, task.featureId);
     return { id, branch, worktree, brief: withSpawnNames(briefOf(store, requireTask(store, id), projectDir), this.context?.spawnName), sharedFiles: shared, ...(notLinked.length === 0 ? {} : { notLinked }), ...(stale === null ? {} : { notLinkedStale: staleFoldersLine(stale) }), ...warnings };
   }
@@ -454,6 +457,7 @@ export class TaskService {
     // Abandoning the issue's last unfinished task can leave its work all merged. A mirrored issue
     // closes on the remote through this entry point's writer, in the background, so the drop never waits on it.
     void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId], this.context?.remoteIssues);
+    moveIssues(store, lifecycleActor(actor), [task.issueId], "backlog", this.context?.remoteIssues);
     const leftAlone = checkoutLeftAlone(store, task);
     if (leftAlone !== null) return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: [], cleanedUp: [], keptBranch: null, leftAlone };
     const dir = taskDir(store, this.projectDir(), task);

@@ -7,7 +7,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,7 +55,7 @@ function upgrade(): Store {
 
 const repoOf = (id: string) => peek((db) => (db.query("SELECT repo_id FROM issues WHERE id = ?").get(id) as { repo_id: string | null }).repo_id);
 const upgradeEvents = () =>
-  peek((db) => db.query("SELECT record_kind, record_id, type, data, at FROM events WHERE actor_source = 'upgrade' ORDER BY id").all() as { record_kind: string; record_id: string; type: string; data: string; at: string }[]);
+  peek((db) => db.query(`SELECT record_kind, record_id, type, data, at FROM events WHERE actor_source = 'upgrade' AND ${NOT_STATUS_UPGRADE} ORDER BY id`).all() as { record_kind: string; record_id: string; type: string; data: string; at: string }[]);
 
 /** Rebuilds the projections from the events and expects every table, and the search index, as the upgrade left it. */
 function expectRebuildEqual(s: Store): void {
@@ -89,7 +89,7 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
 
     const s = upgrade();
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       // Every issue keeps its last change's time.
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(updatedAtBefore);

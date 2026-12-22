@@ -14,7 +14,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search } from "../../../../src/engine/tools/handlers/operations.ts";
 import { runList } from "../../../../src/engine/tools/handlers/trail.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -78,7 +78,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     }
     const oldComments = old.query("SELECT * FROM discussions ORDER BY id").all() as Record<string, unknown>[];
     const oldRuns = old.query("SELECT * FROM runs ORDER BY id").all() as Record<string, unknown>[];
-    const oldEvents = old.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = old.query(EVENTS_SQL).all();
     const oldSearch = old.query("SELECT * FROM search ORDER BY record_id").all();
     const oldIndexes = old.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'discussions' AND sql IS NOT NULL ORDER BY name").all() as { name: string }[];
     old.close();
@@ -87,7 +87,7 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.

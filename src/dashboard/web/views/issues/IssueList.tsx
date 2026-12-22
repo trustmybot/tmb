@@ -23,12 +23,21 @@ import {
 } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 
+// The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
+export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
+
 const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
 const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
+const words = (v: string) => capitalized(v.replace(/_/g, ' '));
+
+// The status an issue shows: its own, or its state when it has none.
+const shownStatus = (r: Row) => String(r['status'] || (r['state'] === 'open' ? 'open' : 'closed'));
+
 export const ISSUE_FILTERS: readonly FilterField[] = [
   { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] },
+  { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status' },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
@@ -60,19 +69,19 @@ const chips = (values: string[]) =>
   );
 
 function StateCell({ issue }: { issue: Row }) {
-  const open = issue['state'] === 'open';
-  const { icon: StateIcon, tone } = statusLook(open ? 'open' : 'closed');
+  const shown = shownStatus(issue);
+  const { icon: StateIcon, tone } = statusLook(shown);
   return (
     <span className="inline-flex items-center gap-1.5">
       <StateIcon size={16} aria-hidden="true" className={`${toneClass(tone)} text-(--tone-text)`} />
-      {open ? 'Open' : 'Closed'}
+      {words(shown)}
     </span>
   );
 }
 
 const COLUMNS: Column[] = [
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
-  { key: 'state', header: 'State', cell: (r) => <StateCell issue={r} /> },
+  { key: 'status', header: 'Status', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StateCell issue={r} /> },
   {
     key: 'title',
     header: 'Title',

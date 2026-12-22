@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, dbPath, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -68,7 +68,7 @@ type MilestoneRow = { id: string; title: string; repo_id: string; state: string;
 
 describe("an upgrade from v36 moves each issue's milestone title into a milestones row (decision 01M902CCS99MF4A471FYVSQSQA)", () => {
   test("each title gets its repo's milestones row, made with no remote or reused, the column goes, old events stay, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(42);
+    expect(SCHEMA_VERSION).toBe(43);
     const { db, event, repo, issue } = version36Database();
     const web = repo("web", 1);
     const api = repo("api", 2);
@@ -89,17 +89,17 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
     const linked = issue("Linked", web, "elsewhere", 14);
     event("issue", linked, "updated", { milestone_id: mirrored }, at(15));
     db.query("UPDATE issues SET milestone_id = ?, updated_at = ? WHERE id = ?").run(mirrored, at(15), linked);
-    const oldEvents = db.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = db.query(EVENTS_SQL).all();
     const oldUpdatedAt = db.query("SELECT id, updated_at FROM issues ORDER BY id").all();
     db.close();
 
     const s = upgrade();
     const rows = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       const columns = (d.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name);
       expect(columns).not.toContain("milestone");
       expect(columns).toContain("milestone_id");
-      const events = d.query("SELECT * FROM events ORDER BY id").all();
+      const events = d.query(EVENTS_SQL).all();
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(oldUpdatedAt);
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -136,11 +136,11 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
     const { db, repo, issue } = version36Database();
     const web = repo("web", 1);
     issue("None", web, null, 2);
-    const oldEvents = db.query("SELECT * FROM events ORDER BY id").all();
+    const oldEvents = db.query(EVENTS_SQL).all();
     db.close();
     upgrade();
     peek((d) => {
-      expect(d.query("SELECT * FROM events ORDER BY id").all()).toEqual(oldEvents);
+      expect(d.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(d.query("SELECT count(*) AS n FROM milestones").get()).toEqual({ n: 0 });
     });
   });
