@@ -9,6 +9,7 @@ import {
   ENTITY_LINK,
   FilterBar,
   FilteredEmpty,
+  hasRuns,
   hrefFor,
   type ListField,
   Loading,
@@ -16,6 +17,7 @@ import {
   statusLook,
   statusText,
   type TableSort,
+  TaskTokens,
   taskState,
   textValues,
   time,
@@ -121,6 +123,14 @@ export const TASK_COLUMNS: Column[] = [
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
   { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted' },
+  {
+    key: 'tokens',
+    header: 'Tokens',
+    title: "Tokens of every kind, summed over the task's agent runs and the reviews of its whole feature branch. A branch review is counted on every task of its branch, so the totals of a branch's tasks add up to more than the branch used.",
+    hideBelow: 'md',
+    sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
+    cell: (r) => (hasRuns(r['tokens']) ? <span className="flex flex-col"><TaskTokens tokens={r['tokens']} /></span> : muted(null)),
+  },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
 

@@ -147,11 +147,49 @@ describe("the Timeline section", () => {
   });
 
   test("shows a worker run's facts and link, and running with no length while it has no end", () => {
-    const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", tokens: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 } })] });
-    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "1,200", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", usage: { total: 48_563, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "cache read", tokens: 47_363 }] } })] });
+    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
     const open = html({ runs: [run("w1", "10:00", null)] });
     expect(open).toContain("running");
     expect(open).not.toContain("took");
+  });
+});
+
+describe("the tokens on the timeline", () => {
+  const usage = { total: 1_234_567, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "output", tokens: 340 }, { kind: "cache read", tokens: 1_233_027 }] };
+  const parts = (markup: string) => {
+    const [summary, opened] = markup.split("</summary>");
+    return { summary: summary!, opened: opened! };
+  };
+  const work = (more: Row) => parts(renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ runs: [run("w1", "10:00", "10:30", more)] }) })));
+  const words = (markup: string) => markup.replaceAll(/<[^>]*>/g, "|").replaceAll(/\|+/g, "|");
+
+  test("stand on the folded line of a worker's run and of a review, short with the exact count in the title", () => {
+    const review1 = parts(renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ reviews: [review("v1", "11:10", { ...reviewer("r1", "11:00", "11:20"), usage })] }) })));
+    for (const { summary } of [work({ usage }), review1]) {
+      expect(summary).toContain('title="1,234,567 tokens"');
+      expect(summary).toContain(">1.2M tokens<");
+    }
+  });
+
+  test("opened, name each kind the record holds and their sum, and no kind it does not hold", () => {
+    const { opened } = work({ usage });
+    expect(words(opened)).toContain("|Tokens|Input|1.2k|Output|340|Cache read|1.2M|Total|1.2M|");
+    expect(opened).not.toContain("Cache write");
+    for (const exact of ["1,200 tokens", "340 tokens", "1,233,027 tokens", "1,234,567 tokens"]) expect(opened).toContain(`title="${exact}"`);
+  });
+
+  test("say not measured, never zero, for a run with none, and nothing for a check or a review with no run", () => {
+    const { summary, opened } = work({ usage: null });
+    expect(summary).toContain(">tokens not measured<");
+    expect(words(opened)).toContain("|Tokens|not measured|");
+    const without = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ reviews: [review("v1", "11:10", null)], check_runs: [check("c1", "10:20", "passed", ["passed"])] }) }));
+    expect(without.toLowerCase()).not.toContain("tokens");
+  });
+
+  test("show no amount", () => {
+    const { summary, opened } = work({ usage });
+    expect(summary + opened).not.toMatch(/[$€£]|price|USD/i);
   });
 });
 

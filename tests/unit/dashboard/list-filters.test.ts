@@ -20,7 +20,7 @@ type Facets = {
   facetOptions(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, field: Field): Array<{ value: string; name: string; count: number }>;
   NO_VALUE: string;
 };
-type Column = { key: string; header: string; main?: boolean; hideBelow?: string; sortValue?: (row: Row) => unknown };
+type Column = { key: string; header: string; title?: string; main?: boolean; hideBelow?: string; sortValue?: (row: Row) => unknown };
 
 let facets: Facets;
 beforeAll(async () => {
@@ -44,10 +44,10 @@ const cell = (view: ListView, header: string) => column(view, view.rows, header)
 const visibleCell = (view: ListView, header: string) => column(view, view.visibleRows, header);
 
 const TASKS: Row[] = [
-  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, agent_runs: 0, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
-  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", agent_runs: 12, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
-  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", agent_runs: 3, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
+  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, tokens: { total: 9_500, runs: 4, notMeasured: 1 }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, agent_runs: 0, tokens: { total: null, runs: 0, notMeasured: 0 }, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
+  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", agent_runs: 12, tokens: { total: 1_234_567, runs: 12, notMeasured: 0 }, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
+  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", agent_runs: 3, tokens: { total: null, runs: 3, notMeasured: 3 }, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
 ];
 
 describe("the Tasks page", () => {
@@ -149,6 +149,22 @@ describe("the Tasks page", () => {
       expect(cell(issue!, "Title")).toEqual(["Delta task", "Charlie task"]);
       const [inProgress] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?state=in_progress");
       expect(cell(inProgress!, "Title")).toEqual(["Alpha task"]);
+    });
+
+    test("Tokens shows each task's total short, says what was not measured, and sorts by number with the unmeasured last", async () => {
+      const [desc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=desc");
+      const inOrder = cell(desc!, "Title").map((title, i) => [title, cell(desc!, "Tokens")[i]]);
+      expect(inOrder.slice(0, 2)).toEqual([["Charlie task", "1.2M"], ["Alpha task", "9.5knot all measured"]]);
+      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "not measured", "Bravo task": "—" });
+      const [asc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=asc");
+      expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
+    });
+
+    test("the Tokens help says a branch review counts on every task of its branch, so the totals exceed the branch's use", () => {
+      const tokens = columns.find((c) => c.key === "tokens")!;
+      expect(tokens.title).toContain("counted on every task of its branch");
+      expect(tokens.title).toContain("add up to more than the branch used");
+      expect(tokens.hideBelow).toBeDefined();
     });
 
     test("a typed number of agent runs filters with the repo, the search and the other filters, in a chip and the address", async () => {

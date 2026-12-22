@@ -1,6 +1,6 @@
 import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskDetail } from '../../api/index.ts';
-import { Badge, hrefFor } from '../../shared/index.ts';
+import { Badge, hasRuns, hrefFor, TaskTokens } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
 import { SpecSection } from './sections.tsx';
 import { TimelineSection } from './TimelineSection.tsx';
@@ -24,6 +24,11 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <IssueOpenedIcon size={16} aria-hidden="true" />
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
+          {hasRuns(task['tokens']) ? (
+            <span className="inline-flex items-baseline gap-1.5" data-task-tokens>
+              <TaskTokens tokens={task['tokens']} named />
+            </span>
+          ) : null}
         </div>
         <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>

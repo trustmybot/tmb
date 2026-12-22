@@ -263,6 +263,15 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
+/** Each task's runs, once each: its own, those that reviewed it, and those that reviewed its whole feature branch. */
+const TASK_USAGE_SQL = `
+SELECT u.task_id, r.id, r.cost, r.usage_source FROM (
+  SELECT task_id, id AS run_id FROM runs
+  UNION SELECT task_id, run_id FROM reviews
+  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id
+) u JOIN runs r ON r.id = u.run_id
+WHERE u.task_id IN (SELECT value FROM json_each(?))`;
+
 /** The reviews that name a task, and those of its feature branch made after the task's first run started. */
 const TASK_REVIEW_SQL = `
 SELECT v.* FROM reviews v
@@ -302,6 +311,43 @@ function measuredCost(run: Row): ModelUsage[] | null {
   if (run.usage_source === NOT_MEASURED) return null;
   const cost = runCostOf(run.cost)?.filter((usage) => usage.model !== SYNTHETIC_MODEL) ?? [];
   return cost.length === 0 ? null : cost;
+}
+
+/** A run's measured tokens: each kind its record holds, and their sum. */
+export type TokenUsage = { total: number; kinds: Array<{ kind: string; tokens: number }> };
+/** A task's tokens: null when none was measured, `notMeasured` of the `runs` left out. */
+export type TaskTokenTotal = { total: number | null; runs: number; notMeasured: number };
+
+/** The kinds in the order the pages list them, each under the key a per-model cost and the plugin's flat cost give it. */
+const TOKEN_KINDS = [
+  { kind: "input", keys: ["inputTokens", "tokens_in"] },
+  { kind: "output", keys: ["outputTokens", "tokens_out"] },
+  { kind: "cache read", keys: ["cacheReadTokens", "cache_read_tokens"] },
+  { kind: "cache write", keys: ["cacheWriteTokens", "cache_creation_tokens"] },
+];
+
+/** The kind a cost's key counts, null for a key that counts no kind, such as a sum of them all. */
+function tokenKindOf(key: string): string | null {
+  const known = TOKEN_KINDS.find(({ keys }) => keys.includes(key));
+  if (known !== undefined) return known.kind;
+  const other = /^(.+?)_?tokens$/i.exec(key)?.[1]?.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase();
+  return other === undefined || other === "total" ? null : other;
+}
+
+/** A run's tokens by the kinds its stored cost names, summed over its models; null when it was not measured. */
+function usageOf(run: Row): TokenUsage | null {
+  if (measuredCost(run) === null) return null;
+  const stored: unknown = typeof run.cost === "string" ? JSON.parse(run.cost) : run.cost;
+  const held = new Map<string, number>();
+  for (const entry of (Array.isArray(stored) ? stored : [stored]) as Row[]) {
+    for (const [key, count] of Object.entries(entry)) {
+      const kind = tokenKindOf(key);
+      if (kind !== null && typeof count === "number") held.set(kind, (held.get(kind) ?? 0) + count);
+    }
+  }
+  const known = TOKEN_KINDS.map(({ kind }) => kind).filter((kind) => held.has(kind));
+  const kinds = [...new Set([...known, ...held.keys()])].map((kind) => ({ kind, tokens: held.get(kind)! }));
+  return { total: kinds.reduce((sum, { tokens }) => sum + tokens, 0), kinds };
 }
 
 /**
@@ -401,6 +447,7 @@ function runRow(r: Row): Row {
   out.tokens = tokensOf(cost);
   return out;
 }
+const runWithUsage = (r: Row): Row => ({ ...runRow(r), usage: usageOf(r) });
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
 /** A task as every read answers it: its spec through `specOf`. */
@@ -863,23 +910,38 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    return this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    return this.withTokens(this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow));
+  }
+
+  /** The tasks given, each with its token total. */
+  private withTokens(tasks: Row[]): Row[] {
+    const totals = new Map<unknown, TaskTokenTotal>(tasks.map((task) => [task.id, { total: null, runs: 0, notMeasured: 0 }]));
+    const usages = new Map<unknown, TokenUsage | null>();
+    for (const run of this.all(TASK_USAGE_SQL, JSON.stringify(tasks.map((task) => task.id)))) {
+      if (!usages.has(run.id)) usages.set(run.id, usageOf(run));
+      const usage = usages.get(run.id)!;
+      const held = totals.get(run.task_id)!;
+      held.runs += 1;
+      if (usage === null) held.notMeasured += 1;
+      else held.total = (held.total ?? 0) + usage.total;
+    }
+    return tasks.map((task) => ({ ...task, tokens: totals.get(task.id) }));
   }
 
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
     return {
-      task: taskRow(task),
+      task: this.withTokens([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
-      runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
+      runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runWithUsage),
       reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
     };
   }
 
   private runById(id: unknown): Row | null {
     const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
-    return run && runRow(run);
+    return run && runWithUsage(run);
   }
 
   features(repo?: string): Row[] {
@@ -2159,7 +2221,9 @@ export class RecordQueries {
         if (!isPagePinKind(kind)) return [];
         const read = PINNED_ROW[kind];
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
-        return found === null ? [] : [{ kind, ...pin, row: read.row(found) }];
+        if (found === null) return [];
+        const row = read.row(found);
+        return [{ kind, ...pin, row: kind === "task" ? this.withTokens([row])[0]! : row }];
       }),
     };
   }

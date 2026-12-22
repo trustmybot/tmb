@@ -1,7 +1,7 @@
 import { ChecklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, Sha, statusText } from '../../shared/index.ts';
+import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview, TokenUsage } from '../../api/index.ts';
+import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
@@ -43,17 +43,19 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
   </a>
 );
 
+const usageOf = (run: Row) => (run['usage'] ?? null) as TokenUsage | null;
+
 function RunDetails({ run }: { run: Row }) {
   return (
     <div className="space-y-3">
-      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
+      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.key === 'tokens' ? <UsageBreakdown usage={usageOf(run)} /> : c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
       <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
     </div>
   );
 }
 
-/** What an entry is drawn from: its marker, its name and status, the short facts after them, and what opening it shows. */
-type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; details: ReactNode };
+/** What an entry is drawn from: its marker, its name and status, the short facts after them, the run whose tokens it shows, and what opening it shows. */
+type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; run?: Row | null; details: ReactNode };
 
 function hostAndModel(run: Row): (string | null)[] {
   const actor = run['created_by'] as Actor | null | undefined;
@@ -71,6 +73,7 @@ function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
       </>
     ),
     facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, ...hostAndModel(run)],
+    run,
     details: <RunDetails run={run} />,
   };
 }
@@ -92,6 +95,7 @@ function drawnReview(number: number, review: TaskReview): Drawn {
       </>
     ),
     facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],
+    run: review.run,
     details: <ReviewDetails review={review} />,
   };
 }
@@ -173,7 +177,7 @@ function drawn(entry: TimelineEntry): Drawn {
 }
 
 function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
-  const { marker, head, facts, details } = drawn(entry);
+  const { marker, head, facts, run, details } = drawn(entry);
   return (
     <li className="flex gap-3" data-timeline={entry.kind}>
       <div className="flex w-10 shrink-0 flex-col items-center">
@@ -189,6 +193,7 @@ function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
                 {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
                 <RelativeTime value={entry.startedAt} />
                 {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
+                {run ? <> · <TokenFigure total={usageOf(run)?.total ?? null} named /></> : null}
               </Meta>
             </>
           }

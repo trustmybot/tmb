@@ -31,11 +31,11 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
-    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.', 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.', "See what each task used under Tokens: every kind of token, summed over its agent runs and the reviews of its whole feature branch. A branch review is counted on every task of its branch, so the totals of a branch's tasks add up to more than the branch used. A total that leaves out a run with no usage recorded is marked not all measured.", 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   task: {
     intro: "One task's spec, and a timeline of its work: each worker run, review and check run, oldest first. A review of a feature branch judges the whole branch, not this task alone.",
-    uses: ['Check that the work matches the spec.', 'Follow how work and reviews took turns.', 'Open a review to read its findings, or a check run to read why it failed.', 'Find the branch, worktree or commit for this task.'],
+    uses: ['Check that the work matches the spec.', 'Follow how work and reviews took turns.', "See the tokens each run used on its line, and open it for the kinds: input, output, cache read and cache write. The total at the top is the one on the Tasks list: it counts every review of the feature branch once, also one made before this task's first run, which the timeline leaves out.", 'Open a review to read its findings, or a check run to read why it failed.', 'Find the branch, worktree or commit for this task.'],
   },
   runs: {
     intro: 'Each agent run and check run in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',

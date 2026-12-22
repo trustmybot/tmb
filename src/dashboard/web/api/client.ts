@@ -105,6 +105,19 @@ export interface ReviewFinding {
 /** A review with the reviewer's run that wrote it; it names its task in `task_id`, or its whole feature branch in `feature_id`. */
 export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null };
 
+/** A run's measured tokens: each kind its record holds, and their sum. */
+export interface TokenUsage {
+  total: number;
+  kinds: Array<{ kind: string; tokens: number }>;
+}
+
+/** A task's tokens over its own runs and its feature branch's reviews: null when none was measured, `notMeasured` of the `runs` left out. */
+export interface TaskTokenTotal {
+  total: number | null;
+  runs: number;
+  notMeasured: number;
+}
+
 export interface TaskDetail {
   task: Row;
   check_runs: Array<Row & { commands: CheckCommand[] }>;
