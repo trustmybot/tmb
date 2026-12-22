@@ -338,7 +338,7 @@ stateDiagram-v2
 
 ### An amount is an estimate at list prices
 
-**A cost is stored with its amount: what its tokens come to at the vendor's list API price in force when that day's usage began, in the vendor's currency.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
@@ -352,7 +352,7 @@ stateDiagram-v2
 | `no_price` | No known price fits the model's usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
-- **Edge case 1.** A price changes at noon, after the model's first use that day. That usage keeps the morning's price; the new one applies from the next day's usage.
+- **Edge case 1.** A price changes at noon. A part of that day's usage first used in the morning keeps the morning's price, its afternoon tokens included. A part first used after noon, such as another service tier, region or prompt range, takes the new price that same day.
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
 - **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
