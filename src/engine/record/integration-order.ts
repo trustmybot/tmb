@@ -129,7 +129,7 @@ function orderComponents(components: Feature[][], dependencies: Map<string, Feat
 function coverageReasons(store: Store, feature: Feature, tip: string | null, baseHeldBy: BaseHeldBy | undefined): string[] {
   if (tip === null) return ["its tip cannot be read"];
   const held = baseHeldBy?.(feature, tip);
-  const base = held === false ? ["base moved since the review: run feature_update"] : held === null ? ["its base could not be read"] : [];
+  const base = held === false ? ["base moved since the review: merge it into the branch"] : held === null ? ["its base could not be read"] : [];
   return [...reviewReasons(store, feature, tip), ...base];
 }
 

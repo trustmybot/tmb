@@ -44,7 +44,7 @@ function commitOnBase(files: Record<string, string>): string {
   return git(project, "rev-parse", "HEAD");
 }
 
-/** Merges the base branch into the feature branch with a merge commit, as feature_update does; returns the merge. */
+/** Merges the base branch into the feature branch with a merge commit, as any tool does; returns the merge. */
 function mergeBaseIn(): string {
   const holder = `${project}-holder`;
   git(project, "worktree", "add", "-q", holder, FEATURE);

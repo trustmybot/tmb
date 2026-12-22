@@ -108,7 +108,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it, once a pass or a waiver covers its head and every check passed. tmb's `feature_merge` squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
+- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
 
 ### `base_branch`
 
@@ -203,7 +203,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** string: a git remote's name, such as `upstream`, or an `owner/name`
 - **Default:** unset: issues come from origin
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, `feature_pr` and `task_pr` open the pull request on it, with the head on origin. A branch's base is then that repository's too ([3_GIT.md](../flows/3_GIT.md#keeping-the-base-fresh)).
+- **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, pull requests go to it, with the head on origin. A branch's base is then that repository's too ([3_GIT.md](../flows/3_GIT.md#keeping-the-base-fresh)).
 
 ### `pr_tests`
 

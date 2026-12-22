@@ -87,7 +87,7 @@ The prohibition comes after what to do instead, and the reason sits between them
 **`prompts/skills/tmb-recovery/SKILL.md`, "When a step fails"** (G20)
 
 ```text
-| `feature_update` conflicts | Nothing changed, and the answer names the files. Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human, then call `feature_update` again. |
+| Merging the base into a feature branch conflicts | Settle it in a task on the branch whose worker merges the base in its worktree, or raise it to the Human. |
 ```
 
 The row names the tool at both ends and says what its refusal leaves behind; it does not repeat how the tool detects the conflict.

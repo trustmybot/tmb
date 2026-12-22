@@ -35,7 +35,6 @@ export { reviewGroupTaskIds } from "./review-queue.ts";
 export * from "./review-coverage.ts";
 export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
-export * from "./review-pull-requests.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export * from "./branching-strategy-scan.ts";

@@ -11,12 +11,12 @@ import { issueRemoteOf, presetOf, readSettings, reviewModeOf } from "../../works
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import { backupPush, branchRef, isAncestor, moveFeature, type PushOutcome } from "./fold.ts";
+import { branchRef, isAncestor, moveFeature } from "./fold.ts";
 import { validateInput } from "../input.ts";
 import { namedRepoOf } from "./operations.ts";
 import { featureDir, featureTip, fetchedBase, localOnlyBaseWarning, noBaseBranch } from "./feature-branches.ts";
 import { removeReviewWorktree } from "./review-brief.ts";
-import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema, type FeatureUpdateResult, featureUpdateSchema } from "./feature-inputs.ts";
+import { type FeatureDropResult, featureDropSchema, featureListSchema, type FeatureStartResult, type FeatureSummary, featureStartSchema } from "./feature-inputs.ts";
 
 function summaryOf(store: Store, feature: Feature): FeatureSummary {
   return {
@@ -47,7 +47,7 @@ const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED
 type MergeTree = { kind: "tree"; tree: string } | { kind: "conflicts"; conflicts: string[] };
 
 /** A base merge into a feature branch: its new tip, how it got there, and how to put the branch back. */
-type BaseMerge = { to: string; how: FeatureUpdateResult["how"]; undo: () => void };
+type BaseMerge = { to: string; how: "none" | "moved_to_base" | "fast_forward" | "merged"; undo: () => void };
 
 /** The summary with the warning, when there is one. */
 function withWarning(summary: FeatureSummary, warning: string | undefined): FeatureStartResult {
@@ -63,7 +63,7 @@ function joinWarnings(...warnings: (string | undefined)[]): string | undefined {
 /** The states a feature_start on a recorded name reopens: its pull request merged, or closed without a merge. */
 const REOPENED_FROM: ReadonlySet<string> = new Set([MERGED, CLOSED_UNMERGED]);
 
-/** Feature branches for one caller: start, update, list and drop. */
+/** Feature branches for one caller: start, list and drop. */
 export class FeatureService {
   constructor(
     private readonly store: Store,
@@ -118,66 +118,16 @@ export class FeatureService {
   }
 
   /**
-   * Brings the base branch into a feature branch, so its review judges a tip that holds the base and
-   * a conflict shows here, before the pull request. Merges, never rebases: the branch is pushed as a
-   * backup, and rewriting it would rewrite what was pushed. A conflict changes nothing and names the files.
-   */
-  update(input: unknown): FeatureUpdateResult {
-    const { store, actor } = this;
-    const given = validateInput<{ feature: string }>("feature_update", featureUpdateSchema, input);
-    // A ready branch the Human already merged locally is merged, not updated (trustmybot/tmb#183).
-    refreshLocalMerges(store, actor, this.projectDir());
-    const feature = store.findFeature(given.feature);
-    if (!feature) throw new HandlerError("not_found", `no feature branch ${given.feature} in the record; feature_list lists them`);
-    if (feature.state !== FEATURE_OPEN && feature.state !== PR_OPEN && feature.state !== APPROVED) {
-      throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}; only an open one, one whose pull request is open, or one approved for a local merge takes the base branch in`);
-    }
-    const dir = featureDir(store, this.projectDir(), feature);
-    const from = featureTip(dir, feature);
-    const base = fetchedBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `into the feature branch ${feature.name}`);
-    const result = (to: string, how: FeatureUpdateResult["how"], push: PushOutcome | null): FeatureUpdateResult => ({
-      feature: feature.name,
-      baseBranch: feature.baseBranch,
-      base,
-      from,
-      to,
-      how,
-      push,
-    });
-    if (isAncestor(dir, base, from)) return result(from, "none", null);
-
-    const { to, how, undo } = this.mergeBase(
-      dir,
-      feature,
-      from,
-      base,
-      "feature_update",
-      `Settle it in a task on ${feature.name} whose worker runs \`git merge ${base}\` in its worktree, resolves the conflicts and commits, or raise it to the Human; then call feature_update again.`,
-    );
-    try {
-      store.transaction(() => {
-        // The base commit brought in is the feature's own column; from, to and how stay in the event (trustmybot/tmb#408).
-        // A ready branch's tip moved: it is open again until a pass or a waiver covers the new tip and feature_pr makes it ready.
-        store.updateFeature(actor, feature.id, { baseMergedCommit: base, ...(feature.state === APPROVED ? { state: FEATURE_OPEN } : {}) }, { from, to, how });
-      });
-    } catch (error) {
-      undo();
-      throw error;
-    }
-    return result(to, how, backupPush(store, dir, feature.name, actor));
-  }
-
-  /**
    * Reopens the recorded feature branch `feature` for a new round on the same branch, so a lane keeps
    * one branch across pull requests: one whose pull request merged or closed without a merge takes the
-   * base branch's tip in, as feature_update would, and is open again with that tip as its base commit,
+   * base branch's tip in, and is open again with that tip as its base commit,
    * the same row. A merged one whose tip is still its merged pull request's head holds no unmerged
    * work: it moves to the base tip instead (how moved_to_base), since after a squash merge the base
    * holds that work as a new commit and a merge would conflict wherever later base commits touched it.
    * A name in another repo, a dropped branch and one still open are refused. A conflict
    * refuses, names the files and changes nothing. The base commit moving is also what keeps the
    * previous round's end from counting again: see settleFeatureByPullRequest and refHolds. The event names
-   * the old and new tips as `from` and `to`, as feature_update's does, so lastTipTmbMade counts the reopen's tip.
+   * the old and new tips as `from` and `to`, so lastTipTmbMade counts the reopen's tip.
    */
   private reopen(feature: Feature, repo: string | null, given: string | undefined, rule: AreaRule): FeatureStartResult {
     const { store, actor } = this;
@@ -201,7 +151,7 @@ export class FeatureService {
       ? { to: from, how: "none", undo: () => {} }
       : !isAncestor(dir, from, base) && feature.state === MERGED && this.mergedHead(feature) === from
         ? { to: base, how: "moved_to_base", undo: moveFeature(dir, feature.name, from, base, `tmb: feature_start ${feature.name} moved to ${feature.baseBranch} at ${base}`, true) }
-        : this.mergeBase(dir, feature, from, base, "feature_start", `Merge ${base} into ${feature.name} by hand and start it again, or start the new work on another name.`);
+        : this.mergeBase(dir, feature, from, base, `Merge ${base} into ${feature.name} by hand and start it again, or start the new work on another name.`);
     try {
       store.transaction(() => {
         const now = store.getFeature(feature.id);
@@ -235,9 +185,9 @@ export class FeatureService {
    * would rewrite what was pushed. A conflict refuses, names the files and changes nothing; `settle`
    * says how to go on. A checkout holding the branch moves with it (moveFeature).
    */
-  private mergeBase(dir: string, feature: Feature, from: string, base: string, operation: string, settle: string): BaseMerge {
+  private mergeBase(dir: string, feature: Feature, from: string, base: string, settle: string): BaseMerge {
     let to = base;
-    let how: FeatureUpdateResult["how"] = "fast_forward";
+    let how: BaseMerge["how"] = "fast_forward";
     if (!isAncestor(dir, from, base)) {
       const merged = this.mergeTree(dir, from, base);
       if (merged.kind === "conflicts") {
@@ -247,13 +197,13 @@ export class FeatureService {
             `Nothing changed: ${feature.name} stays at ${from}. ${settle}`,
         );
       }
-      const message = `Merge ${feature.baseBranch} into ${feature.name}\n\ntmb: ${operation} brought ${feature.baseBranch} at ${base} into ${feature.name}.`;
+      const message = `Merge ${feature.baseBranch} into ${feature.name}\n\ntmb: feature_start brought ${feature.baseBranch} at ${base} into ${feature.name}.`;
       const committed = this.git.run(dir, ["commit-tree", merged.tree, "-p", from, "-p", base, "-m", message]);
       if (!committed.ok) throw new HandlerError("refused", `git could not write the merge commit, so ${feature.name} stays at ${from}: ${gitFailure(committed)}`);
       to = committed.stdout;
       how = "merged";
     }
-    const undo = moveFeature(dir, feature.name, from, to, `tmb: ${operation} ${feature.name} with ${feature.baseBranch} at ${base}`);
+    const undo = moveFeature(dir, feature.name, from, to, `tmb: feature_start ${feature.name} with ${feature.baseBranch} at ${base}`);
     return { to, how, undo };
   }
 
@@ -459,6 +409,5 @@ export class FeatureService {
 
 // The operations as the operation table and the command line call them.
 export const featureStart = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureStartResult => new FeatureService(store, actor, context).start(input);
-export const featureUpdate = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureUpdateResult => new FeatureService(store, actor, context).update(input);
 export const featureList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): FeatureSummary[] => new FeatureService(store, actor, context).list(input);
 export const featureDrop = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureDropResult => new FeatureService(store, actor, context).drop(input);

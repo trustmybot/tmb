@@ -1,11 +1,11 @@
 // The lists a remote holds are read after a whole poll, at most once an hour, and kept; a list that
 // follows the remote is read from there, and config.toml is never written. Recorded answers, no network.
+import { issueCreate } from "../../../src/engine/tools/handlers/index.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, emptySyncRow, handleEvent, keepRemoteLists, keptRemoteLists, readSettings, type RemoteLists, type Settings, writeSetting } from "../../../src/engine/index.ts";
-import { openedPullRequestLacks } from "../../../src/engine/session/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../src/engine/tools/answer-cap.ts";
 import { settingsGet, settingsSet } from "../../../src/engine/tools/handlers/settings.ts";
 import { labelsInForce, listsInForce, settingLines, settingsFromRemoteLists, unreadLists } from "../../../src/engine/workspace/index.ts";
@@ -189,7 +189,7 @@ describe("lists no repo follows", () => {
   test("never read are read where something is required, so a first milestone counts within the hour", async () => {
     set("labels", { groups: {} });
     set("required", { milestone: true });
-    const lacks = () => withStore((store) => openedPullRequestLacks(store, null));
+    const lacks = () => withStore((store) => issueCreate(store, { kind: "human" }, { title: "New" }).lacks ?? []);
     expect(await poll({ ...BEFORE, openMilestone: false })).toBe(1);
     expect(lacks()).toEqual([]);
     expect(start()).not.toContain("Which issue lists");

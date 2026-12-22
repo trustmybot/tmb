@@ -159,7 +159,7 @@ export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteI
 export { HandlerError } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
-export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
+export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";

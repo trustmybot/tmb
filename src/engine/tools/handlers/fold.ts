@@ -110,11 +110,11 @@ export function moveFeature(projectDir: string, featureName: string, from: strin
 /**
  * Pushes a feature branch to origin as a backup, after a fold or a base merge. A branch whose pull
  * request is open is not pushed: on GitHub that push would put an unreviewed tip in the pull request,
- * so feature_pr pushes it once the reviewer passed it or the Human waived it (trustmybot/tmb#168).
+ * so it is pushed once the reviewer passed it or the Human waived it (trustmybot/tmb#168).
  */
 export function backupPush(store: Store, projectDir: string, featureName: string, actor: Actor): PushOutcome {
   if (store.findFeature(featureName)?.state === PR_OPEN) {
-    return { result: "skipped", detail: `the pull request of ${featureName} is open, so its new tip is pushed by feature_pr once it is reviewed or waived` };
+    return { result: "skipped", detail: `the pull request of ${featureName} is open, so push its new tip once it is reviewed or waived` };
   }
   return pushFeature(projectDir, featureName, actor, replacedTip(store, featureName));
 }

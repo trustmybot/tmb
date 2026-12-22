@@ -82,7 +82,7 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
     const moved = `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`;
     changes.push(pullRequestOpen(store, task) ? { what: moved, suggestion: PULL_REQUEST_OPEN, act: false } : { what: moved, suggestion: REBASES, act: true });
   }
-  // task_pr removes an approved task's worktree on purpose, as it goes approved only in a repo with no remote.
+  // An approved task's worktree is removed on purpose; a task goes approved only in a repo with no remote.
   const worktreeExpected = task.state !== "approved";
   if (worktreeExpected && task.worktree !== null && !existsSync(task.worktree)) changes.push({ what: `its worktree ${task.worktree} is gone`, suggestion: REOPEN_OR_DROP, act: true });
   if (task.branch !== null && branchState(repoOfRow(store, projectDir, task).dir, task.branch) === "gone") {

@@ -2,7 +2,7 @@
 export { HandlerError, type HandlerErrorCode } from "./errors.ts";
 export { addExcludeLine, excludeFileOf, ExcludeError, excludeLineOf, type GitTarget, keepOutOfGit, trackedTargets, releaseFromGit, removeExcludeLine } from "./git-exclude.ts";
 export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
-export { fetchedRefs, ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl, requiresStatusCheck, setCommitStatus, upstreamRemotesOf } from "./github.ts";
+export { fetchedRefs, ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl, setCommitStatus, upstreamRemotesOf } from "./github.ts";
 export { bareIdRefusal, createIdFactory, findBareIds, isId, newId } from "./ids.ts";
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME, TEST_FLAG_ENV } from "./project-dir.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";

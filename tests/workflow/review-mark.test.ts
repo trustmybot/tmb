@@ -53,7 +53,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     }
   }, 60_000);
 
-  test("truest: rework after a fail is a new commit with no mark until the reviewer passes it and task_pr pushes it", async () => {
+  test("truest: rework after a fail is a new commit with no mark until the reviewer passes it and it is pushed", async () => {
     const project = setUpProject("true", undefined, { origin: true });
     writeSettings(project, { branching_strategy: "github-flow" });
     const bare = git(project, "config", "--get", "remote.origin.url");
@@ -82,7 +82,8 @@ describe("a new commit has no mark until it is reviewed", () => {
       await reviewAt(task.id, b, "pass");
       expect(github.statuses(a)).toEqual([FAILED]);
       expect(github.statuses(b)).toEqual([]);
-      await callJson(client, "task_pr", { id: task.id, title: "Quiet a" });
+      git(bare, "fetch", "-q", project, `+refs/heads/${task.branch}:refs/heads/${task.branch}`);
+      await reviewAt(task.id, b, "pass");
       expect(github.statuses(b)).toEqual([PASSED]);
       expect(github.statuses(a)).toEqual([FAILED]);
     } finally {

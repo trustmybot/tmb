@@ -1,6 +1,6 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
 // opens and abandons them, with its tools.
-import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type IntegrationGroup, markLine, markRequiredLine, type WaiveResult } from "../../engine/index.ts";
+import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeatureSummary, type IntegrationGroup, markLine, type WaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { integrationOrderText } from "./feature-order.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
@@ -69,7 +69,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
   return [
     `Feature branch ${brief.name}  ${brief.state}  into ${brief.baseBranch}`,
     `Tip: ${brief.tip}  (review the diff from ${brief.mergeBase})`,
-    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; bring it in with feature_update before the review`}`,
+    `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; merge it into the branch before the review`}`,
     `Covered at the tip: ${cover}`,
     ...(brief.projectFolder == null ? [] : [`Review in: ${brief.projectFolder}  (a clean worktree at the tip; it goes when the verdict is recorded)`]),
     ...(brief.prUrl === null ? [] : [`Pull request: ${brief.prUrl}`]),

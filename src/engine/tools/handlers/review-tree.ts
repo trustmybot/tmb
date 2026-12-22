@@ -149,7 +149,7 @@ export function featureReviewFolder(dir: string, feature: Feature, tip: string):
 
 /**
  * The newest tip tmb moved the feature branch to: a task's fold (the close that recorded it closed at
- * its commit), or a feature_update or a feature_start reopen (the event that names the commit it moved
+ * its commit), or a feature_start reopen (the event that names the commit it moved
  * to as `to`). Null when the record holds none, as for a branch only feature_start made.
  */
 export function lastTipTmbMade(store: Store, feature: Feature): string | null {

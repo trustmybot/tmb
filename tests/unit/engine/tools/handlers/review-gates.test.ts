@@ -6,11 +6,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featurePr, featureStart, featureUpdate, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openProjectStore, type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,7 +35,6 @@ async function passFeature(commit: string, reviewer: Actor = REVIEWER) {
 type AgentActor = Extract<Actor, { kind: "agent" }>;
 
 const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
-const openPr = (fields: Record<string, unknown> = {}) => featurePr(store, PLANNER, { feature: FEATURE, title: "The goal", ...fields }, context());
 
 /** Puts a commit on the feature branch outside any task, through a checkout of its own; returns it. */
 function outsideCommit(file = "outside.txt"): string {
@@ -65,39 +64,21 @@ describe("no review while a task on the branch is open", () => {
   });
 });
 
-describe("no review or pull request unless the tip holds the base", () => {
-  test("feature_review refuses a tip that does not hold the local base, and says to run feature_update", async () => {
+describe("no review unless the tip holds the base", () => {
+  test("feature_review refuses a tip that does not hold the local base, and says to bring the base in", async () => {
     const goal = await featureWithWork();
     const base = commitFile(project, "base.txt");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(base);
-    expect(error.message).toContain("feature_update");
+    expect(error.message).toContain("Merge main into feat/goal and push it");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 
-  test("after feature_update the review is recorded", async () => {
+  test("once the base is merged in, the review is recorded", async () => {
     await featureWithWork();
     commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    const updated = { to: mergeInto(project, path.join(scratch, "holder"), FEATURE) };
     expect((await passFeature(updated.to)).covered).toBe(true);
-  });
-
-  test("feature_pr refuses a tip that does not hold the base, even with a waiver at the tip", async () => {
-    await featureWithWork();
-    await waive();
-    commitFile(project, "base.txt");
-    const error = await asyncRefusal(() => openPr());
-    expect(error.message).toContain("feature_update");
-    // With no remote the waiver itself approved the branch.
-    expect(store.findFeature(FEATURE)!.state).toBe("approved");
-  });
-
-  test("feature_pr with needed_by refuses a tip that does not hold the base too", async () => {
-    await featureWithWork();
-    await waive();
-    commitFile(project, "base.txt");
-    const error = await asyncRefusal(() => openPr({ needed_by: "feat/other" }));
-    expect(error.message).toContain("feature_update");
   });
 
   test("the fetched base on origin counts: a base commit only origin has refuses the review", async () => {
@@ -115,11 +96,11 @@ describe("no review or pull request unless the tip holds the base", () => {
     git(project, "fetch", "-q", "origin");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(theirs);
-    expect(error.message).toContain("feature_update");
+    expect(error.message).toContain("Merge main into feat/goal and push it");
   });
 });
 
-describe("the tip must be one tmb made, at review, waiver and pull request", () => {
+describe("the tip must be one tmb made, at review and waiver", () => {
   test("feature_waive refuses an outside commit after the last fold, and records no waiver", async () => {
     const goal = await featureWithWork();
     const theirs = outsideCommit();
@@ -129,20 +110,10 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
     expect(store.listWaivers()).toEqual([]);
   });
 
-  test("feature_pr refuses an outside commit after the last fold, even with a waiver at the tip", async () => {
-    await featureWithWork();
-    const theirs = outsideCommit();
-    // A waiver recorded on the outside commit before this gate existed still opens nothing.
-    store.recordWaiver(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha: theirs, reason: "old", detail: {} });
-    const error = await asyncRefusal(() => openPr());
-    expect(error.message).toContain(`is at ${theirs}`);
-    expect(store.findFeature(FEATURE)!.state).toBe("open");
-  });
-
-  test("a branch with no fold yet: an outside commit is refused at review, waiver and pull request", async () => {
+  test("a branch with no fold yet: an outside commit is refused at review and waiver", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const theirs = outsideCommit();
-    for (const call of [async () => passFeature(theirs), async () => waive(), () => openPr()]) {
+    for (const call of [async () => passFeature(theirs), async () => waive()]) {
       const error = await asyncRefusal(call);
       expect(error.message).toContain(`is at ${theirs}`);
       expect(error.message).toContain("tmb made no tip on it yet");
@@ -156,10 +127,10 @@ describe("the tip must be one tmb made, at review, waiver and pull request", () 
     expect((await waive()).commit).toBe(tip());
   });
 
-  test("the tip a feature_update made counts as tmb's at the waiver", async () => {
+  test("the tip a base merge made counts as tmb's at the waiver", async () => {
     await featureWithWork();
     commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    const updated = { to: mergeInto(project, path.join(scratch, "holder"), FEATURE) };
     expect((await waive()).commit).toBe(updated.to);
   });
 });
@@ -349,7 +320,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     git(project, "remote", "add", "origin", origin);
     const answer = await passFeature(tip());
     expect(answer.localMerge).toBeNull();
-    expect(answer.next).toContain("the pull request may open");
+    expect(answer.next).toContain("its pull request into main may then open");
     expect(state()).toBe("open");
   });
 
@@ -362,14 +333,6 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
     store.appendRun(REVIEWER, { role: "reviewer" });
     await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
-    expect(runs()).toBe(0);
-  });
-
-  test("feature_pr runs no suite", async () => {
-    const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" }, false);
-    await waive();
-    writeSetting(store, HUMAN, "pr_tests", { command: "echo run >> runs.log; exit 1", report: "out.xml" });
-    await openPr();
     expect(runs()).toBe(0);
   });
 

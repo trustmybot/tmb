@@ -105,7 +105,7 @@ function tipReview(store: Store, feature: Feature, tip: FeatureTip): string {
   if (tip.commit === null) return "no commit to review yet";
   const state = reviewState(store, feature, tip.commit);
   if (tip.historical) return `tip unread; its last recorded task commit ${tip.commit.slice(0, 12)} ${state} (historical, not current coverage)`;
-  const base = tip.baseHeld === false ? ", base moved since the review: run feature_update" : tip.baseHeld === null ? ", its base could not be read" : "";
+  const base = tip.baseHeld === false ? ", base moved since the review: merge it into the branch" : tip.baseHeld === null ? ", its base could not be read" : "";
   return `tip ${tip.commit.slice(0, 12)} ${state}${base}`;
 }
 
@@ -122,7 +122,7 @@ function inReviewTasks(store: Store, max: number): string {
   if (waiting.length === 0) return "";
   const lines = waiting.slice(0, max).map((task) => `- ${task.id} ${task.title} (issue ${task.issueId}, at ${task.commitSha?.slice(0, 12) ?? "no commit"})`);
   if (waiting.length > max) lines.push(`- …and ${waiting.length - max} newer tasks in review; task_list shows them all.`);
-  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; task_pr opens a covered task's pull request, or updates the one already open):\n\n${lines.join("\n")}`;
+  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; a covered task's branch is pushed, and its pull request opens into the base branch):\n\n${lines.join("\n")}`;
 }
 
 /** One line per broken extension, with its kind, name and source; empty when none is broken. */

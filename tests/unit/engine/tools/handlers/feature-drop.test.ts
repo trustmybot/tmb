@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureDrop, featureList, featurePr, featureStart, featureUpdate, HandlerError, issueCreate, OPERATIONS, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureDrop, featureList, featureStart, HandlerError, issueCreate, OPERATIONS, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -57,7 +57,7 @@ function refusal(call: () => unknown): HandlerError {
     if (error instanceof HandlerError) return error;
     throw error;
   }
-  throw new Error("expected a HandlerError, but the call succeeded");
+  throw new Error("expected a but the call succeeded");
 }
 
 describe("feature_abandon", () => {
@@ -108,7 +108,7 @@ describe("feature_abandon", () => {
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/merged", reason: "x" }, context())).message).toContain("is merged");
   });
 
-  test("a branch with an open task is refused; a dropped branch takes no task, no base and no pull request", async () => {
+  test("a branch with an open task is refused; a dropped branch takes no task", async () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still in progress or in review (${task.id} in_progress)`);
     store.updateTask(HUMAN, task.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "dropped by hand" } });
@@ -116,13 +116,6 @@ describe("feature_abandon", () => {
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "the goal changed" }, context());
     const start = { issue_id: issueId, kind: "code", feature: FEATURE, intent: "More", files: ["src/a"], criteria: ["SC1: x"] };
     expect(refusal(() => taskStart(store, PLANNER, start, context())).message).toContain("is abandoned");
-    expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("is abandoned");
-    const pr = await featurePr(store, PLANNER, { feature: FEATURE, title: "x" }, context()).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(pr).toBeInstanceOf(HandlerError);
-    expect((pr as HandlerError).message).toContain("is abandoned");
   });
 
   test("is an operation of both entry points", () => {

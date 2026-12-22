@@ -109,15 +109,15 @@ What stays after a task is done or abandoned:
 
 ## Rebasing a reviewed task
 
-**One branch per task only. The engine rebases a reviewed task onto the newest base before the first push, in the task's own worktree.**
+**One branch per task, in a repo with no remote. The engine rebases a reviewed task onto the local base branch before it approves it, in the task's own worktree.** With a remote, tmb rebases nothing: a base that moved needs no rebase unless it conflicts, and then the task reopens.
 
 ```mermaid
 flowchart TD
-    A["A pass or a waiver covers the task; the planner asks for its pull request"] --> B{"Base branch moved since the task was cut?"}
-    B -- no --> P["Engine pushes the task branch and opens its pull request"]
-    B -- yes --> R["Engine rebases the reviewed commit onto the newest base"]
+    A["A pass or a waiver covers the task"] --> B{"Base branch moved since the task was cut?"}
+    B -- no --> P["Task recorded approved, for the Human to merge"]
+    B -- yes --> R["Engine rebases the reviewed commit onto the base"]
     R -- conflict --> X["Rebase undone; the task reopens for its worker"]
-    R -- "the base already holds the change" --> N["Task closed with no pull request"]
+    R -- "the base already holds the change" --> N["Task closed: nothing to merge"]
     R --> C{"The checks pass on the rebased commit?"}
     C -- no --> X
     C -- yes --> S{"Same change as the reviewed one?"}
@@ -129,7 +129,7 @@ flowchart TD
 - **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
 - **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
 - **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it approved: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
+- **Edge case.** The approved task's worktree goes and its branch stays ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## The push gate at git's own hook
 
@@ -212,7 +212,7 @@ flowchart TD
 - **Example 2.** The protection settings are the Human's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the Human sets there.
 - **Example 3.** tmb does not control what the Human does by hand. A pull request the Human opens, and the merge button, are the Human's own. The mark stops such a merge only when it is a required check.
 - **Example 4.** tmb sends the mark with the Human's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
-- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review, waiver or pull request, or once the syncer reads a pull request whose head is that commit. It never fails the review.
+- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
 

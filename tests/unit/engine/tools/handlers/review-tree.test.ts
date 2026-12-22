@@ -4,10 +4,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureStart, featureUpdate, reviewRecord, taskClose, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, reviewRecord, taskClose, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, mergeInto, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -80,7 +80,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     await featureWithWork();
     writeFileSync(path.join(project, ".gitignore"), ".tmb/");
     git(project, "commit", "-q", "-am", "no newline at the end");
-    featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    mergeInto(project, path.join(scratch, "holder"), FEATURE);
     initLeftovers(project);
     expect((await passFeature(tip(), HOST_OWN_FILES)).covered).toBe(true);
   });
@@ -148,22 +148,13 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 
-  test("right after a feature_update merge, a clean folder at the merged tip records the verdict", async () => {
+  test("right after a merge of the base, a clean folder at the merged tip records the verdict", async () => {
     const goal = await featureWithWork();
     commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(updated.how).toBe("merged");
+    const updated = { to: mergeInto(project, path.join(scratch, "holder"), FEATURE) };
     expect(tip()).toBe(updated.to);
     expect((await passFeature(updated.to)).covered).toBe(true);
     expect(store.listFeatureReviews(goal.featureId).at(-1)!.commitSha).toBe(updated.to);
-  });
-
-  test("right after a feature_update fast-forward, the verdict is recorded too", async () => {
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(updated.how).toBe("fast_forward");
-    expect((await passFeature(updated.to)).covered).toBe(true);
   });
 });
 

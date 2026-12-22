@@ -37,18 +37,14 @@ const OPEN_WORLD: Record<string, string> = {
   issue_get: "the server waits for a poll of the remote's issues first",
   issue_search: "the server waits for a poll of the remote's issues first",
   feature_start: "fetches the base branch from origin",
-  feature_update: "fetches the base branch from origin and pushes the feature branch",
   feature_abandon: "reads the pull request's state with gh",
   feature_list: "reads pull request states with gh",
   feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
-  feature_pr: "pushes and opens the pull request with gh",
-  feature_merge: "reads the pull request and squash-merges it with gh",
   task_start: "in truest mode, fetches the base branch from origin",
   task_close: "pushes the feature branch; in truest mode, fetches the base branch",
   task_review: "sets the review mark on GitHub",
   task_waive: "sets the review mark on GitHub",
-  task_pr: "fetches, pushes and opens the pull request with gh",
   skill_eval: "runs the host's evaluation, which calls its model",
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
@@ -102,12 +98,12 @@ describe("tools/list annotations", () => {
 });
 
 describe("tools out of a role's reach", () => {
-  test("the worker keeps task_brief, task_close and the code graph lookups, and loses feature_pr and feature_review", () => {
+  test("the worker keeps task_brief, task_close and the code graph lookups, and loses task_start and feature_review", () => {
     const denied: string[] = toolsOutOfReach(defaultPermissions("worker"));
     for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list", "issue_get"]) {
       expect(denied).not.toContain(kept);
     }
-    for (const lost of ["feature_pr", "feature_review", "task_review", "task_start", "task_pr", "issue_create", "settings_set", "settings_answer"]) {
+    for (const lost of ["feature_review", "task_review", "task_start", "issue_create", "settings_set", "settings_answer"]) {
       expect(denied).toContain(lost);
     }
   });

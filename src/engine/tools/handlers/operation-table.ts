@@ -169,16 +169,6 @@ const DEFINITIONS = {
     run: feature.featureStart,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
-  feature_update: {
-    title: "Update a feature branch",
-    permission: "feature.update",
-    description:
-      "Merge the base branch (origin's, or local when ahead) into a feature branch and push. Use it before review and when the base moved. A conflict changes nothing and names the files.",
-    inputSchema: featureInputs.featureUpdateSchema,
-    run: feature.featureUpdate,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-    alwaysLoad: true,
-  },
   feature_abandon: {
     title: "Abandon a feature branch",
     permission: "feature.abandon",
@@ -223,25 +213,6 @@ const DEFINITIONS = {
     },
     inputSchema: reviewInputs.featureWaiveSchema,
     run: review.featureWaive,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-  },
-  feature_pr: {
-    title: "Open a feature's pull request",
-    permission: "feature.pr",
-    description:
-      "Open a feature branch's pull request into the base and record it: tmb pushes and opens it; no remote: the local merge command. Use it once the reviewer passed the tip or the Human waived it; refused otherwise.",
-    inputSchema: reviewInputs.featurePrSchema,
-    run: review.featurePr,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-    alwaysLoad: true,
-  },
-  feature_merge: {
-    title: "Merge a feature's pull request",
-    permission: "feature.merge",
-    description:
-      "Squash-merge a feature branch's open pull request at its head and record it merged. Use it when the pull request is ready to land. Refused unless pr_merger is planner, a pass or waiver covers the head, every check passed and GitHub reports it clean.",
-    inputSchema: reviewInputs.featureMergeSchema,
-    run: review.featureMerge,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   task_start: {
@@ -289,15 +260,6 @@ const DEFINITIONS = {
     },
     inputSchema: truestSchemas.taskWaiveSchema,
     run: truest.taskWaive,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-  },
-  task_pr: {
-    title: "Open a task's pull request",
-    permission: "task.pr",
-    description:
-      "Open a truest task's pull request. Use it once the reviewer passed its commit or the Human waived it. A moved base is rebased and rechecked; a changed patch needs a new review, a conflict reopens the task. No remote: the local merge command.",
-    inputSchema: truestSchemas.taskPrSchema,
-    run: truest.taskPr,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   task_abandon: {

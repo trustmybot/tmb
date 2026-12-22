@@ -4,13 +4,17 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/fold.ts";
 import { toDetails, toIssue } from "../../../src/syncer/github.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
-import { pullRequestLacks, takeOutsideChanges } from "../../../src/engine/session/index.ts";
+import { missingRequiredSection, takeOutsideChanges } from "../../../src/engine/session/index.ts";
 import { changes, item, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 setUpEachTest();
+
+/** What the session start says the pull request at `url` lacks. */
+const lacksAtStart = (store: Parameters<typeof missingRequiredSection>[0], url: string) =>
+  missingRequiredSection(store)(20).split("\n").find((line) => line.startsWith(`- ${url} `))?.split(": ").at(-1)!.split(", ") ?? [];
 
 describe("issue fields as the reader takes them", () => {
   const read = (values: unknown) => toIssue({ node_id: "I1", html_url: "https://github.com/trustmybot/tmb/issues/1", number: 1, issue_field_values: values }, REMOTE).fields;
@@ -65,7 +69,7 @@ describe("whether a pull request's closing list was read", () => {
     withStore((store) => {
       writeSetting(store, { kind: "human" }, "required", { development: true });
       const listed = changes({ pullRequests: [PULL] });
-      const lacks = () => pullRequestLacks(store, PULL_URL);
+      const lacks = () => lacksAtStart(store, PULL_URL);
       const asked = () => {
         const { beforeFold, afterFold } = new Folder(store, ".").wanted(listed);
         return [...beforeFold, ...afterFold].filter((entry) => entry.kind === "pull_request").map((entry) => entry.remoteId);
@@ -90,7 +94,7 @@ describe("a closing list read once", () => {
   test("is not read any more once the pull request changes and the list cannot be read", () => {
     withStore((store) => {
       writeSetting(store, { kind: "human" }, "required", { development: true });
-      const lacks = () => pullRequestLacks(store, PULL.url);
+      const lacks = () => lacksAtStart(store, PULL.url);
       const read = new Map([["P1", toDetails({ id: "P1", state: "OPEN", closingIssuesReferences: { nodes: [] }, reviewDecision: null })!]]);
       new Folder(store, ".").fold(changes({ pullRequests: [PULL] }), read);
       // An unchanged one keeps what was read, though this ask gave nothing.

@@ -38,7 +38,6 @@ describe("the review of a feature branch", () => {
       let brief = await callJson(client, "feature_brief", { feature: "feat/greet" });
       expect(brief).toMatchObject({ tip: firstTip, covered: false, coveredBy: null, reviewLine: "feature=feat/greet", reviews: [] });
       expect(brief.groups).toMatchObject([{ task: first.id, to: firstTip }]);
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain("no reviewer has reviewed it");
 
       // Only a reviewer the host started records a verdict.
       const verdict = { feature: "feat/greet", commit: firstTip, verdict: "fail", blocking: ["src/greet.ts:1 greet(undefined) says 'hi undefined'"] };
@@ -62,7 +61,6 @@ describe("the review of a feature branch", () => {
         { text: "consider a default name", blocking: false },
       ]);
       stopSubagent(project, "reviewer");
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain("its newest review at the tip is a fail");
 
       // 3. Rework lands as a task; the old verdict no longer names the tip.
       const rework = await startTask("Fix greet(undefined)");
@@ -71,7 +69,6 @@ describe("the review of a feature branch", () => {
       brief = await callJson(client, "feature_brief", { feature: "feat/greet" });
       expect(brief).toMatchObject({ tip: reworkTip, covered: false });
       expect(brief.groups.map((group: { task: string }) => group.task)).toEqual([first.id, rework.id]);
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain("the branch has moved since");
 
       // 4. A new reviewer passes the new tip; a verdict on the old one is refused.
       expect(startSubagent(project, "reviewer", brief.reviewLine)).toBeNull();
@@ -83,22 +80,14 @@ describe("the review of a feature branch", () => {
       stopSubagent(project, "reviewer");
       expect(await callJson(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ covered: true, coveredBy: "review" });
 
-      // 5. The pull request opens: tmb pushes the branch and runs gh.
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet", role: "worker" })).toContain("the worker may not open a feature branch's pull request (feature.pr)");
-      const pr = await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet the user", body: "Adds greet()." });
-      expect(pr).toMatchObject({ url: "https://github.com/example/project/pull/7", base: "main", tip: reworkTip, coveredBy: "review" });
-      const ghCall = readFileSync(ghLog, "utf8");
-      expect(ghCall).toContain("pr create --repo example/project --base main --head feat/greet --title Greet the user --body Adds greet().");
-      expect(ghCall).toContain(`Reviewed by the tmb reviewer: pass at ${reworkTip}.`);
+      // 5. The passed tip is on origin, where any tool opens its pull request.
+      expect(passed.next).toContain("push feat/greet");
+      git(project, "push", "-q", "origin", "feat/greet");
       expect(git(project, "ls-remote", "origin", "refs/heads/feat/greet")).toStartWith(reworkTip);
-      expect(await callJson(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ state: "pr_open", prUrl: pr.url });
-      // Again while it is open: the same pull request, and no second one (trustmybot/tmb#168).
-      expect(await callJson(client, "feature_pr", { feature: "feat/greet", title: "Again" })).toMatchObject({ url: pr.url, tip: reworkTip });
-      expect(readFileSync(ghLog, "utf8").split("\n").filter((line) => line.startsWith("pr create"))).toHaveLength(1);
 
       // 6. A second branch: the Human waives its review, and the worker cannot.
       await callJson(client, "feature_start", { name: "feat/wave" });
-      const wave = await startTask("Add a wave");
+      const wave = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/wave", intent: "Add a wave", files: ["src"], criteria: ["SC1: it works"] });
       const waveTip = commitFile(wave.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
       await callJson(client, "task_close", { id: wave.id, role: "worker" });
       expect(await callRefused(client, "feature_waive", { feature: "feat/wave", reason: "tiny", role: "worker" })).toContain("the worker may not waive a feature branch's review (feature.waive)");
@@ -108,8 +97,6 @@ describe("the review of a feature branch", () => {
         coveredBy: "waiver",
         waivers: [{ commit: waveTip, reason: "A one-line change the Human read" }],
       });
-      expect((await callJson(client, "feature_pr", { feature: "feat/wave", title: "Wave" })).url).toBe("https://github.com/example/project/pull/7");
-      expect(readFileSync(ghLog, "utf8")).toContain(`Review waived by the Human at ${waveTip}: A one-line change the Human read`);
     } finally {
       await client.close();
     }

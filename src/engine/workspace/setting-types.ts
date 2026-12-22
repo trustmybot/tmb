@@ -31,7 +31,8 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 
 /**
  * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
- * the planner, with feature_merge. Unset is the Human.
+ * the planner, once every check passed, at the reviewed
+ * commit: a rule the planner reads. Unset is the Human.
  */
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];

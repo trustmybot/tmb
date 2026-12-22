@@ -1,34 +1,28 @@
 // The review of a whole feature branch in agile mode. The reviewer judges the branch at its tip
 // and records a pass or a fail on that exact commit; the Human may waive the review instead, also
-// on that commit. Only then does the engine push the branch and open its one pull request into
-// the base branch. The push gate reads the same coverage, so a commit no pass or waiver covers
+// on that commit. Only then may its one pull request into the base branch open, or, with no remote,
+// the Human merge it locally. The push gate reads the same coverage, so a commit no pass or waiver covers
 // never reaches the base branch by a push either.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { bareIdRefusal, findBareIds, newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
-import { githubRepoOf, runGit } from "../../platform/index.ts";
-import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
+import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
+import { runGit } from "../../platform/index.ts";
+import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, lacksEntry, type LocalMerge } from "./common.ts";
-import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge } from "./common.ts";
+import { lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
-import { hasOrigin, isAncestor, pushFeature } from "./fold.ts";
-import { replacedTip } from "./feature-branch-push.ts";
-import { markRequiredOn, markReviewed, trySendPendingMarks, waivedLine } from "./marks.ts";
+import { hasOrigin, isAncestor } from "./fold.ts";
+import { markReviewed } from "./marks.ts";
 import { docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
   type FeatureBrief,
   featureBriefSchema,
-  type FeatureMergeResult,
-  featureMergeSchema,
-  type FeaturePrResult,
-  featurePrSchema,
   featureWaiveSchema,
   type Finding,
   type ReviewRecordInput,
@@ -37,30 +31,16 @@ import {
   summaryOf,
   type WaiveResult,
 } from "./review-inputs.ts";
-import {
-  GH_PULL_REQUEST_MERGES,
-  GH_PULL_REQUESTS,
-  headRemoteOf,
-  matchesPullRequest,
-  type PullRequestMerges,
-  pullRequestHead,
-  pullRequestTargetOf,
-  type PullRequests,
-} from "./review-pull-requests.ts";
-import { allWaivers, coverageAt } from "./review-coverage.ts";
-import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
-import { graphFault, issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
+import { graphFault, issueRemoteOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
 
-/** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
+/** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
   constructor(
     private readonly store: Store,
     private readonly actor: Actor,
     private readonly context: OperationContext,
-    private readonly pullRequests: PullRequests = GH_PULL_REQUESTS,
-    private readonly merges: PullRequestMerges = GH_PULL_REQUEST_MERGES,
   ) {}
 
   /**
@@ -181,7 +161,7 @@ export class FeatureReviewService {
     };
     const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : behind();
     if (hasOrigin(dir)) {
-      const next = waits === null ? `the pull request may open, from ${feature.name} at ${tip} into ${feature.baseBranch}` : `the pull request waits: ${waits}`;
+      const next = waits === null ? `push ${feature.name} at ${tip} to origin; its pull request into ${feature.baseBranch} may then open, and one already open takes the push` : `the pull request waits: ${waits}`;
       return { localMerge: null, next };
     }
     // The freeze holds here too: approving is this repo's opening of a pull request.
@@ -223,89 +203,7 @@ export class FeatureReviewService {
     return { id, feature: feature.name, commit, reason, by: waiver.createdBy, at: waiver.createdAt, mark, ...this.afterCoverage(feature, dir, commit) };
   }
 
-  async pr(input: unknown): Promise<FeaturePrResult> {
-    const { store, actor } = this;
-    const given = validateInput<{ feature: string; title: string; body?: string; needed_by?: string }>("feature_pr", featurePrSchema, input);
-    requireNotFrozen(store, "feature_pr");
-    // GitHub's readers cannot open a record id, so text naming one is refused before anything is pushed.
-    const bareIds = findBareIds(`${given.title}\n${given.body ?? ""}`);
-    if (bareIds.length > 0) throw new HandlerError("refused", `${bareIdRefusal("the pull request's title or body", bareIds)}. Nothing was pushed and no pull request opened.`);
-    // A branch whose pull request closed without a merge takes a new one (trustmybot/tmb#152); a merged one is final.
-    const feature = this.requireFeature(given.feature);
-    // A ready branch (no remote) may ask again: for the merge command, or for a pull request once a remote was added.
-    if (feature.state !== FEATURE_OPEN && feature.state !== CLOSED_UNMERGED && feature.state !== PR_OPEN && feature.state !== APPROVED) {
-      throw new HandlerError("refused", `the feature branch ${feature.name} is ${feature.state}, so its pull request does not open again`);
-    }
-    const neededBy = given.needed_by?.trim();
-    if (neededBy === undefined) refuseOpenTasks(store, feature);
-    // An early pull request keeps the branch that needed it, in its body and in the record's event.
-    const early = neededBy === undefined ? {} : { needed_by: neededBy };
-    const brief = featureBriefOf(store, this.context.projectDir, feature);
-    const dir = featureDir(store, this.context.projectDir, feature);
-    requireTipTmbMade(store, dir, feature, brief.tip, PR_NOT_OPENED);
-    // An early pull request (needed_by) merges into the base branch too, so it must hold the base as well.
-    requireTipHoldsBase(store, dir, feature, brief.tip, "its pull request does not open");
-    if (brief.coveredBy === null) {
-      const newest = brief.reviews.at(-1);
-      const why =
-        newest === undefined
-          ? "no reviewer has reviewed it"
-          : newest.commit !== brief.tip
-            ? `its newest review was at ${newest.commit}, and the branch has moved since`
-            : `its newest review at the tip is a ${newest.verdict}`;
-      throw new HandlerError(
-        "refused",
-        `the pull request of ${feature.name} opens only after the reviewer passes the branch at its tip ${brief.tip}, or the Human waives the review: ${why}. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, or ask the Human to run \`${runningName()} feature waive ${feature.name} --reason <text>\`.`,
-      );
-    }
-
-    if (!hasOrigin(dir)) {
-      // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
-      store.updateFeature(actor, feature.id, { state: APPROVED }, early);
-      this.moveIssuesInReview(feature);
-      const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
-      return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
-    }
-    const push = pushFeature(dir, feature.name, actor, replacedTip(store, feature.name));
-    if (push.result !== "pushed") throw new HandlerError("refused", `the pull request of ${feature.name} needs the branch on origin, and the push did not happen: ${push.detail}`);
-    // The push puts the reviewed commit on GitHub, so a mark GitHub refused before can be sent now.
-    trySendPendingMarks(store, actor, dir);
-    const how =
-      brief.coveredBy === "review"
-        ? `Reviewed by the tmb reviewer: pass at ${brief.tip}.`
-        : waivedLine(brief.tip, brief.waivers.filter((waiver) => waiver.commit === brief.tip).at(-1));
-    const markRequired = markRequiredOn(dir, feature.baseBranch);
-    // Its pull request is open: the push of the reviewed tip is what updates it (trustmybot/tmb#168). One the
-    // record holds as merged or closed takes the tip no more, so a new one opens (trustmybot/tmb#548).
-    const storedState = feature.prUrl === null ? null : store.mirror.pullRequestAt(feature.prUrl)?.state;
-    if (feature.state === PR_OPEN && feature.prUrl !== null && storedState !== "merged" && storedState !== "closed") {
-      // The stored head follows the push, so a merge settled from the row sees the tip GitHub now holds.
-      store.updateFeature(actor, feature.id, { prUrl: feature.prUrl, prHeadCommit: brief.tip }, early);
-      this.moveIssuesInReview(feature);
-      return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(pullRequestLacks(store, feature.prUrl)) };
-    }
-    const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
-    const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
-    // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
-    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
-    let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
-    let openedEarlier = false;
-    if (!opened.ok) {
-      // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
-      const existing = this.pullRequests.existing(dir, feature.name, target, feature.baseBranch);
-      if (existing !== null) {
-        opened = { ok: true, url: existing };
-        openedEarlier = true;
-      }
-    }
-    if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
-    store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
-    this.moveIssuesInReview(feature);
-    const lacks = openedEarlier ? pullRequestLacks(store, opened.url) : openedPullRequestLacks(store, feature.repo);
-    return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(lacks) };
-  }
-
-  /** The pull request opened or the local merge was approved: the issues the feature's tasks serve are in review. */
+  /** The branch was approved for a local merge: the issues the feature's tasks serve are in review. */
   private moveIssuesInReview(feature: Feature): void {
     // An issue whose tasks on the branch are all abandoned has no work in this review and keeps its status.
     const served = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== ABANDONED).map((task) => task.issueId);
@@ -357,90 +255,6 @@ export class FeatureReviewService {
     return true;
   }
 
-  /**
-   * Squash-merges the feature branch's open pull request at its head (trustmybot/tmb#570), only when
-   * the project's pr_merger lets the planner merge, a pass or a waiver covers that head, every check on
-   * it passed and GitHub reports it clean; then records the feature merged as the syncer would.
-   * Each refusal changes nothing and runs no merge.
-   */
-  merge(input: unknown): FeatureMergeResult {
-    const { store, actor } = this;
-    const given = validateInput<{ feature: string }>("feature_merge", featureMergeSchema, input);
-    requireNotFrozen(store, "feature_merge");
-    const feature = this.requireFeature(given.feature);
-    if (prMergerOf(readSettings(store)) !== "planner") {
-      throw new HandlerError(
-        "refused",
-        `the project's pr_merger setting is human, so the Human merges ${feature.name}'s pull request${feature.prUrl === null ? "" : ` ${feature.prUrl}`} on GitHub and tmb records the merge once it learns of it. The planner merges with feature_merge only after the Human asks to set pr_merger to planner with settings_set. Nothing was merged.`,
-      );
-    }
-    const dir = featureDir(store, this.context.projectDir, feature);
-    if (!hasOrigin(dir)) {
-      throw new HandlerError(
-        "refused",
-        `the repository has no remote, so ${feature.name} has no pull request to merge: the Human merges it locally in ${dir} with \`${localMergeCommand(feature.baseBranch, feature.name)}\`, the command feature_pr gives. Nothing was merged.`,
-      );
-    }
-    if (feature.state !== PR_OPEN || feature.prUrl === null) {
-      throw new HandlerError(
-        "refused",
-        `${feature.name} has no open pull request (it is ${feature.state}): open one with feature_pr once a pass or a waiver covers its tip, then call feature_merge. Nothing was merged.`,
-      );
-    }
-    const url = feature.prUrl;
-    const read = this.merges.status(dir, url);
-    if (!read.ok) throw new HandlerError("refused", `gh could not read the pull request ${url}, so nothing was merged: ${read.why}. Check that gh is signed in (\`gh auth status\`) and call feature_merge again.`);
-    const status = read.status;
-    if (status.state !== "OPEN") {
-      throw new HandlerError(
-        "refused",
-        `GitHub says the pull request ${url} is ${status.state.toLowerCase()}, not open, so nothing was merged; tmb records its end when the syncer next reads it, or open a new one with feature_pr.`,
-      );
-    }
-    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
-    const origin = githubRepoOf(dir);
-    if (target.repo === undefined || origin === null || status.url?.toLowerCase() !== url.toLowerCase()
-        || !matchesPullRequest(status, target.repo, feature.baseBranch, origin, feature.name)) {
-      throw new HandlerError(
-        "refused",
-        `GitHub did not verify ${url} as the expected pull request from origin's ${feature.name} into ${feature.baseBranch} on the target repository. Check the pull request's repository and branches, then call feature_merge again. Nothing was merged.`,
-      );
-    }
-    const head = status.headCommit;
-    const coveredBy = coverageAt(store.listFeatureReviews(feature.id), allWaivers(store).filter((waiver) => waiver.featureId === feature.id), head);
-    if (coveredBy === null) {
-      throw new HandlerError(
-        "refused",
-        `no pass or waiver covers the head ${head} of the pull request ${url}, so nothing was merged. Have the reviewer review ${feature.name} at that commit (the ${reviewLine(feature.name)} line in its prompt), or ask the Human to run \`${runningName()} feature waive ${feature.name} --reason <text>\`, then push it with feature_pr and call feature_merge again.`,
-      );
-    }
-    const failing = status.checks.filter((check) => check.outcome === "failing").map((check) => check.name);
-    const pending = status.checks.filter((check) => check.outcome === "pending").map((check) => check.name);
-    if (failing.length > 0 || pending.length > 0) {
-      const said = [failing.length > 0 ? `failing: ${failing.join(", ")}` : "", pending.length > 0 ? `pending: ${pending.join(", ")}` : ""].filter((part) => part !== "").join("; ");
-      throw new HandlerError(
-        "refused",
-        `not every check on the pull request ${url} at ${head} passed (${said}), so nothing was merged. ${failing.length > 0 ? `Fix each failing check through a task on ${feature.name}, have the new tip reviewed, push it with feature_pr, ` : "Wait for the pending checks to finish, "}then call feature_merge again.`,
-      );
-    }
-    if (status.mergeable !== "MERGEABLE" || status.mergeStateStatus !== "CLEAN") {
-      throw new HandlerError(
-        "refused",
-        `GitHub does not report the pull request ${url} clean (mergeable ${status.mergeable}, merge state ${status.mergeStateStatus}), so nothing was merged. Settle what GitHub names: bring the base into the branch with feature_update for BEHIND or DIRTY, a required review or rule for BLOCKED, or wait while it is UNKNOWN; then call feature_merge again.`,
-      );
-    }
-    const merged = this.merges.squash(dir, url, head);
-    if (!merged.ok) throw new HandlerError("refused", `gh did not merge the pull request ${url} at ${head}, and nothing was recorded: ${merged.why}`);
-    // The merge is recorded as a merge the syncer learns of is: the feature moves to merged and its held tasks close.
-    const previouslyDone = new Set(store.listFeatureTasks(feature.id).filter((task) => task.state === "done").map((task) => task.id));
-    settleFeatureByPullRequest(store, actor, feature.id, url, "merged", null, { merged_with: "feature_merge", head }, head);
-    const state = store.getFeature(feature.id)?.state ?? MERGED;
-    if (state === MERGED || state === FEATURE_OPEN) {
-      void closeIssuesIfDone(store, lifecycleActor(actor), store.listFeatureTasks(feature.id).filter((task) => state === MERGED || (task.state === "done" && !previouslyDone.has(task.id))).map((task) => task.issueId), this.context.remoteIssues);
-    }
-    return { feature: feature.name, url, base: feature.baseBranch, head, coveredBy, state };
-  }
-
   private requireFeature(name: string): Feature {
     const feature = this.store.findFeature(name);
     if (!feature) {
@@ -458,19 +272,6 @@ export class FeatureReviewService {
   }
 }
 
-/**
- * Refuses the pull request of `feature` while a task on it is not done or abandoned: the pull request
- * opens when the topic is done, unless another branch needs the code now (needed_by).
- */
-function refuseOpenTasks(store: Store, feature: Feature): void {
-  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
-  if (open.length === 0) return;
-  throw new HandlerError(
-    "refused",
-    `${open.length} task(s) on ${feature.name} are not done yet (${open.map((task) => task.id).join(", ")}); a pull request opens when the topic is done. If another branch needs this code now, pass needed_by with its name`,
-  );
-}
-
 /** The Human's waiver of a tip tmb did not make: the planner settles the commit first. */
 const WAIVER_NOT_RECORDED: TipRefusal = {
   notDone: "the waiver was not recorded",
@@ -479,12 +280,6 @@ const WAIVER_NOT_RECORDED: TipRefusal = {
 
 /** The reviewer's pass, as the suite's gate refuses it. */
 const PASS_NOT_RECORDED: TipRefusal = { notDone: "the pass was not recorded", remedy: VERDICT_NOT_RECORDED.remedy };
-
-/** The pull request of a tip tmb did not make. */
-const PR_NOT_OPENED: TipRefusal = {
-  notDone: "its pull request does not open",
-  remedy: "The planner settles the commit, through a task or by putting the branch back at the tip tmb made, then has the branch reviewed or waived again",
-};
 
 /**
  * Refuses a review of `feature` while a task on it is not done or abandoned: the reviewer reads the
@@ -527,19 +322,6 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
 // The role of a session whose subagents share it; see refuseReviewerWhoWrote.
 const PLANNER_ROLE = "planner";
 
-/** Each merge style as 3_WORKFLOW.md names it. */
-const MERGE_STYLE_NAMES: Readonly<Record<"squash" | "merge" | "rebase", string>> = { squash: "squash", merge: "merge commit", rebase: "rebase" };
-
-/**
- * The pull request body's line naming how to merge it, from the merge style of the preset work in
- * `repo` follows: the Human merges, so the body says how (3_WORKFLOW.md, "Branching strategies").
- * Empty while no preset is chosen.
- */
-export function mergeStyleLine(store: Store, repo: string | null): string {
-  const preset = presetOf(readSettings(store), repo);
-  return preset === null ? "" : `Merge with: ${MERGE_STYLE_NAMES[preset.mergeStyle]} (${preset.name}).`;
-}
-
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
 
@@ -554,5 +336,3 @@ export async function featureBriefOnGraph(store: Store, actor: Actor, input: unk
 }
 export const reviewRecord = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<ReviewRecordResult> => new FeatureReviewService(store, actor, context).record(input);
 export const featureWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<WaiveResult> => new FeatureReviewService(store, actor, context).waive(input);
-export const featurePr = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeaturePrResult> => new FeatureReviewService(store, actor, context).pr(input);
-export const featureMerge = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureMergeResult => new FeatureReviewService(store, actor, context).merge(input);

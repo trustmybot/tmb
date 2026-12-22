@@ -1,5 +1,5 @@
 // A pull request opened or merged without tmb: the syncer links it to the feature branch or truest
-// task whose branch it delivers, moves it as feature_pr and a merge would, and sends the review
+// task whose branch it delivers, moves it as opening and merging it would, and sends the review
 // mark that waited for its head. Real git repositories in a temporary folder; `gh` is a stand-in.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

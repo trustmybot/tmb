@@ -107,7 +107,7 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   if (isAncestor(dir, base, tip)) return base;
   throw new HandlerError(
     "refused",
-    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. The planner runs feature_update for ${feature.name} to take the base in, then the branch is reviewed again at its new tip`,
+    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name} and push it, then the branch is reviewed at its new tip`,
   );
 }
 

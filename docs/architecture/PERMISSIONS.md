@@ -27,10 +27,9 @@ flowchart LR
 | `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
 | `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
 | `feature.waive`, `task.waive` | Waive a review, with `tmb feature waive` or `tmb task waive` after a typed yes; an agent's `feature_waive` or `task_waive` is refused, and no role is granted either | ✓ | | | |
-| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.update`, `feature.abandon`, `feature.pr`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches and their pull requests, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `task.start`, `task.abandon`, `task.pr`, `code_graph.write` | Start, reopen or abandon a task, open its pull request, the code graph's knowledge | | ✓ | | |
-| `feature.merge` | Merge a feature branch's pull request with `feature_merge`, which refuses unless the project's `pr_merger` setting is `planner` ([CONFIG.md](CONFIG.md#pr_merger)); the Human merges on GitHub | | ✓ | | |
+| `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | | | ✓ |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |

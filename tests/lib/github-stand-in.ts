@@ -1,8 +1,6 @@
 // A stand-in for GitHub: a fake `gh` on PATH backed by a JSON file, enough for tmb's mark on a
 // reviewed commit and for the syncer's reads. It keeps the commit statuses tmb sets, but only on
-// a commit the bare origin has (any other gets 422, as on GitHub), answers whether a branch's
-// protection requires a status check, and opens a pull request, which the remote holds once a
-// test asks it to. It also holds a remote's issues, pull requests, comments and milestones, and
+// a commit the bare origin has (any other gets 422, as on GitHub). It also holds a remote's issues, pull requests, comments and milestones, and
 // answers the REST reads the syncer makes: the lists with state, since, sort, direction and pages,
 // single items, and ETag / If-None-Match → 304; and its batched GraphQL ask for who closed an
 // item and what a pull request carries.
@@ -15,11 +13,9 @@ export type Status = { state: string; context: string; description: string };
 type Raw = Record<string, unknown>;
 /** The remote's items in GitHub's own REST shapes. Issues and pull requests share one run of numbers. */
 type Remote = { clock: number; nextNumber: number; nextCommentId: number; issues: Raw[]; pulls: Raw[]; comments: Raw[]; reviewComments: Raw[]; milestones: Raw[]; deleted: number[] };
-type State = { statuses: Record<string, Status[]>; protection: Record<string, string[]>; origins: string[]; remote: Remote };
+type State = { statuses: Record<string, Status[]>; origins: string[]; remote: Remote };
 
 export const GITHUB_URL = "https://github.com/example/project.git";
-/** What `gh pr create` prints unless the remote holds the pull requests it opens. */
-export const PR_URL = "https://github.com/example/project/pull/1";
 /** The remote repository the syncer names for a project pointed at the stand-in. */
 export const REMOTE = "github.com/example/project";
 /** The remote account that writes every item the stand-in holds. */
@@ -124,35 +120,13 @@ if (method === "POST" && endpoint === "graphql") {
 }
 `;
 
-// The fake gh's program: `gh api` reads and writes the state file, `gh pr` opens a pull request.
+// The fake gh's program: `gh api` reads and writes the state file.
 const PROGRAM = `
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
-const [statePath, downPath, offlinePath, holdPath, logPath, ...args] = process.argv.slice(2);
+const [statePath, downPath, offlinePath, logPath, ...args] = process.argv.slice(2);
 appendFileSync(logPath, args.join(" ") + "\\n");
 const fail = (said) => { process.stderr.write(said + "\\n"); process.exit(1); };
-if (args[0] === "pr" && args[1] === "create" && !existsSync(holdPath)) { console.log(${JSON.stringify(PR_URL)}); process.exit(0); }
-if (args[0] === "pr" && args[1] === "create") {
-  // The remote holds the pull request it opens, numbered on from its issues and pull requests.
-  const state = JSON.parse(readFileSync(statePath, "utf8"));
-  const option = (name) => { const at = args.indexOf(name); return at < 0 ? "" : args[at + 1]; };
-  const remote = state.remote;
-  remote.clock += 1;
-  const at = new Date(Date.UTC(2026, 0, 1) + remote.clock * 1000).toISOString().replace(".000Z", "Z");
-  const number = remote.nextNumber++;
-  const repo = { full_name: "example/project" };
-  const html_url = ${JSON.stringify(PAGE_ROOT)} + "/pull/" + number;
-  remote.pulls.push({
-    url: ${JSON.stringify(API_ROOT)} + "/pulls/" + number, html_url, number, node_id: "PR_" + number, title: option("--title"), body: option("--body"),
-    state: "open", draft: false, merged_at: null, user: { login: ${JSON.stringify(REMOTE_ACCOUNT)} },
-    head: { ref: option("--head"), sha: "0".repeat(40), repo }, base: { ref: option("--base"), sha: "1".repeat(40), repo },
-    labels: [], assignees: [], milestone: null, created_at: at, updated_at: at,
-  });
-  writeFileSync(statePath, JSON.stringify(state));
-  console.log(html_url);
-  process.exit(0);
-}
-if (args[0] === "pr" && args[1] === "list") process.exit(0);
 if (args[0] !== "api") fail("unknown command " + args.join(" "));
 // What gh prints when it cannot reach github.com at all.
 if (existsSync(offlinePath)) fail("error connecting to api.github.com\\ncheck your internet connection or https://githubstatus.com");
@@ -177,13 +151,7 @@ if (method === "POST" && status) {
   console.log(JSON.stringify({ state: fields.state, context: fields.context }));
   process.exit(0);
 }
-const rule = /^repos\\/example\\/project\\/branches\\/(.+)\\/protection\\/required_status_checks$/.exec(endpoint);
-if (method === "GET" && rule) {
-  const contexts = state.protection[decodeURIComponent(rule[1])];
-  if (contexts === undefined) fail("gh: Branch not protected (HTTP 404: Not Found)");
-  console.log(JSON.stringify({ strict: false, contexts }));
-  process.exit(0);
-}
+
 ` +
   REST_READS +
   GRAPHQL_READS +
@@ -207,14 +175,13 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
   const statePath = path.join(folder, "state.json");
   const downPath = path.join(folder, "down");
   const offlinePath = path.join(folder, "offline");
-  const holdPath = path.join(folder, "hold-pull-requests");
   const logPath = path.join(folder, "gh.log");
   const programPath = path.join(folder, "gh.cjs");
   const remote: Remote = { clock: 0, nextNumber: 1, nextCommentId: 1, issues: [], pulls: [], comments: [], reviewComments: [], milestones: [], deleted: [] };
-  writeFileSync(statePath, JSON.stringify({ statuses: {}, protection: {}, origins: [], remote } satisfies State));
+  writeFileSync(statePath, JSON.stringify({ statuses: {}, origins: [], remote } satisfies State));
   writeFileSync(logPath, "");
   writeFileSync(programPath, PROGRAM);
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${offlinePath}' '${holdPath}' '${logPath}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec '${process.execPath}' '${programPath}' '${statePath}' '${downPath}' '${offlinePath}' '${logPath}' "$@"\n`, { mode: 0o755 });
   env.PATH = `${bin}${path.delimiter}${env.PATH}`;
 
   const read = (): State => JSON.parse(readFileSync(statePath, "utf8")) as State;
@@ -238,13 +205,6 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
     statuses(sha: string): Status[] {
       return read().statuses[sha] ?? [];
     },
-    /** Sets the status checks `branch`'s protection requires; null for no such rule. */
-    protect(branch: string, contexts: string[] | null): void {
-      const state = read();
-      if (contexts === null) delete state.protection[branch];
-      else state.protection[branch] = contexts;
-      writeFileSync(statePath, JSON.stringify(state));
-    },
     /** Takes GitHub out of reach (every `gh api` call fails) or brings it back. */
     down(isDown: boolean): void {
       if (isDown) writeFileSync(downPath, "");
@@ -254,14 +214,6 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
     offline(isOffline: boolean): void {
       if (isOffline) writeFileSync(offlinePath, "");
       else if (existsSync(offlinePath)) rmSync(offlinePath);
-    },
-    /**
-     * Has the remote hold each pull request `gh pr create` opens from now on, numbered on from its
-     * issues and pull requests, so the syncer reads it; or goes back to printing PR_URL and holding none.
-     */
-    holdPullRequests(hold: boolean): void {
-      if (hold) writeFileSync(holdPath, "");
-      else if (existsSync(holdPath)) rmSync(holdPath);
     },
     log(): string {
       return readFileSync(logPath, "utf8");
@@ -322,8 +274,11 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
         return id;
       });
     },
-    /** Opens a pull request on the remote, from a branch of the same repository; returns its number. */
+    /** Opens a pull request on the remote into main, from a branch of the same repository, as any tool would; returns its number. */
     openPullRequest(title: string, head: string): number {
+      // The head is the commit origin holds, when it holds the branch.
+      const [bare] = read().origins;
+      const sha = bare !== undefined && git(bare, "for-each-ref", "--format=%(objectname)", `refs/heads/${head}`) || "0".repeat(40);
       return onRemote((remote, at) => {
         const number = remote.nextNumber++;
         const repo = { full_name: "example/project" };
@@ -338,7 +293,7 @@ export function githubStandIn(scratch: string, env: Record<string, string>, git:
           draft: false,
           merged_at: null,
           user,
-          head: { ref: head, sha: "0".repeat(40), repo },
+          head: { ref: head, sha, repo },
           base: { ref: "main", sha: "1".repeat(40), repo },
           labels: [],
           assignees: [],

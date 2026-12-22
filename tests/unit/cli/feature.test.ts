@@ -89,7 +89,7 @@ describe("tmb feature order", () => {
     expect(out).toBe(
       [
         "Integration order into main (next candidate: feat/free):",
-        "   1. feat/moved  not ready: base moved since the review: run feature_update",
+        "   1. feat/moved  not ready: base moved since the review: merge it into the branch",
         `   2. feat/down  not ready: unverified prerequisite: issue ${down} blocked by ${up} for integration (open, and no open branch here serves it)`,
         "-> 3. feat/free  ready",
         REMOTE_NOT_READ,

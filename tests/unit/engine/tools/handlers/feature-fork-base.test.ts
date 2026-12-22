@@ -3,10 +3,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { checkDryRun, featureStart, featureUpdate, FeatureReviewService, featureWaive, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { checkDryRun, featureBrief, featureStart, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { taskDrift } from "../../../../../src/engine/session/task-drift.ts";
-import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, refusal, asyncRefusal, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
+import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, refusal, mergeInto, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
 setDefaultTimeout(30_000);
@@ -59,18 +59,14 @@ describe("on a fork behind its upstream", () => {
     expect(tip()).toBe(upstream);
   });
 
-  test("once the upstream moves, the branch no longer holds its base until it is updated", async () => {
+  test("once the upstream moves, the branch no longer holds its base until it is merged in", async () => {
     fork();
     start();
     const upstream = advance("upstream", "up.txt");
     git(project, "fetch", "-q", "upstream");
-    const service = new FeatureReviewService(store, PLANNER, context(), { open: () => ({ ok: false, why: "unused" }), existing: () => null });
-    const error = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "x" }));
-    expect(error.message).toContain(`does not hold the tip of its base branch main (${upstream})`);
-    expect(featureUpdate(store, PLANNER, { feature: FEATURE }, context()).base).toBe(upstream);
+    expect(featureBrief(store, PLANNER, { feature: FEATURE }, context())).toMatchObject({ base: upstream, holdsBase: false });
+    mergeInto(project, path.join(scratch, "holder"), FEATURE, "upstream/main");
     expect(isAncestor(upstream, tip())).toBe(true);
-    // A tip that only merges the upstream's base is one a waiver takes.
-    expect(await featureWaive(store, HUMAN, { feature: FEATURE, reason: "r" }, context())).toMatchObject({ commit: tip() });
   });
 
   test("with no network the last fetched ref of the upstream serves", () => {

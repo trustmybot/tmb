@@ -111,20 +111,3 @@ export function setCommitStatus(projectDir: string, repo: GithubRepo, sha: strin
     description: description.length > STATUS_DESCRIPTION_MAX ? `${description.slice(0, STATUS_DESCRIPTION_MAX - 1)}…` : description,
   });
 }
-
-/**
- * Whether `branch`'s protection requires the status check named `context`: true or false as
- * GitHub says, or the reason it could not say. Only reads: tmb never changes protection.
- */
-export function requiresStatusCheck(projectDir: string, repo: GithubRepo, branch: string, context: string): { required: boolean } | { unknown: string } {
-  const result = ghApi(projectDir, repo, "GET", `repos/${repo.owner}/${repo.name}/branches/${encodeURIComponent(branch)}/protection/required_status_checks`);
-  // GitHub answers 404 when the branch has no such rule (and when the login may not read it).
-  if (!result.ok) return result.notFound ? { required: false } : { unknown: result.why };
-  try {
-    const body = JSON.parse(result.stdout) as { contexts?: string[]; checks?: { context: string }[] };
-    const names = [...(body.contexts ?? []), ...(body.checks ?? []).map((check) => check.context)];
-    return { required: names.includes(context) };
-  } catch {
-    return { unknown: "GitHub's answer was not JSON" };
-  }
-}

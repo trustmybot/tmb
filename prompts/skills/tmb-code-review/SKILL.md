@@ -157,7 +157,7 @@ Solution: report it; the planner closes or abandons each task and starts you aga
 
 Error: `the feature branch <name> at <tip> does not hold the tip of its base branch <base> (…), so …`
 Cause: the base moved since the branch last took it in.
-Solution: report it; the planner runs `feature_update` and starts you again at the new tip.
+Solution: report it; the planner merges the base in and starts you again at the new tip.
 
 Error: the refusal names a file in the folder under review as untracked or staged
 Cause: a probe wrote into the review folder.

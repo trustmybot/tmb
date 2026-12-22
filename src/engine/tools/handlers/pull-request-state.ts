@@ -58,11 +58,7 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * feature open instead: the event names the merged head, the tip and the commits not delivered
  * (`undelivered`), and the tasks the merged head holds close as after any merge. Returns the state
  * it moved to, or null when it stayed or the record does not hold it.
- * `eventData` goes into the update's event, as feature_merge names the merge it made there.
- * `mergedHead`, the head the caller saw merged (feature_merge's own merge), wins over the head the
- * pull request's row stores, which can lag behind a push.
- * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
- * feature_merge once its own merge succeeded (trustmybot/tmb#570).
+ * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state.
  */
 export function settleFeatureByPullRequest(
   store: Store,
@@ -71,8 +67,6 @@ export function settleFeatureByPullRequest(
   url: string,
   pullRequest: PullRequestEnd,
   remoteId: string | null = null,
-  eventData: Record<string, unknown> = {},
-  mergedHead: string | null = null,
 ): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
@@ -84,8 +78,7 @@ export function settleFeatureByPullRequest(
   let next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
   const head = current ?? store.mirror.pullRequestAt(url);
-  const storedHead = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
-  const headCommit = mergedHead !== null && mergedHead !== "" ? mergedHead : storedHead;
+  const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
   // A merge at an older commit than the tip delivers only part of the branch (trustmybot/tmb#548): it stays open for a new pull request.
   const stranded = next === MERGED && headCommit !== null ? undeliveredCommits(store, feature, headCommit) : null;
   if (stranded !== null) {
@@ -100,7 +93,7 @@ export function settleFeatureByPullRequest(
       .filter((task) => task.state === DONE && task.commitSha !== null && isAncestor(stranded.dir, task.commitSha, stranded.head))
       .map((task) => task.id),
   };
-  store.updateFeature(actor, feature.id, { state: next }, { ...eventData, ...delivery });
+  store.updateFeature(actor, feature.id, { state: next }, delivery);
   if (next === MERGED || stranded !== null) {
     // The merged head holds the task's commit; when git does not have that head, the local feature branch stands in for it.
     closeHeldTasks(store, actor, feature, head?.id ?? null, null, (dir, task) => {
@@ -135,12 +128,12 @@ function undeliveredCommits(store: Store, feature: Feature, head: string): { dir
 
 /**
  * Whether the feature `featureId`'s current pull request belongs to a round before its newest reopen
- * (feature_start on a merged or closed branch). Until feature_pr opens the new round's pull request
+ * (feature_start on a merged or closed branch). Until the new round's pull request is linked
  * the record still links the old one, the newest pull_requests row, and a syncer that folds that
  * pull request's end late (as after issue sync was off) would move the reopened feature back to
- * merged or closed. The record tells the rounds apart: only a feature_pr after the reopen moves
+ * merged or closed. The record tells the rounds apart: only a pull request linked after the reopen moves
  * the feature to pr_open, so with none since then, the linked pull request ended the previous round.
- * A pull request feature_pr links again after the reopen, one the Human reopened on GitHub, counts.
+ * A pull request linked again after the reopen, one the Human reopened on GitHub, counts.
  */
 function endsEarlierRound(store: Store, featureId: string): boolean {
   const history = store.history(featureId);
@@ -205,7 +198,7 @@ function repoOfWorktree(worktree: string): string | null {
  * Marks the task `task` done as merged (DONE), as `actor`, the move resting on `causeRef` (the pull
  * request's row, or the commit the base branch holds): cause `merged` when a pass or a waiver
  * covered its commit (`covered`), `merged_unreviewed` when none did. Its open runs end as a close
- * ends them, and its worktree goes, as when it closed at task_pr before; its branch stays. A
+ * ends them, and its worktree goes, its branch stays. A
  * removal that fails is kept as a note on the task's issue and never fails the caller. Then the
  * task's issue closes itself if its work is done.
  */
@@ -493,7 +486,7 @@ function partialMergeLine(feature: Feature, data: Record<string, unknown>): stri
   const pullRequest = feature.prUrl === null ? "its pull request" : `its pull request ${feature.prUrl}`;
   return (
     `${feature.name}: ${pullRequest} merged at ${String(data.merged_head)}, an older commit than its tip ${String(data.tip)}, so ${commits.length} commit${commits.length === 1 ? " was" : "s were"} not delivered: ${commits.join(", ")}. ` +
-    `The feature branch stays ${FEATURE_OPEN}: open a new pull request for its tip with feature_pr.`
+    `The feature branch stays ${FEATURE_OPEN}: open a new pull request for its tip once a pass or a waiver covers it.`
   );
 }
 
@@ -512,7 +505,7 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
     lines.push(
       feature.state === MERGED
         ? `${feature.name}:${pullRequest === "" ? " its work" : pullRequest} merged, so the feature branch is ${MERGED}`
-        : `${feature.name}:${pullRequest === "" ? " its pull request" : pullRequest} was closed without a merge, so the feature branch is ${CLOSED_UNMERGED}. Start a task on it to rework it, or open a new pull request with feature_pr.`,
+        : `${feature.name}:${pullRequest === "" ? " its pull request" : pullRequest} was closed without a merge, so the feature branch is ${CLOSED_UNMERGED}. Start a task on it to rework it, or open a new pull request once a pass or a waiver covers its tip.`,
     );
   }
   for (const feature of store.listFeatures(FEATURE_OPEN)) {
@@ -531,8 +524,8 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
 
 /**
  * Each truest task in review whose current pull request the record holds as closed without a
- * merge, with its URL and how to take it up: a new task_pr while a pass or a waiver covers its
- * commit (task_pr's own rule), else a reopen to rework it or an abandon. One line each; empty when there is none.
+ * merge, with its URL and how to take it up: a new pull request while a pass or a waiver covers its
+ * commit, else a reopen to rework it or an abandon. One line each; empty when there is none.
  */
 export function closedUnmergedTasks(store: Store): string[] {
   const lines: string[] = [];
@@ -541,7 +534,7 @@ export function closedUnmergedTasks(store: Store): string[] {
     if (store.mirror.pullRequestAt(task.prUrl!)?.state !== "closed") continue;
     lines.push(
       `task ${task.id} ${quotedLine(task.title)}: its pull request ${task.prUrl} was closed without a merge, and the task waits in review. ` +
-        `While a pass or a waiver still covers its commit${task.commitSha === null ? "" : ` ${task.commitSha}`}, open a new pull request with task_pr; otherwise reopen the task with task_start and \`reopen\` to rework it, or abandon it with task_abandon.`,
+        `While a pass or a waiver still covers its commit${task.commitSha === null ? "" : ` ${task.commitSha}`}, open a new pull request; otherwise reopen the task with task_start and \`reopen\` to rework it, or abandon it with task_abandon.`,
     );
   }
   return lines;
