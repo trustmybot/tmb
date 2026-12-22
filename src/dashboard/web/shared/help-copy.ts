@@ -14,8 +14,8 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Check what is open before you start a session.', 'See which agents are running now.'],
   },
   issues: {
-    intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
-    uses: ['Filter issues by state, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.', 'Pin up to three issues per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+    intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can open and edit them here too.',
+    uses: ['Filter issues by state, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue for the planner with New issue, on the project\'s issue form where the repo has one, in a milestone it has or a new one.', 'Open an issue to read its notes and decisions.', 'Pin up to three issues per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   issue: {
     intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",

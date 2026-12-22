@@ -25,6 +25,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
         </div>
+        <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
         <TaskSidebar task={task} />

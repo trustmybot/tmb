@@ -530,6 +530,52 @@ async function postJson(path: string, body: Row): Promise<Row> {
   return data;
 }
 
+/** One field of an issue form, as the engine's issue_form_list gives it. */
+export interface IssueFormField {
+  id: string;
+  type: string;
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** A dropdown's options as text; a checkboxes field's boxes. */
+  options: (string | { label: string; required: boolean })[];
+  render: string | null;
+  multiple: boolean;
+}
+
+/** An issue form of the repo, or one that does not parse, with the reason and no fields. */
+export interface IssueForm {
+  file: string;
+  error?: string;
+  name: string | null;
+  description: string | null;
+  title: string | null;
+  labels: string[];
+  type: string | null;
+  fields: IssueFormField[];
+}
+
+/** GET /api/issues/new: what a new issue in the repo can name. */
+export interface IssueOptions {
+  forms: IssueForm[];
+  /** Why the repo's forms could not be read, or null. */
+  forms_problem: string | null;
+  milestones: { title: string; state: string }[];
+  types: string[];
+  label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
+  /** The group that holds the engine's triage mark, or null when the project's labels have none. */
+  triage_group: string | null;
+}
+
+/** Records a new issue as the Human; a refusal comes back as the mutation's error. */
+export function useIssueCreate() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Row) => postJson('issues/new', body),
+    onSuccess: () => void refetchRecordReads(client),
+  });
+}
+
 export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 
 export function useIssueWrite(id: string, action: IssueAction) {

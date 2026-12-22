@@ -588,6 +588,15 @@ export class RecordQueries {
     return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] }));
   }
 
+  /** What a new issue can name in `repo`: its milestones, each with whether it is open, closed or gone from the remote, and the types its issues use. */
+  issueChoices(repo?: string): { milestones: Row[]; types: string[] } {
+    const state = "CASE WHEN m.remote_gone_at IS NULL THEN m.state ELSE 'gone' END AS state";
+    return {
+      milestones: this.allIn(repo, `SELECT m.title, ${state} FROM milestones m`, `m.repo_id = ${CHOSEN_ID}`, [], "ORDER BY m.title"),
+      types: this.allIn(repo, "SELECT DISTINCT i.type FROM issues i", ISSUE_IN_REPO, ["i.type <> ''"], "ORDER BY i.type").map((r) => String(r.type)),
+    };
+  }
+
   issueDetail(id: string): Row | null {
     const issue = this.db.query(`${ISSUE_SQL} WHERE i.id = ?`).get(id) as Row | null;
     if (!issue) return null;

@@ -6,6 +6,7 @@ import { type PinKind, PIN_LISTS, type PinList, pinListRow, unpinListRow } from 
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { issueOptions } from "./issue-options.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
 
@@ -20,13 +21,17 @@ function tzOffsetOf(req: Request): number {
   return offset;
 }
 
+/** What the New issue form sends to issue_create. */
+const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
+
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
- * the list in its path, not an issue; a code graph build names its repo in the body.
+ * the list in its path, not an issue; a code graph build names its repo in the body, and a new
+ * issue has no id yet.
  */
-type WriteOptions = { readonly fresh: boolean } | { readonly pin: true } | { readonly build: true };
+type WriteOptions = { readonly fresh: boolean } | { readonly create: true } | { readonly pin: true } | { readonly build: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -64,6 +69,11 @@ export class DashboardRoutes {
       "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
       "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
+      // What the New issue form offers for its repo, and the issue it saves, recorded as the Human's.
+      "/api/issues/new": {
+        GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
+        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
+      },
       "/api/issues/:id": this.read((req) => q.issueDetail(req.params.id!)),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
@@ -207,8 +217,8 @@ export class DashboardRoutes {
   }
 
   /**
-   * A change to an issue or a pin, run through the engine's operation, or a code graph build; a
-   * change to an issue is refused when the issue moved on since the page read it.
+   * A new issue, a change to an issue or a pin, run through the engine's operation, or a code graph
+   * build; a change to an issue is refused when the issue moved on since the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
@@ -217,7 +227,7 @@ export class DashboardRoutes {
         this.guard.checkToken(req);
         const body = await readJson(req);
         if ("pin" in options) return json(await change(req.params.list!, body));
-        if ("build" in options) return json(await change("", body));
+        if ("build" in options || "create" in options) return json(await change("", body));
         const id = req.params.id!;
         const issue = this.store.getIssue(id);
         if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);

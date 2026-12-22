@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, TagIcon, TasklistIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -23,9 +24,9 @@ import {
 } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 
-const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
+export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
-const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+export const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 export const ISSUE_FILTERS: readonly FilterField[] = [
   { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] },
@@ -109,14 +110,17 @@ const matches = (issue: Row, needle: string) =>
 
 export const ISSUE_PINS: PinShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }), nameOf: (r) => String(r['title'] || r['id']) };
 
-export function IssueList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
+export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePins; action?: ReactNode }) {
   const query = useListQuery(ISSUE_FILTERS, ISSUE_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, ISSUE_FILTERS, query.choice);
   const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
+        {action}
+      </div>
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'issue' : 'issues'}
       </p>

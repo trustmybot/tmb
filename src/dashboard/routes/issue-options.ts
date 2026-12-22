@@ -1,0 +1,71 @@
+// What the page's New issue form offers for one repo: its issue forms, as the engine's
+// issue_form_list reads them, its milestones, the types its issues use, and the labels issue_create
+// takes there.
+import { existsSync } from "node:fs";
+import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store } from "../../engine/index.ts";
+import type { RecordQueries } from "../record/index.ts";
+
+/** The label the engine itself puts on an issue that needs triage, when the project's list has it. */
+const TRIAGE_LABEL = "status/triage";
+/** The area every repo has, with or without a code graph. */
+const TESTS_AREA = "tests";
+
+type LabelGroupOptions = { name: string; at_most: number | null; labels: { name: string; description: string }[] };
+
+/** The options for the repo `named` names, or the only one; a workspace of several with none named is refused, as issue_create is. */
+export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined) {
+  const repo = resolveRepo(store, context.projectDir, named).name;
+  const groups = labelGroups(store, context.projectDir, repo);
+  return {
+    ...issueForms(store, actor, context, named),
+    ...queries.issueChoices(named),
+    label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => label.name !== TRIAGE_LABEL) })),
+    triage_group: groups.find((group) => group.labels.some((label) => label.name === TRIAGE_LABEL))?.name ?? null,
+  };
+}
+
+/** The repo's issue forms, or none with the reason they cannot be read, such as no base branch: an issue needs no form. */
+function issueForms(store: Store, actor: Actor, context: OperationContext, named: string | undefined): { forms: unknown[]; forms_problem: string | null } {
+  try {
+    const { forms } = OPERATIONS.issue_form_list.run(store, actor, named === undefined ? {} : { repo: named }, context) as { forms: unknown[] };
+    return { forms, forms_problem: null };
+  } catch (error) {
+    if (error instanceof HandlerError) return { forms: [], forms_problem: error.message };
+    throw error;
+  }
+}
+
+/** The project's label groups in force; while its list names no area, the areas are the code graph's, as issue_create reads them. */
+function labelGroups(store: Store, projectDir: string, repo: string | null): LabelGroupOptions[] {
+  const { groups } = labelListInForce(readSettings(store)).list;
+  const listed = Object.entries(groups).map(([name, group]) => ({
+    name,
+    at_most: group.at_most ?? null,
+    labels: Object.entries(group.labels).map(([label, description]) => ({ name: label, description })),
+  }));
+  const own = listed.find((group) => group.name === AREA_GROUP);
+  if (own !== undefined && own.labels.length > 0) return listed;
+  const labels = graphAreas(projectDir, repo).map(({ name, purpose }) => ({ name: `${AREA_GROUP}/${name}`, description: purpose }));
+  return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }];
+}
+
+/** The areas of the repo's code graph as last indexed: opening the form never starts a rebuild. */
+function graphAreas(projectDir: string, repo: string | null): { name: string; purpose: string }[] {
+  const areas = readAreas(projectDir, repo);
+  return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: "Test code." }, ...areas];
+}
+
+function readAreas(projectDir: string, repo: string | null): { name: string; purpose: string }[] {
+  if (!existsSync(graphDbPath(projectDir, repo))) return [];
+  try {
+    const db = openGraphDbReadOnly(projectDir, repo);
+    try {
+      return listAreas(db).map(({ name, purpose }) => ({ name, purpose }));
+    } finally {
+      db.close();
+    }
+  } catch {
+    // A graph that cannot be read offers no areas; the form still works without them.
+    return [];
+  }
+}
