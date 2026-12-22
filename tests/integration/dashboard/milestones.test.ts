@@ -1,0 +1,168 @@
+// The Milestones page and a milestone's own page, over a workspace of two repos: each milestone in the
+// record with its open and closed issues and its percent complete, narrowed by the header's repo filter,
+// and one milestone's issues, open ones first. Neither page changes a milestone. Issue sync is off
+// before the server starts.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Milestone, MilestoneDetail } from "../../../src/dashboard/web/api/index.ts";
+import { type Actor, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import type { RenderedStep, RenderStep } from "./render-page.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer" };
+const NOTE = "Milestones are made when an issue names a new one.";
+const CARD = "[data-milestone]";
+const CONTROLS = "main button, main input, main textarea, main select, main form";
+
+let scratch: string;
+let dashboard: RunningDashboard;
+const milestoneIds: Record<string, string> = {};
+
+/** `open` and `closed` issues of `repo` in the milestone `title`, the closed ones made last. */
+function seedIssues(store: Store, repo: string, title: string, open: number, closed: number): void {
+  const repoId = store.registerRepo(HUMAN, repo);
+  for (let n = 1; n <= open + closed; n += 1) {
+    const state = n <= open ? "open" : "closed";
+    const id = store.createIssue(HUMAN, { title: `${title} ${state} ${n}`, milestone: title, repoId });
+    if (state === "closed") store.updateIssue(HUMAN, id, { state });
+  }
+}
+
+/** A milestone read from the remote, which can hold a description, a closed state and no issue. */
+function seedMirrored(store: Store, repo: string, title: string, more: Record<string, unknown> = {}): void {
+  milestoneIds[title] = store.mirror.createMirrored(SYNCER, "milestone", {
+    title,
+    description: "",
+    state: "open",
+    repo_id: store.registerRepo(HUMAN, repo),
+    remote: `github.com/o/${repo}`,
+    remote_id: `M-${title}`,
+    remote_updated_at: "2026-01-01T00:00:00Z",
+    ...more,
+  });
+}
+
+beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-milestones-")));
+  for (const repo of ["api", "shop"]) gitRepo(path.join(scratch, repo), { "README.md": `${repo}\n` });
+  const opened = openProjectStore(scratch, { create: true });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, shop: { base_branch: "main" } });
+    seedIssues(store, "shop", "beta", 1, 2);
+    seedIssues(store, "api", "Alpha", 1, 0);
+    seedMirrored(store, "shop", "Empty", { description: "Ship **nothing** yet." });
+    seedMirrored(store, "shop", "Done", { state: "closed" });
+    seedIssues(store, "shop", "Done", 0, 1);
+    seedMirrored(store, "shop", "Gone", { remote_gone_at: "2026-02-01T00:00:00Z" });
+    store.createIssue(HUMAN, { title: "In no milestone", repoId: store.registerRepo(HUMAN, "shop") });
+  } finally {
+    store.close();
+  }
+  dashboard = await spawnDashboard(scratch);
+  for (const m of await list()) milestoneIds[m.title] = m.id;
+}, 60_000);
+
+afterAll(() => {
+  dashboard?.process.kill("SIGTERM");
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+const request = (route: string, init?: RequestInit) => fetch(new URL(`api/${route}`, dashboard.url), init);
+const list = async (query = "") => (await (await request(`milestones${query}`)).json()) as Milestone[];
+const counts = (m: Milestone) => [m.title, m.state, m.repo, m.open_issues, m.closed_issues];
+
+async function render(steps: RenderStep[]): Promise<RenderedStep[]> {
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  return JSON.parse(out) as RenderedStep[];
+}
+
+describe("the reads", () => {
+  test("list each milestone by title with its repo and issue counts, leaving out one gone from its remote", async () => {
+    expect((await list()).map(counts)).toEqual([
+      ["Alpha", "open", "api", 1, 0],
+      ["beta", "open", "shop", 1, 2],
+      ["Done", "closed", "shop", 0, 1],
+      ["Empty", "open", "shop", 0, 0],
+    ]);
+  });
+
+  test("narrow the list to a repo, and refuse one the workspace does not have", async () => {
+    expect((await list("?repo=api")).map((m) => m.title)).toEqual(["Alpha"]);
+    expect((await request("milestones?repo=nope")).status).toBe(404);
+  });
+
+  test("answer one milestone with only its issues, open first", async () => {
+    const detail = (await (await request(`milestones/${milestoneIds.beta}`)).json()) as MilestoneDetail;
+    expect(counts(detail.milestone)).toEqual(["beta", "open", "shop", 1, 2]);
+    expect(detail.issues.map((i) => i.title)).toEqual(["beta open 1", "beta closed 3", "beta closed 2"]);
+    expect(detail.issues[0]).toMatchObject({ milestone: "beta", labels: [], assignees: [], task_count: 0 });
+  });
+
+  test("answer 404 for a milestone the record does not hold, or one gone from its remote", async () => {
+    expect((await request("milestones/missing")).status).toBe(404);
+    expect((await request(`milestones/${milestoneIds.Gone}`)).status).toBe(404);
+  });
+
+  test("take no change", async () => {
+    for (const route of ["milestones", `milestones/${milestoneIds.beta}`]) {
+      const { token } = (await (await request("token")).json()) as { token: string };
+      await request(route, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ title: "Renamed", state: "closed" }) });
+    }
+    expect((await list()).map(counts)).toContainEqual(["beta", "open", "shop", 1, 2]);
+  });
+});
+
+describe("the pages", () => {
+  test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
+    const selectors = [CARD, 'main [role="radio"]', 'main [aria-checked="true"]', '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', CONTROLS];
+    const [open, closed, narrowed] = await render([
+      { hash: "#/milestones", texts: [NOTE, "Alpha"], selectors },
+      { hash: "#/milestones?state=closed", texts: [NOTE, "Done"], selectors },
+      { hash: "#/milestones?repo=api", texts: [NOTE, "Alpha"], selectors },
+    ]);
+    expect(open!.found['main [role="radio"]']).toEqual(["Open 3", "Closed 1"]);
+    expect(open!.found['main [aria-checked="true"]']).toEqual(["Open 3"]);
+    expect(open!.found[CARD]).toEqual(["Alphaapi0% complete1 open0 closed", "betashop66% complete1 open2 closed", "EmptyshopShip **nothing** yet.No issues"]);
+    expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
+    // The dock keeps its six entries, with Issues marked as the page these belong to.
+    expect(open!.found['nav [aria-current="page"]']).toEqual(["Issues"]);
+    // Nothing on the page but the two tabs can be pressed or typed in.
+    expect(open!.found[CONTROLS]).toEqual(["Open 3", "Closed 1"]);
+
+    expect(closed!.found['main [aria-checked="true"]']).toEqual(["Closed 1"]);
+    expect(closed!.found[CARD]).toEqual(["Doneshop100% complete0 open1 closed"]);
+
+    expect(narrowed!.found['main [role="radio"]']).toEqual(["Open 1", "Closed 0"]);
+    expect(narrowed!.found[CARD]).toEqual(["Alpha0% complete1 open0 closed"]);
+  });
+
+  test("a milestone's page shows its state, progress and issues, a way back, and not found for an unknown id", async () => {
+    const [beta, empty, missing] = await render([
+      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", 'main a[href="#/milestones"]', "main button:not([data-sort-target])"] },
+      { hash: `#/milestones/${milestoneIds.Empty}`, texts: ["No Issues in This Milestone"], selectors: ["main h2"] },
+      { hash: "#/milestones/missing", texts: ["no such record"], selectors: ['main a[href="#/milestones"]'] },
+    ]);
+    expect(beta!.found["main h2"]).toEqual(["beta"]);
+    const rows = beta!.found["main tbody tr"]!;
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("Openbeta open 1");
+    expect(rows[1]).toContain("Closedbeta closed 3");
+    expect(rows[2]).toContain("Closedbeta closed 2");
+    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
+    expect(beta!.found["main button:not([data-sort-target])"]).toEqual([]);
+    expect(empty!.text).toContain("Ship **nothing** yet.No issues");
+    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
+  });
+});

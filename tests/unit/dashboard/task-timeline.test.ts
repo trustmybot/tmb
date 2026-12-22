@@ -1,0 +1,214 @@
+// A task's timeline: which reviews the task's read answers, the order and numbers of its entries,
+// and what the page says of each in words and icons.
+import { Database } from "bun:sqlite";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+type Row = Record<string, unknown>;
+type Detail = { runs: Row[]; reviews: Row[]; check_runs: Row[] };
+type Entry = { kind: string; id: string; number?: number; startedAt: string; endedAt: string | null };
+
+// Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+const TASKS = path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks");
+const { taskTimeline } = (await import(path.join(TASKS, "timeline.ts"))) as { taskTimeline(detail: Detail): Entry[] };
+const { TimelineSection } = await import(path.join(TASKS, "TimelineSection.tsx"));
+
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const at = (time: string) => `2026-01-01T${time}:00.000Z`;
+
+const run = (id: string, start: string, end: string | null, more: Row = {}): Row => ({
+  id,
+  role: "worker",
+  started_at: at(start),
+  ended_at: end && at(end),
+  outcome: end && "finished",
+  created_by: { kind: "agent", role: "worker", host: "claude-code" },
+  ...more,
+});
+const reviewer = (id: string, start: string, end: string | null) => run(id, start, end, { role: "reviewer", host: "codex", model: "opus" });
+const review = (id: string, made: string, by: Row | null, more: Row = {}): Row => ({ id, verdict: "pass", findings: [], feature_id: "f", task_id: null, commit_sha: COMMIT, carried_from: null, created_at: at(made), run: by, ...more });
+const check = (id: string, start: string, result: string, statuses: string[] = []): Row => ({
+  id,
+  started_at: at(start),
+  ended_at: at(start),
+  result,
+  commit_sha: COMMIT,
+  commands: statuses.map((status) => ({ command: "bun test", status, exitCode: 0, startedAt: null, endedAt: null, outputTail: `${status} output` })),
+});
+const detail = (parts: Partial<Detail>): Detail => ({ runs: [], reviews: [], check_runs: [], ...parts });
+const named = (entries: Entry[]) => entries.map((e) => (e.number === undefined ? `${e.kind} ${e.id}` : `${e.kind} ${e.number}`));
+
+describe("the order and numbers of a task's timeline", () => {
+  test("runs oldest first, whatever order the reads answer in, with work and reviews numbered apart and checks between", () => {
+    const entries = taskTimeline(
+      detail({
+        runs: [run("w2", "12:00", null), run("w1", "10:00", "10:30")],
+        reviews: [review("v2", "13:10", reviewer("r2", "13:00", "13:20")), review("v1", "11:10", reviewer("r1", "11:00", "11:20"))],
+        check_runs: [check("c2", "12:30", "passed"), check("c1", "10:20", "failed")],
+      }),
+    );
+    expect(named(entries)).toEqual(["work 1", "check c1", "review 1", "work 2", "check c2", "review 2"]);
+  });
+
+  test("times a review by its reviewer's run, and by when it was recorded with no run or when a rebase carried it", () => {
+    const by = reviewer("r1", "11:00", "11:20");
+    const [ran, noRun, carried] = taskTimeline(detail({ reviews: [review("v1", "11:10", by), review("v2", "12:00", null), review("v3", "13:00", by, { carried_from: "v1" })] }));
+    expect(ran).toMatchObject({ startedAt: at("11:00"), endedAt: at("11:20") });
+    expect(noRun).toMatchObject({ startedAt: at("12:00"), endedAt: null });
+    expect(carried).toMatchObject({ startedAt: at("13:00"), endedAt: null });
+  });
+
+  test("keeps two reviews of one reviewer run in the order they were made", () => {
+    const by = reviewer("r1", "11:00", "11:20");
+    expect(taskTimeline(detail({ reviews: [review("v2", "11:15", by), review("v1", "11:10", by)] })).map((e) => [e.id, e.number])).toEqual([["v1", 1], ["v2", 2]]);
+  });
+
+  test("lists a reviewer's run on the task by itself only when no review shown came from it", () => {
+    const wrote = reviewer("r1", "11:00", "11:20");
+    const wroteNone = reviewer("r2", "12:00", "12:20");
+    expect(named(taskTimeline(detail({ runs: [wroteNone, wrote], reviews: [review("v1", "11:10", wrote)] })))).toEqual(["review 1", "run r2"]);
+  });
+
+  test("is one entry for a single run and empty for a task with none", () => {
+    expect(named(taskTimeline(detail({ runs: [run("w1", "10:00", null)] })))).toEqual(["work 1"]);
+    expect(taskTimeline(detail({}))).toEqual([]);
+  });
+});
+
+describe("the Timeline section", () => {
+  const html = (parts: Partial<Detail>) => renderToStaticMarkup(createElement(TimelineSection, { detail: detail(parts) }));
+  const icon = (markup: string) => /<svg[^>]*class="octicon (octicon-[\w-]+) shrink-0 text-\(--tone-text\)/.exec(markup)?.[1];
+
+  test("says so in words when nothing is recorded", () => {
+    expect(html({})).toContain("No work, review or check run is recorded for this task yet.");
+  });
+
+  test("tells a failed review from a passed one by word and icon, with its findings to open", () => {
+    const findings = [{ text: "It drops the last row.", blocking: true }, { text: "Names read well.", blocking: false }];
+    const failed = html({ reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"), { verdict: "fail", findings })] });
+    const passed = html({ reviews: [review("v1", "11:10", null)] });
+    for (const text of ["Review 1", "failed", "2 findings, 1 blocking", "Blocking", "It drops the last row.", "Not blocking", "codex", "opus", "took 20 min"]) expect(failed).toContain(text);
+    expect(failed).toContain("#/runs?q=r1");
+    expect(passed).toContain("passed");
+    expect(passed).toContain("No findings.");
+    expect(icon(failed)).toBeDefined();
+    expect(icon(failed)).not.toBe(icon(passed));
+  });
+
+  test("says a branch's review judged the whole branch, and not so of a review of the task", () => {
+    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("reviewed the whole branch");
+    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t" })] })).not.toContain("whole branch");
+  });
+
+  test("tells a failed check from a passed one by word and icon, and keeps its commands' output and its link", () => {
+    const failed = html({ check_runs: [check("c1", "10:20", "failed", ["passed", "failed"])] });
+    const passed = html({ check_runs: [check("c1", "10:20", "passed", ["passed"])] });
+    for (const text of ["Check run", "failed", "1 of 2 commands failed", "failed output", "#/runs?q=c1"]) expect(failed).toContain(text);
+    expect(passed).toContain("1 command");
+    expect(passed).not.toContain("failed");
+    expect(icon(failed)).not.toBe(icon(passed));
+  });
+
+  test("draws every kind of entry at one marker, icon and row size, and tells a check run apart by its own icon and words", () => {
+    const parts: Partial<Detail>[] = [
+      { runs: [run("w1", "10:00", "10:30")] },
+      { reviews: [review("v1", "11:10", null)] },
+      { check_runs: [check("c1", "10:20", "passed", ["passed"])] },
+      { runs: [reviewer("r1", "11:00", "11:20")] },
+    ];
+    const drawn = parts.map((part) => {
+      const markup = html(part);
+      const [, tile, svg, icon] = /<li[^>]*><div[^>]*><span[^>]*class="([^"]*)"[^>]*>(<svg[^>]*>)(.*?)<\/svg>/.exec(markup)!;
+      const sizes = (classes: string) => classes.split(" ").filter((c) => /^(size|h|w|text-(xs|sm)|p[xy]?|gap|rounded)\b/.test(c)).sort();
+      return {
+        size: { tile: sizes(tile!), icon: [/ width="(\d+)"/.exec(svg!)![1], / height="(\d+)"/.exec(svg!)![1]], row: /<summary class="([^"]*)"/.exec(markup)![1] },
+        icon,
+        words: markup,
+      };
+    });
+    const [work, reviewed, checked, reviewerRun] = drawn;
+    expect(work!.size.tile).toContain("size-10");
+    for (const other of [reviewed, checked, reviewerRun]) expect(other!.size).toEqual(work!.size);
+    expect(checked!.words).toContain("Check run");
+    for (const other of [work, reviewed]) {
+      expect(other!.icon).not.toBe(checked!.icon);
+      expect(other!.words).not.toContain("Check run");
+    }
+  });
+
+  test("shows a worker run's facts and link, and running with no length while it has no end", () => {
+    const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", tokens: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 } })] });
+    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "1,200", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    const open = html({ runs: [run("w1", "10:00", null)] });
+    expect(open).toContain("running");
+    expect(open).not.toContain("took");
+  });
+});
+
+describe("the reviews a task's read answers", () => {
+  const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+  const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+  const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+  let project: string;
+  let store: Store;
+  let db: Database;
+  let queries: RecordQueries;
+  let issueId: string;
+
+  beforeAll(() => {
+    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-task-timeline-")));
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    store = opened.store;
+    issueId = store.createIssue(PLANNER, { title: "An issue" });
+    db = new Database(projectDbPath(project), { readonly: true });
+    queries = new RecordQueries(db);
+  });
+
+  afterAll(() => {
+    db.close();
+    store.close();
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  const task = (featureId?: string) => store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
+  const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
+  const reviewed = (time: string, target: { taskId?: string; featureId?: string }, runId: string | null = null) =>
+    store.backdated(at(time), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict: "fail", findings: [{ text: "Broken.", blocking: true }], runId }));
+  const reviewsOf = (taskId: string) => queries.taskDetail(taskId)!.reviews as Row[];
+
+  test("are its own and its branch's from its first run on, not an earlier one or another branch's", () => {
+    const branch = feature("feat/one");
+    const taskId = task(branch);
+    reviewed("09:00", { featureId: branch });
+    store.appendRun(WORKER, { taskId, role: "worker", startedAt: at("10:00") });
+    const onBranch = reviewed("11:00", { featureId: branch });
+    reviewed("11:30", { featureId: feature("feat/other") });
+    const onTask = reviewed("12:00", { taskId });
+    expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([onBranch, onTask].sort());
+  });
+
+  test("hold their findings and the reviewer's run", () => {
+    const taskId = task();
+    const runId = store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("10:00"), model: "opus" });
+    reviewed("10:30", { taskId }, runId);
+    expect(reviewsOf(taskId)).toMatchObject([{ verdict: "fail", findings: [{ text: "Broken.", blocking: true }], run: { id: runId, role: "reviewer", model: "opus" } }]);
+  });
+
+  test("leave out the branch's while the task has no run", () => {
+    const branch = feature("feat/unstarted");
+    const taskId = task(branch);
+    reviewed("11:00", { featureId: branch });
+    expect(reviewsOf(taskId)).toEqual([]);
+  });
+});

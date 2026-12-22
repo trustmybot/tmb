@@ -1,7 +1,8 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>'
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded]
+// With `loaded` it clicks nothing and prints the first view only.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -9,6 +10,8 @@ export type IssueListView = {
   step: string;
   hash: string;
   titles: string[];
+  tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
+  subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   statuses: string[];
   chips: string[];
   clearFilters: boolean;
@@ -34,8 +37,8 @@ type Dom = { document: { body: { appendChild(child: El): void }; createElement(t
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
 async function main(): Promise<void> {
-  const [rowsJson, hash] = process.argv.slice(2);
-  if (rowsJson === undefined || hash === undefined) throw new Error("usage: bun issue-filters-render.ts '<rows>' '<hash>'");
+  const [rowsJson, hash, only] = process.argv.slice(2);
+  if (rowsJson === undefined || hash === undefined) throw new Error("usage: bun issue-filters-render.ts '<rows>' '<hash>' [loaded]");
   GlobalRegistrator.register({ url: `http://127.0.0.1/${hash}` });
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const list = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues", "IssueList.tsx");
@@ -50,8 +53,18 @@ async function main(): Promise<void> {
   const view = (step: string): IssueListView => ({
     step,
     hash: dom.location.hash,
-    titles: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Title")]?.textContent ?? "").filter((t) => t !== ""),
-    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
+    titles: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Title")]?.querySelector("a")?.textContent ?? "").filter((t) => t !== ""),
+    tabs: all(root, "[role=radiogroup] button").map((b) => ({
+      text: b.textContent ?? "",
+      checked: b.getAttribute("aria-checked"),
+      bold: b.classList.contains("font-semibold"),
+      outlined: b.classList.contains("tmb-selected"),
+    })),
+    subIssues: all(root, "[data-sub-issues]").map((s) => {
+      const bar = s.querySelector("[role=progressbar]")!;
+      return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
+    }),
+    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "State")]?.textContent ?? "").filter((t) => t !== ""),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
@@ -86,7 +99,8 @@ async function main(): Promise<void> {
 
   await settle();
   const out: IssueListView[] = [view("loaded")];
-  await click(header("Status"), "Status header");
+  if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
+  await click(header("State"), "State header");
   out.push(view("sorted by status"));
   await click(header("Opened"), "Opened header");
   await click(header("Opened"), "Opened header again");
@@ -103,6 +117,15 @@ async function main(): Promise<void> {
   dom.location.hash = clear.getAttribute("href")!;
   await settle();
   out.push(view("cleared"));
+  await click(menuItem("author", "octocat"), "author octocat");
+  out.push(view("author octocat"));
+  await click(menuItem("assignee", "No one"), "assignee No one");
+  out.push(view("assignee No one"));
+  const tab = (text: string) => all(root, "[role=radiogroup] button").find((b) => b.textContent?.startsWith(text));
+  await click(tab("Closed"), "Closed tab");
+  out.push(view("Closed tab"));
+  await click(tab("Open"), "Open tab");
+  out.push(view("Open tab"));
   process.stdout.write(JSON.stringify(out));
 }
 

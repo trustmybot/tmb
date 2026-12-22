@@ -92,7 +92,7 @@ describe("the status map", () => {
 });
 
 describe("the spotlight", () => {
-  test("takes a row's own tone, else its status badge's, else its card's, else green", async () => {
+  test("takes a row's own tone, else its status badge's, else its card's, else the success tone", async () => {
     const at = JSON.parse(await render("spotlight")) as SpotReport;
     expect(at["card a"]).toEqual({ tone: "ok", row: "plain" });
     expect(at["card b"]?.tone).toBe("run");

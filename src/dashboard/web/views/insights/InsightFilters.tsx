@@ -1,5 +1,5 @@
 // The role, model and effort filters every chart reads, in the list pages' filter look: one menu per
-// field listing the period's values with their run counts, how many filters are in force, a named
+// field listing the period's values with how many runs and main sessions hold each, how many filters are in force, a named
 // chip per chosen value with its own remove button, and Clear filters.
 import { XIcon } from '@primer/octicons-react';
 import { type FilterField, FilterMenu, goQuery, paramValues, queryHref, valueName } from '../../shared/index.ts';

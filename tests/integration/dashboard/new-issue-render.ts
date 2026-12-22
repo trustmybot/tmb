@@ -1,0 +1,99 @@
+// Creates an issue on the dashboard's Issues page, or changes one in its page's sidebar, as a person would, against a running server and in
+// a process of its own, as render-page.ts does, and prints what the page showed at each step as JSON.
+//
+// Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
+// An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
+// caption, ticks a box, or waits for a text; each is followed by a view of the page.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string };
+export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string> };
+
+type El = {
+  textContent: string | null;
+  value: string;
+  disabled: boolean;
+  id: string;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  dispatchEvent(event: Event): boolean;
+  click(): void;
+};
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; window: { location: { hash: string } } };
+
+async function main(): Promise<void> {
+  const [base, hash, actionsJson] = process.argv.slice(2);
+  if (base === undefined || hash === undefined || actionsJson === undefined) throw new Error("usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'");
+  GlobalRegistrator.register({ url: base });
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
+  const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([import(app), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
+  const dom = globalThis as unknown as Dom;
+  dom.window.location.hash = hash;
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+
+  const all = (selector: string) => Array.from(root.querySelectorAll(selector));
+  const text = (el: El) => (el.textContent ?? "").trim();
+  const until = async <T>(what: string, find: () => T | undefined | false | null): Promise<T> => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const found = find();
+      if (found) return found;
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(root).slice(0, 1500)}`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  };
+  /** A field's name: its aria-label, the label that names it by id, or the one it is in. */
+  const captionOf = (el: El): string => {
+    const label = all("label").find((l) => (el.id !== "" && l.getAttribute("for") === el.id) || l.querySelector("input, textarea") === el);
+    return el.getAttribute("aria-label") ?? text(label?.getAttribute("for") ? label : (label?.querySelector("span") ?? el));
+  };
+  const fields = () => all("form[aria-label='New issue'] input:not([type=checkbox]), form[aria-label='New issue'] textarea, [data-sidebar-section] input");
+  const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
+  const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
+
+  const act = async (action: NewIssueAction): Promise<void> => {
+    if ("click" in action) (await until(`the button ${action.click}`, () => all("button").find((b) => (b.getAttribute("aria-label") ?? text(b)) === action.click && !b.disabled))).click();
+    else if ("menu" in action) {
+      const at = await until(`the menu ${action.menu}`, () => menu(action.menu));
+      at.querySelector("button")!.click();
+      (await until(`the entry ${action.pick}`, () => Array.from(at.querySelectorAll("[role^=menuitem]")).find((el) => text(el).startsWith(action.pick)))).click();
+    } else if ("type" in action) {
+      const at = await until(`the field ${action.type}`, () => fields().find((el) => captionOf(el) === action.type));
+      // React ignores a value set through the element's own setter, which it tracks.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), "value")!.set!.call(at, action.text);
+      at.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if ("tick" in action) {
+      (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
+    } else await until(action.wait, () => text(root).includes(action.wait));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  };
+
+  const views: NewIssueView[] = [];
+  for (const action of JSON.parse(actionsJson) as NewIssueAction[]) {
+    await act(action);
+    views.push({
+      hash: dom.window.location.hash,
+      text: text(root),
+      alerts: all("[role=alert]").map(text),
+      selects: all("select").length,
+      saveDisabled: all("button[type=submit]").find((b) => text(b) === "Create issue")?.disabled ?? null,
+      values: Object.fromEntries(fields().map((el) => [captionOf(el), el.value])),
+      menus: Object.fromEntries(all("[data-choice-menu]").map((el) => [el.getAttribute("data-choice-menu"), names(el)])),
+      sections: Object.fromEntries(all("[data-sidebar-section]").map((el) => [el.getAttribute("data-sidebar-section"), text(el)])),
+    });
+  }
+  process.stdout.write(JSON.stringify(views));
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(String(error instanceof Error ? error.message : error));
+    process.exit(1);
+  },
+);

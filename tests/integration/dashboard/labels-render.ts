@@ -1,0 +1,91 @@
+// Uses the dashboard's page as a person would, against a running server and in a process of its own,
+// as render-page.ts does, and prints what the page showed after each action as JSON.
+//
+// Usage: bun labels-render.ts <base url> <hash> '<actions as JSON>'
+// An action clicks the button of that name, types into the field of that name, waits for a text, or saves
+// a list as another open page would.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export type LabelsAction = { click: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } };
+export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
+
+type El = {
+  textContent: string | null;
+  value: string;
+  disabled: boolean;
+  getAttribute(name: string): string | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  closest(selector: string): El | null;
+  dispatchEvent(event: Event): boolean;
+  click(): void;
+};
+type Dom = { document: { title: string; body: { appendChild(child: El): void }; createElement(tag: string): El }; window: { location: { hash: string } } };
+
+async function main(): Promise<void> {
+  const [base, hash, actionsJson] = process.argv.slice(2);
+  if (base === undefined || hash === undefined || actionsJson === undefined) throw new Error("usage: bun labels-render.ts <base url> <hash> '<actions as JSON>'");
+  GlobalRegistrator.register({ url: base });
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
+  const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([import(app), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
+  const dom = globalThis as unknown as Dom;
+  dom.window.location.hash = hash;
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+
+  const all = (selector: string) => Array.from(root.querySelectorAll(selector));
+  const text = (el: El) => (el.textContent ?? "").trim();
+  const nameOf = (el: El) => el.getAttribute("aria-label") ?? text(el);
+  const until = async <T>(what: string, find: () => T | undefined | false): Promise<T> => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const found = find();
+      if (found) return found;
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(root).slice(0, 1500)}`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  };
+
+  const act = async (action: LabelsAction): Promise<void> => {
+    if ("click" in action) (await until(`the button ${action.click}`, () => all("main button").find((b) => nameOf(b) === action.click && !b.disabled))).click();
+    else if ("type" in action) {
+      const field = await until(`the field ${action.type}`, () => all("main input").find((el) => nameOf(el) === action.type));
+      // React ignores a value set through the element's own setter, which it tracks.
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, action.text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if ("savedElsewhere" in action) {
+      const { token } = (await (await fetch("/api/token")).json()) as { token: string };
+      const res = await fetch("/api/labels", { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify(action.savedElsewhere) });
+      if (!res.ok) throw new Error(`the other page's save answered ${res.status}`);
+    } else await until(action.wait, () => text(root).includes(action.wait));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  };
+
+  const views: LabelsView[] = [];
+  for (const action of JSON.parse(actionsJson) as LabelsAction[]) {
+    await act(action);
+    views.push({
+      title: dom.document.title,
+      text: text(root),
+      dock: all('nav [aria-current="page"]').map(text),
+      alerts: all('main [role="alert"]').map((el) => ({ row: el.closest("[data-label-row]")?.getAttribute("data-label-row") ?? null, text: text(el) })),
+      rows: Object.fromEntries(all("main [data-label-row]").map((el) => [el.getAttribute("data-label-row"), text(el)])),
+      areas: all("main [data-graph-area]").map(text),
+      buttons: all("main button").map(nameOf),
+      fields: Object.fromEntries(all("main input").map((el) => [nameOf(el), el.value])),
+      links: Object.fromEntries(all("main a").map((el) => [text(el), el.getAttribute("href") ?? ""])),
+      selects: all("select").length,
+    });
+  }
+  process.stdout.write(JSON.stringify(views));
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(String(error instanceof Error ? error.message : error));
+    process.exit(1);
+  },
+);

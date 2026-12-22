@@ -1,0 +1,231 @@
+// The Insights page's Flow section, run as `tmb dashboard` over a workspace of two repos: lead time
+// per feature branch, what waits on the Human now, the backlog's trend and output tokens per closed
+// issue, each with the count it rests on, under a period, a repo and the run filters, and said in
+// words on the page.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
+import type { InsightFlow } from "../../../src/dashboard/web/api/index.ts";
+import { type Actor, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
+import { TRIAGE_LABEL as ENGINE_TRIAGE_LABEL } from "../../../src/engine/workspace/index.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+import { gitRepo } from "../../lib/project.ts";
+import type { RenderedStep, RenderStep } from "./render-page.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer", remote: "octocat" };
+const sha = (n: number) => String(n).repeat(40);
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
+const at = (daysAgo: number, time = "12:00") => `${dayBack(daysAgo)}T${time}:00.000Z`;
+const prUrl = (n: number) => `https://github.com/o/shop/pull/${n}`;
+
+let scratch: string;
+let dashboard: RunningDashboard;
+const ids = {} as Record<"byTmb" | "onGithub" | "reopened" | "passedTip" | "untouched" | "triage" | "mirroredTriage", string>;
+
+const git = (repo: string, ...args: string[]): string => {
+  const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: path.join(scratch, repo), encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+};
+
+beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-insights-flow-")));
+  for (const repo of ["shop", "lint"]) gitRepo(path.join(scratch, repo), { "README.md": `${repo}\n` });
+  const base = git("shop", "rev-parse", "HEAD");
+  git("shop", "branch", "feat/untouched");
+  git("shop", "checkout", "-q", "-b", "feat/passed");
+  git("shop", "commit", "-q", "--allow-empty", "-m", "work");
+  const passedTip = git("shop", "rev-parse", "HEAD");
+
+  const opened = openProjectStore(scratch, { create: true });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, lint: { base_branch: "main" } });
+    const repoId = Object.fromEntries(["shop", "lint"].map((repo) => [repo, store.registerRepo(HUMAN, repo)]));
+    const issue = (title: string, openedDaysAgo: number, repo = "shop", labels: string[] = []) => store.backdated(at(openedDaysAgo), () => store.createIssue(PLANNER, { title, repoId: repoId[repo]!, labels }));
+    const close = (id: string, daysAgo: number) => store.backdated(at(daysAgo), () => store.updateIssue(HUMAN, id, { state: "closed" }));
+    const task = (issueId: string, startedAt: string, featureId?: string) =>
+      store.backdated(startedAt, () => store.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress", kind: "code", repo: "shop", baseCommit: base, ...(featureId === undefined ? {} : { featureId }) }));
+    const feature = (name: string, baseCommit = base) => store.backdated(at(6, "01:00"), () => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit, repo: "shop" }));
+    const openPr = (featureId: string, n: number, openedAt: string, head: string) => store.backdated(openedAt, () => store.updateFeature(PLANNER, featureId, { state: "pr_open", prUrl: prUrl(n), prHeadCommit: head }));
+    const learnMerged = (n: number, learnedAt: string) => store.backdated(learnedAt, () => store.mirror.updateMirrored(SYNCER, "pull_request", String(store.mirror.pullRequestAt(prUrl(n))!.id), { state: "merged", remote_id: `PR_${n}` }));
+
+    const main = issue("Main work", 9);
+    ids.byTmb = feature("feat/by-tmb");
+    task(main, at(5, "10:00"), ids.byTmb);
+    task(main, at(5, "11:00"), ids.byTmb);
+    openPr(ids.byTmb, 1, at(5, "13:00"), sha(1));
+    store.backdated(at(5, "14:00"), () => store.updateFeature(PLANNER, ids.byTmb, { state: "merged" }, { merged_with: "feature_merge", head: sha(1) }));
+    learnMerged(1, at(5, "15:00"));
+
+    ids.onGithub = feature("feat/on-github");
+    task(main, at(4, "08:00"), ids.onGithub);
+    openPr(ids.onGithub, 2, at(4, "09:00"), sha(2));
+    learnMerged(2, at(4, "20:00"));
+    store.backdated(at(4, "20:00"), () => store.updateFeature(SYNCER, ids.onGithub, { state: "merged" }));
+
+    // Its first round is out of the 7 days; the second starts from the first task after the reopening, not from the fix on the first pull request.
+    ids.reopened = feature("feat/reopened");
+    task(main, at(20, "08:00"), ids.reopened);
+    openPr(ids.reopened, 3, at(20, "09:00"), sha(3));
+    task(main, at(20, "09:30"), ids.reopened);
+    learnMerged(3, at(20, "10:00"));
+    store.backdated(at(3, "06:00"), () => store.updateFeature(PLANNER, ids.reopened, { state: "open" }, { reopened: true }));
+    task(main, at(3, "07:00"), ids.reopened);
+    openPr(ids.reopened, 4, at(3, "12:00"), sha(4));
+
+    ids.passedTip = feature("feat/passed");
+    ids.untouched = feature("feat/untouched");
+    const review = (featureId: string, commitSha: string, verdict: string, daysAgo: number) => store.backdated(at(daysAgo), () => store.appendReview(REVIEWER, { featureId, commitSha, verdict }));
+    review(ids.passedTip, passedTip, "fail", 3);
+    review(ids.passedTip, passedTip, "pass", 2);
+    review(ids.passedTip, passedTip, "pass", 1);
+    review(ids.untouched, base, "pass", 2);
+    review(ids.reopened, sha(4), "pass", 1);
+    review(ids.onGithub, sha(2), "pass", 4);
+
+    ids.triage = issue("Needs triage", 8, "shop", [TRIAGE_LABEL]);
+    const lintTriage = issue("Lint triage", 2, "lint");
+    store.backdated(at(1), () => store.updateIssue(PLANNER, lintTriage, { labels: [TRIAGE_LABEL] }));
+    const doneTriage = issue("Triaged and closed", 9, "shop", [TRIAGE_LABEL]);
+    close(doneTriage, 8);
+
+    const run = (taskId: string, actor: Actor, output: number | null) => {
+      const id = store.appendRun(actor, { role: (actor as { role: string }).role, taskId, startedAt: at(3) });
+      store.endRun(actor, id, { endedAt: at(3, "12:05"), outcome: "finished", cost: output === null ? null : [{ model: "opus", inputTokens: 1, outputTokens: output, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: output === null ? "not_measured" : "transcript" } });
+    };
+    const delivered = (title: string, runs: Array<[Actor, number | null]>) => {
+      const id = issue(title, 3);
+      const taskId = task(id, at(3));
+      for (const [actor, output] of runs) run(taskId, actor, output);
+      close(id, 2);
+    };
+    delivered("Cheap", [[WORKER, 100]]);
+    delivered("Middle", [[WORKER, 200], [REVIEWER, 50], [WORKER, null]]);
+    delivered("Dear", [[WORKER, 5000]]);
+    delivered("Unmeasured", [[WORKER, null]]);
+    delivered("No run", []);
+  } finally {
+    store.close();
+  }
+  dashboard = await spawnDashboard(scratch);
+}, 60_000);
+
+afterAll(() => {
+  dashboard?.process.kill("SIGTERM");
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function flow(params = "days=7"): Promise<InsightFlow> {
+  const res = await fetch(new URL(`api/insights/flow?${params}`, dashboard.url));
+  expect(res.status).toBe(200);
+  return (await res.json()) as InsightFlow;
+}
+
+describe("the flow read", () => {
+  test("lead time runs from the first task's start to the pull request; only a merge tmb made is timed", async () => {
+    const { leadTime } = await flow();
+    expect(leadTime).toEqual({
+      branches: {
+        rows: [
+          { id: ids.reopened, name: "feat/reopened", leadMs: 5 * HOUR_MS, mergeMs: null, merged: false },
+          { id: ids.byTmb, name: "feat/by-tmb", leadMs: 3 * HOUR_MS, mergeMs: HOUR_MS, merged: true },
+          { id: ids.onGithub, name: "feat/on-github", leadMs: HOUR_MS, mergeMs: null, merged: true },
+        ],
+        more: 0,
+      },
+      count: 3,
+      lead: { medianMs: 3 * HOUR_MS, measured: 3 },
+      merge: { medianMs: HOUR_MS, measured: 1 },
+      notMeasured: 0,
+      mergeNotRecorded: 1,
+    });
+  });
+
+  test("the period and the repo narrow the feature branches", async () => {
+    expect((await flow(`from=${dayBack(20)}&to=${dayBack(20)}`)).leadTime.branches.rows).toEqual([{ id: ids.reopened, name: "feat/reopened", leadMs: HOUR_MS, mergeMs: null, merged: true }]);
+    expect((await flow("days=7&repo=lint")).leadTime).toMatchObject({ count: 0, lead: { medianMs: null, measured: 0 } });
+  });
+
+  test("what waits is the present whatever the period, each since its oldest pass after a fail or its mark", async () => {
+    for (const params of ["days=7", `from=${dayBack(20)}&to=${dayBack(20)}`]) {
+      const { waiting } = await flow(params);
+      expect(waiting.pullRequests).toMatchObject({ count: 1, rows: [{ kind: "feature", id: ids.reopened, since: at(1), atLeast: false }] });
+      expect(waiting.branches).toMatchObject({ count: 1, rows: [{ id: ids.passedTip, since: at(2) }] });
+      expect(waiting.issues.rows.map((i) => [i.name, i.since])).toEqual([["Needs triage", at(8)], ["Lint triage", at(1)]]);
+      expect(waiting.issues.rows[0]!.waitedMs).toBeGreaterThan(7 * DAY_MS);
+    }
+    expect((await flow("days=7&repo=lint")).waiting).toMatchObject({ pullRequests: { count: 0 }, branches: { count: 0 }, issues: { count: 1 } });
+  });
+
+  test("the triage mark is the engine's own label", () => {
+    expect(TRIAGE_LABEL).toBe(ENGINE_TRIAGE_LABEL);
+  });
+
+  test("the backlog counts issues opened and closed per bucket and open at its end, none before the record held issues", async () => {
+    const { backlog, granularity } = await flow(`from=${dayBack(10)}&to=${dayBack(0)}&by=day`);
+    expect(granularity).toBe("day");
+    expect(backlog.buckets.map((b) => [b.opened, b.closed, b.open])).toEqual([[null, null, null], [2, 0, 2], [1, 1, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [5, 0, 7], [1, 5, 3], [0, 0, 3], [0, 0, 3]]);
+    expect((await flow("days=7&repo=lint")).backlog.buckets.at(-1)).toMatchObject({ open: 1 });
+  });
+
+  test("tokens per closed issue sum its tasks' runs; an issue with none measured is counted apart, never zero", async () => {
+    expect((await flow()).issueTokens).toMatchObject({ count: 3, p50: 250, max: 5000, notMeasured: 1, withoutRuns: 1, runsNotMeasured: 1 });
+    expect((await flow("days=7&role=reviewer")).issueTokens).toMatchObject({ count: 1, p50: 50, notMeasured: 0, withoutRuns: 4 });
+    expect((await flow(`from=${dayBack(1)}&to=${dayBack(0)}`)).issueTokens).toMatchObject({ count: 0, p50: null });
+  });
+});
+
+describe("the page", () => {
+  const render = (steps: RenderStep[]): RenderedStep[] => {
+    const script = path.join(import.meta.dir, "render-page.ts");
+    const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, script, dashboard.url, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000, env: { ...process.env, TZ: "UTC" } });
+    if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
+    return JSON.parse(result.stdout) as RenderedStep[];
+  };
+  const SECTION = '[data-insights-section="flow"]';
+
+  test("each card says its figures, what they rest on and too few to compare", () => {
+    const [page] = render([{ hash: "#/insights?days=7", texts: ["Lead time per feature branch", "Waiting on the Human", "Backlog trend"], selectors: [SECTION] }]);
+    const text = page!.found[SECTION]![0]!;
+    for (const words of [
+      "3 h median",
+      "on 1 feature branch, too few to compare",
+      "1 merge time not measured",
+      "This card shows the present",
+      "Issues marked for triage: 2",
+      "On 4 items waiting now, too few to compare",
+      "On 11 openings and closings",
+      "Open at the end of each day",
+      "On 3 closed issues with measured runs, too few to compare",
+      "1 closed issue left out: none of its runs is measured",
+    ]) {
+      expect(text).toContain(words);
+    }
+  });
+
+  test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
+    const [filtered, lint] = render([
+      { hash: "#/insights?days=7&role=reviewer", texts: ["Waiting on the Human", "names no agent run"], selectors: [SECTION] },
+      { hash: "#/insights?days=7&repo=lint", texts: ["Lead time per feature branch", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
+    ]);
+    for (const words of ["a feature branch has no one role, model or effort", "what waits on the Human names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
+    const empty = lint!.found[`${SECTION} [data-card-state="empty"]`]!;
+    for (const title of ["Lead time per feature branch", "Output tokens per closed issue"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
+  });
+});

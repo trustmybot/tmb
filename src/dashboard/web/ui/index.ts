@@ -4,6 +4,7 @@ export { Backdrop } from './Backdrop.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';
 export { Button, buttonClass } from './Button.tsx';
+export { type Choice, ChoiceMenu } from './ChoiceMenu.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';

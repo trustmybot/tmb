@@ -1,9 +1,10 @@
 import { FilterIcon, XIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
-import { facetOptions, valueName } from './facets.ts';
+import { facetOptions, isNumberField, valueName } from './facets.ts';
 import { FilterMenu } from './FilterMenu.tsx';
 import { queryHref } from './hashQuery.ts';
+import { NumberFilter } from './NumberFilter.tsx';
 import type { ListQuery } from './useListQuery.ts';
 
 const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
@@ -17,7 +18,7 @@ export const chosenWords = (list: ListQuery): string[] =>
   list.fields.flatMap((f) => (list.choice[f.key] ?? []).map((v) => `${f.label}: ${valueName(f, v)}`));
 
 /**
- * The list's search, one menu per field and a removable chip per value chosen, with one Clear
+ * The list's search, one menu or number box per field and a removable chip per value chosen, with one Clear
  * filters control. `rows` are the rows the search leaves, which the menus count.
  */
 export function FilterBar({ list, rows, searchLabel, searchPlaceholder }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string }) {
@@ -28,15 +29,19 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder }: { list
     <div className="space-y-2" data-filter-bar="">
       <div className="flex flex-wrap items-center gap-2">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
-        {list.fields.map((f) => (
-          <FilterMenu
-            key={f.key}
-            field={f}
-            options={facetOptions(rows, list.fields, list.choice, f)}
-            chosen={list.choice[f.key] ?? []}
-            onChange={(values) => list.setValues(f, values)}
-          />
-        ))}
+        {list.fields.map((f) =>
+          isNumberField(f) ? (
+            <NumberFilter key={f.key} field={f} text={list.typed(f)} onTextChange={(text) => list.setTyped(f, text)} />
+          ) : (
+            <FilterMenu
+              key={f.key}
+              field={f}
+              options={facetOptions(rows, list.narrowing, list.choice, f)}
+              chosen={list.choice[f.key] ?? []}
+              onChange={(values) => list.setValues(f, values)}
+            />
+          ),
+        )}
       </div>
       {list.active && (
         <div className="flex flex-wrap items-center gap-2">

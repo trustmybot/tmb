@@ -11,8 +11,8 @@ export function ChecksSection({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightChecks>('checks', scope);
   return (
     <Section id="checks" title="Checks">
-      <InsightCard title="Slowest check commands" subtitle="Each check command's p95 time, its p50 marked" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.checks} model={slowestChecks}>
-        {(m) => <BarList label={m.label} items={m.items} series={{ key: 'p95', label: 'p95 time' }} valueLabel="p95" format={durationWords} mono />}
+      <InsightCard title="Slowest check commands" subtitle="Each check command's median time, its 90th percentile marked" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.checks} model={slowestChecks}>
+        {(m) => <BarList label={m.label} items={m.items} series={{ key: 'median', label: 'median time' }} valueLabel="median" format={durationWords} mono />}
       </InsightCard>
     </Section>
   );

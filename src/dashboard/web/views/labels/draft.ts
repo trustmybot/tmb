@@ -1,0 +1,113 @@
+// The Human's unsaved edit of the label list: what changed, the whole list a save sends, and which
+// labels that open issues carry the save would take out of the list.
+import type { LabelList, ProjectLabels } from '../../api/index.ts';
+
+/** The group the code graph's areas fill while the list names no area label of its own. */
+export const AREA_GROUP = 'area';
+
+/** One label in the draft. Its name is its group, a slash and `value`. */
+export interface Entry {
+  id: string;
+  group: string;
+  value: string;
+  description: string;
+  /** The label as it was read; null for one the draft adds. */
+  was: { name: string; description: string } | null;
+  removed: boolean;
+}
+
+/** `read` is the list the draft started from. */
+export interface Draft {
+  read: LabelList;
+  entries: Entry[];
+}
+
+/** A label open issues carry that a save takes out of the list, with its new name when it is renamed. */
+export interface CarriedChange {
+  name: string;
+  to: string | null;
+  issues: number;
+}
+
+export const nameOf = (entry: Entry) => `${entry.group}/${entry.value.trim()}`;
+
+export const isRenamed = (entry: Entry) => entry.was !== null && !entry.removed && nameOf(entry) !== entry.was.name;
+
+export const isRedescribed = (entry: Entry) => entry.was !== null && !entry.removed && entry.description.trim() !== entry.was.description;
+
+export const isEdited = (entry: Entry) => entry.was === null || entry.removed || isRenamed(entry) || isRedescribed(entry);
+
+export const isChanged = (draft: Draft) => draft.entries.some(isEdited);
+
+export function startDraft(read: LabelList): Draft {
+  const entries = Object.entries(read.groups).flatMap(([group, { labels }]) =>
+    Object.entries(labels).map(([name, description]) => ({ id: name, group, value: name.slice(group.length + 1), description, was: { name, description }, removed: false })),
+  );
+  return { read, entries };
+}
+
+export const withEntry = (draft: Draft, id: string, change: Partial<Pick<Entry, 'value' | 'description' | 'removed'>>): Draft => ({
+  ...draft,
+  entries: draft.entries.map((entry) => (entry.id === id ? { ...entry, ...change } : entry)),
+});
+
+export const withNewEntry = (draft: Draft, id: string, group: string): Draft => ({
+  ...draft,
+  entries: [...draft.entries, { id, group, value: '', description: '', was: null, removed: false }],
+});
+
+/** The draft without a label it added, or with a label of the list marked removed. */
+export function withoutEntry(draft: Draft, id: string): Draft {
+  const added = draft.entries.some((entry) => entry.id === id && entry.was === null);
+  return added ? { ...draft, entries: draft.entries.filter((entry) => entry.id !== id) } : withEntry(draft, id, { removed: true });
+}
+
+/** The entry back as it was read. */
+export const restored = (draft: Draft, entry: Entry): Draft =>
+  entry.was === null ? draft : withEntry(draft, entry.id, { value: entry.was.name.slice(entry.group.length + 1), description: entry.was.description, removed: false });
+
+const kept = (draft: Draft) => draft.entries.filter((entry) => !entry.removed);
+
+/** The groups to show, in the list's order, with the area group last when the list names none. */
+export const groupNames = (list: LabelList) => [...new Set([...Object.keys(list.groups), AREA_GROUP])];
+
+export const takesGraphAreas = (draft: Draft) => !kept(draft).some((entry) => entry.group === AREA_GROUP);
+
+/** The first added or renamed label that has another one's name, which a list cannot hold twice; null when every name differs. */
+export function duplicateOf(draft: Draft): Entry | null {
+  const names = kept(draft).map(nameOf);
+  const taken = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
+  return kept(draft).find((entry) => (entry.was === null || isRenamed(entry)) && taken(nameOf(entry))) ?? null;
+}
+
+/** The whole list a save sends: each group's limit is kept, and a mapping to a renamed label follows it. */
+export function listOf(draft: Draft): LabelList {
+  const { groups, mapping, ...rest } = draft.read;
+  const labelsOf = (group: string) => Object.fromEntries(kept(draft).filter((entry) => entry.group === group).map((entry) => [nameOf(entry), entry.description.trim()]));
+  const names = groupNames(draft.read).filter((group) => group in groups || !takesGraphAreas(draft));
+  const list: LabelList = { ...rest, groups: Object.fromEntries(names.map((group) => [group, { ...groups[group], labels: labelsOf(group) }])) };
+  if (mapping === undefined) return list;
+  const renames = new Map(draft.entries.filter(isRenamed).map((entry) => [entry.was!.name, nameOf(entry)]));
+  return { ...list, mapping: Object.fromEntries(Object.entries(mapping).map(([own, target]) => [own, renames.get(target) ?? target])) };
+}
+
+/** Each label open issues carry that the draft renames or takes out of the list, the code graph's areas included. */
+export function carriedChanges(draft: Draft, data: Pick<ProjectLabels, 'graph_areas' | 'open_issues'>): CarriedChange[] {
+  const areas = data.graph_areas.map((area) => area.name);
+  const after = new Set([...kept(draft).map(nameOf), ...(takesGraphAreas(draft) ? areas : [])]);
+  const renamed = draft.entries.filter(isRenamed).map((entry) => ({ name: entry.was!.name, to: nameOf(entry) }));
+  const areasBefore = takesGraphAreas(startDraft(draft.read)) ? areas : [];
+  const dropped = [...draft.entries.filter((entry) => entry.removed).map((entry) => entry.was!.name), ...areasBefore].filter((name) => !after.has(name)).map((name) => ({ name, to: null }));
+  return [...renamed, ...dropped].map((change) => ({ ...change, issues: data.open_issues[change.name] ?? 0 })).filter((change) => change.issues > 0);
+}
+
+export const openIssues = (count: number) => `${count} open ${count === 1 ? 'issue' : 'issues'}`;
+
+export const changeText = ({ name, to, issues }: CarriedChange) =>
+  `${openIssues(issues)} ${issues === 1 ? 'carries' : 'carry'} ${name}, which this change ${to === null ? 'takes out of the list' : `renames to ${to}`}.`;
+
+/** The entry a refusal names, by its name in the draft or, for a removed one, the name it had; null when it names none. */
+export function refusedEntry(draft: Draft, message: string): Entry | null {
+  const names = (name: string) => message.includes(`the label ${name} `) || message.includes(`the label ${JSON.stringify(name)} `) || message.includes(`names ${JSON.stringify(name)},`);
+  return draft.entries.find((entry) => names(entry.removed ? entry.was!.name : nameOf(entry))) ?? null;
+}

@@ -1,6 +1,6 @@
 // Compare Periods: Period 1, the baseline, and Period 2 picked side by side with a Swap button, then
-// one card with each measure for both periods and its change, sortable from its headers, and tokens
-// per day of both periods by day number. A change shows an arrow, its signed amount and its word, and
+// one card with each measure for both periods and its change, sortable from its headers, and output
+// tokens of both periods by day or week number. A change shows an arrow, its signed amount and its word, and
 // the two periods differ on the chart by pattern as well as colour, so none is told by colour alone.
 import { ArrowDownIcon, ArrowSwitchIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
 import type { ComparedMeasure, InsightCompare } from '../../api/index.ts';
@@ -8,24 +8,27 @@ import { useApi } from '../../api/index.ts';
 import { type Column, DataTable, goQuery, useRepoFilter } from '../../shared/index.ts';
 import { Box, BoxHeader, Button, ChartCard, ColumnChart, Flash } from '../../ui/index.ts';
 import {
-  basisWords,
+  alignedBuckets,
+  alignedLabel,
+  alignedTable,
   betterWords,
   changeLook,
   compareRead,
   compareRows,
-  dayAligned,
-  dayChartLabel,
-  daySeries,
-  dayTable,
   noDataWords,
+  notMeasuredWords,
   overlapWords,
   PERIOD_1,
   PERIOD_2,
+  periodLegend,
+  periodSeries,
   swapChanges,
+  tooFewWords,
+  valueBasis,
   valueWords,
 } from './compare.ts';
-import { exactCount, shortCount } from './format.ts';
-import { SESSION_SCOPE_NOTE } from './mappings.ts';
+import { durationWords, exactCount, shortCount } from './format.ts';
+import { sessionsLeftOutWords } from './filters.ts';
 import { BASELINE_NAMES, type InsightPeriod } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
 import { browserTzOffset, type InsightScope } from './reads.ts';
@@ -63,31 +66,36 @@ export function ChangeCell({ measure }: { measure: ComparedMeasure }) {
   const look = changeLook(measure.change);
   const Arrow = look.arrow === 'none' ? InfoIcon : ARROWS[look.arrow];
   const tone = WORD_TONE[look.word];
+  const counts = tooFewWords(measure);
   return (
     <span className={`inline-flex items-center gap-1.5 tabular-nums ${tone ?? ''}`} data-change={look.word}>
       <Arrow size={14} aria-hidden="true" className={tone ? 'shrink-0 text-(--tone-text)' : 'shrink-0 text-fg-muted'} />
       {look.amount && <span className="text-fg">{look.amount}</span>}
-      <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>{look.word}</span>
+      <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>
+        {look.word}
+        {counts && <span className="block text-xs">{counts}</span>}
+      </span>
     </span>
   );
 }
 
-function ValueCell({ measure, period }: { measure: ComparedMeasure; period: 'period1' | 'period2' }) {
-  const { value, basis } = measure[period];
+export function ValueCell({ measure, period, minSample }: { measure: ComparedMeasure; period: 'period1' | 'period2'; minSample: number }) {
+  const { value, p90 } = measure[period];
   const exact = value !== null && measure.unit === 'tokens' ? exactCount(value) : undefined;
   return (
     <span className="flex flex-col">
       <span className="tabular-nums text-fg" title={exact}>
         {valueWords(value, measure.unit)}
       </span>
-      <span className="text-xs text-fg-muted">on {basisWords(basis, measure.basis)}</span>
+      {p90 !== undefined && p90 !== null && <span className="text-xs text-fg-muted tabular-nums">p90 {durationWords(p90)}</span>}
+      <span className="text-xs text-fg-muted">on {valueBasis(measure[period], measure.basis, minSample)}</span>
     </span>
   );
 }
 
 const measureOf = (row: Record<string, unknown>) => row.measureRow as ComparedMeasure;
 
-const COLUMNS: Column[] = [
+const columnsOf = (minSample: number): Column[] => [
   {
     key: 'measure',
     header: 'Measure',
@@ -99,15 +107,15 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'period1', header: 'Period 1', title: PERIOD_1, cell: (r) => <ValueCell measure={measureOf(r)} period="period1" /> },
-  { key: 'period2', header: 'Period 2', title: PERIOD_2, cell: (r) => <ValueCell measure={measureOf(r)} period="period2" /> },
+  { key: 'period1', header: 'Period 1', title: PERIOD_1, cell: (r) => <ValueCell measure={measureOf(r)} period="period1" minSample={minSample} /> },
+  { key: 'period2', header: 'Period 2', title: PERIOD_2, cell: (r) => <ValueCell measure={measureOf(r)} period="period2" minSample={minSample} /> },
   { key: 'change', header: 'Change', title: 'From Period 1 to Period 2', cell: (r) => <ChangeCell measure={measureOf(r)} /> },
 ];
 
-/** The comparison card and the tokens-per-day chart, over the compare read. */
+/** The comparison card and the output tokens chart, over the compare read. */
 export function CompareResults({ scope, period1 }: { scope: InsightScope; period1: InsightPeriod }) {
   const { chosen, ready } = useRepoFilter();
-  const q = useApi<InsightCompare>(compareRead(period1, scope.period, scope.filters, browserTzOffset(), chosen), { enabled: ready });
+  const q = useApi<InsightCompare>(compareRead(period1, scope.period, scope.filters, browserTzOffset(), chosen, scope.by), { enabled: ready });
   if (q.error) {
     return (
       <Box spotlight={false} data-compare="" data-card-state="error">
@@ -129,7 +137,10 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
   }
   const read = q.data;
   const overlap = overlapWords(read);
-  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same.`;
+  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. With fewer than ${read.minSample} rows behind either value it is too few to compare.`;
+  const notMeasured = notMeasuredWords(read);
+  const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
+  const per = read.granularity;
   return (
     <div className="space-y-6" data-compare="">
       <Box spotlight={false} className="min-w-0">
@@ -150,18 +161,28 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
               {line}
             </p>
           ))}
-          {(chosen !== null || scope.filters.effort?.length > 0) && <p className="text-xs text-fg-muted">{SESSION_SCOPE_NOTE}</p>}
-          <DataTable rows={compareRows(read)} columns={COLUMNS} filter={false} />
+          <DataTable rows={compareRows(read)} columns={columnsOf(read.minSample)} filter={false} />
           <p className="text-xs text-fg-muted">{thresholds}</p>
+          {notMeasured && (
+            <p className="text-xs text-fg-muted" data-not-measured="">
+              {notMeasured}
+            </p>
+          )}
+          {leftOut && (
+            <p className="text-xs text-fg-muted" data-sessions-left-out="">
+              {leftOut}
+            </p>
+          )}
         </div>
       </Box>
       <ChartCard
-        title="Tokens per day, both periods"
-        subtitle="Every token, cache included, on each day of each period, day 1 being its first"
-        table={dayTable(read)}
-        legend={daySeries(read).map((series) => ({ series }))}
+        title="Output tokens, both periods"
+        subtitle={`Output tokens in each ${per} of each period, ${per} 1 being its first`}
+        table={alignedTable(read)}
+        legend={periodLegend(read)}
+        note={[notMeasured, leftOut].filter(Boolean).join(' ') || undefined}
       >
-        <ColumnChart label={dayChartLabel(read)} series={daySeries(read)} categories={dayAligned(read)} format={shortCount} tipFormat={exactCount} grouped />
+        <ColumnChart label={alignedLabel(read)} series={periodSeries(read)} categories={alignedBuckets(read)} format={shortCount} tipFormat={exactCount} grouped />
       </ChartCard>
     </div>
   );
