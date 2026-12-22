@@ -70,6 +70,7 @@ export const {
   languageCounts,
   languageNamed,
   layerNotRead,
+  layerNoteParts,
   layerNoteText,
   layerRow,
   listAreas,
@@ -121,4 +122,4 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: options.places ?? machinePlaces() });
 }
 export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);
-export const toolRows = (languages: readonly string[], places: CodeGraph.CopyPlaces = machinePlaces()): CodeGraph.ToolRow[] => cg.toolRows(languages, places);
+export const toolRows = (languages: readonly string[], places: CodeGraph.CopyPlaces = machinePlaces(), repoDir?: string): CodeGraph.ToolRow[] => cg.toolRows(languages, places, repoDir);

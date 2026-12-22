@@ -1,5 +1,5 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
-import { installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { installsTool, installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError, writeUsageError } from "../program/index.ts";
 import { indexedLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
@@ -112,11 +112,13 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     const install = this.installOptions ?? { places: machinePlaces() };
     const { offers, notes } = missingTools(languages, install.places);
     for (const note of notes) output.out(note);
+    // A language whose own toolchain is missing is the user's to install, so it alone fails nothing
+    // unless the command line named it.
+    let failed = named !== undefined ? notes.length > 0 : !notes.every(aboutToolchains);
     if (offers.length === 0) {
       if (notes.length === 0) output.out(`Nothing to install: the find order finds a copy of the tool of ${languages.join(", ")}; \`${program} tools\` lists whose`);
-      return notes.length === 0 ? 0 : 1;
+      return failed ? 1 : 0;
     }
-    let failed = notes.length > 0;
     for (const offer of offers) {
       const result = await installTool(offer.copy, install);
       if ("installed" in result) output.out(`Installed ${offer.tool} for ${offer.languages.join(", ")} at ${result.installed}`);
@@ -127,6 +129,11 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     }
     return failed ? 1 : 0;
   }
+}
+
+/** Whether a note of missingTools ("<language>, <language>: ...") speaks only of languages whose own toolchain is missing. */
+function aboutToolchains(note: string): boolean {
+  return note.slice(0, note.indexOf(":")).split(", ").every((language) => languageNamed(language) !== null && !installsTool(language));
 }
 
 /** Runs `tmb tools` in `projectDir`, a usage error written as the command line writes it; resolves to the exit code. */

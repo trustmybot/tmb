@@ -96,7 +96,8 @@ export async function withViewAsync<T>(store: Store, actor: Actor, context: Oper
     const misses: Parameters<Miss>[] = [];
     const answer = await read(view, (...miss) => misses.push(miss));
     for (const [lookup, query, detail] of misses) recordMiss(view.db, graphActor(actor), lookup, query, detail);
-    return { ...answer, freshness: view.freshness, untrusted: UNTRUSTED_NOTE };
+    // Freshness goes first: its warning is to be met before the results.
+    return { freshness: view.freshness, ...answer, untrusted: UNTRUSTED_NOTE };
   } finally {
     view.db.close();
   }

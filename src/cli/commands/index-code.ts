@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, LeftToNewerReader, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
@@ -102,10 +102,12 @@ function skippedLine(repo: string | null): string {
 /** The index's line, then the layer's note when it has one, then its files per language on a line of their own. */
 function printStats(output: ProjectContext["output"], projectDir: string, stats: IndexStats): void {
   output.out(statsLine(stats));
-  // Every part of the layer's note, of either kind, as written (layers.strategy_note).
-  if (stats.strategyNote !== null) output.out(`Note: ${stats.strategyNote}`);
   const db = openGraphDb(projectDir, stats.repo);
   try {
+    // Every part of the layer's note, of either kind, as written (layers.strategy_note), but those of
+    // languages with too little of the code to be worth naming.
+    const note = noteOfCounted(db, BASE_LAYER, layerRow(db, BASE_LAYER)?.strategy_note ?? null);
+    if (note !== null) output.out(`Note: ${note}`);
     const line = languageCountsLine(languageCounts(db, BASE_LAYER));
     if (line !== "") output.out(line);
   } finally {

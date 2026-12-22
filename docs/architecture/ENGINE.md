@@ -156,6 +156,23 @@ flowchart TD
 | **A host event tmb itself cannot answer**, such as input it cannot parse | Open: the host goes on and tmb writes a note. A tmb fault must never break the Human's session. The close and the push still check everything. |
 | **tmb's line in another tool's push hook**, on a machine without tmb | Open: it does nothing, so a teammate's push is not blocked. |
 
+### A graph that is incomplete says so
+
+**Wherever a language's tool is missing or could not run, tmb says so: the language, its code files, what it costs (its calls are resolved by name, so callers may be missing) and the one fix.** A language counts when it holds at least 5% of its repo's code files; the rule is `src/engine/workspace/tool-gaps.ts`.
+
+| Where | What it says |
+|---|---|
+| The planner's session start | A section near the top, one line per language, to tell the Human in the first answer |
+| Every graph answer | `freshness.warning`, ahead of the results; on the command line, the first line |
+| `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves only `tmb index` |
+| `tmb init` and `tmb index` | Name the languages that count; `tmb tools` lists every language |
+
+- **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` and `tmb index` have run.
+- **Example 2.** Two Java files in a Rust repo, and no JDK: no warning anywhere; `tmb tools` and `tmb doctor` list it.
+- **Edge case 1.** A session start and a read judge from what the graph stores, and start no tool's process; only `tmb doctor` looks for the tools now.
+- **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never `tmb index`.
+- **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
+
 ### What tmb writes, and where
 
 **tmb writes only its own entries, only where the Human ran it.**

@@ -41,7 +41,7 @@ import {
   workingRepos,
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
-import { projectLanguages } from "../code-languages.ts";
+import { warnedLanguages } from "../code-languages.ts";
 import { CONFIG_FILE, branchingStrategyMissing, howBranchingStrategyIsChosen, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
@@ -416,8 +416,9 @@ export class InitRun extends SetupRun {
   private nameMissingTools(): void {
     const { out } = this;
     const places = this.options.tools?.places ?? machinePlaces();
-    const languages = projectLanguages(this.projectDir);
-    if (languages === null) return;
+    // A language with little of the code is left to `tools` and doctor.
+    const languages = warnedLanguages(this.projectDir);
+    if (languages === null || languages.length === 0) return;
     const { offers, notes } = missingTools(languages, places);
     const falls = "its calls are resolved name-based, so the code graph's answers for it are less precise";
     // A note reads "<language>: <missing>; <fix>, as <program> installs no language; name-based resolution makes its edges":

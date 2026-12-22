@@ -4,7 +4,8 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, layerNoteText, MINIFIED, newerGraphRefusal, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapFix, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, newerGraphRefusal, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -170,6 +171,14 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
   return findings.length > 0 ? findings : [finding("review worktrees", { status: "ok", summary: "no ended feature branch left its review worktree on disk" })];
 }
 
+/** How a repo's graph is fixed: never by `index` when a newer reader wrote it, as index leaves it as it is. */
+function graphFix(program: string, gaps: LayerGaps, actionable: string | null): string {
+  if (gaps.newer) return `this ${program} is older than the graph's writer: \`${program} update\`, or restart the session`;
+  // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
+  const fixes = [...gaps.counted.map((gap) => gapFix(gap, false)), ...(actionable === null ? [] : [`act on the note, then \`${program} index\``])];
+  return fixes.length === 0 ? `\`${program} index\`` : [...new Set(fixes)].join("; ");
+}
+
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // `tmb index` cannot build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
@@ -179,7 +188,7 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     settings.repos === null
       ? [{ name: null, dir: projectDir, base: settings.base_branch ?? detectBaseBranch(projectDir) }]
       : workingRepos(settings.repos).map((name) => ({ name, dir: repoDirOf(projectDir, name), base: settings.repos![name]!.base_branch ?? null }));
-  return repos.map(({ name, dir, base }) => {
+  return repos.flatMap(({ name, dir, base }) => {
     const label = name === null ? "the code graph" : `the code graph of ${name}`;
     if (base === null) return finding("code graph", { status: "ok", summary: `${label}: no base branch to build from` });
     const file = graphDbPath(projectDir, name);
@@ -191,7 +200,7 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
       if (version > GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: ${newerGraphRefusal(file, version)}` });
       if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: index });
-      const layer = db.query("SELECT commit_sha, extractor, files, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; actionable_note: string | null } | null;
+      const layer = db.query("SELECT commit_sha, extractor, files, strategy, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy: string; actionable_note: string | null } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);
       // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
@@ -201,15 +210,38 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const problems: string[] = [];
       if (head !== null && head !== layer.commit_sha) problems.push(`behind ${base}: indexed at ${layer.commit_sha.slice(0, 12)}, ${base} is at ${head.slice(0, 12)}`);
       if (layer.extractor < EXTRACTOR_VERSION) problems.push("built by an older indexer");
-      // The parts of the layer's note the user can act on, quoted as written (layers.actionable_note);
-      // a part that only informs, such as a language with no language tool, is no problem.
-      const actionable = layerNoteText(layer.actionable_note);
+      // The languages built without their tool, and, as doctor may start processes, what is found now.
+      // code-graph's functions read only a database it opened; the schema is current here, so this one migrates nothing.
+      const graph = openGraphDbReadOnly(projectDir, name);
+      let gaps: LayerGaps;
+      let actionable: string | null;
+      try {
+        const tools = toolRows(baseLanguages(graph), { ...machinePlaces(), searchPath: env.path, stateDir: env.stateDir }, dir);
+        gaps = layerGaps(graph, BASE_LAYER, tools);
+        // The other parts of the layer's note the user can act on, quoted as written (layers.actionable_note);
+        // a part that only informs, such as a language with no language tool, is no problem.
+        actionable = otherNote(graph, BASE_LAYER, layer.actionable_note);
+      } finally {
+        graph.close();
+      }
+      for (const gap of gaps.counted) problems.push(gapText(gap));
       if (actionable !== null) problems.push(`its language tools note "${actionable}"`);
       if (unparsed.length > 0) problems.push(`${unparsed.length} file${unparsed.length === 1 ? "" : "s"} not parsed`);
-      if (problems.length === 0) return finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` });
-      // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
-      const fix = actionable === null ? index : { say: `act on the note, then ${index.say}` };
-      return finding("code graph", { status: "warn", summary: `${label}: ${problems.join("; ")}`, details: unparsed.slice(0, 20), fix });
+      // A language with little of the code is listed, and is no problem.
+      const information =
+        gaps.small.length === 0
+          ? []
+          : [finding("code graph", { status: "ok", summary: `${label}: for information, under ${TOOL_WARNING_SHARE * 100}% of the code each: ${gaps.small.map(gapText).join("; ")}` })];
+      if (problems.length === 0) return [finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` }), ...information];
+      return [
+        finding("code graph", {
+          status: "warn",
+          summary: `${label}: ${problems.join("; ")}`,
+          details: [...new Set(gaps.counted.map((gap) => gap.note).filter((note) => note !== "")), ...unparsed.slice(0, 20)],
+          fix: { say: graphFix(env.program.name, gaps, actionable) },
+        }),
+        ...information,
+      ];
     } finally {
       db.close();
     }

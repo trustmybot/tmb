@@ -8,7 +8,7 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
+import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
 import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/index.ts";
@@ -22,6 +22,7 @@ export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tas
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
+export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
 const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branching strategy", checks: "checks" } as const;
@@ -59,6 +60,13 @@ function emptySettingsSection(store: Store, projectDir: string): string {
  */
 function issueSyncUnansweredLine(): string {
   return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`;
+}
+
+/** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
+function incompleteGraphSection(projectDir: string, store: Store): string {
+  const lines = projectGapLines(projectDir, store);
+  if (lines.length === 0) return "";
+  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the Human this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
 }
 
 function oneLine(error: unknown): string {
@@ -398,7 +406,9 @@ class SessionStart {
       const told = outside === "" ? "" : `\n\n${outside}`;
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
-      const head = frozen === "" ? "" : `${frozen}\n\n`;
+      // Near the top too: the planner is to tell the Human before it works from the graph.
+      const gaps = incompleteGraphSection(projectDir, opened.store);
+      const head = [frozen, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
       return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);

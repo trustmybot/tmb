@@ -8,11 +8,17 @@ import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
+import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
-import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, layerNoteText, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
 
 /** What a read was answered from, and whether it had to bring the graph forward first. */
 export type Freshness = {
+  /**
+   * Says where the repo's graph is incomplete because a language's tool is missing or could not run,
+   * naming the repo, language, file count and fix; null when it is not. First, so it is met first.
+   */
+  warning: string | null;
   baseBranch: string;
   /** The base branch commit the graph answers from. */
   commit: string;
@@ -239,6 +245,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
     const { from, readerChanged, toolChanged, newer } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     dropEndedLayers(db, store);
     const freshness: Freshness = {
+      warning: gapWarning(projectDir, repo.name, db),
       baseBranch,
       commit: newer?.commit_sha ?? commit,
       broughtForwardFrom: from,
@@ -246,7 +253,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
       toolChanged,
       task: null,
       feature: null,
-      resolution: { strategy: (newer?.strategy as ResolutionStrategy | undefined) ?? strategy, note: layerNoteText(layerRow(db, BASE_LAYER)?.strategy_note ?? null) },
+      resolution: { strategy: (newer?.strategy as ResolutionStrategy | undefined) ?? strategy, note: noteOfCounted(db, BASE_LAYER, layerRow(db, BASE_LAYER)?.strategy_note ?? null) },
       statementsNotRead: layerNotRead(db, BASE_LAYER).statements ?? 0,
       newerReader: newer === null ? null : newerReaderNote(),
     };

@@ -1,6 +1,6 @@
 // The languages of a project's indexed code, as its code graphs record them.
 import { existsSync } from "node:fs";
-import { baseLanguages, graphDbPath, openGraphDb, openProjectStore, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { baseLanguages, countedLanguages, graphDbPath, openGraphDb, openProjectStore, workingRepos, workspaceRepos } from "../../engine/index.ts";
 
 /** The languages of one graph's indexed base branch; null when the graph is not indexed yet. */
 export function indexedLanguages(projectDir: string, repo: string | null): string[] | null {
@@ -32,4 +32,20 @@ export function projectLanguages(projectDir: string): string[] | null {
   if (graphs === null) return null;
   const each = graphs.map((repo) => indexedLanguages(projectDir, repo)).filter((languages): languages is string[] => languages !== null);
   return each.length === 0 ? null : [...new Set(each.flat())].sort();
+}
+
+/** The languages of the project's indexed code that hold enough of some repo's code to be named when their tool is missing. */
+export function warnedLanguages(projectDir: string): string[] | null {
+  const graphs = projectGraphs(projectDir);
+  if (graphs === null) return null;
+  const counted = graphs.flatMap((repo) => {
+    if (indexedLanguages(projectDir, repo) === null) return [];
+    const db = openGraphDb(projectDir, repo);
+    try {
+      return countedLanguages(db);
+    } finally {
+      db.close();
+    }
+  });
+  return [...new Set(counted)].sort();
 }

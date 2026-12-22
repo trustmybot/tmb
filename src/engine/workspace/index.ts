@@ -4,6 +4,7 @@ export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
+export { countedLanguages, gapFix, gapLine, gapText, installsTool, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
