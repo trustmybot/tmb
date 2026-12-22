@@ -22,7 +22,7 @@ const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES;
 const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES;
 
 /** The answer that changes nothing: an allow, no injected step, no rewritten result. */
-const NOTHING = "{}";
+export const NOTHING = "{}";
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];

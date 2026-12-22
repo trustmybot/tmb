@@ -3,7 +3,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
+import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -66,6 +66,10 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   protected async execute({ event, host }: HookOptions): Promise<number> {
     const adapter = adapterById(host ?? DEFAULT_HOST_ID);
     const stdinText = await this.runtime.ports.readStdin();
+    if (inNoProject(adapter, stdinText)) {
+      if (adapter.nothingToSay !== undefined) this.runtime.out(adapter.nothingToSay);
+      return 0;
+    }
     // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
     const sync = event === SESSION_START_EVENT ? await this.syncFirst(adapter, stdinText) : null;
     try {
@@ -154,6 +158,16 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/** Whether the hook's input names a folder with no tmb project; false for an input that names none or that the adapter cannot read. Never throws. */
+function inNoProject(adapter: HostAdapter, stdinText: string): boolean {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    return projectDir !== null && !hasProject(projectDir);
+  } catch {
+    return false;
   }
 }
 

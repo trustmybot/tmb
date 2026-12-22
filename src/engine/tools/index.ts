@@ -2,4 +2,4 @@
 export { ANSWER_CUT_FIELD, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 export { HandlerError } from "./errors.ts";
 export { OPERATIONS } from "./handlers/index.ts";
-export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./server.ts";
+export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./server.ts";

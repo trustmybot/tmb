@@ -206,6 +206,8 @@ export interface HostAdapter {
    * say) with exit code 0, or a reply when the host also reads stderr or the exit code. Throws on bad input.
    */
   answerHook(event: string, stdinText: string, run: HookRun): string | HookReply;
+  /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
+  readonly nothingToSay?: string;
   /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */
   readonly reconnectToolServer: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */

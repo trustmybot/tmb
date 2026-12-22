@@ -8,7 +8,7 @@ import { detectProgram, keepHostOutOfGit, keptRecordLine, releaseHostFromGit, se
 import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
-import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, sessionIdOfMeta } from "./hook.ts";
+import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
 import {
   ALLOW_KEY_PATH,
@@ -194,6 +194,8 @@ export class AntigravityAdapter implements HostAdapter {
   answerHook(event: string, stdinText: string, run: HookRun): string {
     return this.parts.hooks.answer(event, stdinText, run);
   }
+
+  readonly nothingToSay = NOTHING;
 
   sessionProject(stdinText: string): string | null {
     return this.parts.hooks.projectOf(stdinText);
