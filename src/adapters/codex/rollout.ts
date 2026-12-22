@@ -11,29 +11,23 @@ export type RolloutReading = { model: string | null; effort: string | null; usag
 
 const NOTHING: RolloutReading = { model: null, effort: null, usage: null };
 
-function count(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
-}
-
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-/**
- * The tokens of a token_count total under `model`. Codex's input count includes its cached part, so
- * tmb's input is the rest; its output count includes the reasoning tokens, which are not added again.
- */
-function usageOf(total: JsonObject, model: string): ModelUsage {
-  const input = count(total.input_tokens);
-  const cached = Math.min(count(total.cached_input_tokens), input);
-  return { model, inputTokens: input - cached, outputTokens: count(total.output_tokens), cacheReadTokens: cached, cacheWriteTokens: count(total.cache_write_input_tokens) };
+const COUNTERS = ["input_tokens", "cached_input_tokens", "output_tokens", "cache_write_input_tokens"] as const;
+
+function timestamp(value: unknown): string | null {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return null;
+  return new Date(value).toISOString();
 }
 
-/** The reading of a rollout's text; usage is null when no model is known to put it under. */
+/** Read cumulative advances under the model active when each total was reported. */
 export function readingOfRollout(rollout: string): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
-  let total: JsonObject | null = null;
+  const previous = new Map<string, number>();
+  const perModel = new Map<string, ModelUsage>();
   for (const line of rollout.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -45,14 +39,35 @@ export function readingOfRollout(rollout: string): RolloutReading {
     if (!isObject(entry) || !isObject(entry.payload)) continue;
     const { payload } = entry;
     if (entry.type === "turn_context") {
-      // The effort may change between turns, so the last turn's counts, and a turn with none leaves none.
       model = text(payload.model) ?? model;
       effort = text(payload.effort);
-    } else if (entry.type === "event_msg" && payload.type === "token_count" && isObject(payload.info) && isObject(payload.info.total_token_usage)) {
-      total = payload.info.total_token_usage;
+      continue;
     }
+    if (entry.type !== "event_msg" || payload.type !== "token_count" || !isObject(payload.info) || !isObject(payload.info.total_token_usage)) continue;
+    const total = payload.info.total_token_usage;
+    const advances = COUNTERS.map((key) => {
+      const current = total[key];
+      const before = previous.get(key) ?? 0;
+      if (typeof current !== "number" || !Number.isFinite(current) || current < before) return 0;
+      previous.set(key, current);
+      return current - before;
+    });
+    if (model === null || !advances.some((n) => n > 0)) continue;
+    const [input = 0, cached = 0, output = 0, written = 0] = advances;
+    const cacheRead = Math.min(cached, input);
+    const usage = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    usage.inputTokens += input - cacheRead;
+    usage.cacheReadTokens += cacheRead;
+    usage.outputTokens += output;
+    usage.cacheWriteTokens += written;
+    const at = timestamp(entry.timestamp);
+    if (at !== null) {
+      if (usage.firstUsedAt === undefined || at < usage.firstUsedAt) usage.firstUsedAt = at;
+      if (usage.lastUsedAt === undefined || at > usage.lastUsedAt) usage.lastUsedAt = at;
+    }
+    perModel.set(model, usage);
   }
-  return { model, effort, usage: model === null || total === null ? null : [usageOf(total, model)] };
+  return { model, effort, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)) };
 }
 
 /** Reads the rollout at `file`; nothing when the path is missing, null or unreadable. */
@@ -63,4 +78,22 @@ export function readRollout(file: string | undefined | null): RolloutReading {
   } catch {
     return NOTHING;
   }
+}
+
+/** The spawn name and parent thread recorded in a subagent's session metadata. */
+export function spawnOfRollout(file: string | undefined): { agentPath: string | null; parentThreadId: string | null } {
+  const missing = { agentPath: null, parentThreadId: null };
+  if (!file) return missing;
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      let entry: unknown;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (!isObject(entry) || entry.type !== "session_meta" || !isObject(entry.payload)) continue;
+      const source = entry.payload.source;
+      if (!isObject(source) || !isObject(source.subagent) || !isObject(source.subagent.thread_spawn)) return missing;
+      const spawn = source.subagent.thread_spawn;
+      return { agentPath: text(spawn.agent_path), parentThreadId: text(spawn.parent_thread_id) };
+    }
+  } catch {}
+  return missing;
 }

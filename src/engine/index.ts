@@ -18,10 +18,26 @@ import { plannerTurnContext } from "./session/index.ts";
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
-  | { type: "planner-turn"; projectDir: string; host?: string }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
   | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
 
 export type EngineAnswer = { context: string };
+
+/** Usage accounting must never interrupt a host's prompt submission. */
+function recordTurnUsage(projectDir: string, host: string | undefined, hostSessionId: string | undefined, cost: ModelUsage[] | null | undefined): void {
+  if (host === undefined || hostSessionId === undefined || cost == null) return;
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return;
+    try {
+      opened.store.sessions.recordUsage(host, hostSessionId, cost);
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    // A later prompt or session end can reconcile the next reading.
+  }
+}
 
 /**
  * A session's end: its `sessions` row ends, and a reviewer host's session that ends before its
@@ -54,6 +70,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
     case "session-role":
       return { context: sessionRole(event.projectDir, event.host) };
     case "planner-turn":
+      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
       return { context: plannerTurnContext(event.projectDir, event.host) };
     case "session-end":
       sessionEnd(event.projectDir, event.host, event.hostSessionId, event.cost ?? null);

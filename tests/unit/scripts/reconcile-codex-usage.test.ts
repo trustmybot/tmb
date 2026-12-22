@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openProjectStore, type Store } from "../../../src/engine/index.ts";
+import { readEvidence, reconcile } from "../../../scripts/reconcile-codex-usage.ts";
+
+setDefaultTimeout(30_000);
+
+let dir: string;
+let store: Store;
+const planner = { kind: "agent", role: "planner", host: "codex" } as const;
+const worker = { kind: "agent", role: "worker", host: "codex" } as const;
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "tmb-reconcile-"));
+  const opened = openProjectStore(dir, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+});
+afterEach(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function rollout(id: string, parent?: string, task?: string) {
+  const file = path.join(dir, id + ".jsonl");
+  const payload = parent ? { id, source: { subagent: { thread_spawn: { parent_thread_id: parent, agent_path: "/root/task_" + task?.toLowerCase(), agent_role: "worker" } } } } : { id, source: "cli" };
+  writeFileSync(file, [
+    { type: "session_meta", payload },
+    { type: "turn_context", payload: { model: "test-model" } },
+    { type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 12, cached_input_tokens: 4, output_tokens: 3, cache_write_input_tokens: 2 } } } },
+  ].map((line) => JSON.stringify(line)).join("\n"));
+  return readEvidence(file);
+}
+
+function taskRun(sessionId: string) {
+  const issueId = store.createIssue(planner, { title: "Issue", body: "" });
+  const taskId = store.appendTask(planner, { issueId, title: "Task" });
+  const runId = store.appendRun({ ...worker, session: sessionId }, { role: "worker", taskId, host: "codex", endedAt: "2026-01-02T00:00:00Z", outcome: "finished" });
+  return { taskId, runId };
+}
+
+test("preview and apply repair only named workers and retain run states on repeat", () => {
+  const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
+  const a = taskRun(session);
+  const b = taskRun(session);
+  const entries = [rollout("a", "parent", a.taskId), rollout("b", "parent", b.taskId)];
+  const before = store.getRun(a.runId);
+  expect(reconcile(store, entries, false).map((r) => r.target)).toEqual([a.runId, b.runId]);
+  expect(store.getRun(a.runId)).toEqual(before);
+  expect(reconcile(store, entries, true).map((r) => r.target)).toEqual([a.runId, b.runId]);
+  expect(store.getRun(a.runId)).toMatchObject({ endedAt: before?.endedAt, outcome: before?.outcome, usageSource: "transcript", cost: [{ model: "test-model", inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 2 }] });
+  expect(store.history(a.runId).at(-1)?.actor).toEqual({ ...worker, session });
+  expect(store.agentRun("worker", "codex", "a")?.id).toBe(a.runId);
+  expect(store.boundAgentId(a.runId)).toBeNull();
+  const history = store.history(a.runId);
+  expect(reconcile(store, entries, true).every((r) => !r.target)).toBe(true);
+  expect(store.history(a.runId)).toEqual(history);
+});
+
+test("reject ambiguous runs even when one is measured, mismatches and duplicate inputs", () => {
+  const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
+  const a = taskRun(session);
+  const entry = rollout("a", "parent", a.taskId);
+  expect(reconcile(store, [entry, entry], true).every((r) => !r.target)).toBe(true);
+  const other = store.appendRun({ ...worker, session }, { role: "worker", taskId: a.taskId, host: "codex", endedAt: "2026-01-03T00:00:00Z" });
+  store.setRunCost({ kind: "human" }, other, entry.usage);
+  expect(reconcile(store, [entry], true)[0]?.target).toBeUndefined();
+  expect(reconcile(store, [rollout("orphan", "missing", a.taskId)], true)[0]?.target).toBeUndefined();
+  expect(store.getRun(a.runId)?.cost).toBeNull();
+});
+
+test("main checkpoints use cumulative session events and reject ended sessions", () => {
+  store.openSession({ host: "codex", hostSessionId: "main", role: "planner" });
+  const entry = rollout("main");
+  expect(reconcile(store, [entry], false)[0]?.target).toBeTruthy();
+  expect(store.sessionOf("codex", "main")?.cost).toBeNull();
+  reconcile(store, [entry], true);
+  const measured = store.sessionOf("codex", "main");
+  reconcile(store, [entry], true);
+  expect(store.sessionOf("codex", "main")).toEqual(measured);
+  store.endSession("codex", "main");
+  expect(reconcile(store, [entry], true)[0]?.target).toBeUndefined();
+});
+
+test("a thread binding must agree with the named run", () => {
+  const session = store.openSession({ host: "codex", hostSessionId: "parent", role: "planner" });
+  const a = taskRun(session);
+  const b = taskRun(session);
+  store.bindRunAgent({ ...planner, session }, b.runId, "thread");
+  expect(reconcile(store, [rollout("thread", "parent", a.taskId)], true)[0]?.target).toBeUndefined();
+  expect(store.getRun(a.runId)?.cost).toBeNull();
+});
+
+test("a missing project is never created by preview", () => {
+  const missing = path.join(dir, "missing");
+  const result = Bun.spawnSync(["bun", "scripts/reconcile-codex-usage.ts", "--project", missing, path.join(dir, "absent.jsonl")]);
+  expect(result.exitCode).not.toBe(0);
+  expect(existsSync(missing)).toBe(false);
+});

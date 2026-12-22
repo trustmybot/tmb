@@ -11,6 +11,7 @@ import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
@@ -373,4 +374,51 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
       tools.close();
     }
   });
+});
+
+describe("incremental session usage", () => {
+  test("merges per counter under the write lock and replays the cumulative cost", () => {
+    const s = (store = openTestStore());
+    const id = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    const usage = (inputTokens: number, cacheReadTokens = 0, model = "a") => ({ model, inputTokens, outputTokens: 0, cacheReadTokens, cacheWriteTokens: 0 });
+    for (const n of [100, 100, 145, 120]) s.sessions.recordUsage("host-a", "abc", [usage(n, n)]);
+    s.sessions.recordUsage("host-a", "abc", [usage(5, 2, "b")]);
+    s.endSession("host-a", "abc", [usage(150, 150)]);
+    expect(s.endSession("host-a", "abc", [usage(150, 150)])).toBe(false);
+    const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
+    expect(deltas.map((delta) => [delta.model, delta.inputTokens, delta.cacheReadTokens])).toEqual([["a", 100, 100], ["a", 45, 45], ["b", 5, 2], ["a", 5, 5]]);
+    const before = s.sessionOf("host-a", "abc");
+    expect(before!.cost).toEqual([usage(150, 150), usage(5, 2, "b")]);
+    s.rebuildProjections();
+    expect(s.sessionOf("host-a", "abc")).toEqual(before);
+    s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    expect(s.sessions.recordUsage("host-a", "abc", [usage(140, 140)])).toBe(false);
+    expect(s.sessions.recordUsage("host-a", "missing", [usage(999)])).toBe(false);
+    expect(s.endSession("host-a", "abc", null)).toBe(true);
+  });
+});
+
+test("resumed legacy Codex usage redistributes the baseline without counting it twice", () => {
+  const s = (store = openTestStore());
+  const id = s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
+  const usage = (model: string, n: number) => ({ model, inputTokens: n, outputTokens: n, cacheReadTokens: n, cacheWriteTokens: n });
+  const db = new Database(dbPath);
+  try {
+    new EventLog(db).update({ kind: "agent", role: "planner", host: "codex", session: id }, "session", id, { cost: [usage("B", 100)] });
+  } finally {
+    db.close();
+  }
+  s.endSession("codex", "legacy");
+  s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 60)])).toBe(false);
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("B", 100)]);
+  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)]);
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)])).toBe(false);
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 50)])).toBe(false);
+  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 65)]);
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
+  s.rebuildProjections();
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
+  const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
+  expect(deltas.map(({ model, inputTokens, cacheReadTokens }) => [model, inputTokens, cacheReadTokens])).toEqual([["B", 5, 5]]);
 });

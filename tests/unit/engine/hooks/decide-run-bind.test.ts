@@ -56,6 +56,30 @@ describe("a subagent's start binds its run", () => {
     expect(openTasks()).toEqual([]);
   });
 
+  test("a late bound stop fills only its ended run and rejects a conflicting session", () => {
+    const [a, b, c] = seedTasks(3) as [string, string, string];
+    spawn(a);
+    start("agent-a");
+    spawn(b);
+    start("agent-b");
+    const [runA, runB] = withStore((store) => store.openRuns("worker"));
+    withStore((store) => {
+      for (const run of [runA!, runB!]) store.endRun(PLANNER, run.id, { outcome: "finished", cost: null });
+    });
+    spawn(c);
+    const cost = [{ model: "test-model", inputTokens: 2, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    const late = (session: string) => decide(event({ type: "after-agent-stop", role: "worker", action: "worker", hostAgentId: "agent-a", hostSessionId: session, cost }));
+    expect(late("other-session").reason).toContain("conflicts");
+    expect(withStore((store) => store.getRun(runA!.id)?.cost)).toBeNull();
+    late(SESSION);
+    late(SESSION);
+    withStore((store) => {
+      expect(store.getRun(runA!.id)).toMatchObject({ endedAt: runA!.endedAt === null ? expect.any(String) : runA!.endedAt, outcome: "finished", cost });
+      expect(store.getRun(runB!.id)?.cost).toBeNull();
+      expect(store.openRuns("worker").map((run) => run.taskId)).toEqual([c]);
+    });
+  });
+
   test("never to a run another session started, nor when the start is not marked as one", () => {
     const [a] = seedTasks(1) as [string];
     spawn(a);
@@ -93,24 +117,23 @@ describe("a resumed Claude Code subagent's second stop takes the stop rules it h
     return runId;
   }
 
-  test("with another run open and a stop naming no task, the several-open refusal ends neither", () => {
+  test("a resumed subagent ends its own run while another is open", () => {
+    const [a, b] = seedTasks(2) as [string, string];
+    const runA = reopenedRun(a);
+    spawn(b);
+    expect(claudeStop().reason).toBe(`worker run ${runA} ended, stopped`);
+    expect(openTasks()).toEqual([b]);
+  });
+
+  test("a stop naming another task conflicts with the resumed subagent's run", () => {
     const [a, b] = seedTasks(2) as [string, string];
     reopenedRun(a);
     spawn(b);
-    expect(claudeStop().reason).toBe("2 worker runs are open and the stop names no task, so none was ended");
+    expect(claudeStop(`task_id=${b}`).reason).toContain("conflicts");
     expect(openTasks()).toEqual([a, b]);
   });
 
-  test("a stop naming the other run's task ends that run, by stopTarget", () => {
-    const [a, b] = seedTasks(2) as [string, string];
-    reopenedRun(a);
-    spawn(b);
-    const runB = runOn(b);
-    expect(claudeStop(`task_id=${b}`).reason).toBe(`worker run ${runB} ended, stopped`);
-    expect(openTasks()).toEqual([a]);
-  });
-
-  test("a run that ended with its task while the reopened run was open makes a stop naming no task end none", () => {
+  test("an unrelated ended run does not take the resumed subagent's stop", () => {
     const [a, c] = seedTasks(2) as [string, string];
     const runA = reopenedRun(a);
     spawn(c);
@@ -119,8 +142,8 @@ describe("a resumed Claude Code subagent's second stop takes the stop rules it h
       store.updateTask(PLANNER, c, { state: "done", move: { cause: "checks_passed", causeRef: null } });
       store.endRun(PLANNER, runC, { outcome: "finished", cost: null });
     });
-    expect(claudeStop().reason).toBe(`worker run ${runC} ended with its task while run ${runA} was open, and the stop names no task, so none was ended`);
-    expect(openTasks()).toEqual([a]);
+    expect(claudeStop().reason).toBe(`worker run ${runA} ended, stopped`);
+    expect(openTasks()).toEqual([]);
   });
 
   test("alone and naming its task, it ends its reopened run as before", () => {

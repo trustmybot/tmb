@@ -251,7 +251,7 @@ function taskRow(r: Row): Row {
 }
 
 /** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model. */
-export type InsightTokens = { days: Array<{ day: string; models: ModelTokens[] }>; notMeasured: number };
+export type InsightTokens = { days: Array<{ day: string; models: ModelTokens[]; mainModels: Array<ModelTokens & { role: string }> }>; notMeasured: number; mainNotMeasured: number; mainMeasured: number; sessionsInScope: boolean };
 /** One role's runs in the period, each measure's spread over the runs that have it. */
 export type RoleSpreads = { role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread };
 /** GET /api/insights/time: per role, by name; notMeasured counts the runs that lack any of the four measures. */
@@ -314,7 +314,7 @@ const dimensionValues = (row: Row): DimensionValues =>
   Object.fromEntries(INSIGHT_DIMENSIONS.map((d) => [d, row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`])])) as DimensionValues;
 
 /** One value a filter offers, null for "names none", and how many of the period's runs hold it under the other filters. */
-export type FilterOption = { value: string | null; runs: number };
+export type FilterOption = { value: string | null; runs: number; mainSession?: boolean };
 /** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
 export type InsightFilterOptions = Record<InsightDimension, FilterOption[]>;
 
@@ -567,7 +567,7 @@ export class RecordQueries {
   /** The first day at `tzOffset` that any Insights read buckets a row on, null for an empty record. */
   private firstDay(tzOffset: number): string | null {
     const first = this.db
-      .query("SELECT min(at) AS at FROM (SELECT min(started_at) AS at FROM runs UNION ALL SELECT min(created_at) FROM reviews UNION ALL SELECT min(started_at) FROM check_runs UNION ALL SELECT min(at) FROM events)")
+      .query("SELECT min(at) AS at FROM (SELECT min(started_at) AS at FROM runs UNION ALL SELECT min(created_at) FROM reviews UNION ALL SELECT min(started_at) FROM check_runs UNION ALL SELECT min(started_at) FROM sessions UNION ALL SELECT min(at) FROM events)")
       .get() as { at: string | null } | null;
     return typeof first?.at === "string" ? dayAt(first.at, tzOffset) : null;
   }
@@ -605,31 +605,93 @@ export class RecordQueries {
   insightFilterOptions(scope: InsightScope): InsightFilterOptions {
     const window = this.insightWindow(scope);
     const runs = this.runsInWindow({ ...window, filters: NO_FILTERS }, scope.repo, "r.id").map(dimensionValues);
+    const main = scope.repo === undefined && scope.filters.effort.length === 0
+      ? this.insightTokens({ ...scope, filters: NO_FILTERS }).days.flatMap((day) => day.mainModels)
+      : [];
     const optionsOf = (dimension: InsightDimension): FilterOption[] => {
       const counts = new Map<string | null, number>();
       for (const run of runs) {
         const held = counts.get(run[dimension]) ?? 0;
         counts.set(run[dimension], held + (passesFilters(run, scope.filters, dimension) ? 1 : 0));
       }
+      const mainValues = new Set<string>();
+      for (const m of main) {
+        const values: DimensionValues = { role: m.role, model: m.model, effort: null };
+        if (dimension !== "effort" && passesFilters(values, scope.filters, dimension)) {
+          mainValues.add(m[dimension]);
+          if (!counts.has(m[dimension])) counts.set(m[dimension], 0);
+        }
+      }
       for (const value of scope.filters[dimension]) if (!counts.has(value)) counts.set(value, 0);
       return [...counts]
-        .map(([value, n]) => ({ value, runs: n }))
+        .map(([value, n]) => ({ value, runs: n, ...(value !== null && mainValues.has(value) ? { mainSession: true } : {}) }))
         .sort((a, b) => b.runs - a.runs || (a.value === null ? 1 : b.value === null ? -1 : a.value.localeCompare(b.value)));
     };
     return { role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
   }
 
-  /** Tokens per model on each day of the period, over the runs the filters keep, by when the run started; a run with no cost is not measured. */
+  /** Run costs by start day and main session usage by observation day, with legacy balances on the session's start day. */
   insightTokens(scope: InsightScope): InsightTokens {
     const window = this.insightWindow(scope);
-    const perDay = new Map(window.days.map((day) => [day, new TokensPerModel()]));
+    const perDay = new Map(window.days.map((day) => [day, { runs: new TokensPerModel(), main: new Map<string, TokensPerModel>() }]));
     let notMeasured = 0;
+    let mainNotMeasured = 0;
+    let mainMeasured = 0;
     for (const run of this.runsInWindow(window, scope.repo, "r.cost")) {
       const cost = runCostOf(run.cost);
       if (cost === null) notMeasured += 1;
-      else perDay.get(run.day)!.add(cost);
+      else perDay.get(run.day)!.runs.add(cost);
     }
-    return { days: window.days.map((day) => ({ day, models: perDay.get(day)!.rows() })), notMeasured };
+    const sessionsInScope = scope.repo === undefined && scope.filters.effort.length === 0;
+    if (sessionsInScope) {
+      const rows = this.db.query(`
+        SELECT s.id, s.role, s.started_at, s.cost, e.at, json_extract(e.data, '$.usage_delta') AS delta
+        FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
+          AND json_type(e.data, '$.usage_delta') = 'array'
+        ORDER BY s.id, e.id
+      `).all() as Row[];
+      const sessions = new Map<string, { role: string; started: string; cost: ModelUsage[] | null; deltas: Array<{ at: string; cost: ModelUsage[] }> }>();
+      for (const row of rows) {
+        const id = String(row.id);
+        let session = sessions.get(id);
+        if (session === undefined) sessions.set(id, (session = { role: String(row.role), started: String(row.started_at), cost: runCostOf(row.cost), deltas: [] }));
+        const delta = runCostOf(row.delta);
+        if (delta !== null && typeof row.at === "string") session.deltas.push({ at: row.at, cost: delta });
+      }
+      for (const session of sessions.values()) {
+        const { role, started, cost, deltas } = session;
+        if (scope.filters.role.length && !scope.filters.role.includes(role)) continue;
+        const matches = (model: string) => !scope.filters.model.length || scope.filters.model.includes(model);
+        let measured = false;
+        const addMain = (day: string, usage: ModelUsage[]) => {
+          const target = perDay.get(day);
+          if (!target || usage.length === 0) return;
+          let models = target.main.get(role);
+          if (!models) target.main.set(role, (models = new TokensPerModel()));
+          models.add(usage);
+          measured = true;
+        };
+        const used = new TokensPerModel();
+        for (const delta of deltas) {
+          used.add(delta.cost);
+          const day = dayAt(delta.at, scope.tzOffset);
+          if (day !== null) addMain(day, delta.cost.filter((u) => matches(u.model)));
+        }
+        const observed = new Map(used.rows().map((m) => [m.model, m]));
+        const balance = (cost ?? []).filter((u) => matches(u.model)).map((u) => {
+          const delta = observed.get(u.model);
+          return { model: u.model, inputTokens: Math.max(0, u.inputTokens - (delta?.input ?? 0)), outputTokens: Math.max(0, u.outputTokens - (delta?.output ?? 0)), cacheReadTokens: Math.max(0, u.cacheReadTokens - (delta?.cacheRead ?? 0)), cacheWriteTokens: Math.max(0, u.cacheWriteTokens - (delta?.cacheWrite ?? 0)) };
+        }).filter((u) => u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens > 0);
+        const day = dayAt(started, scope.tzOffset);
+        if (day !== null) {
+          if (balance.length > 0) addMain(day, balance);
+          else if (cost !== null && deltas.length === 0 && scope.filters.model.length === 0 && perDay.has(day)) measured = true;
+          if (cost === null && deltas.length === 0 && scope.filters.model.length === 0 && perDay.has(day)) mainNotMeasured += 1;
+        }
+        if (measured) mainMeasured += 1;
+      }
+    }
+    return { days: window.days.map((day) => ({ day, models: perDay.get(day)!.runs.rows(), mainModels: [...perDay.get(day)!.main].flatMap(([role, models]) => models.rows().map((m) => ({ ...m, role }))) })), notMeasured, mainNotMeasured, mainMeasured, sessionsInScope };
   }
 
   /** Per role, the spread of run duration, tool calls, output tokens and cache-hit share over the runs that have each. */
@@ -834,9 +896,16 @@ export class RecordQueries {
     const measuredRuns = runs - tokens.notMeasured;
     const toolRuns = runs - tools.notMeasured;
     const total = noTokens();
-    const tokensPerDay = tokens.days.map(({ day, models }) => {
+    const runTotal = noTokens();
+    const tokensPerDay = tokens.days.map(({ day, models, mainModels }) => {
       let sum = 0;
       for (const m of models) {
+        runTotal.input += m.input;
+        runTotal.output += m.output;
+        runTotal.cacheRead += m.cacheRead;
+        runTotal.cacheWrite += m.cacheWrite;
+      }
+      for (const m of [...models, ...mainModels]) {
         total.input += m.input;
         total.output += m.output;
         total.cacheRead += m.cacheRead;
@@ -846,23 +915,25 @@ export class RecordQueries {
       return { day, tokens: sum };
     });
     const allTokens = total.input + total.output + total.cacheRead + total.cacheWrite;
+    const runTokens = runTotal.input + runTotal.output + runTotal.cacheRead + runTotal.cacheWrite;
+    const measuredSources = measuredRuns + tokens.mainMeasured;
     const calls = tools.tools.reduce((sum, t) => sum + t.calls, 0) + tools.other.calls;
     const per = (amount: number, count: number) => (count === 0 ? null : amount / count);
     const values: Record<CompareMeasureKey, ComparedValue> = {
-      totalTokens: { value: allTokens, basis: measuredRuns },
-      inputTokens: { value: total.input, basis: measuredRuns },
-      outputTokens: { value: total.output, basis: measuredRuns },
-      cacheReadTokens: { value: total.cacheRead, basis: measuredRuns },
-      cacheHitShare: { value: cacheHitShare(total), basis: measuredRuns },
+      totalTokens: { value: allTokens, basis: measuredSources },
+      inputTokens: { value: total.input, basis: measuredSources },
+      outputTokens: { value: total.output, basis: measuredSources },
+      cacheReadTokens: { value: total.cacheRead, basis: measuredSources },
+      cacheHitShare: { value: cacheHitShare(runTotal), basis: measuredRuns },
       agentRuns: { value: runs, basis: runs },
-      tokensPerRun: { value: per(allTokens, measuredRuns), basis: measuredRuns },
+      tokensPerRun: { value: per(runTokens, measuredRuns), basis: measuredRuns },
       medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length },
       closedTasks: { value: closed, basis: closed },
       firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
       checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },
       toolCallsPerRun: { value: per(calls, toolRuns), basis: toolRuns },
     };
-    const hasData = runs > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
+    const hasData = tokens.mainMeasured > 0 || tokens.mainNotMeasured > 0 || runs > 0 || closed > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
     const days = tokens.days;
     return { period: { from: days[0]!.day, to: days[days.length - 1]!.day, hasData, tokensPerDay }, values };
   }

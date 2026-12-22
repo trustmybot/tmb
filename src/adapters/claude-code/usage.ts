@@ -16,8 +16,8 @@ function count(value: unknown): number {
 }
 
 /** Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped. */
-function messagesOf(text: string): Record<string, unknown>[] {
-  const messages: Record<string, unknown>[] = [];
+function entriesOf(text: string): { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] {
+  const messages: { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -26,20 +26,37 @@ function messagesOf(text: string): Record<string, unknown>[] {
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push(entry.message);
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type });
   }
   return messages;
+}
+
+function messagesOf(text: string): Record<string, unknown>[] {
+  return entriesOf(text).map((entry) => entry.message);
+}
+
+function timestamp(value: unknown): string | null {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return null;
+  return new Date(value).toISOString();
 }
 
 /** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
 export function usageOfTranscript(text: string): ModelUsage[] | null {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
-  const messages = new Map<string, { model: string; usage: Usage }>();
-  for (const message of messagesOf(text)) {
+  const messages = new Map<string, { model: string; usage: Usage; first: string | null; last: string | null }>();
+  for (const entry of entriesOf(text)) {
+    const { message } = entry;
+    if (entry.type !== undefined && entry.type !== "assistant") continue;
     const { id, model, usage } = message;
-    if (typeof id !== "string" || typeof model !== "string" || !isObject(usage)) continue;
+    if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === "<synthetic>" || !isObject(usage)) continue;
+    const at = timestamp(entry.timestamp);
+    const previous = messages.get(id);
+    const first = previous?.first ?? null;
+    const last = previous?.last ?? null;
     messages.set(id, {
       model,
+      first: at === null ? first : first === null || at < first ? at : first,
+      last: at === null ? last : last === null || at > last ? at : last,
       usage: {
         input: count(usage.input_tokens),
         output: count(usage.output_tokens),
@@ -50,12 +67,14 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
   }
   if (messages.size === 0) return null;
   const perModel = new Map<string, ModelUsage>();
-  for (const { model, usage } of messages.values()) {
+  for (const { model, usage, first, last } of messages.values()) {
     const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     sum.inputTokens += usage.input;
     sum.outputTokens += usage.output;
     sum.cacheReadTokens += usage.cacheRead;
     sum.cacheWriteTokens += usage.cacheWrite;
+    if (first !== null && (sum.firstUsedAt === undefined || first < sum.firstUsedAt)) sum.firstUsedAt = first;
+    if (last !== null && (sum.lastUsedAt === undefined || last > sum.lastUsedAt)) sum.lastUsedAt = last;
     perModel.set(model, sum);
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
