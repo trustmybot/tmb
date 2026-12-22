@@ -1,6 +1,6 @@
 // Forked from Motion Primitives Dock (github.com/ibelick/motion-primitives, MIT), adapted to rounded-rectangle link tiles whose label scales with the tile.
 import { motion, type MotionValue, type SpringOptions, useMotionValue, useSpring, useTransform } from 'motion/react';
-import { createContext, type ReactNode, type Ref, useContext, useRef } from 'react';
+import { createContext, type ReactNode, useContext, useRef } from 'react';
 
 type DockContextValue = { mouseX: MotionValue<number>; spring: SpringOptions; magnification: number; distance: number; baseSize: number };
 
@@ -29,27 +29,22 @@ export function Dock({
   label,
   baseSize,
   panelHeight,
-  magnification = baseSize,
-  distance = baseSize,
-  ref,
+  magnification,
+  distance,
   spring = SPRING,
 }: {
   children: ReactNode;
   className?: string;
   label: string;
   baseSize: number;
-  /** Left out, the dock is as tall as its tiles. */
-  panelHeight?: number;
-  /** The width of the tile under the pointer; left out, no tile grows. */
-  magnification?: number;
-  distance?: number;
-  ref?: Ref<HTMLElement>;
+  panelHeight: number;
+  magnification: number;
+  distance: number;
   spring?: SpringOptions;
 }) {
   const mouseX = useMotionValue(Infinity);
   return (
     <nav
-      ref={ref}
       aria-label={label}
       className={className}
       style={{ height: panelHeight }}

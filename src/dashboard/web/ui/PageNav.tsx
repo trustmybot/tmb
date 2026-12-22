@@ -45,22 +45,9 @@ function useRem(): number {
   return useSyncExternalStore(subscribeResize, readRem, () => FALLBACK_REM);
 }
 
-export const useDockTileSize = () => Math.round(useRem() * 6.25);
-
-/** The tiles of a dock, each its icon over its name. */
-export const DockTiles = ({ tabs, active, hrefOf }: { tabs: readonly NavTab[]; active: string; hrefOf: TabHref }) =>
-  tabs.map(([key, label, TabIcon]) => (
-    <DockItem key={key} href={hrefOf(key)} current={key === active} className="tmb-dock-item">
-      <DockIcon className="tmb-dock-icon">
-        <TabIcon />
-      </DockIcon>
-      <DockLabel className="tmb-dock-name">{label}</DockLabel>
-    </DockItem>
-  ));
-
 export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { tabs: readonly NavTab[]; active: string; magnify?: boolean; hrefOf?: TabHref }) {
   const rem = useRem();
-  const base = useDockTileSize();
+  const base = Math.round(rem * 6.25);
   return (
     <div className="tmb-nav">
       <Dock
@@ -71,7 +58,14 @@ export function PageDock({ tabs, active, magnify = true, hrefOf = pageOnly }: { 
         magnification={magnify ? Math.round(rem * 8) : base}
         distance={Math.round(rem * 9)}
       >
-        <DockTiles tabs={tabs} active={active} hrefOf={hrefOf} />
+        {tabs.map(([key, label, TabIcon]) => (
+          <DockItem key={key} href={hrefOf(key)} current={key === active} className="tmb-dock-item">
+            <DockIcon className="tmb-dock-icon">
+              <TabIcon />
+            </DockIcon>
+            <DockLabel className="tmb-dock-name">{label}</DockLabel>
+          </DockItem>
+        ))}
       </Dock>
     </div>
   );

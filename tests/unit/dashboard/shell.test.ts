@@ -82,10 +82,20 @@ describe("the side dock", () => {
 
   test("draws the page dock's own tiles on the same glass bar", () => {
     const page = navs.dock("issues");
-    expect(links(side)).toEqual(links(page));
+    const named = (html: string) => links(html).map(({ href, current, html: tile }) => ({ href, current, name: tile.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(tile)?.[1] }));
+    expect(named(side)).toEqual(named(page));
     const classes = (html: string) => /<nav[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
     expect(classes(side)).toEqual([...classes(page), "tmb-side-dock"]);
-    expect(side.match(/<a [^>]*>/g)).toEqual(page.match(/<a [^>]*>/g));
+  });
+
+  test("takes its width from one skin token, about 88 px, which its tiles fill and the page's left margin follows", () => {
+    expect(/--tmb-side-dock-width:\s*(\d+)px;/.exec(skin)?.[1]).toBe("88");
+    expect(rule(".tmb-side-dock")).toContain("width: var(--tmb-side-dock-width);");
+    expect(rule(".tmb-side-dock")).toMatch(/font-size:\s*calc\(var\(--tmb-side-dock-width\) \* [\d.]+\);/);
+    expect(skin).toMatch(/--tmb-side-dock-room:\s*calc\([^;]*var\(--tmb-side-dock-width\)/);
+    expect(rule(".tmb-beside-side-dock:has(.tmb-side-dock)")).toContain("var(--tmb-side-dock-room)");
+    expect(side).not.toMatch(/<(?:a|nav)[^>]*style=/);
+    expect(rule(".tmb-dock-name")).toContain("white-space: nowrap;");
   });
 
   test("marks the current tile by a fill, a border and a heavier name, not by colour alone", () => {

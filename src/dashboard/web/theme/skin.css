@@ -44,7 +44,8 @@
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
   --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
-  --tmb-side-dock-room: calc(var(--tmb-side-dock-edge) + 8rem + 2px);
+  --tmb-side-dock-width: 88px;
+  --tmb-side-dock-room: calc(var(--tmb-side-dock-edge) + var(--tmb-side-dock-width) + 1rem);
   --tmb-side-dock-top: 5rem;
   --tmb-table-head-text: 0.875rem;
   --tmb-table-head-h: 2.625rem;
@@ -561,12 +562,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     grid-row: 2;
     flex-direction: column;
     align-items: stretch;
+    gap: 0.25rem;
+    width: var(--tmb-side-dock-width);
+    padding: 0.25rem;
+    font-size: calc(var(--tmb-side-dock-width) * 0.14);
     max-height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scroll-padding: 0.375rem;
+    scroll-padding: 0.25rem;
     scrollbar-width: none;
     pointer-events: auto;
+  }
+  .tmb-side-dock .tmb-dock-item > svg {
+    width: 1.6em;
+    height: auto;
   }
   .tmb-side-dock .tmb-dock-item:focus-visible {
     outline: 2px solid var(--tmb-teal);
@@ -635,9 +644,36 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     border-color: var(--tmb-line-strong);
   }
-  .tmb-theme-button > span {
+  .tmb-theme-mark {
+    display: grid;
+    place-items: center;
+  }
+  .tmb-theme-mark > span {
     grid-area: 1 / 1;
     display: grid;
+  }
+  .tmb-theme-button[data-summary] {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--tmb-ctl-h);
+    flex: 0 1 auto;
+    padding-right: 0.75rem;
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+  .tmb-theme-button[data-summary] .tmb-theme-mark {
+    flex: none;
+    width: calc(var(--tmb-ctl-h) - 2px);
+    color: var(--fgColor-muted);
+  }
+  .tmb-theme-summary {
+    min-width: 0;
+    padding-block: 0.25rem;
+    line-height: 1.3;
   }
   .tmb-theme-button:focus-visible,
   .tmb-theme-panel :focus-visible {
@@ -677,6 +713,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
       var(--tmb-scrim-hole-right, -1px) var(--tmb-scrim-hole-top, -1px),
       var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px)
     );
+  }
+  /* The round hole suits a square button; a wide one keeps the clip's rectangle alone. */
+  .tmb-theme-scrim[data-summary] {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .tmb-theme-scrim[data-open] {
     pointer-events: auto;
