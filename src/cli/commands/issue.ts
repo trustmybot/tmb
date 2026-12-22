@@ -44,7 +44,7 @@ ${JSON_NOTE}`;
 }
 
 function issueLine(issue: IssueSummary | Issue): string {
-  return `${issue.id}  ${issue.state.padEnd(6)}  ${issue.title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
+  return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${issue.title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
 }
 
 function count(value: string | undefined, flag: string): number | undefined {

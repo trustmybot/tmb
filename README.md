@@ -1,6 +1,6 @@
 # tmb
 
-**Coding agents you can trust with real work.** tmb sits beside Claude Code, Codex or Antigravity and makes their agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; a merge you make by hand is recorded as unreviewed.
+**Coding agents you can trust with real work.** tmb sits beside Claude Code, Codex or Antigravity and makes their agents follow one path: plan, write, check, review, then push. It records every step, and nothing its agents push reaches your main branch until it has passed review or your waiver; unreviewed work merged by hand is recorded as such.
 
 tmb is free. You use your existing host account. Status: early, before v1.0.0.
 

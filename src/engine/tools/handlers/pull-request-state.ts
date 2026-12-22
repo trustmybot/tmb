@@ -19,6 +19,7 @@ import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
 import { featureDir } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { moveIssues } from "./issue-status.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
@@ -186,7 +187,7 @@ function closeHeldTasks(store: Store, actor: Actor, feature: Feature, causeRef: 
 }
 
 /** The issues the tasks on the feature branch `featureId` serve. */
-function issuesOfFeature(store: Store, featureId: string): string[] {
+export function issuesOfFeature(store: Store, featureId: string): string[] {
   return store.listTasks().filter((task) => task.featureId === featureId).map((task) => task.issueId);
 }
 
@@ -309,6 +310,7 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[]
  * Reviewed work whose pull request tmb did not open, or that was merged with none: an open feature
  * branch whose tasks are all over, or a truest task in review with no pull request, moves once the
  * base branch, fetched from origin when there is one, holds it. Work no pass or waiver covers stays.
+ * No tmb pull request moved its issues to in_review, so this does before closing them.
  */
 function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
@@ -324,6 +326,7 @@ function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string
     const base = truestBase(dir, feature.baseBranch, `feature ${feature.name}`);
     if (!refHolds(dir, base, tip.stdout, feature.baseCommit)) continue;
     store.updateFeature(actor, feature.id, { state: MERGED });
+    moveIssues(store, lifecycleActor(actor), own.filter((task) => task.state !== ABANDONED).map((task) => task.issueId), "in_review");
     void closeIssuesIfDone(store, lifecycleActor(actor), issuesOfFeature(store, feature.id));
     moved.push(`${feature.name}: the base branch ${feature.baseBranch} at ${base} holds the work of its reviewed tip ${tip.stdout}, so the feature branch is ${MERGED}`);
   }
@@ -333,6 +336,7 @@ function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string
     if (repo.baseBranch === null) continue;
     const base = truestBase(repo.dir, repo.baseBranch, `task ${task.id}`);
     if (!refHolds(repo.dir, base, task.commitSha, task.baseCommit)) continue;
+    moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review");
     closeMergedTask(store, actor, task, task.commitSha, true);
     moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its reviewed commit ${task.commitSha}, so the task is ${DONE}`);
   }

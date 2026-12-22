@@ -151,7 +151,7 @@ describe("issue_list", () => {
     await issueUpdate(store, HUMAN, { id: closed.id, state: "closed" });
 
     expect(issueList(store, HUMAN, {})).toEqual({
-      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, labels: ["status/triage"], assignees: [], links: [], blocked: false }],
+      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, status: "backlog", labels: ["status/triage"], assignees: [], links: [], blocked: false }],
       total: 1,
     });
     expect(issueList(store, HUMAN, { state: "open" })).toEqual(issueList(store, HUMAN, {}));
@@ -240,7 +240,7 @@ describe("issue_update", () => {
 
   test("needs a change, and an issue that exists", async () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
-    expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id }))).message).toContain("at least one of state, title, body, milestone");
+    expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id }))).message).toContain("at least one of state, status, title, body, milestone");
     expect((await refusedAsync(issueUpdate(store, HUMAN, { id: "01KA0000000000000000000000", state: "closed" }))).code).toBe("not_found");
     expect((await refusedAsync(issueUpdate(store, HUMAN, { id: issue.id, title: "" }))).code).toBe("invalid_input");
   });

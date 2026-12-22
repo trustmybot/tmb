@@ -21,7 +21,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
         <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
           <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{String(issue['title'])}</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-            <Badge value={open ? 'open' : 'closed'} size="medium">{open ? 'Open' : 'Closed'}</Badge>
+            <Badge value={issue['status'] || (open ? 'open' : 'closed')} size="medium">{issue['status'] ? undefined : open ? 'Open' : 'Closed'}</Badge>
             <span>
               opened <RelativeTime value={openedAt(issue)} /> by {String(issue['author'] ?? '—')} · {count} {count === 1 ? 'entry' : 'entries'}
             </span>

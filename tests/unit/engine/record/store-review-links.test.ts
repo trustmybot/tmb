@@ -10,7 +10,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -69,14 +69,14 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     const current = review("commit", "a".repeat(40), null, null, 11);
     const earlier = review("commit", "b".repeat(40), null, null, 12);
     const unmatched = review("commit", "e".repeat(40), null, null, 13);
-    const oldEvents = old.query("SELECT * FROM events ORDER BY id").all() as Record<string, unknown>[];
+    const oldEvents = old.query(EVENTS_SQL).all() as Record<string, unknown>[];
     old.close();
 
     const result = openStore(dbPath, { create: false });
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       const columns = columnsOf(db, "reviews");
       expect(columns.map((column) => column.name)).not.toContain("target_kind");
       expect(columns.map((column) => column.name)).not.toContain("target");
@@ -88,7 +88,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
         { id: earlier, task_id: moved, feature_id: null, commit_sha: "b".repeat(40) },
         { id: unmatched, task_id: null, feature_id: null, commit_sha: "e".repeat(40) },
       ]);
-      const events = db.query("SELECT * FROM events ORDER BY id").all() as Record<string, unknown>[];
+      const events = db.query(EVENTS_SQL).all() as Record<string, unknown>[];
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       expect(events.slice(0, oldEvents.length)).toEqual(oldEvents);
       expect(events.slice(oldEvents.length).map((row) => [row.record_kind, row.record_id, row.type, JSON.parse(row.data as string), row.actor_kind, row.actor_source, row.at])).toEqual([

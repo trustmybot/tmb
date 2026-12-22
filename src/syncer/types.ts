@@ -32,6 +32,8 @@ export type RemoteIssue = RemoteItem & {
   state: "open" | "closed";
   /** Why it closed, in the remote's words. */
   stateReason: string | null;
+  /** Its status, in the record's word for GitHub's name; a name the record does not list as GitHub wrote it; null when it shows none. */
+  status: string | null;
   /** The kind of work, in the remote's words. */
   type: string | null;
   labels: string[];

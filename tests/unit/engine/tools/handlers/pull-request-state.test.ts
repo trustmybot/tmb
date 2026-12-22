@@ -681,4 +681,17 @@ describe("reviewed work merged without tmb's pull request tools", () => {
       expect(store.history(id).at(-1)).toMatchObject({ data: { state: "done", cause: "merged" } });
     });
   }
+
+  test("a truest task's issue that stays open after such a merge is in_review, as after tmb's pull request", () => {
+    const { base, tip } = pushedBranch("tmb/t1");
+    writeSetting(store, HUMAN, "issue_sync", "open");
+    const id = truestTask(null, null, { commitSha: tip, baseCommit: base, branch: "tmb/t1" });
+    const { issueId } = store.getTask(id)!;
+    store.updateIssue(HUMAN, issueId, { body: "## Required outcomes\n- [ ] the export works", status: "in_progress" });
+    store.recordWaiver(HUMAN, { taskId: id, commitSha: tip, reason: "the Human waived it" });
+    mergeElsewhere("tmb/t1", base, "merge");
+    refreshPullRequestStates(store, PLANNER, project);
+    expect(store.getTask(id)!.state).toBe("done");
+    expect(store.getIssue(issueId)).toMatchObject({ state: "open", status: "in_review" });
+  });
 });

@@ -131,6 +131,20 @@ describe("what the planner is told", () => {
     expect(lines[0]).toContain(`${id} "Synced": labels changed, by the remote`);
   });
 
+  test("a change of only an issue's status, with or without the remote's time, is not listed, while a close still is", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    const local = store.createIssue(PLANNER, { title: "Local" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_progress" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_review", remote_updated_at: "2026-12-01T00:00:00Z" });
+    store.updateIssue(PLANNER, local, { status: "in_progress" });
+    expect(takeOutsideChanges(store)).toBe("");
+    store.updateIssue(HUMAN, local, { status: "done" });
+    const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${local} "Local": closed`);
+  });
+
   test("a long list is cut, and the rest is counted as told", () => {
     const id = store.createIssue(PLANNER, { title: "Busy" });
     takeOutsideChanges(store);

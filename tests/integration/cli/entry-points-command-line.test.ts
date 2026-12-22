@@ -28,7 +28,7 @@ describe("command line", () => {
     } finally {
       await client.close();
     }
-    expect(tmb(["issue", "list"], project)).toContain(`${id}  open    Command line issue  [Level 1]`);
+    expect(tmb(["issue", "list"], project)).toContain(`${id}  backlog      Command line issue  [Level 1]`);
     expect(tmbJson(["issue", "list", "--state", "closed"], project)).toEqual({ issues: [], total: 0 });
     const shown = tmbJson(["issue", "show", id], project);
     expect(shown.issue.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });

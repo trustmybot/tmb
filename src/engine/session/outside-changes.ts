@@ -126,10 +126,13 @@ function changeLine(store: Store, event: StoredEvent): string {
   return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}`;
 }
 
-/** An updated event that only keeps the remote's newer time, as the syncer writes when nothing else of an item moved: no change the planner needs told of. */
+/**
+ * An updated event that only keeps the remote's newer time or moves an issue's status, as the syncer writes when nothing
+ * else of an item moved: no change the planner needs told of. A close sets the state too, so it is still told.
+ */
 function onlyRemoteTime(event: StoredEvent): boolean {
   const columns = Object.keys(event.data);
-  return event.type === "updated" && columns.length === 1 && columns[0] === "remote_updated_at";
+  return event.type === "updated" && columns.length > 0 && columns.every((column) => column === "remote_updated_at" || column === "status");
 }
 
 /**

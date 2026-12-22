@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, dbPath, downgradeAbandonPermissionsToV34, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, dbPath, downgradeAbandonPermissionsToV34, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -41,7 +41,7 @@ function downgradeToV34(): void {
 
 describe("an upgrade from v34 to the abandon permission names", () => {
   test("a v34 record holding task.drop and feature.drop role changes opens upgraded with them task.abandon and feature.abandon and every other row the same; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(42);
+    expect(SCHEMA_VERSION).toBe(43);
     const current = openTestStore();
     const written = writeRecord(current);
     const expected = peek(snapshot);
@@ -50,7 +50,7 @@ describe("an upgrade from v34 to the abandon permission names", () => {
 
     const v34 = peek((db) => ({
       changes: db.query("SELECT id, permission FROM role_changes ORDER BY id").all(),
-      events: db.query("SELECT * FROM events ORDER BY id").all(),
+      events: db.query(EVENTS_SQL).all(),
       old: db.query("SELECT COUNT(*) AS n FROM events WHERE record_kind = 'role_change' AND json_extract(data, '$.permission') IN ('task.drop', 'feature.drop')").get(),
     }));
     expect(v34.changes).toEqual([
@@ -65,9 +65,9 @@ describe("an upgrade from v34 to the abandon permission names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(snapshot(db)).toEqual(expected);
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v34.events);
+      expect(db.query(EVENTS_SQL).all()).toEqual(v34.events);
     });
 
     expect(s.listRoleChanges().map((change) => [change.role, change.permission, change.change])).toEqual([

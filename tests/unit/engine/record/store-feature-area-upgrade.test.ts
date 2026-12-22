@@ -5,7 +5,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, dbPath, downgradeFeatureAreaToV35, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, dbPath, downgradeFeatureAreaToV35, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,7 +29,7 @@ function downgradeToV35(): void {
 
 describe("an upgrade from v35 to features.area", () => {
   test("a v35 record opens at v36 with every row kept and each feature's area NULL; its events stay as written and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(42);
+    expect(SCHEMA_VERSION).toBe(43);
     const current = openTestStore();
     const open = current.createFeature(HUMAN, { name: "feat/open", baseBranch: "main", baseCommit: "c1" });
     const merged = current.createFeature(HUMAN, { name: "feat/merged", baseBranch: "main", baseCommit: "c2" });
@@ -41,7 +41,7 @@ describe("an upgrade from v35 to features.area", () => {
 
     const v35 = peek((db) => ({
       columns: (db.query("PRAGMA table_info(features)").all() as { name: string }[]).map((column) => column.name),
-      events: db.query("SELECT * FROM events ORDER BY id").all(),
+      events: db.query(EVENTS_SQL).all(),
     }));
     expect(v35.columns).not.toContain("area");
 
@@ -49,13 +49,13 @@ describe("an upgrade from v35 to features.area", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query("SELECT name, area FROM features ORDER BY id").all()).toEqual([
         { name: "feat/open", area: null },
         { name: "feat/merged", area: null },
       ]);
-      expect(db.query("SELECT * FROM events ORDER BY id").all()).toEqual(v35.events);
+      expect(db.query(EVENTS_SQL).all()).toEqual(v35.events);
     });
 
     s.rebuildProjections();

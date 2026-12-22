@@ -48,6 +48,7 @@ import {
 } from "./review-pull-requests.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
+import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { graphFault, issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
 
@@ -211,6 +212,7 @@ export class FeatureReviewService {
     if (!hasOrigin(dir)) {
       // No remote (trustmybot/tmb#183): nothing is pushed and no pull request opens; the Human merges locally.
       store.updateFeature(actor, feature.id, { state: APPROVED }, early);
+      this.moveIssuesInReview(feature);
       const localMerge = { dir, command: localMergeCommand(feature.baseBranch, feature.name), otherwise: endReadyLine("feature", feature.name) };
       return { feature: feature.name, url: null, localMerge, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: "skipped: the repository has no remote named origin", markRequired: null };
     }
@@ -229,6 +231,7 @@ export class FeatureReviewService {
     if (feature.state === PR_OPEN && feature.prUrl !== null && storedState !== "merged" && storedState !== "closed") {
       // The stored head follows the push, so a merge settled from the row sees the tip GitHub now holds.
       store.updateFeature(actor, feature.id, { prUrl: feature.prUrl, prHeadCommit: brief.tip }, early);
+      this.moveIssuesInReview(feature);
       return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
@@ -243,7 +246,15 @@ export class FeatureReviewService {
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
     store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
+    this.moveIssuesInReview(feature);
     return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+  }
+
+  /** The pull request opened or the local merge was approved: the issues the feature's tasks serve are in review. */
+  private moveIssuesInReview(feature: Feature): void {
+    // An issue whose tasks on the branch are all abandoned has no work in this review and keeps its status.
+    const served = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== ABANDONED).map((task) => task.issueId);
+    moveIssues(this.store, lifecycleActor(this.actor), served, "in_review", this.context.remoteIssues);
   }
 
   /**

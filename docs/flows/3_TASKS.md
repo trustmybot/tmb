@@ -126,6 +126,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 
 **The issue closes itself.** It closes once it has a task, none is in progress, in review, approved or failed, and every done task's commit is on the base branch: a task branch's pull request merged, or it went done `merged_locally` or `base_holds_change` (the base branch already held its change); a feature-branch task's feature branch merged. tmb checks after each move that can finish the work: a task going done by a merge, a feature branch merging, and a task abandoned. The record names tmb, and a mirrored issue closes on the remote first; a remote that refuses or fails the close leaves the issue open and never fails the move. Where no remote writer is at hand, as when the syncer records a merge, a mirrored issue stays open for the remote to close.
 
+- **Its status follows the work.** A task's start moves the issue to In progress, the pull request to In review, and the close to Done; when every task is abandoned it returns to Backlog ([ISSUES.md](../architecture/ISSUES.md#an-issues-status)). This is the issue's status, not a task's state.
 - **Edge case.** An issue with no task never closes itself, and abandoned tasks do not count: an issue whose tasks are all abandoned stays open.
 
 **A close reports three more things, and still refuses none of them (trustmybot/tmb#439).**
