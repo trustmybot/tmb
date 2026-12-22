@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
-import { FINISHED, handleEvent, OPEN_WORK_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import { FINISHED, handleEvent, OPEN_WORK_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, type Store, writeSetting } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -146,7 +146,7 @@ describe("a subagent's start", () => {
   test("a subagent's final Stop ends its run with its transcript's tokens per model, its model and the usage source transcript", () => {
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript" });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
@@ -154,7 +154,16 @@ describe("a subagent's start", () => {
     withStore((store) => store.endRun({ kind: "tmb", source: "lifecycle" }, boundRun()!.id, { outcome: FINISHED }));
     const ended = boundRun()!;
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ id: ended.id, endedAt: ended.endedAt, outcome: FINISHED, cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", usageSource: "transcript" });
+    expect(boundRun()).toMatchObject({ id: ended.id, endedAt: ended.endedAt, outcome: FINISHED, cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript" });
+  });
+
+  test("a Stop whose transcript's model names no level leaves the effort as the start left it: none for a role whose pair has none", () => {
+    withStore((store) => writeSetting(store, PLANNER, "role_models", { antigravity: { worker: { model: "pro" } } }));
+    boundWorker();
+    const file = path.join(project, "transcript.jsonl");
+    writeFileSync(file, JSON.stringify({ step_index: 1, model: "gemini-4-neon", input_tokens: 1, output_tokens: 1 }));
+    adapter.answerHook("stop", subagentStop({ transcriptPath: file }), RUN);
+    expect(boundRun()).toMatchObject({ endedAt: expect.any(String), model: "gemini-4-neon", effort: null, effortSource: null });
   });
 
   test("a Stop with no readable transcript, or no path to one, ends the run as not measured", () => {

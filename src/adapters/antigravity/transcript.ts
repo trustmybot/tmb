@@ -2,8 +2,9 @@
 // file is JSON lines, one per step of the conversation, and only grows; a line that is no model response,
 // or cannot be read, is skipped and never an error.
 import { readFileSync } from "node:fs";
-import type { ModelUsage } from "../../engine/index.ts";
+import { mainModelOf, type ModelUsage } from "../../engine/index.ts";
 import { isObject, type JsonObject } from "../common/index.ts";
+import { EFFORT_LEVELS } from "./host.ts";
 
 const COUNTERS = ["input_tokens", "cache_read_tokens", "output_tokens"] as const;
 
@@ -54,6 +55,12 @@ export function usageOfTranscript(transcript: string): ModelUsage[] | null {
     perModel.set(model, usage);
   }
   return perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** The effort a run's usage shows: the level its main model's name ends in; null when the name ends in none of EFFORT_LEVELS. */
+export function effortOfUsage(usage: readonly ModelUsage[]): string | null {
+  const model = mainModelOf(usage);
+  return EFFORT_LEVELS.find((level) => model?.endsWith(`-${level}`)) ?? null;
 }
 
 /** Reads the transcript at `file`; null when the path is missing or the file is empty or unreadable. */

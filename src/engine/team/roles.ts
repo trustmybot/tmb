@@ -106,12 +106,22 @@ function skillsOf(store: Store, role: SubagentRole): { skills?: readonly string[
   return skills.length === 0 ? {} : { skills };
 }
 
+/** The roles tmb ships, then the ones the project created, as they are before the project's settings. */
+function rolesOf(store: Store): SubagentRole[] {
+  return [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
+}
+
+/** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, or its pair names none. */
+export function roleEffort(store: Store, host: string, role: string): string | undefined {
+  const own = rolesOf(store).filter((each) => each.name === role);
+  return withRoleModels(own, readSettings(store).role_models, host)[0]?.effort;
+}
+
 /** Every subagent role in a project, each on the model the project set for it on `host` and with its permissions there: the ones tmb ships, then the ones the project created. */
 export function subagentRolesOf(store: Store, host: string): SubagentRole[] {
   const changes = store.listRoleChanges();
-  const roles = [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
   // Spread reads the prompt getter, so the prompt names the program running now.
-  const withPermissions = roles.map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
+  const withPermissions = rolesOf(store).map((role) => ({ ...role, prompt: role.prompt, permissions: [...effectivePermissions(role.name, changes)], ...skillsOf(store, role) }));
   return withRoleModels(withPermissions, readSettings(store).role_models, host);
 }
 

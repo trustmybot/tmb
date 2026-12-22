@@ -138,6 +138,9 @@ export const NOTED_MOVE_CAUSES: readonly TaskMoveCause[] = ["environment_broken"
 /** Where a run's tokens came from (trustmybot/tmb#256): the host's transcript, the host's own report, or nowhere. */
 export const USAGE_SOURCES = ["transcript", "host_report", "not_measured"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
+/** Where a run's effort came from: its start's request, its host's transcript, or tmb's own later fill of a run that had none. */
+export const EFFORT_SOURCES = ["asked", "transcript", "backfilled"] as const;
+export type EffortSource = (typeof EFFORT_SOURCES)[number];
 /** What a project did to one of a role's permissions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */

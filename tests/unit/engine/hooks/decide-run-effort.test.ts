@@ -1,0 +1,101 @@
+// A run's effort: its start's request, from the call or else its role's on the host, until the stop's transcript
+// says what it ran at.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { configFilePath, decide, openProjectStore, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
+import type { Run, Store } from "../../../../src/engine/record/index.ts";
+import { createRecord, event, project, useDecideProject } from "./decide-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+useDecideProject();
+
+const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+const COST = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+
+function withStore<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+function openTask(): string {
+  createRecord();
+  return withStore((store) =>
+    store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(project, "wt-")) }),
+  );
+}
+
+const start = (task: string, effort?: string) => decide(event({ type: "before-agent-start", role: "worker", action: `task_id=${task}`, ...(effort === undefined ? {} : { effort }) }));
+const stop = (task: string, effort?: string) =>
+  decide(event({ type: "after-agent-stop", role: "worker", action: "worker", prompt: `task_id=${task}`, cost: COST, usageSource: "transcript", ...(effort === undefined ? {} : { effort }) }));
+const runOf = (task: string): Run => withStore((store) => store.listTaskRuns(task)[0]!);
+const setModels = (models: unknown) => withStore((store) => writeSetting(store, PLANNER, "role_models", models));
+
+describe("the effort a start asks for", () => {
+  test("is the call's own, over the role's", () => {
+    const task = openTask();
+    start(task, "max");
+    expect(runOf(task)).toMatchObject({ effort: "max", effortSource: "asked" });
+  });
+
+  test("is else the project's pair for the role on that host, over its header's", () => {
+    const task = openTask();
+    setModels({ "host-a": { worker: { model: "x", effort: "high" } }, "host-b": { worker: { model: "x", effort: "low" } } });
+    start(task);
+    expect(runOf(task)).toMatchObject({ effort: "high", effortSource: "asked" });
+  });
+
+  test("is else the role's header's", () => {
+    const task = openTask();
+    start(task);
+    expect(runOf(task)).toMatchObject({ effort: "medium", effortSource: "asked" });
+  });
+
+  test("is none for a role on the session's model, or a pair with no effort", () => {
+    for (const pair of [{ model: SESSION_MODEL }, { model: "x" }]) {
+      const task = openTask();
+      setModels({ "host-a": { worker: pair } });
+      start(task);
+      expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+    }
+  });
+
+  test("is none when the settings file cannot be read, and the start goes on", () => {
+    const task = openTask();
+    writeFileSync(configFilePath(withStore((store) => store.folder)), "not = [toml");
+    expect(start(task).decision).toBe("allow");
+    expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+  });
+});
+
+describe("the effort a stop's transcript shows", () => {
+  test("replaces what the start asked for, and a stop that shows none leaves it", () => {
+    const shown = openTask();
+    start(shown);
+    stop(shown, "low");
+    expect(runOf(shown)).toMatchObject({ endedAt: expect.any(String), effort: "low", effortSource: "transcript" });
+    const silent = openTask();
+    start(silent);
+    stop(silent);
+    expect(runOf(silent)).toMatchObject({ endedAt: expect.any(String), effort: "medium", effortSource: "asked" });
+  });
+
+  test("lands on a run that ended with its task before the stop came", () => {
+    const task = openTask();
+    start(task);
+    withStore((store) => {
+      store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+      store.endRun(PLANNER, runOf(task).id, { outcome: "finished" });
+    });
+    const { endedAt } = runOf(task);
+    stop(task, "high");
+    expect(runOf(task)).toMatchObject({ endedAt, outcome: "finished", effort: "high", effortSource: "transcript" });
+  });
+});

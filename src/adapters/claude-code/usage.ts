@@ -12,13 +12,18 @@ import { isObject, promptRange, type RequestUsage, usageParts } from "../common/
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
 const PROMPT_LIMITS = [100_000, 200_000];
 
+/** The model Claude Code names on a message it wrote itself, which no model answered. */
+const SYNTHETIC_MODEL = "<synthetic>";
+
 function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
+type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown };
+
 /** Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped. */
-function entriesOf(text: string): { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] {
-  const messages: { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] = [];
+function entriesOf(text: string): TranscriptEntry[] {
+  const messages: TranscriptEntry[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -27,7 +32,7 @@ function entriesOf(text: string): { message: Record<string, unknown>; timestamp:
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type });
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort });
   }
   return messages;
 }
@@ -78,7 +83,7 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     const { message } = entry;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
     const { id, model, usage } = message;
-    if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === "<synthetic>" || !isObject(usage)) continue;
+    if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === SYNTHETIC_MODEL || !isObject(usage)) continue;
     const at = timestamp(entry.timestamp);
     const previous = messages.get(id);
     const first = previous?.request.firstUsedAt ?? null;
@@ -111,6 +116,12 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     if (parts !== undefined) sum.parts = parts;
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** The effort a transcript's text says its agent ran at: that of the last assistant line that names one; null when none does. */
+export function effortOfTranscript(text: string): string | null {
+  const last = entriesOf(text).findLast((entry) => entry.type === "assistant" && entry.message.model !== SYNTHETIC_MODEL && named(entry.effort) !== null);
+  return last === undefined ? null : named(last.effort);
 }
 
 /** A run's tool calls in all, and per tool name its calls and the characters its results held. */
@@ -190,16 +201,16 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** What a subagent's stop reads from its transcript: its tokens per model, its tool calls and the prompt it started with. */
-export type SubagentTranscript = { usage: ModelUsage[] | null; tools: ToolCounts | null; prompt: string | null };
+/** What a subagent's stop reads from its transcript: its tokens per model, its effort, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null; prompt: string | null };
 
 /**
- * The tokens, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * The tokens, effort, tool calls and first prompt of the transcript at `file`, from one read of the file:
  * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
  * Each is null when the file cannot be read.
  */
 export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
-  const unread = { usage: null, tools: null, prompt: null };
+  const unread = { usage: null, effort: null, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -207,5 +218,5 @@ export function subagentTranscriptFile(file: string | undefined): SubagentTransc
   } catch {
     return unread;
   }
-  return { usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

@@ -68,7 +68,7 @@ type MilestoneRow = { id: string; title: string; repo_id: string; state: string;
 
 describe("an upgrade from v36 moves each issue's milestone title into a milestones row (decision 01M902CCS99MF4A471FYVSQSQA)", () => {
   test("each title gets its repo's milestones row, made with no remote or reused, the column goes, old events stay, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(45);
+    expect(SCHEMA_VERSION).toBe(46);
     const { db, event, repo, issue } = version36Database();
     const web = repo("web", 1);
     const api = repo("api", 2);
@@ -95,7 +95,7 @@ describe("an upgrade from v36 moves each issue's milestone title into a mileston
 
     const s = upgrade();
     const rows = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       const columns = (d.query("PRAGMA table_info(issues)").all() as { name: string }[]).map((column) => column.name);
       expect(columns).not.toContain("milestone");
       expect(columns).toContain("milestone_id");

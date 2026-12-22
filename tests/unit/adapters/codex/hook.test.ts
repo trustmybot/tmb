@@ -269,13 +269,27 @@ describe("a subagent's start", () => {
       const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: file });
       adapter.answerHook("subagent-stop", stop, RUN);
       adapter.answerHook("subagent-stop", stop, RUN);
-      expect(withStore((store) => store.getRun(runs[0]!.id))).toMatchObject({ outcome: "finished", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+      expect(withStore((store) => store.getRun(runs[0]!.id))).toMatchObject({ outcome: "finished", effort: "high", effortSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
       expect(withStore((store) => store.getRun(runs[1]!.id))).toMatchObject({ outcome: "finished", cost: null });
     });
 
     test("a stop ends the run with the resolved model, effort and usage from the transcript", () => {
       const run = stopWith(rolloutFile(...FULL));
-      expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+      expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", effortSource: "transcript", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+    });
+
+    test("a bound worker whose task closed before its stop ends with the effort its rollout names", () => {
+      const task = openTask();
+      adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", message: `task_id=${task}\nGo.` }), RUN);
+      adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
+      const run = withStore((store) => {
+        store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+        endTaskRuns(store, PLANNER, task, FINISHED);
+        return store.listTaskRuns(task)[0]!;
+      });
+      expect(run).toMatchObject({ endedAt: expect.any(String), effort: "medium", effortSource: "asked" });
+      adapter.answerHook("subagent-stop", JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: rolloutFile(...FULL) }), RUN);
+      expect(withStore((store) => store.getRun(run.id))).toMatchObject({ endedAt: run.endedAt, outcome: "finished", model: "gpt-5-codex", effort: "high", effortSource: "transcript" });
     });
 
     const unmeasured = [
@@ -284,9 +298,9 @@ describe("a subagent's start", () => {
       ["line-less", () => rolloutFile(JSON.stringify({ type: "session_meta", payload: {} }))],
     ] as const;
     for (const [name, transcript] of unmeasured) {
-      test(`a ${name} transcript ends the run with no cost and no guessed model`, () => {
+      test(`a ${name} transcript ends the run with no cost and no guessed model, and keeps the effort its start asked for`, () => {
         const run = stopWith(transcript());
-        expect(run).toMatchObject({ cost: null, usageSource: "not_measured", effort: null });
+        expect(run).toMatchObject({ cost: null, usageSource: "not_measured", effort: "medium", effortSource: "asked" });
         expect(run.model).toBeNull();
       });
     }

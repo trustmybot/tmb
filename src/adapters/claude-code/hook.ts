@@ -80,7 +80,7 @@ function denyOutput(answer: Decision): string {
 
 /** Reads the tokens a subagent's transcript holds, or null when it cannot. */
 export type UsageReader = (transcriptFile: string | undefined) => ModelUsage[] | null;
-/** Reads a subagent's transcript once for its stop: its tokens, tool calls and first prompt, each null when it cannot. */
+/** Reads a subagent's transcript once for its stop: its tokens, effort, tool calls and first prompt, each null when it cannot. */
 export type StopTranscriptReader = (transcriptFile: string | undefined) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
@@ -164,13 +164,14 @@ export class HookTranslator {
 
   /**
    * What a subagent start's call says of its run (trustmybot/tmb#411): the configured agent it starts,
-   * its subagent_type or Claude Code's default one, and the model the call asks for, for this start alone.
-   * The model the run ran on is read from the subagent's transcript at its stop.
+   * its subagent_type or Claude Code's default one, and the model and effort the call asks for, for this start alone.
+   * The model and effort the run ran on are read from the subagent's transcript at its stop.
    */
-  private startFacts(roleField: string | undefined, role: string, toolInput: JsonObject): { runner?: string; requestedModel?: string } {
+  private startFacts(roleField: string | undefined, role: string, toolInput: JsonObject): { runner?: string; requestedModel?: string; effort?: string } {
     if (roleField === undefined) return {};
     const requestedModel = stringField(toolInput, MODELS.startModel);
-    return { runner: role, ...(requestedModel === undefined ? {} : { requestedModel }) };
+    const effort = stringField(toolInput, MODELS.startEffort);
+    return { runner: role, ...(requestedModel === undefined ? {} : { requestedModel }), ...(effort === undefined ? {} : { effort }) };
   }
 
   /**
@@ -196,14 +197,15 @@ export class HookTranslator {
     const agentType = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (agentType === undefined) return "";
-    // The subagent's own transcript holds its usage, tool calls and start prompt; the input's transcript_path is the main session's.
+    // The subagent's own transcript holds its usage, effort, tool calls and start prompt; the input's transcript_path is the main session's.
     // Claude Code's stop names no task or feature, so the start prompt is what matches the stop to its run.
     const transcript = stringField(input, "agent_transcript_path");
-    const { usage: cost, tools, prompt } = this.readStopTranscript(transcript);
+    const { usage: cost, effort, tools, prompt } = this.readStopTranscript(transcript);
     decide({
       ...subagentEventOf(input, "after-agent-stop", agentType),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
+      ...(effort === null ? {} : { effort }),
       ...(tools ?? {}),
       ...(prompt === null ? {} : { prompt }),
     });
