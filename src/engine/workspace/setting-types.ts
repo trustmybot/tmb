@@ -95,9 +95,9 @@ export type RepoPolicy = {
   graph_resolution?: ResolutionStrategy;
   issue_remote?: string;
   pr_tests?: PrTests;
-  labels?: LabelList;
-  types?: IssueTypes;
-  fields?: IssueFields;
+  labels?: LabelList | FromRemote;
+  types?: IssueTypes | FromRemote;
+  fields?: IssueFields | FromRemote;
   required?: RequiredMetadata;
   exempt?: boolean;
   git?: false;
@@ -131,6 +131,10 @@ export type HostRoleModels = Record<string, RoleModels>;
  */
 export const SESSION_MODEL = "session";
 
+/** What `labels`, `types` and `fields` say in place of a list: the one last read from the repo's issue remote (lists-in-force.ts). */
+export const FROM_REMOTE = "remote";
+export type FromRemote = typeof FROM_REMOTE;
+
 /**
  * One group of the project's issue labels: how many of its labels one issue may carry, unlimited
  * when at_most is left out, and each label, written `<group>/<value>`, with its description.
@@ -138,9 +142,11 @@ export const SESSION_MODEL = "session";
 export type LabelGroup = { at_most?: number; labels: Record<string, string> };
 /**
  * The project's issue labels (ISSUES.md, "The list is a setting"; trustmybot/tmb#417): the groups
- * by name, and an optional mapping from a label the project already has to a label in the list.
+ * by name; `other`, the project's own labels that are in no group, each name as on the remote with
+ * its description and no limit; and an optional mapping from a label the project already has to a
+ * label in the list.
  */
-export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
+export type LabelList = { groups: Record<string, LabelGroup>; other?: Record<string, string>; mapping?: Record<string, string> };
 
 /** The issue types by their name on GitHub, each with what it means. */
 export type IssueTypes = Record<string, string>;
@@ -167,7 +173,7 @@ export type SettingValues = {
   repos: RepoPolicies;
   issue_sync: IssueSync;
   role_models: HostRoleModels;
-  labels: LabelList;
+  labels: LabelList | FromRemote;
   /** The user's login on the remote; unset, every issue is the user's. */
   account: string;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
@@ -179,9 +185,9 @@ export type SettingValues = {
   /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
   tmb_files: TmbFiles;
   /** The issue types; unset, tmb has no list and checks nothing. */
-  types: IssueTypes;
+  types: IssueTypes | FromRemote;
   /** The issue fields; unset, tmb has no list and checks nothing. */
-  fields: IssueFields;
+  fields: IssueFields | FromRemote;
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
 };

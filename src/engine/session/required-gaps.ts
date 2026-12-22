@@ -1,9 +1,10 @@
 // What the record's issues and pull requests lack of what their repos require, as tool answers and the
 // planner's session start name it. Nothing is refused here.
+import path from "node:path";
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
-import { readSettings, requiredOf, type RequiredInForce, type Settings } from "../workspace/index.ts";
+import { keptListsOf, labelsInForce, readSettings, requiredOf, type RequiredInForce, type Settings } from "../workspace/index.ts";
 import { type CountedLabels, hasArea, inAreas, labelReader } from "./areas.ts";
-import { lacking, type RequiredFacts } from "./lacks.ts";
+import { lacking, type RequiredFacts, requiredHere } from "./lacks.ts";
 import { oneLineText } from "./project-map.ts";
 
 export const MISSING_REQUIRED_HEADING = "Missing what the project requires:";
@@ -51,14 +52,31 @@ function pullRequestFacts(store: Store, row: MirroredRow, counted: CountedLabels
   };
 }
 
-const requiredFor = (store: Store, settings: Settings, row: MirroredRow): RequiredInForce => requiredOf(settings, store.repoNameById(String(row.repo_id)));
+/** What `required` asks in a repo, by its name, the one reader of it: the setting, narrowed to what the repo has. */
+function requiredReader(store: Store, settings: Settings): (repo: string | null) => RequiredInForce {
+  const read = new Map<string | null, RequiredInForce>();
+  return (repo) => {
+    let here = read.get(repo);
+    if (here === undefined) {
+      const required = requiredOf(settings, repo);
+      // Finding the repo's remote asks git, so only a repo that requires something is looked up.
+      const asks = Object.values(required).some((value) => value !== false);
+      // With issue sync off no poll refreshes the lists, so kept ones are not relied on.
+      const lists = asks && settings.issue_sync !== "off" ? (keptListsOf(store, path.dirname(store.folder), settings, repo)?.lists ?? null) : null;
+      read.set(repo, (here = requiredHere(required, lists, labelsInForce(store, settings, repo).list)));
+    }
+    return here;
+  };
+}
+
+const requiredFor = (store: Store, required: ReturnType<typeof requiredReader>, row: MirroredRow): RequiredInForce => required(store.repoNameById(String(row.repo_id)));
 
 /** What an issue lacks; empty when it lacks nothing or the record does not hold it. */
 export function issueLacks(store: Store, id: string): string[] {
   const row = store.mirror.rowOf("issue", id);
   if (row === null) return [];
   const settings = readSettings(store);
-  return lacking(requiredFor(store, settings, row), issueFacts(store, row, labelReader(store, settings)));
+  return lacking(requiredFor(store, requiredReader(store, settings), row), issueFacts(store, row, labelReader(store, settings)));
 }
 
 /** What the pull request at this address lacks, as the record has read it. */
@@ -66,12 +84,12 @@ export function pullRequestLacks(store: Store, url: string): string[] {
   const row = store.mirror.pullRequestAt(url);
   if (row === null) return [];
   const settings = readSettings(store);
-  return lacking(requiredFor(store, settings, row), pullRequestFacts(store, row, labelReader(store, settings)));
+  return lacking(requiredFor(store, requiredReader(store, settings), row), pullRequestFacts(store, row, labelReader(store, settings)));
 }
 
 /** What a pull request tmb has just opened in `repo` lacks: it has no label, assignee or milestone yet. */
 export function openedPullRequestLacks(store: Store, repo: string | null): string[] {
-  return lacking(requiredOf(readSettings(store), repo), { assignees: [], labels: [], type: null, fields: null, milestone: false, relationships: null, development: null });
+  return lacking(requiredReader(store, readSettings(store))(repo), { assignees: [], labels: [], type: null, fields: null, milestone: false, relationships: null, development: null });
 }
 
 type Gap = { opened: string; name: string; lacks: string[] };
@@ -95,6 +113,7 @@ function ownedNumbers(store: Store, areas: readonly string[], counted: CountedLa
 function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[] {
   const found: Gap[] = [];
   const counted = labelReader(store, settings);
+  const required = requiredReader(store, settings);
   const opened = (row: MirroredRow) => String(row.remote_created_at ?? row.created_at);
   const add = (row: MirroredRow, name: () => string, lacks: string[]) => {
     if (lacks.length > 0) found.push({ opened: opened(row), name: name(), lacks });
@@ -105,13 +124,13 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
     const labels = counted(String(row.repo_id), issue.labels);
     if (areas.length > 0 && hasArea(labels) && !inAreas(labels, counted(String(row.repo_id), areas))) continue;
     const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
-    add(row, () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, settings, row), issueFacts(store, row, counted)));
+    add(row, () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, required, row), issueFacts(store, row, counted)));
   }
   const owned = areas.length === 0 ? null : ownedNumbers(store, areas, counted);
   for (const pullRequest of store.openPullRequests()) {
     const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
     if (owned !== null && !inAreas(labelsOf(row, counted) ?? [], counted(String(row.repo_id), areas)) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
-    add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, settings, row), pullRequestFacts(store, row, counted)));
+    add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, required, row), pullRequestFacts(store, row, counted)));
   }
   return found.sort((a, b) => b.opened.localeCompare(a.opened));
 }

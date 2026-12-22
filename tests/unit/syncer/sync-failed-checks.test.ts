@@ -2,8 +2,9 @@
 // fold: every failed attempt on every commit is a row, and an ask that fails loses nothing and is made
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, type FailedCheck, openProjectStore, pageFailedCheckWork, takeOutsideChanges } from "../../../src/engine/index.ts";
-import { type Answer, foldPullRequest, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Actor, type FailedCheck, keepRemoteLists, keptRemoteLists, openProjectStore, pageFailedCheckWork, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { markNamesTold } from "../../../src/engine/workspace/index.ts";
+import { type Answer, foldPullRequest, REMOTE_LISTS_ROW, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
 import { dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -193,7 +194,7 @@ describe("an ask for the failed checks that fails", () => {
     expect(syncRow()!.lastError).toContain("Resource not accessible");
   });
 
-  test("a wait the remote asks for holds back only this ask, until it ends", async () => {
+  test("a wait the remote asks for holds back this ask and no poll, until it ends", async () => {
     opened(2);
     const limited = json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] });
     expect(await poll(remote([pull(2)], () => limited).ask)).toMatchObject({ ok: true });
@@ -574,6 +575,49 @@ describe("an open pull request that nothing changed", () => {
     const early = remote([pull(2)], () => failedChecksAnswer([]), "PENDING");
     await unchanged(early);
     expect(early.askedFor()).toEqual([]);
+  });
+});
+
+describe("a wait the remote asks for holds back both the failed checks and the read of the remote's lists", () => {
+  const limited = json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] });
+  const none = json({ data: { repository: { labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }, issueTypes: { nodes: [] }, issueFields: { nodes: [] }, milestones: { totalCount: 0 } } } });
+  const DURING = new Date("2026-12-22T00:00:30Z");
+  const AFTER = new Date("2026-12-22T00:05:00Z");
+  const waitOf = (list: string) => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === list)?.waitUntil);
+
+  /** Polls a remote whose lists are due, with one open pull request; returns how often each of the two was asked. */
+  async function asks(now: Date, answers: { failedChecks?: Answer; lists?: Answer } = {}): Promise<{ failedChecks: number; lists: number }> {
+    const other = remote([pull(2)], () => answers.failedChecks ?? failedChecksAnswer([]), "PENDING");
+    let lists = 0;
+    const outcome = await poll(async (request) => {
+      if (request.graphql?.query.includes("labels(") !== true) return other.ask(request);
+      lists += 1;
+      return answers.lists ?? none;
+    }, now);
+    expect(outcome).toMatchObject({ ok: true });
+    return { failedChecks: other.askedFor().length, lists };
+  }
+  const listsReadAt = (at: string) => withStore((store) => keepRemoteLists(store, REMOTE, { labels: [], types: [], fields: [], openMilestone: false }, new Date(at)));
+
+  test("asked for by the failed checks, it stops the lists in the same poll and the next, until it ends", async () => {
+    listsReadAt("2026-12-21T00:00:00Z");
+    expect(await asks(NOW, { failedChecks: limited })).toEqual({ failedChecks: 1, lists: 0 });
+    expect(await asks(DURING)).toEqual({ failedChecks: 0, lists: 0 });
+    expect(await asks(AFTER)).toEqual({ failedChecks: 1, lists: 1 });
+  });
+
+  test("asked for by the lists, it stops the failed checks of the next poll until it ends, and the kept lists stay", async () => {
+    listsReadAt("2026-12-21T00:00:00Z");
+    expect(await asks(NOW, { lists: limited })).toEqual({ failedChecks: 1, lists: 1 });
+    expect(waitOf(REMOTE_LISTS_ROW)).toBe("2026-12-22T00:01:00.000Z");
+    expect(withStore((store) => keptRemoteLists(store, REMOTE))).toMatchObject({ readAt: NOW.toISOString(), lists: { labels: [] } });
+    // Telling the planner of a new name writes the same row, and loses no wait.
+    withStore((store) => markNamesTold(store, REMOTE, null, { labels: ["x"] }));
+    expect(await asks(DURING)).toEqual({ failedChecks: 0, lists: 0 });
+    // The lists were asked for less than an hour ago, so only the failed checks are due.
+    expect(await asks(AFTER)).toEqual({ failedChecks: 1, lists: 0 });
+    expect(await asks(new Date("2026-12-22T01:05:00Z"))).toEqual({ failedChecks: 1, lists: 1 });
+    expect(waitOf(REMOTE_LISTS_ROW)).toBeNull();
   });
 });
 

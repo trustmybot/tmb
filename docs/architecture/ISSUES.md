@@ -89,6 +89,7 @@ A repo's `required` setting ([CONFIG.md](CONFIG.md#required)) names what a new i
 
 A value tmb has not read or cannot read is never named: a column still NULL, fields on a local issue, type, fields and relationships on a pull request, closed issues and links the syncer still owes a batched ask for, and projects, which tmb does not read.
 
+- **What the repo does not have.** By the last read of the repo's remote ([TRAJECTORY.md](TRAJECTORY.md#the-read-of-a-remotes-lists)), nothing is named that the repo cannot give: a milestone when it has no open one, a type when it has no types, an issue field it does not have, and a label group that the list in force has no label of. The area group is always asked, since its labels come from the code graph's areas. Where nothing was read, or a part was not, or issue sync is off so no read refreshes them, the setting holds as it is. The syncer reads the remote of a repo that requires something or follows it, or whose lists were read before, [again each hour](TRAJECTORY.md#the-read-of-a-remotes-lists).
 - **Where it shows.** `lacks` on the answers of issue_create, issue_update and issue_get, only when not empty. On feature_pr and task_pr, which open a pull request with no label, assignee or milestone. At the planner's session start, after the open work: each open issue and open pull request that lacks something, newest first, at most 10.
 - **Example.** A repo requires `type` and a `theme` label. issue_create with neither answers with `lacks: ["theme label", "type"]`, and the issue is recorded.
 - **Edge case.** `required.projects = true` alone names nothing; a session start that lists other gaps says projects is not checked.
@@ -140,7 +141,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 ## The list is a setting
 
-**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). A repo of a workspace may set its own list, which replaces the default whole, and its issues are checked against it. tmb ships a default list, so a new project can file and find issues from its first session.
+**The project's labels are set in its config file, not in tmb.** The file names the groups, the labels in each with a description, and how many of a group one issue may carry: the `labels` key ([CONFIG.md](CONFIG.md#the-labels-list)). A repo of a workspace may set its own list, which replaces the default whole, and its issues are checked against it. The key may say `"remote"` instead, and the list in force is then the remote's. tmb ships a default list, so a new project can file and find issues from its first session.
 
 **Built** (trustmybot/tmb#417): the `labels` setting, its rules on every write, the shipped default while it is unset, and one check of an issue's labels against the list. `settings_get` and `tmb config` show the list in force, marked as the default when unset. A hand-edited list that fails the rules is read as the default, and `tmb doctor` names it with the rule. **Built** (trustmybot/tmb#402): the check runs on issue_create and issue_update ([how fields and labels are applied](#how-fields-and-labels-are-applied)).
 
@@ -150,8 +151,10 @@ A search is only as good as the labels, so the list is small and closed, with on
 | Theme | Four problems common to software projects: a design gap, docs that have drifted from the code, a regression, and technical debt |
 | Area | None listed: the code graph's areas are the area labels ([below](#the-list-is-a-setting)) |
 
+- **A project's lists on the remote.** Onboarding offers them in one question, or takes tmb's own with none ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-issue-lists-are-one-question)). A group tmb's default list has too takes its limit.
 - **Example 1.** A project drops the regression theme and adds one of its own. The Human edits the list, and the rules follow the new list at once.
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
+- **A label with no group.** A project's own label, such as `bug` or `needs design`, is listed in `other` under its own name with a description. An issue may carry it, any number of them, and a mapping may name it as its target.
 - **Edge case 1.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
 - **Edge case 2.** A label the mapping leaves out stays on its issues and is ignored by the rules.
 - **Edge case 3.** A mapped label counts as its target wherever an issue's or a pull request's area or missing label is read, such as for a session that owns the area. The label stored and shown is the project's own.
@@ -181,7 +184,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 | **Every label has a description** | An agent that reads the list knows what each label means without guessing from its name |
 | **One meaning per label** | Two labels that could both fit are merged, not kept |
 
-These are the shipped list's rules. A project that maps its own labels keeps their names.
+These are the rules of a group's labels. A project that maps its own labels, or lists them in `other`, keeps their names.
 
 ## How fields and labels are applied
 
@@ -207,7 +210,7 @@ flowchart TD
 
 **Built** (trustmybot/tmb#402): issue_create and issue_update take a priority (urgent, high, medium or low), a type, labels and assignees; on issue_update `""` clears a priority or a type, and a list of labels or assignees replaces the whole list. The label check runs on both tools, on the labels given: any refusal fails the call with every reason, and nothing is written.
 
-**Built** (trustmybot/tmb#417): the triage mark. On a local issue, issue_create and issue_update add `status/triage` when the issue lacks a type, a priority or an area label, and take it off once it has all three. issue_update recomputes the mark only when the call changes the issue's type, priority or labels; any other edit leaves the labels as they are, so a mark set for an empty required form field survives it. A list in force with no `status/triage` gets no mark.
+**Built** (trustmybot/tmb#417): the triage mark. On a local issue, issue_create and issue_update add `status/triage` when the issue lacks a type, a priority or an area label, and take it off once it has all three. issue_update recomputes the mark only when the call changes the issue's type, priority or labels; any other edit leaves the labels as they are, so a mark set for an empty required form field survives it. A list in force with no `status/triage` gets no mark. Where the mapping maps a project's label to `status/triage`, that label is the mark in its place, so tmb never adds its own name to such a project; of several, the first by name is added and all are taken off.
 
 - **Links.** issue_update's `link` and `unlink` add and remove a parent, blocked_by or duplicate_of link to another issue. An issue blocked by an open issue reads as blocked in issue_get and issue_list, and both issues list the link. A link to itself, or two issues blocking each other, is refused. One call's fields and links are written together or not at all.
   - **Stage of a block** (IP-13). A blocked_by link may name what the target blocks: `implementation` (starting the work), `validation` (accepting it) or `integration` (merging it). issue_update's `link` takes it as `stage`, and sending the live link again with another stage changes it. A link with none set reads as `uncertain` in issue_get; a stage on a parent or duplicate_of link is refused. A link the syncer mirrors from GitHub carries no stage until one is set locally, and tmb never infers one.

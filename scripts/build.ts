@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
+import { settleDarwinSignature } from "./darwin-signature.ts";
 import { typescriptScriptPlugin } from "./typescript-script-plugin.ts";
 
 const TARGETS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"];
@@ -103,6 +104,7 @@ export async function compileTmb(spec: CompileSpec): Promise<void> {
     const result = await withoutCompileLeftovers(root, () => Bun.build(compileOptions(spec)));
     for (const log of result.logs) console.error(log);
     if (!result.success) throw new Error(`build failed for ${spec.target ?? "this machine"}`);
+    if (spec.target?.startsWith("darwin-")) settleDarwinSignature(spec.outfile, spec.target);
   } finally {
     process.chdir(cwd);
   }

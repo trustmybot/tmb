@@ -58,7 +58,7 @@ describe("settings_get", () => {
     const list = { groups: { area: { labels: { "area/cli": "The command line." } } } };
     const set = settingsSet(store, PLANNER, { labels: list }, context());
     expect(set.changed).toEqual(["labels"]);
-    expect(set.labels).toEqual({ list, default: false, problem: null });
+    expect(settingsGet(store, PLANNER, {}, context()).labels).toEqual({ list, default: false, problem: null });
     expect(settingsGet(store, PLANNER, {}, context()).settings.labels).toEqual(list);
   });
 
@@ -235,7 +235,7 @@ describe("settings_set of what a new issue and pull request must carry", () => {
     const policy = { base_branch: "main", labels, types: { Page: "A page." }, fields: { Priority: ["High"] }, required: { assignees: true } };
     const set = settingsSet(store, PLANNER, { repos: { web: policy } }, context());
     expect(set.settings.repos).toEqual({ web: policy });
-    expect(set.labels.default).toBe(true);
+    expect(settingsGet(store, PLANNER, {}, context()).labels.default).toBe(true);
   });
 
   test("a required value of another shape is refused as invalid input, naming the key", () => {
@@ -244,4 +244,10 @@ describe("settings_set of what a new issue and pull request must carry", () => {
     expect(error.message).toContain("required.projects takes true or false");
     expect(readSettings(store).required).toBeNull();
   });
+});
+
+test("settings_set says when it leaves unchanged written lists out", () => {
+  const list = { groups: { area: { labels: { "area/cli": "The command line." } } } };
+  expect(settingsSet(store, PLANNER, { labels: list }, context()).lists_left_out).toBeUndefined();
+  expect(settingsSet(store, PLANNER, { pr_merger: "planner" }, context()).lists_left_out).toBe("Written lists this call did not change are left out; settings_get has them.");
 });

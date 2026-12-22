@@ -214,38 +214,39 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### `labels`
 
-- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}`
+- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`, or `"remote"`: the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
 - **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own; the planner via `settings_set` on the Human's word
+- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
 - **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list
 
-**The `labels` key is the project's whole label vocabulary: its groups, each label with a description, how many of a group one issue may carry, and a mapping from labels the project already has** ([ISSUES.md](ISSUES.md#the-list-is-a-setting); trustmybot/tmb#417).
+**The `labels` key is the project's whole label vocabulary: its groups, each label with a description, how many of a group one issue may carry, the project's own labels that are in no group, and a mapping from labels the project already has** ([ISSUES.md](ISSUES.md#the-list-is-a-setting); trustmybot/tmb#417).
 
 ```toml
 labels.groups.status.at_most = 1
 labels.groups.status.labels."status/triage" = "Not triaged yet: the issue lacks a type, a priority or an area."
 labels.groups.area.labels."area/billing" = "The billing pages and their API."
+labels.other."needs design" = "Waiting for a design."
 labels.mapping."Billing Bug" = "area/billing"
 ```
 
-- **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. Every mapping target is a label in the list; the mapping's keys are the project's own names, so the naming rule spares them. A refusal names the entry and the rule it breaks.
+- **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. `other` holds the labels with no group, each by the name the remote spells it with and a description, neither blank; such a label has no limit, and a name sits in a group or in `other`, never both. Every mapping target is a label in the list, in a group or in `other`; the mapping's keys, and the names in `other`, are the project's own, so the naming rule spares them. A refusal names the entry and the rule it breaks.
 - **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and `area`, which names no label of its own and is filled with `area/<name>` for each of the code graph's areas. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
-- **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line; the dashboard's Labels page lists it, and says whether it is the default.
+- **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line; the dashboard's Labels page lists it, and says whether it is the default. The page shows the labels in `other` and keeps them on a save, without editing them.
 - **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
 - **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
 
 ### `types`
 
-- **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed
+- **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed; or `"remote"`, as for `labels`
 - **Default:** unset: tmb has no list of types and checks nothing
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The issue types the project uses. A blank name or meaning is refused. A repo's own `types` in `repos` replaces this list whole.
 
 ### `fields`
 
-- **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each name as GitHub has it; an empty list allows any value
+- **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each name as GitHub has it; an empty list allows any value; or `"remote"`, as for `labels`
 - **Default:** unset: tmb has no list of fields and checks nothing
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The issue fields the project uses, such as `Priority`. A blank name is refused. A repo's own `fields` in `repos` replaces this list whole.
@@ -255,7 +256,7 @@ labels.mapping."Billing Bug" = "area/billing"
 - **Type:** object with the keys `assignees`, `labels`, `type`, `fields`, `projects`, `milestone`, `relationships`, `development`, any of them left out. Each takes `true` or `false`; `labels` also a non-empty list of label groups, `fields` also a non-empty list of field names
 - **Default:** unset: nothing is required
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. tmb names what an issue or a pull request lacks of them and refuses nothing ([ISSUES.md](ISSUES.md#what-the-repo-requires)).
+- **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. tmb names what an issue or a pull request lacks of them, leaving out what its repo's remote does not have, and refuses nothing ([ISSUES.md](ISSUES.md#what-the-repo-requires)).
 
 ```toml
 [repo_defaults]

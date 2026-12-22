@@ -59,6 +59,12 @@ test("an added, renamed, described and removed label are all in the one list sen
   expect(() => validateSetting("labels", listOf(draft))).not.toThrow();
 });
 
+test("the labels with no group are sent as they were read, with a mapping onto one", () => {
+  const list = { ...LIST, other: { "needs design": "Waits for a design." }, mapping: { "Old A": "theme/a", design: "needs design" } };
+  expect(listOf(startDraft(list))).toEqual(list);
+  expect(listOf(withEntry(startDraft(list), "theme/a", { value: "first" }))).toMatchObject({ other: list.other, mapping: { "Old A": "theme/first", design: "needs design" } });
+});
+
 test("undoing every edit leaves the draft unchanged", () => {
   let draft = withoutEntry(withNewEntry(startDraft(LIST), "n", "theme"), "n");
   draft = withoutEntry(withEntry(draft, "theme/a", { value: "z", description: "" }), "theme/a");

@@ -81,9 +81,9 @@ export class DashboardRoutes {
       "/api/issues/:id": this.read((req) => refreshed(() => q.issueDetail(req.params.id!))),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
-      // The project's one label list, whatever the page's repo filter, and the Human's edit of it.
+      // The project's one label list and the Human's edit of it; the repo filter counts only where each repo follows its own remote.
       "/api/labels": {
-        GET: this.read(() => labelsInForce(this.store, this.context.projectDir, q)),
+        GET: this.read((req) => labelsInForce(this.store, this.context.projectDir, q, this.repoOf(req))),
         POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
       },
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),

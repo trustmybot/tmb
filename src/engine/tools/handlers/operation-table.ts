@@ -376,11 +376,11 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the Human's onboarding questions for your host's question UI: issue sync and role models, plus tmb's values for unasked empty settings. " +
+      "Read the Human's onboarding questions for your host's question UI: issue sync, the remote's issue lists and role models, plus tmb's values for unasked empty settings. " +
       "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   branching_strategy_scan: {
     title: "Scan for a branching strategy",
@@ -432,7 +432,7 @@ const DEFINITIONS = {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,
     description:
-      "Store the Human's answers to settings_questions in one call; if one is not a valid answer, none is stored. Use it once the Human has answered. Only the Human's answers, never yours.",
+      "Store the Human's answers to settings_questions in one call, the picked lists included; if one is not a valid answer, none is stored. Use it once the Human has answered. Only the Human's answers, never yours.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },

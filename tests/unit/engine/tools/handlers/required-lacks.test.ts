@@ -2,10 +2,11 @@
 // issue_create, issue_update and issue_get, and at the session start. Nothing is refused, and a value
 // tmb has not read is never named.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepRemoteLists, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { MISSING_REQUIRED_HEADING, missingRequiredSection, openWork, pullRequestLacks } from "../../../../../src/engine/session/index.ts";
 import { issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -176,4 +177,25 @@ describe("the session start's section", () => {
     expect(section(3).split("\n").filter((line) => line.startsWith("- "))).toHaveLength(4);
     expect(section(3)).toEndWith("- …and 9 more");
   });
+});
+
+test("a repo with no open milestone or issue type is never told an issue or a pull request lacks one", () => {
+  execFileSync("git", ["init", "-q", project]);
+  execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  require({ type: true, milestone: true, assignees: true });
+  keepRemoteLists(store, REMOTE, { labels: [], types: [], fields: null, openMilestone: false });
+  expect(issueCreate(store, PLANNER, { title: "Goal" }).lacks).toEqual(["assignee"]);
+  pullRequest(1, { labels: "[]", assignees: "[]" });
+  expect(pullRequestLacks(store, "https://github.com/o/r/pull/1")).toEqual(["assignee"]);
+  expect(section()).not.toContain("milestone");
+});
+
+test("with issue sync off, no poll refreshes the kept lists, so the setting holds as it is", () => {
+  execFileSync("git", ["init", "-q", project]);
+  execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  require({ milestone: true });
+  keepRemoteLists(store, "github.com/o/r", { labels: [], types: null, fields: null, openMilestone: false });
+  expect(issueCreate(store, PLANNER, { title: "Read" }).lacks ?? []).toEqual([]);
+  writeSetting(store, HUMAN, "issue_sync", "off");
+  expect(issueCreate(store, PLANNER, { title: "Kept" }).lacks).toEqual(["milestone"]);
 });

@@ -75,6 +75,47 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
   );
 }
 
+/** The project's own labels that are in no group: shown, and kept by a save as they are, but not edited here. */
+export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<string, string>; openIssuesBy: ProjectLabels['open_issues'] }) {
+  const entries = Object.entries(labels);
+  if (entries.length === 0) return null;
+  return (
+    <Box data-label-ungrouped="">
+      <BoxHeader>
+        <h3 className="text-base font-semibold text-fg">Labels with no group</h3>
+        <p className="text-xs text-fg-muted">The project's own labels. An issue carries any number of these; they are not edited here.</p>
+      </BoxHeader>
+      {entries.map(([name, description]) => (
+        <BoxRow key={name} data-label-row={name}>
+          <LabelText name={name} description={description} count={openIssues(openIssuesBy[name] ?? 0)} />
+        </BoxRow>
+      ))}
+    </Box>
+  );
+}
+
+/** A list the page does not edit: each group, then the labels with no group, none of them edited here. */
+export function FollowedList({ data }: { data: ProjectLabels }) {
+  const { groups, other = {} } = data.list;
+  return (
+    <>
+      {Object.entries(groups).map(([group, { labels }]) => (
+        <Box key={group} data-label-group={group}>
+          <BoxHeader>
+            <h3 className="text-base font-semibold text-fg">{group}</h3>
+          </BoxHeader>
+          {Object.entries(labels).map(([name, description]) => (
+            <BoxRow key={name} data-label-row={name}>
+              <LabelText name={name} description={description} count={openIssues(data.open_issues[name] ?? 0)} />
+            </BoxRow>
+          ))}
+        </Box>
+      ))}
+      <UngroupedLabels labels={other} openIssuesBy={data.open_issues} />
+    </>
+  );
+}
+
 /** Why the save was refused, brought into view: Save is pressed from anywhere on the page. */
 function EntryRefusal({ message }: { message: string }) {
   const at = useRef<HTMLDivElement>(null);
