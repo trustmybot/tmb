@@ -8,6 +8,7 @@ import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
+import { graphUnusable, type GraphUnusable, openUsableGraph } from "./graph-unusable.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
 import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDb, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
@@ -240,7 +241,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
   const baseBranch = baseBranchOf(repo);
   const commit = currentBaseCommit(repo.dir, baseBranch);
   const strategy = resolutionStrategyOf(readSettings(store), repo.name);
-  const db = openGraphDb(projectDir, repo.name);
+  const db = openUsableGraph(projectDir, repo.name);
   try {
     const { from, readerChanged, toolChanged, newer } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     dropEndedLayers(db, store);
@@ -298,7 +299,34 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
     };
   } catch (error) {
     db.close();
+    // A HandlerError is the read's own refusal, such as an unknown task; anything else is the graph failing.
+    throw error instanceof HandlerError ? error : graphUnusable(projectDir, repo.name, error);
+  }
+}
+
+/**
+ * Whether a repo's graph can be brought to its base branch's commit, which it does when behind: null
+ * when it can, else the refusal to give. A repo with no base branch or commit to build from is null too,
+ * as its own rules refuse it. A current graph costs one read.
+ */
+export async function graphFault(projectDir: string, store: Store, repo: Repo): Promise<GraphUnusable | null> {
+  let commit: string;
+  try {
+    commit = currentBaseCommit(repo.dir, baseBranchOf(repo));
+  } catch (error) {
+    if (error instanceof HandlerError) return null;
     throw error;
+  }
+  const strategy = resolutionStrategyOf(readSettings(store), repo.name);
+  let db: Database | undefined;
+  try {
+    db = openUsableGraph(projectDir, repo.name);
+    await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
+    return null;
+  } catch (error) {
+    return graphUnusable(projectDir, repo.name, error);
+  } finally {
+    db?.close();
   }
 }
 

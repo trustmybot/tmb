@@ -117,6 +117,10 @@ Planned:
 - **Example 3.** The syncer brings in a remote comment. It joins the same list, named as the remote's.
 - **Edge case 3.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
 
+### A code graph that cannot be built
+
+**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
+
 ### One program, one build, one engine
 
 **A gate never runs twice or at two versions.** Several things could answer for one project: two channels' programs, or an old build beside a new one. Three rules keep it to one:

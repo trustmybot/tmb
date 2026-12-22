@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
-import { type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
+import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
 import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
@@ -42,6 +42,25 @@ const PLANNER = "planner";
 function repoIfOne(store: Store, projectDir: string, named: string | undefined): Repo | null {
   try {
     return resolveRepo(store, projectDir, named);
+  } catch (error) {
+    if (error instanceof HandlerError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The repo a start would work in, read without writing anything; null when the input names none that
+ * can be told, which the start then refuses in its own words.
+ */
+function repoToStartIn(store: Store, projectDir: string, input: unknown): Repo | null {
+  try {
+    const { reopen, feature, repo } = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+    if (reopen !== undefined) return repoOfRow(store, projectDir, requireTask(store, reopen));
+    if (feature !== undefined) {
+      const found = store.findFeature(feature);
+      return found === null ? null : repoOfRow(store, projectDir, found);
+    }
+    return repoIfOne(store, projectDir, repo) ?? repoOfRow(store, projectDir, featureForTask(store, undefined, undefined));
   } catch (error) {
     if (error instanceof HandlerError) return null;
     throw error;
@@ -647,7 +666,24 @@ export class TaskService {
 
 // The operations as the operation table and the command line call them.
 export const taskStart = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskStartResult => new TaskService(store, actor, context).start(input);
+/** task_start as its tool runs it: refused, before anything is written, for a repo whose code graph cannot be built. */
+export async function taskStartOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskStartResult> {
+  requireNotFrozen(store, "task_start");
+  const repo = repoToStartIn(store, context.projectDir, input);
+  const fault = repo === null ? null : await graphFault(context.projectDir, store, repo);
+  if (fault !== null) throw fault;
+  return taskStart(store, actor, input, context);
+}
 export const taskBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief => new TaskService(store, actor, context).brief(input);
+/** task_brief as its tool runs it: a reviewer starting on a task in review is refused as task_start is. */
+export function taskBriefOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): TaskBrief | Promise<TaskBrief> {
+  const brief = taskBrief(store, actor, input, context);
+  if (actor.kind !== "agent" || actor.role !== "reviewer" || brief.state !== IN_REVIEW) return brief;
+  return graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, brief)).then((fault) => {
+    if (fault !== null) throw fault;
+    return brief;
+  });
+}
 export const taskList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): TaskSummary[] => new TaskService(store, actor, context).list(input);
 export const taskClose = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<TaskCloseResult> => new TaskService(store, actor, context).close(input);
 export const taskFail = (store: Store, actor: Actor, input: unknown, context: OperationContext): TaskFailResult => new TaskService(store, actor, context).fail(input);

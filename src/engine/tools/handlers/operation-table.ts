@@ -202,7 +202,7 @@ const DEFINITIONS = {
     description:
       "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first.",
     inputSchema: reviewInputs.featureBriefSchema,
-    run: review.featureBrief,
+    run: review.featureBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   feature_review: {
@@ -249,7 +249,7 @@ const DEFINITIONS = {
     description:
       "Start a task on an open issue: tmb cuts its branch from the feature branch (the base for a branch per task), adds its worktree and returns the brief with the worker's task_id=<id> line, and tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. Use it when an issue's spec is ready for a worker; for the planner.",
     inputSchema: taskInputs.taskStartSchema,
-    run: task.taskStart,
+    run: task.taskStartOnGraph,
     annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
   },
@@ -259,7 +259,7 @@ const DEFINITIONS = {
     description:
       "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
-    run: task.taskBrief,
+    run: task.taskBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   task_close: {

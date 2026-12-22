@@ -31,7 +31,7 @@ import {
   FEATURE,
   context,
   spec,
-  refusal,
+  asyncRefusal, refusal,
   expectNothingWritten,
 } from "./tasks-fixtures.ts";
 
@@ -293,10 +293,10 @@ describe("task_start", () => {
     expectNothingWritten();
   });
 
-  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", () => {
+  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", async () => {
     const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
     const at = store.activeFreeze()!.createdAt;
-    const error = refusal(() => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
+    const error = await asyncRefusal(async () => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_start is refused and nothing was done");
     expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);

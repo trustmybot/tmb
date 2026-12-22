@@ -3,7 +3,8 @@ export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText,
 export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
-export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
+export { baseBranchOf, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
+export { GraphUnusable, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 export { countedLanguages, gapFix, gapLine, gapText, installsTool, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";
