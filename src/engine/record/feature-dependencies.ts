@@ -4,7 +4,7 @@
 // the record cannot show ordered or merged stays unverified, so missing evidence never reads as met.
 import type { Feature } from "./features.ts";
 import type { Store } from "./store.ts";
-import { issueWorkDone } from "./issue-work.ts";
+import { issueWorkDone, taskWorkDelivered } from "./issue-work.ts";
 import { ABANDONED, APPROVED, CLOSED, type IssueLinkStage, OPEN, UNCERTAIN_STAGE } from "./values.ts";
 
 /** The feature branch states not yet merged, closed or abandoned. */
@@ -74,7 +74,7 @@ function isOpen(feature: Feature): boolean {
   return (OPEN_FEATURE_STATES as readonly string[]).includes(feature.state);
 }
 
-/** The issues the branch's tasks serve, abandoned tasks left out, in the order the tasks were made. */
+/** The issues with outstanding tasks on the branch, in the order the tasks were made. */
 function servedIssues(store: Store, feature: Feature): string[] {
-  return [...new Set(store.listFeatureTasks(feature.id).filter((task) => task.state !== ABANDONED).map((task) => task.issueId))];
+  return [...new Set(store.listFeatureTasks(feature.id).filter((task) => task.state !== ABANDONED && !taskWorkDelivered(store, task)).map((task) => task.issueId))];
 }
