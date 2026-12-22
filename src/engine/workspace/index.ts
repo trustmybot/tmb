@@ -12,7 +12,8 @@ export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, rep
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
 export { countedLabels, AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, labelListOf, withGraphAreas } from "./label-list.ts";
-export { type RemoteLists, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./remote-lists.ts";
+export { keepRemoteLists, type KeptLists, keptListsOf, keptRemoteLists, listRepos, listsSource, markTaken, REMOTE_LISTS_ROW, reposWithNoLabels, type TakenLists } from "./kept-lists.ts";
+export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./remote-lists.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
 export { type HostModelRules, registerHostModels } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";

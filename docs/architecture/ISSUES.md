@@ -150,6 +150,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 | Theme | Four problems common to software projects: a design gap, docs that have drifted from the code, a regression, and technical debt |
 | Area | None listed: the code graph's areas are the area labels ([below](#the-list-is-a-setting)) |
 
+- **A project's lists on the remote.** Onboarding offers them in one question, or takes tmb's own with none ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-issue-lists-are-one-question)). A group tmb's default list has too takes its limit.
 - **Example 1.** A project drops the regression theme and adds one of its own. The Human edits the list, and the rules follow the new list at once.
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
 - **A label with no group.** A project's own label, such as `bug` or `needs design`, is listed in `other` under its own name with a description. An issue may carry it, any number of them, and a mapping may name it as its target.

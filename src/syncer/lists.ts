@@ -1,16 +1,9 @@
 // A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
-// remote with GraphQL queries alone, and the last read of each remote, kept on a sync_state row of
-// its own. Nothing here writes to the remote, and nothing here throws on a remote's answer.
-import { emptySyncRow, type RemoteLists, type Store } from "../engine/index.ts";
+// remote with GraphQL queries alone (the engine keeps the last read of each remote). Nothing here writes to the remote, and nothing here throws on a remote's answer.
+import { issueRepoOf, type RemoteLists } from "../engine/index.ts";
 import { GRAPHQL_PATH, type Repo } from "./github.ts";
 import { type Refusal, refusalOf } from "./reader.ts";
-import { type Answer, type Ask, waitAsked } from "./transport.ts";
-
-/**
- * The sync_state row of the last read of a remote's lists, kept in `resume` with the time read: not
- * a polled list, so it has no claim, full pass, synced time or error.
- */
-export const REMOTE_LISTS_ROW = "remote_lists";
+import { type Answer, type Ask, askThroughGh, waitAsked } from "./transport.ts";
 
 export type RemoteListsAnswer = { ok: true; lists: RemoteLists } | ({ ok: false } & Refusal);
 
@@ -128,18 +121,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
   }
 }
 
-/** Keeps a read as the last of `remote`, a `host/owner/name` as remoteName writes it, with its time. */
-export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists, readAt: Date = new Date()): void {
-  store.mirror.putSyncRow({ ...emptySyncRow(remote, REMOTE_LISTS_ROW), resume: JSON.stringify({ readAt: readAt.toISOString(), lists }) });
-}
-
-/** The last lists read of `remote` and when, or null when none is kept or the row cannot be read. */
-export function keptRemoteLists(store: Store, remote: string): { readAt: string; lists: RemoteLists } | null {
-  const row = store.mirror.syncRows(remote).find((each) => each.list === REMOTE_LISTS_ROW);
-  try {
-    const kept = JSON.parse(row?.resume ?? "null") as { readAt: string; lists: RemoteLists } | null;
-    return kept !== null && typeof kept.readAt === "string" && Array.isArray(kept.lists?.labels) ? kept : null;
-  } catch {
-    return null;
-  }
+/** The lists of the repo a folder's issues come from, read through the user's own `gh`; `stop` ends the `gh` it waits on. */
+export function readListsThroughGh(repoDir: string, issueRemote: string | null, stop: AbortSignal): Promise<RemoteListsAnswer> {
+  return readRemoteLists({ repo: issueRepoOf(repoDir, issueRemote), ask: askThroughGh(repoDir, stop) });
 }

@@ -1023,7 +1023,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and what each repo took |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
@@ -1095,7 +1095,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 
 ### The read of a remote's lists
 
-**The syncer reads a repo's labels, enabled issue types, issue fields and whether it has an open milestone with GraphQL queries alone, and writes nothing to the remote.** It is one query, and one more for each further page of labels. The last read of each remote is kept, with its time, in the `remote_lists` row of `sync_state`. That row is no polled list: it has no claim, full pass, synced time or error.
+**The syncer reads a repo's labels, enabled issue types, issue fields and whether it has an open milestone with GraphQL queries alone, and writes nothing to the remote.** It is one query, and one more for each further page of labels. [Onboarding](../flows/2_ONBOARD.md#the-issue-lists-are-one-question) asks for it. The last read of each remote is kept, with its time and what each repo took from it, in the `remote_lists` row of `sync_state`. That row is no polled list: it has no claim, full pass, synced time or error.
 
 - **Edge case.** A server or a repo refuses issue types or issue fields. The labels are still read, and what was not read is null, never an empty list. A read that gets no labels fails with its reason, and the kept row stays as it was.
 

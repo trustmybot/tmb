@@ -1,0 +1,182 @@
+// The one onboarding question on the lists a project's remotes hold: what is read and kept, the
+// card, what each answer writes, and what counts as taken. The remote's answers are stubbed.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { AskUserQuestionLayout } from "../../../../src/adapters/claude-code/ask-user-question.ts";
+import { ASK_TOOL } from "../../../../src/adapters/claude-code/host.ts";
+import { DEFAULT_LABEL_LIST, handleEvent, keptRemoteLists, readSettings, type RemoteLists, type RemoteListsReader, writeSetting } from "../../../../src/engine/index.ts";
+import { onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const lists = (names: string[], rest: Partial<RemoteLists> = {}): RemoteLists => ({
+  labels: names.map((name) => ({ name, description: `${name}.` })),
+  types: [{ name: "Bug", description: "Broken." }],
+  fields: [],
+  openMilestone: false,
+  ...rest,
+});
+const OWN = lists(["needs design", "needs-triage", "area/web"]);
+const STOCK = lists(["bug", "wontfix"]);
+const TMB = lists(["status/triage", "theme/tech-debt"]);
+
+function origin(dir: string, name: string): void {
+  execFileSync("git", ["-C", dir, "remote", "add", "origin", `https://github.com/me/${name}.git`]);
+}
+
+/** A workspace of the named repos, each with an origin of its own name. */
+function workspace(...names: string[]): void {
+  for (const name of names) {
+    mkdirSync(path.join(project, name));
+    execFileSync("git", ["init", "-q", "-b", "main", path.join(project, name)]);
+    origin(path.join(project, name), name);
+  }
+  writeSetting(store, HUMAN, "repos", Object.fromEntries(names.map((name) => [name, { base_branch: "main" }])));
+}
+
+/** A remote that answers by the repo's folder name, or the project's own as `.`; a repo it does not hold is unreadable. */
+const remote =
+  (answers: Record<string, RemoteLists>): RemoteListsReader =>
+  async (dir) => {
+    const found = answers[dir === project ? "." : path.basename(dir)];
+    return found === undefined ? { ok: false, why: "no network" } : { ok: true, lists: found };
+  };
+
+const ask = (answers: Record<string, RemoteLists>, more: { unattended?: boolean } = {}) => onboardQuestions(store, PLANNER, {}, { ...context(more), remoteLists: remote(answers) });
+const cardOf = (result: Awaited<ReturnType<typeof ask>>) => (result.ask as AskUserQuestionLayout).cards.flatMap((card) => card.questions).filter((question) => question.header === "Lists");
+const answer = (value: "remote" | "tmb") => onboardAnswer(store, PLANNER, { answers: { lists: value } }, context());
+
+describe("one repo", () => {
+  test("with its own lists is asked one question, the remote's lists recommended and first", async () => {
+    origin(project, "app");
+    const [card, ...others] = cardOf(await ask({ ".": OWN }));
+    expect(others).toEqual([]);
+    expect(card!.question).toBe(
+      "tmb found: this repo: 3 labels, 1 type; needs-triage counts as tmb's status/triage. Which issue lists should tmb use? Nothing on GitHub changes.",
+    );
+    expect(card!.options).toEqual([
+      { label: "The lists on GitHub (Recommended)", description: "Your own lists, as they are" },
+      { label: "tmb's own lists", description: "tmb's default labels, on this machine alone" },
+    ]);
+    expect(card!.header.length).toBeLessThanOrEqual(ASK_TOOL.headerLength);
+    expect(keptRemoteLists(store, "github.com/me/app")!.lists).toEqual(OWN);
+  });
+
+  test("picking the remote's writes its lists, keeps them as taken and is not asked again", async () => {
+    origin(project, "app");
+    await ask({ ".": OWN });
+    expect(answer("remote")).toEqual({ stored: ["Lists"], unchanged: [] });
+    const settings = readSettings(store);
+    expect(settings.labels?.other).toEqual({ "needs design": "needs design." });
+    expect(settings.types).toEqual({ Bug: "Broken." });
+    expect(settings.fields).toBeNull();
+    expect(keptRemoteLists(store, "github.com/me/app")!.taken).toEqual({ ".": { labels: settings.labels!, types: settings.types! } });
+    expect(cardOf(await ask({ ".": OWN }))).toEqual([]);
+  });
+
+  test("with stock lists has tmb's recommended; picking tmb's writes the default list and takes nothing", async () => {
+    origin(project, "app");
+    const [card] = cardOf(await ask({ ".": STOCK }));
+    expect(card!.options.map((option) => option.label)).toEqual(["tmb's own lists (Recommended)", "The lists on GitHub"]);
+    answer("tmb");
+    expect(readSettings(store).labels).toEqual(DEFAULT_LABEL_LIST);
+    expect(readSettings(store).types).toBeNull();
+    expect(keptRemoteLists(store, "github.com/me/app")!.taken).toBeUndefined();
+    expect(cardOf(await ask({ ".": STOCK }))).toEqual([]);
+  });
+
+  test("with tmb's labels is asked nothing, and the recommended lists count as taken once applied", async () => {
+    origin(project, "app");
+    const result = await ask({ ".": TMB });
+    expect(cardOf(result)).toEqual([]);
+    expect(Object.keys(result.recommended.labels!.groups)).toEqual(["status", "theme"]);
+    expect(result.no_question).toContain("Apply the lists in `recommended`");
+    const { labels, types } = result.recommended;
+    settingsSet(store, PLANNER, { labels, types }, context());
+    expect(keptRemoteLists(store, "github.com/me/app")!.taken).toEqual({ ".": { labels: labels!, types: types! } });
+  });
+
+  test("does not overwrite types already set", async () => {
+    origin(project, "app");
+    writeSetting(store, HUMAN, "types", { Epic: "Big." });
+    await ask({ ".": OWN });
+    answer("remote");
+    expect(readSettings(store).types).toEqual({ Epic: "Big." });
+  });
+
+  test("with no remote is not asked, and is named", async () => {
+    const result = await ask({ ".": OWN });
+    expect(cardOf(result)).toEqual([]);
+    expect(result.unread_lists).toContain("this repo (it has no GitHub remote)");
+  });
+
+  test("whose remote fails, hangs or throws is not asked, is named, and fails nothing", async () => {
+    origin(project, "app");
+    expect((await ask({})).unread_lists).toContain("this repo (no network)");
+    const hangs = await onboardQuestions(store, PLANNER, {}, { ...context(), remoteLists: () => new Promise(() => {}), remoteListsTimeoutMs: 20 });
+    expect(hangs.unread_lists).toContain("did not answer within");
+    const throws = await onboardQuestions(store, PLANNER, {}, { ...context(), remoteLists: () => Promise.reject(new Error("boom")) });
+    expect(throws.unread_lists).toContain("boom");
+    expect(cardOf(throws)).toEqual([]);
+  });
+
+  test("in an unattended run is not read", async () => {
+    origin(project, "app");
+    let reads = 0;
+    const result = await onboardQuestions(store, PLANNER, {}, { ...context({ unattended: true }), remoteLists: async () => (reads++, { ok: true, lists: TMB }) });
+    expect(reads).toBe(0);
+    expect(result.recommended.labels).toBeUndefined();
+  });
+
+  test("has the session start say the question is open, only once lists were read", async () => {
+    origin(project, "app");
+    const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    expect(start()).not.toContain("Which issue lists to use");
+    await ask({ ".": OWN });
+    expect(start()).toContain("Which issue lists to use");
+    answer("tmb");
+    expect(start()).not.toContain("Which issue lists to use");
+  });
+});
+
+describe("a workspace", () => {
+  test("of repos that differ is asked once, names those that hold the same together, and each gets its pick", async () => {
+    workspace("api", "web", "old", "gone", "kit");
+    const result = await ask({ api: OWN, web: OWN, old: STOCK, kit: TMB });
+    const [card, ...others] = cardOf(result);
+    expect(others).toEqual([]);
+    expect(card!.question).toContain("tmb found: api, web: 3 labels, 1 type; old: 2 labels, 1 type; needs-triage counts");
+    expect(card!.question).not.toContain("kit");
+    expect(card!.options[0]!.description).toBe("Own lists are kept, stock repos take tmb's");
+    expect(result.unread_lists).toContain("gone (no network)");
+    expect(Object.keys(result.recommended.repos!)).toEqual(["kit"]);
+    expect(result.recommended.repos!.kit).toMatchObject({ base_branch: "main", labels: { groups: {} }, types: { Bug: "Broken." } });
+    answer("remote");
+    const repos = readSettings(store).repos!;
+    expect(repos.api!.labels?.other).toHaveProperty("needs design");
+    expect(repos.web!.types).toEqual({ Bug: "Broken." });
+    expect(repos.old!.labels).toEqual(DEFAULT_LABEL_LIST);
+    expect(repos.old!.types).toBeUndefined();
+    expect(repos.gone!.labels).toBeUndefined();
+    expect(repos.kit!.labels).toBeUndefined();
+    expect(readSettings(store).labels).toBeNull();
+    expect(Object.keys(keptRemoteLists(store, "github.com/me/api")!.taken!)).toEqual(["api"]);
+    expect(keptRemoteLists(store, "github.com/me/old")!.taken).toBeUndefined();
+    settingsSet(store, PLANNER, { repos: result.recommended.repos }, context());
+    expect(Object.keys(keptRemoteLists(store, "github.com/me/kit")!.taken!)).toEqual(["kit"]);
+  });
+
+  test("of stock repos alone gives each its own stock lists when the remote's are picked", async () => {
+    workspace("api", "web");
+    await ask({ api: STOCK, web: lists(["bug"]) });
+    answer("remote");
+    const repos = readSettings(store).repos!;
+    expect(Object.keys(repos.api!.labels!.other!)).toEqual(["bug", "wontfix"]);
+    expect(Object.keys(repos.web!.labels!.other!)).toEqual(["bug"]);
+  });
+});

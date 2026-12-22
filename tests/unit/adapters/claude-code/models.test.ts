@@ -65,8 +65,8 @@ describe("the models Claude Code recommends", () => {
 });
 
 describe("the session's questions on Claude Code", () => {
-  test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", () => {
-    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+  test("ask issue sync, the worker's model and the reviewer's on one card, and no workflow, Opus at medium effort first, within the tool's limits", async () => {
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     expect(layout.tool).toBe(ASK_TOOL.name);
     expect(layout.cards).toHaveLength(1);
     const asked = layout.cards.flatMap((card) => card.questions);
@@ -86,9 +86,9 @@ describe("the session's questions on Claude Code", () => {
     }
   });
 
-  test("on a second run the stored pair is first; a typed pair is offered and stays within the limits", () => {
+  test("on a second run the stored pair is first; a typed pair is offered and stays within the limits", async () => {
     writeSetting(store, HUMAN, "role_models", { "claude-code": { worker: { model: "claude-sonnet-5-5", effort: "medium" }, reviewer: { model: "claude-opus-5-5", effort: "max" } } });
-    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     const asked = layout.cards.flatMap((card) => card.questions);
     const worker = asked.find((question) => question.header === "Worker model")!;
     expect(worker.options[0]!.label).toStartWith("Sonnet, medium effort");
@@ -102,8 +102,8 @@ describe("the session's questions on Claude Code", () => {
     }
   });
 
-  test("the Human's picks are stored, and each role's agent file then carries its model and effort", () => {
-    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+  test("the Human's picks are stored, and each role's agent file then carries its model and effort", async () => {
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {
       if (question.header === "Worker model") answers[question.question] = question.options[0]!.label;

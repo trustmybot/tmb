@@ -18,7 +18,7 @@ flowchart TD
     G -- yes --> I
     G -- no --> H[Planner scans the repo, applies the branching strategy it recommends and tells the Human which and why]
     H --> I{Someone can answer?}
-    I -- yes --> Q[Planner asks issue sync and each role's model on cards]
+    I -- yes --> Q["Planner asks issue sync, the issue lists and each role's model on cards"]
     I -- "no, unattended run" --> J
     Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
@@ -43,6 +43,7 @@ Each step, who takes it and what it leaves in the record.
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
 | Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the issue sync setting |
+| The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
 
 Any of these values the Human can also set by editing `.tmb/config.toml`, or by asking the planner.
@@ -167,6 +168,24 @@ The first matching row wins. With no match, the scan points to GitHub Flow, as f
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
+
+## The issue lists are one question
+
+**A project that already sorts its issues keeps its lists. `settings_questions` reads each repo's labels, issue types, issue fields and whether it has an open milestone from the remote its issues come from, for every repo whose `labels` are set neither for itself nor by default, and asks at most one question for the whole project, its recommended answer first. Nothing on the remote is changed.**
+
+| The repos read | The question | What a pick writes |
+|---|---|---|
+| Some repo has its own lists: a label or an issue type beyond the stock ones | The lists on GitHub, recommended, or tmb's own | The remote's: each such repo gets its own lists, and a stock repo beside it tmb's default labels. tmb's: every repo gets tmb's default labels |
+| Every repo has stock lists only, or none | tmb's own, recommended, or the lists on GitHub | tmb's default labels, or each repo its stock lists |
+| A repo holds tmb's own labels | None for it: its lists come in `recommended`, which the planner applies with `settings_set` | The repo's lists, as the remote holds them |
+| A repo has no GitHub remote, or it cannot be read | None for it: the answer names the repo and why | Nothing; a later `settings_questions` asks once it can be read |
+
+- **The card.** It names the repos that hold the same lists together, with what each holds, such as "99 labels, 3 types", names the labels that count as tmb's `status/triage`, and says that nothing on GitHub changes. So it is longer than the other cards.
+- **Where the pick goes.** The labels, and the types and fields not already set, go under `repos.<name>` in a workspace, else to the project's keys. tmb's pick writes its default labels, so the question does not come back.
+- **What was taken.** The record keeps each remote's last read lists, and beside them what each repo took from them, so a list the Human edited can be told from one as taken.
+- **A slow remote.** The reads share one short time limit, so the tool never hangs on them.
+- **Unset.** Once lists were read and none is picked, each session start says so in one line. It reads the record only.
+- **Edge case.** An unattended run reads nothing for a card and stores no lists.
 
 ## The repo's checks
 

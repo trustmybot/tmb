@@ -33,7 +33,7 @@ import {
   writeRepos,
   writeSetting,
 } from "../../workspace/index.ts";
-import { workingRepos } from "../../workspace/index.ts";
+import { markTaken, workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -404,6 +404,8 @@ export class SettingsService {
                   : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }
+        // Lists applied from the remote's, such as settings_questions' recommended ones, count as taken.
+        if (changed.some((name) => name === "labels" || name === "types" || name === "fields" || name === "repos")) markTaken(this.store, this.actor, this.context.projectDir);
       });
     } catch (error) {
       if (error instanceof SettingError) throw new HandlerError("invalid_input", error.message);

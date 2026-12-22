@@ -64,8 +64,13 @@ describe("the lists", () => {
 
   test("keep a remote's own status/triage, and add none without a triage label", () => {
     const held = settingsFromRemoteLists({ ...read([]), labels: [{ name: "status/triage", description: "Ours." }] }).labels;
-    expect(held).toEqual({ groups: { status: { labels: { "status/triage": "Ours." } } } });
+    expect(held).toEqual({ groups: { status: { at_most: 1, labels: { "status/triage": "Ours." } } } });
     expect(settingsFromRemoteLists(read(["bug"])).labels.groups).toEqual({});
+  });
+
+  test("give a group tmb's default list has too the default's limit, and no other", () => {
+    const { labels } = settingsFromRemoteLists(read(["status/done", "decision/yes", "theme/x", "kind/a", "constructor/x"]));
+    expect(Object.entries(labels.groups).map(([name, group]) => [name, group.at_most])).toEqual([["status", 1], ["decision", 1], ["theme", undefined], ["kind", undefined], ["constructor", undefined]]);
   });
 
   test("turn types and fields into their settings, and leave what was not read null", () => {

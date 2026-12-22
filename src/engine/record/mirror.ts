@@ -64,7 +64,7 @@ const toSyncRow = (row: SyncStateRow): SyncRow => ({
   lastError: row.last_error,
 });
 
-/** Who makes a `remotes` row that a sync_state write needs: only the syncer writes sync_state. */
+/** Who makes a `remotes` row that a sync_state write needs: only the syncer's rows and onboard's kept lists are written to sync_state. */
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 
 /** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */

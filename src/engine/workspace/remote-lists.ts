@@ -15,6 +15,9 @@ export type RemoteLists = {
   openMilestone: boolean | null;
 };
 
+/** A read of one repo's lists: the lists, or why they could not be read. */
+export type RemoteListsReader = (repoDir: string, issueRemote: string | null, stop: AbortSignal) => Promise<{ ok: true; lists: RemoteLists } | { ok: false; why: string }>;
+
 /** `tmb`: a label of tmb's default list; `own`: a label or type beyond the stock ones; `stock`: neither. */
 export type RepoKind = "tmb" | "own" | "stock";
 
@@ -64,7 +67,10 @@ function labelsFrom(read: RemoteLists): LabelList {
   if (triage.length > 0 && !read.labels.some((label) => label.name === TRIAGE_LABEL)) {
     into(labelGroupOf(TRIAGE_LABEL)!, [TRIAGE_LABEL, DEFAULT_LABEL_LIST.groups.status!.labels[TRIAGE_LABEL]!]);
   }
-  const list: LabelList = { groups: Object.fromEntries([...groups].map(([name, labels]): [string, LabelGroup] => [name, { labels: Object.fromEntries(labels) }])) };
+  // A group tmb's default list has too takes its limit.
+  const limitOf = (name: string): number | undefined => (Object.hasOwn(DEFAULT_LABEL_LIST.groups, name) ? DEFAULT_LABEL_LIST.groups[name]!.at_most : undefined);
+  const group = (name: string, labels: [string, string][]): LabelGroup => ({ ...(limitOf(name) === undefined ? {} : { at_most: limitOf(name)! }), labels: Object.fromEntries(labels) });
+  const list: LabelList = { groups: Object.fromEntries([...groups].map(([name, labels]): [string, LabelGroup] => [name, group(name, labels)])) };
   if (other.length > 0) list.other = Object.fromEntries(other);
   if (triage.length > 0) list.mapping = Object.fromEntries(triage);
   return list;
