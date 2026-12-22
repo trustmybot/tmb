@@ -21,7 +21,7 @@ export let root: string;
 export let project: string;
 export let stateDir: string;
 export let binDir: string;
-export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
+export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 
 export function withStore<T>(dir: string, use: (store: Store) => T): T {
   const opened = openProjectStore(dir, { create: true });
@@ -103,6 +103,8 @@ export function setUpEachTest(): void {
     process.env.XDG_CONFIG_HOME = path.join(root, ".no-xdg");
     process.env.GIT_CONFIG_GLOBAL = path.join(root, ".no-gitconfig");
     delete process.env.CLAUDE_PROJECT_DIR;
+    // Doctor asks the host when a session was last active: a folder of the test's own, never the machine's.
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude");
     stateDir = path.join(root, "state");
     mkdirSync(stateDir);
     binDir = path.join(root, "bin");

@@ -1,5 +1,5 @@
 // Schema version 41: a run keeps the model its start asked for in `requested_model`, NULL on older runs,
-// and never rewritten by the upgrade; its stop's resolved model replaces `model` and leaves it alone.
+// and never rewritten by the upgrade; its stop's resolved model goes to `model`, empty until then, and leaves it alone.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
@@ -48,10 +48,10 @@ describe("schema version 41 adds runs.requested_model", () => {
     expect(peek(snapshot)).toEqual(before);
   });
 
-  test("a run opened with a model keeps it as requested_model when its end sets the resolved one, and a rebuild agrees", () => {
+  test("a run opened with a requested model has no model until its end sets the resolved one, and a rebuild agrees", () => {
     const s = (store = openTestStore());
-    const id = s.appendRun(PLANNER, { role: "worker", model: "sonnet" });
-    expect(s.getRun(id)).toMatchObject({ model: "sonnet", requestedModel: "sonnet" });
+    const id = s.appendRun(PLANNER, { role: "worker", requestedModel: "sonnet" });
+    expect(s.getRun(id)).toMatchObject({ model: null, requestedModel: "sonnet" });
     s.endRun(PLANNER, id, { outcome: "stopped", model: "claude-sonnet-5-5" });
     expect(s.getRun(id)).toMatchObject({ model: "claude-sonnet-5-5", requestedModel: "sonnet" });
     s.endRun(PLANNER, id, { outcome: "stopped" });

@@ -287,7 +287,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:worktree-broken | worktree not ready, shared folder is missing, worktree is broken, broken worktree, ready worktree, not ready |  |
 | sit:base-moved | base moves, base moved, when the base moves, base branch moved |  |
 | sit:pr-check-failed | review comment fails an open pull request |  |
-| sit:run-stalled | run never ended, stalled run, stalled task, stuck task, stuck work |  |
+| sit:run-stalled | run never ended, may have stalled, stalled run, stalled task, stuck task, stuck work |  |
 | sit:onboarding-unset | settings are not set, project's settings are not set, unset means not set |  |
 | sit:feature-update-refused | feature_update refused, feature_update conflicts |  |
 | sit:task-failed |  |  |

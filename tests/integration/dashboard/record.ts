@@ -77,11 +77,12 @@ export function seedRecord(projectDir: string): SeededIds {
     });
     const sessionId = store.openSession({ host: "claude-code", hostSessionId: SEED.hostSessionId, role: "worker" });
     const inSession: Actor = { ...WORKER, session: sessionId };
-    const runId = store.appendRun(inSession, { taskId, role: "worker", startedAt: "2026-01-01T10:00:00.000Z", model: SEED.workerModel, runner: SEED.workerRunner });
+    const runId = store.appendRun(inSession, { taskId, role: "worker", startedAt: "2026-01-01T10:00:00.000Z", runner: SEED.workerRunner });
     store.endRun(inSession, runId, {
       endedAt: "2026-01-01T10:05:00.000Z",
       outcome: "stopped",
       stopCause: "max_turns",
+      model: SEED.workerModel,
       cost: SEED.workerCost.map((usage) => ({ ...usage })),
       usage: { usageSource: "transcript", toolCalls: SEED.workerToolCalls },
     });

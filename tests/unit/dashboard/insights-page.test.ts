@@ -501,7 +501,7 @@ const quality: InsightQuality = {
   },
   expensiveTasks: { tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1 }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
   stoppedRuns: {
-    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
+    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
     stopped: 5,
     ended: 20,
     notMeasured: 0,
@@ -552,6 +552,11 @@ describe("quality", () => {
     const markup = renderToStaticMarkup(createElement(BarList, { label: m.label, items: m.items }));
     expect(markup).toContain('<a href="#/tasks/t1" aria-label="Dear"');
     expect(markup).toContain('<svg role="group"');
+  });
+
+  test("a stopped run whose model its host never reported shows it as asked for", () => {
+    const read = { ...quality, stoppedRuns: { ...quality.stoppedRuns, runs: { ...quality.stoppedRuns.runs, rows: quality.stoppedRuns.runs.rows.map((r: object) => ({ ...r, requestedModel: "sonnet" })) } } };
+    expect(map.stoppedRunList(read).runs.map((r: { model: string }) => r.model)).toEqual(["asked: sonnet"]);
   });
 
   test("stopped runs say what was not measured or recorded, and link a run with no task to Runs & Gates", () => {

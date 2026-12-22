@@ -7,7 +7,7 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
@@ -172,8 +172,9 @@ export function sessionStartContext(
   doctor?: (projectDir: string, startingSession: string | null) => string | null,
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
+  activity?: ActivityProbe,
 ): string {
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId }).context(texts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, activity }).context(texts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -329,6 +330,8 @@ type SessionStartOptions = {
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
   /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
   readonly hostSessionId: string | undefined;
+  /** When a host's agent last did something, from the adapters; undefined when the entry point gave none. */
+  readonly activity: ActivityProbe | undefined;
 };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
@@ -392,7 +395,7 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[]): string[] {
-    const { projectDir, host, hostSessionId } = this.options;
+    const { projectDir, host, hostSessionId, activity } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
     try {
@@ -402,6 +405,7 @@ class SessionStart {
       const ended = endedPullRequests(opened.store, projectDir, host, session);
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);
+      const stalled = stalledRunsPart(opened.store, new Date(), activity === undefined ? undefined : { projectDir, probe: activity });
       // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
@@ -420,7 +424,7 @@ class SessionStart {
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${missing(size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

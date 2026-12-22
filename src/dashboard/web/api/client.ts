@@ -256,6 +256,8 @@ export interface StoppedRun {
   taskTitle: string | null;
   role: string;
   model: string | null;
+  /** The model its start asked for; all that is known until `model` is reported. */
+  requestedModel: string | null;
   startedAt: string;
   durationMs: number | null;
   stopCause: string | null;

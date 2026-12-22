@@ -90,6 +90,17 @@ describe("a cost is written with its amount", () => {
     expect(lastEvent(s, id).data).toMatchObject({ usage_delta: [unsplit("a", M)], amount: s.getSession(id)!.amount });
   });
 
+  test("a run asked for a model has none until its stop, whose one event writes the reported model, the cost and the amount", () => {
+    const s = open();
+    withPrices(s, price());
+    const run = s.appendRun(WORKER, { role: "worker", startedAt: DAY_1, requestedModel: "alias" });
+    expect(s.getRun(run)).toMatchObject({ model: null, requestedModel: "alias", cost: null, amount: null });
+    s.endRun(WORKER, run, { outcome: "finished", cost: [used("a", part(DAY_1))], model: "a" });
+    expect(s.history(run)).toHaveLength(2);
+    expect(lastEvent(s, run).data).toMatchObject({ model: "a", cost: [{ model: "a" }], amount: whole(line(3, [1])) });
+    expect(s.getRun(run)).toMatchObject({ model: "a", requestedModel: "alias", amount: whole(line(3, [1])) });
+  });
+
   test("an event that writes no cost writes no amount, and a cost with no model clears the amount", () => {
     const s = open();
     withPrices(s, price());

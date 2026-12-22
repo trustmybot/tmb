@@ -4,7 +4,8 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { activityProbeOf } from "../../../adapters/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, layerGaps, machinePlaces, MINIFIED, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -65,19 +66,26 @@ function gateEventType(event: string): string {
   return event;
 }
 
+/** What unfinished work is read with: the time, the hosts' probe, the session whose start is asking, and whether slow runs are named. */
+export type UnfinishedOptions = { now?: Date; hosts?: ActivitySource; startingSession?: string | null; slowRuns?: boolean };
+
 /**
- * Runs, host sessions and check runs with a start and no end, open code tasks no run is on, and gate decisions
- * asked more than ten minutes before `now` and never answered: what may be stuck. A docs task has
- * no run, as the planner writes it itself (trustmybot/tmb#460). `startingSession`, the record's id
- * of a session whose start is asking, is left out: it has just started, so it is not stuck.
+ * Runs past their role's usual time, host sessions and check runs with a start and no end, open code
+ * tasks no run is on, and gate decisions asked more than ten minutes before `now` and never answered:
+ * what may be stuck. A run under its role's threshold is running normally, and a session its host shows
+ * active is in use, so neither is here. A docs task has no run, as the planner writes it itself
+ * (trustmybot/tmb#460). `startingSession`, the record's id of a session whose start is asking, is left
+ * out: it has just started, so it is not stuck.
  */
-export function unfinishedWork(store: Store, now: Date = new Date(), startingSession: string | null = null): string[] {
+export function unfinishedWork(store: Store, { now = new Date(), hosts, startingSession = null, slowRuns = true }: UnfinishedOptions = {}): string[] {
   const withRuns = store.tasksWithRuns();
   const lines = [
-    ...store.unendedRuns().map((run) => `run ${run.id} (${run.role}${run.taskId === null ? "" : `, task ${run.taskId}`}) started ${run.startedAt} and has no end`),
+    ...stalledRuns(store, now, hosts)
+      .filter((stalled) => slowRuns || stalled.judgment !== "slow")
+      .map(stalledRunLine),
     ...store
       .unendedSessions()
-      .filter((session) => session.id !== startingSession)
+      .filter((session) => session.id !== startingSession && !sessionActive(session, now, hosts))
       .map((session) => `session ${session.hostSessionId} (${session.role}, ${session.host}) started ${session.startedAt} and has no end`),
     ...store.unendedCheckRuns().map((check) => `check run ${check.id} (task ${check.taskId}) started ${check.startedAt} and has no end`),
     ...store
@@ -91,14 +99,16 @@ export function unfinishedWork(store: Store, now: Date = new Date(), startingSes
   return lines;
 }
 
-export function unfinishedCheck(store: Store, startingSession: string | null = null): Finding {
-  const lines = unfinishedWork(store, new Date(), startingSession);
-  if (lines.length === 0) return finding("unfinished work", { status: "ok", summary: "every run and session has an end, and every open code task has a run" });
+export function unfinishedCheck(env: DoctorEnv, projectDir: string, store: Store, options: Pick<UnfinishedOptions, "startingSession" | "slowRuns"> = {}): Finding {
+  const lines = unfinishedWork(store, { ...options, now: env.now(), hosts: { projectDir, probe: activityProbeOf(env.adapters) } });
+  if (lines.length === 0) {
+    return finding("unfinished work", { status: "ok", summary: "every open run is within its role's usual time, every session has an end or is active, and every open code task has a run" });
+  }
   return finding("unfinished work", {
     status: "warn",
     summary: `${lines.length} run${lines.length === 1 ? ", session or task has" : "s, sessions or tasks have"} a start and no end: still running, or stuck`,
     details: lines,
-    fix: { say: "shown only: the planner decides whether to leave, resume or drop each" },
+    fix: { say: "shown only: the planner decides whether to leave, resume or drop each; slow, quiet and unknown are judgments, as a long build can be quiet too" },
   });
 }
 

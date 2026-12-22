@@ -1,0 +1,205 @@
+// The open runs that may have stalled: a role's threshold learnt from its finished runs, the judgment
+// from the host's probe, and the session start's part on them. Nothing here ends a run.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type ActivityProbe, handleEvent, openProjectStore } from "../../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const HOST_SESSION = "host-session-1";
+const now = new Date();
+const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+
+let project: string;
+let store: Store;
+let actor: Actor;
+let session: string;
+
+beforeEach(() => {
+  project = mkdtempSync(path.join(tmpdir(), "tmb-stalled-"));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  session = store.openSession({ host: "host-a", hostSessionId: HOST_SESSION, role: "planner" });
+  actor = { kind: "agent", role: "planner", host: "host-a", session };
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+/** A worker run that took `minutes` and ended `endedAgo` ms before now. */
+function ended(minutes: number, outcome = "finished", endedAgo = DAY, role = "worker"): void {
+  const id = store.appendRun(actor, { role, startedAt: ago(endedAgo + minutes * MINUTE) });
+  store.endRun(actor, id, { outcome, endedAt: ago(endedAgo) });
+}
+
+/** An open worker run started `minutes` ago, with the subagent `agent` bound to it unless null. */
+function open(minutes: number, agent: string | null = "agent-1", role = "worker"): string {
+  const id = store.appendRun(actor, { role, startedAt: ago(minutes * MINUTE) });
+  if (agent !== null) store.bindRunAgent(actor, id, agent);
+  return id;
+}
+
+const judged = (probe?: ActivityProbe) => stalledRuns(store, now, probe === undefined ? undefined : { projectDir: project, probe });
+const activeAgo = (minutes: number): ActivityProbe => () => new Date(now.getTime() - minutes * MINUTE);
+const thresholdMinutes = (role = "worker") => store.usualDuration(role, now).thresholdMs / MINUTE;
+
+describe("a role's threshold", () => {
+  test("is the p75 of its finished runs, with the p50 beside it, from 20 runs on", () => {
+    for (let minutes = 1; minutes <= 20; minutes++) ended(minutes);
+    expect(store.usualDuration("worker", now)).toEqual({ runs: 20, p50Ms: 10 * MINUTE, p75Ms: 15 * MINUTE, thresholdMs: 15 * MINUTE });
+  });
+
+  test("is 30 minutes with 19 runs, and with none", () => {
+    for (let count = 0; count < 19; count++) ended(5);
+    expect(thresholdMinutes()).toBe(30);
+    expect(store.usualDuration("worker", now)).toMatchObject({ runs: 19, p50Ms: null, p75Ms: null });
+    expect(thresholdMinutes("reviewer")).toBe(30);
+  });
+
+  test("is not moved by stopped runs, another role's, runs older than 30 days, or an end before its start", () => {
+    for (let count = 0; count < 20; count++) ended(5);
+    for (let count = 0; count < 30; count++) {
+      ended(3 * 24 * 60, "stopped");
+      ended(90, "finished", DAY, "reviewer");
+      ended(90, "finished", 31 * DAY);
+      ended(-10);
+    }
+    expect(store.usualDuration("worker", now)).toMatchObject({ runs: 20, thresholdMs: 5 * MINUTE });
+    expect(thresholdMinutes("reviewer")).toBe(90);
+  });
+
+  test("counts a reopened run from its reopening", () => {
+    for (let count = 0; count < 20; count++) {
+      const id = store.appendRun(actor, { role: "worker", startedAt: ago(5 * DAY) });
+      store.endRun(actor, id, { outcome: "stopped", endedAt: ago(4 * DAY), hostAgentId: "a" });
+      store.reopenRun(actor, id, "a");
+      store.endRun(actor, id, { outcome: "finished", endedAt: new Date(Date.now() + MINUTE).toISOString() });
+    }
+    const usual = store.usualDuration("worker", now);
+    expect(usual.runs).toBe(20);
+    expect(usual.thresholdMs).toBeLessThan(2 * MINUTE);
+  });
+});
+
+describe("the judgment of an open run", () => {
+  test("a run at or under its threshold is none, whatever the probe says", () => {
+    open(30);
+    open(5, null);
+    expect(judged(activeAgo(600))).toEqual([]);
+  });
+
+  test("slow when active less than 30 minutes ago, quiet from 30 minutes on", () => {
+    const run = open(200);
+    expect(judged(activeAgo(29))[0]).toMatchObject({ run: { id: run }, judgment: "slow", ranMs: 200 * MINUTE, lastActiveAt: ago(29 * MINUTE) });
+    expect(judged(activeAgo(30))[0]!.judgment).toBe("quiet");
+  });
+
+  test("unknown with no probe, a host that cannot tell, a probe that throws, and a run that names no subagent", () => {
+    open(200);
+    const throwing: ActivityProbe = () => {
+      throw new Error("unreadable");
+    };
+    for (const probe of [undefined, () => null, throwing, () => new Date(Number.NaN)]) expect(judged(probe)[0]).toMatchObject({ judgment: "unknown", lastActiveAt: null });
+    store.endRun(actor, store.unendedRuns()[0]!.id);
+    open(200, null);
+    expect(judged(activeAgo(1))[0]!.judgment).toBe("unknown");
+  });
+
+  test("quiet once its host session ended in the record, even with no probe", () => {
+    open(200);
+    store.endSession("host-a", HOST_SESSION);
+    expect(judged()[0]).toMatchObject({ judgment: "quiet", sessionEnded: true });
+    expect(judged(activeAgo(1))[0]!.judgment).toBe("quiet");
+  });
+
+  test("the probe is asked for the run's host, session and subagent", () => {
+    open(200);
+    const asked: unknown[] = [];
+    judged((host, target) => (asked.push([host, target]), null));
+    expect(asked).toEqual([["host-a", { projectDir: project, hostSessionId: HOST_SESSION, hostAgentId: "agent-1" }]]);
+  });
+
+  test("a reopened run counts from its reopening and names the subagent it was reopened for", () => {
+    const run = open(600, null);
+    store.endRun(actor, run, { outcome: "stopped", endedAt: ago(500 * MINUTE), hostAgentId: "agent-1" });
+    store.reopenRun(actor, run, "agent-1");
+    expect(judged()).toEqual([]);
+    expect(store.runningAgentId(store.getRun(run)!)).toBe("agent-1");
+    const later = new Date(Date.now() + 40 * MINUTE);
+    expect(Math.round(stalledRuns(store, later)[0]!.ranMs / MINUTE)).toBe(40);
+  });
+
+  test("ends no run and writes nothing", () => {
+    open(200);
+    const before = store.newestEventId();
+    judged(activeAgo(300));
+    expect(store.newestEventId()).toBe(before);
+    expect(store.unendedRuns()).toHaveLength(1);
+  });
+
+  test("the line gives the figures and where the threshold comes from", () => {
+    const run = open(200);
+    expect(stalledRunLine(judged(activeAgo(95))[0]!)).toBe(
+      `run ${run} (worker) has run 3 h 20 min, past 30 min (the default, as its role has 0 finished runs); quiet, last active ${ago(95 * MINUTE)}`,
+    );
+    for (let minutes = 1; minutes <= 20; minutes++) ended(minutes);
+    expect(stalledRunLine(judged()[0]!)).toContain("past 15 min (p75 of its role's 20 finished runs, p50 10 min); unknown: its host cannot tell when it was last active");
+  });
+});
+
+describe("the planner's session start", () => {
+  const told = (activity?: ActivityProbe) => handleEvent({ type: "session-start", projectDir: project, unattended: false, activity }).context;
+  const HEADING = "Open runs that may have stalled";
+
+  test("names quiet and unknown runs in the open work, never slow ones or ones under their threshold", () => {
+    const quiet = open(200, "quiet");
+    const slow = open(200, "slow");
+    const normal = open(5, "normal");
+    const unknown = open(200, null);
+    const text = told((_host, { hostAgentId }) => new Date(Date.now() - (hostAgentId === "slow" ? 1 : 90) * MINUTE));
+    expect(text).toContain(`${HEADING}, oldest first (a judgment: a long build can be quiet too):`);
+    for (const run of [quiet, unknown]) expect(text).toContain(`- run ${run} (worker)`);
+    for (const run of [slow, normal]) expect(text).not.toContain(run);
+  });
+
+  test("lists at most five, then a count", () => {
+    for (let count = 0; count < STALLED_RUNS_MAX + 2; count++) open(200);
+    const text = told();
+    expect(text.split("\n").filter((line) => line.startsWith("- run "))).toHaveLength(5);
+    expect(text).toContain("- …and 2 more; run_list with state stale shows them all.");
+  });
+
+  test("shrinks with the other lists to fit the budget, and the runs left out are counted", () => {
+    const issues = OPEN_WORK_MAX + 3;
+    const stalled = STALLED_RUNS_MAX + 2;
+    for (let count = 0; count < issues; count++) store.createIssue(actor, { title: `Issue ${count}` });
+    for (let count = 0; count < stalled; count++) open(200);
+    const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    const listed = (text: string) => ["Issue ", "run "].map((kind) => text.split("\n").filter((line) => line.startsWith("- ") && line.includes(kind) && !line.startsWith("- …")).length);
+    let text = fittedTo();
+    expect(listed(text)).toEqual([20, 5]);
+    // Each budget is one character short of the text before it, so the next size is the first that fits.
+    for (const [shownIssues, shownRuns] of [[10, 2], [5, 1], [2, 0], [1, 0], [0, 0]] as const) {
+      text = fittedTo(text.length - 1);
+      expect(listed(text)).toEqual([shownIssues, shownRuns]);
+      expect(text).toContain(HEADING);
+      expect(text).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.`);
+      expect(text).not.toContain("…cut to fit");
+    }
+  });
+
+  test("says nothing when only slow runs are past their threshold", () => {
+    open(200);
+    expect(told(() => new Date())).not.toContain(HEADING);
+  });
+});

@@ -2,7 +2,7 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter, HOST_ADAPTERS, refreshTmbFiles } from "../../adapters/index.ts";
+import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
 import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
@@ -94,6 +94,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
             doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession),
+            activity: activityProbeOf(HOST_ADAPTERS),
           }
         : this.runtime.hookRun();
     const reply = adapter.answerHook(event, stdinText, run);

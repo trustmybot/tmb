@@ -1,12 +1,12 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
 import type { ActivityRun } from '../../api/index.ts';
-import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, useChosenRepo } from '../../shared/index.ts';
+import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, runModelText, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
 
-/** Where a run ran, as the record has it: its host and model, or nothing when it names neither. */
-export const whereRan = (run: ActivityRun) => [text(run['host']), text(run['model'])].filter((part) => part !== null).join(' · ');
+/** Where a run ran, as the record has it: its host and model, or the model asked for until the host reports one; nothing when it names none of them. */
+export const whereRan = (run: ActivityRun) => [text(run['host']), runModelText(run['model'], run['requested_model'])].filter((part) => part !== null).join(' · ');
 
 function WorkLink({ run }: { run: ActivityRun }) {
   if (text(run['task_id'])) {
