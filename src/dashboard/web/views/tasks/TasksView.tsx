@@ -95,7 +95,7 @@ export const TASK_COLUMNS: Column[] = [
       </a>
     ),
   },
-  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: 'xl' },
+  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '2xl' },
   {
     key: 'issue_title',
     header: 'Issue',
