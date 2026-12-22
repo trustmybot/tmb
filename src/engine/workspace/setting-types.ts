@@ -138,9 +138,11 @@ export const SESSION_MODEL = "session";
 export type LabelGroup = { at_most?: number; labels: Record<string, string> };
 /**
  * The project's issue labels (ISSUES.md, "The list is a setting"; trustmybot/tmb#417): the groups
- * by name, and an optional mapping from a label the project already has to a label in the list.
+ * by name; `other`, the project's own labels that are in no group, each name as on the remote with
+ * its description and no limit; and an optional mapping from a label the project already has to a
+ * label in the list.
  */
-export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
+export type LabelList = { groups: Record<string, LabelGroup>; other?: Record<string, string>; mapping?: Record<string, string> };
 
 /** The issue types by their name on GitHub, each with what it means. */
 export type IssueTypes = Record<string, string>;

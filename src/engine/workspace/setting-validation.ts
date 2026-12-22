@@ -265,6 +265,12 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
 
 /** A group's name, and a label's value after its group and slash: lower case, no spaces, no slash. */
 const LABEL_PART = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** The group a label written `<group>/<value>` names, or null when it does not follow that rule. */
+export function labelGroupOf(label: string): string | null {
+  const slash = label.indexOf("/");
+  return slash > 0 && LABEL_PART.test(label.slice(0, slash)) && LABEL_PART.test(label.slice(slash + 1)) ? label.slice(0, slash) : null;
+}
 const LABEL_NAMING = "a label is written <group>/<value>, in lower case with no spaces, its group being the group it sits in";
 
 function namedTable(what: string, value: unknown): Record<string, unknown> {
@@ -297,20 +303,37 @@ function labelGroup(name: string, value: unknown): LabelGroup {
   return group;
 }
 
+/** The labels with no group: each with a name and a description, none of them in a group too. */
+function otherLabels(value: unknown, grouped: ReadonlySet<string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(namedTable("labels' other", value)).map(([label, description]) => {
+      const name = nonEmptyText("a label with no group", label);
+      if (grouped.has(name)) throw new SettingError(`the label ${JSON.stringify(name)} is both in a group and in other: a label sits in one of them`);
+      if (typeof description !== "string" || description.trim() === "") {
+        throw new SettingError(`the label ${JSON.stringify(name)} has no description: every label has a description of what it means, got ${JSON.stringify(description)}`);
+      }
+      return [name, description.trim()];
+    }),
+  );
+}
+
 /**
  * Checks the project's label list (ISSUES.md, "How a label is written"): each group and label
  * named by the rule, each label described, each mapping target a label in the list. A mapping's
- * keys are the project's own names, so the naming rule spares them. Throws SettingError.
+ * keys, and the labels in `other`, are the project's own names, so the naming rule spares them; a
+ * name sits in a group or in `other`, never both. Throws SettingError.
  */
 function labelList(value: unknown): LabelList {
   const fields = namedTable("labels", value);
-  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "mapping");
-  if (unknown.length > 0) throw new SettingError(`labels takes groups and mapping, not ${unknown.join(", ")}`);
+  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "other" && key !== "mapping");
+  if (unknown.length > 0) throw new SettingError(`labels takes groups, other and mapping, not ${unknown.join(", ")}`);
   const groups: Record<string, LabelGroup> = {};
   for (const [name, group] of Object.entries(namedTable("labels' groups", fields.groups ?? {}))) groups[name] = labelGroup(name, group);
   const list: LabelList = { groups };
+  const grouped = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+  if (fields.other !== undefined) list.other = otherLabels(fields.other, grouped);
   if (fields.mapping !== undefined) {
-    const known = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+    const known = new Set([...grouped, ...Object.keys(list.other ?? {})]);
     const mapping: Record<string, string> = {};
     for (const [own, target] of Object.entries(namedTable("labels' mapping", fields.mapping))) {
       const name = nonEmptyText("a mapped label", own);

@@ -13,6 +13,7 @@ import {
   chooseBranchingStrategy,
   ISSUE_REMOTE_PATTERN,
   ISSUE_SYNC_MODES,
+  type LabelList,
   labelListInForce,
   PR_MERGERS,
   TMB_FILES_VALUES,
@@ -88,6 +89,9 @@ export function detectedSettings(projectDir: string): Detected {
 
 export const settingsGetSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
+/** Every label a list holds, in a group or in none. */
+const labelNames = (list: LabelList): string[] => [...Object.values(list.groups).flatMap((group) => Object.keys(group.labels)), ...Object.keys(list.other ?? {})];
+
 /** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
 export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; session_areas?: string[] };
 
@@ -144,7 +148,7 @@ export const settingsSetSchema: InputSchema = {
     labels: {
       type: "object",
       description:
-        "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; mapping?: {<existing label>: <listed label>}.",
+        "Only on the Human's word; replaces the label list. groups: {<group>: {at_most?: positive integer; labels: {\"<group>/<value>\": description}}}, lower case, no spaces; other?: {<label with no group>: description}; mapping?: {<existing label>: <listed label>}.",
       additionalProperties: { type: "object" },
     },
     account: {
@@ -345,7 +349,7 @@ export class SettingsService {
     const issues = new IssueService(this.store, this.actor, undefined, this.context.projectDir);
     const repos = [null, ...workingRepos(readSettings(this.store).repos ?? {})];
     return new Set([
-      ...repos.flatMap((name) => Object.values(issues.labelList({ name }).groups).flatMap((group) => Object.keys(group.labels))),
+      ...repos.flatMap((name) => labelNames(issues.labelList({ name }))),
       ...this.store.listIssues().flatMap((issue) => issue.labels),
     ]);
   }

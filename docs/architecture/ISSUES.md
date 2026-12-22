@@ -152,6 +152,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 - **Example 1.** A project drops the regression theme and adds one of its own. The Human edits the list, and the rules follow the new list at once.
 - **Example 2.** A project wants a fifth group. It adds the group to the list with its labels. tmb treats it as it treats the shipped four.
+- **A label with no group.** A project's own label, such as `bug` or `needs design`, is listed in `other` under its own name with a description. An issue may carry it, any number of them, and a mapping may name it as its target.
 - **Edge case 1.** A project already has labels. The planner offers a mapping from them to the groups, and the mapping is part of the setting. Nothing on the remote is renamed, created or removed without the Human's yes.
 - **Edge case 2.** A label the mapping leaves out stays on its issues and is ignored by the rules.
 - **Edge case 3.** A mapped label counts as its target wherever an issue's or a pull request's area or missing label is read, such as for a session that owns the area. The label stored and shown is the project's own.
@@ -181,7 +182,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 | **Every label has a description** | An agent that reads the list knows what each label means without guessing from its name |
 | **One meaning per label** | Two labels that could both fit are merged, not kept |
 
-These are the shipped list's rules. A project that maps its own labels keeps their names.
+These are the rules of a group's labels. A project that maps its own labels, or lists them in `other`, keeps their names.
 
 ## How fields and labels are applied
 
@@ -207,7 +208,7 @@ flowchart TD
 
 **Built** (trustmybot/tmb#402): issue_create and issue_update take a priority (urgent, high, medium or low), a type, labels and assignees; on issue_update `""` clears a priority or a type, and a list of labels or assignees replaces the whole list. The label check runs on both tools, on the labels given: any refusal fails the call with every reason, and nothing is written.
 
-**Built** (trustmybot/tmb#417): the triage mark. On a local issue, issue_create and issue_update add `status/triage` when the issue lacks a type, a priority or an area label, and take it off once it has all three. issue_update recomputes the mark only when the call changes the issue's type, priority or labels; any other edit leaves the labels as they are, so a mark set for an empty required form field survives it. A list in force with no `status/triage` gets no mark.
+**Built** (trustmybot/tmb#417): the triage mark. On a local issue, issue_create and issue_update add `status/triage` when the issue lacks a type, a priority or an area label, and take it off once it has all three. issue_update recomputes the mark only when the call changes the issue's type, priority or labels; any other edit leaves the labels as they are, so a mark set for an empty required form field survives it. A list in force with no `status/triage` gets no mark. Where the mapping maps a project's label to `status/triage`, that label is the mark in its place, so tmb never adds its own name to such a project; of several, the first by name is added and all are taken off.
 
 - **Links.** issue_update's `link` and `unlink` add and remove a parent, blocked_by or duplicate_of link to another issue. An issue blocked by an open issue reads as blocked in issue_get and issue_list, and both issues list the link. A link to itself, or two issues blocking each other, is refused. One call's fields and links are written together or not at all.
   - **Stage of a block** (IP-13). A blocked_by link may name what the target blocks: `implementation` (starting the work), `validation` (accepting it) or `integration` (merging it). issue_update's `link` takes it as `stage`, and sending the live link again with another stage changes it. A link with none set reads as `uncertain` in issue_get; a stage on a parent or duplicate_of link is refused. A link the syncer mirrors from GitHub carries no stage until one is set locally, and tmb never infers one.

@@ -86,6 +86,17 @@ describe("the route", () => {
     expect(JSON.parse(change!.newValue!)).toEqual(OWN);
   });
 
+  test("keeps the labels with no group through a save, and the page shows them with no edit", async () => {
+    const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design." } };
+    inStore((store) => writeSetting(store, HUMAN, "labels", list));
+    const [view] = await page([{ wait: "needs design" }]);
+    expect(view!.rows["needs design"]).toContain("Waits for a design.0 open issues");
+    expect(view!.buttons).not.toContain("Edit needs design");
+    const edited = { ...list, groups: { kind: { at_most: 1, labels: { "kind/chore": "Changed." } } } };
+    expect((await post({ list: edited, read: list })).status).toBe(200);
+    expect((await read()).list).toEqual(edited);
+  });
+
   test("refuses a list the engine refuses in its words, one changed since it was read, and a change without the token; none writes", async () => {
     const before = readFileSync(configFile(), "utf8");
     const bad = await post({ list: { groups: { theme: { labels: { "theme/Two Words": "x" } } } }, read: DEFAULT_LABEL_LIST });

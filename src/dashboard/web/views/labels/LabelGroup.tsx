@@ -75,6 +75,25 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
   );
 }
 
+/** The project's own labels that are in no group: shown, and kept by a save as they are, but not edited here. */
+export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<string, string>; openIssuesBy: ProjectLabels['open_issues'] }) {
+  const entries = Object.entries(labels);
+  if (entries.length === 0) return null;
+  return (
+    <Box data-label-ungrouped="">
+      <BoxHeader>
+        <h3 className="text-base font-semibold text-fg">Labels with no group</h3>
+        <p className="text-xs text-fg-muted">The project's own labels. An issue carries any number of these; they are not edited here.</p>
+      </BoxHeader>
+      {entries.map(([name, description]) => (
+        <BoxRow key={name} data-label-row={name}>
+          <LabelText name={name} description={description} count={openIssues(openIssuesBy[name] ?? 0)} />
+        </BoxRow>
+      ))}
+    </Box>
+  );
+}
+
 /** Why the save was refused, brought into view: Save is pressed from anywhere on the page. */
 function EntryRefusal({ message }: { message: string }) {
   const at = useRef<HTMLDivElement>(null);

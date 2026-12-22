@@ -3,7 +3,7 @@ import { type ProjectLabels, useApi, useLabelsSave } from '../../api/index.ts';
 import { BackToIssues, Loading } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { carriedChanges, type Draft, duplicateOf, groupNames, isChanged, listOf, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } from './draft.ts';
-import { LabelGroup, type RowActions } from './LabelGroup.tsx';
+import { LabelGroup, type RowActions, UngroupedLabels } from './LabelGroup.tsx';
 import { SaveBar } from './SaveBar.tsx';
 
 /** Why the last save was not made, and the entry it names, null when it names none. */
@@ -88,6 +88,7 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
       {groupNames(draft.read).map((group) => (
         <LabelGroup key={group} group={group} draft={draft} data={data} open={open} refusal={refusal} busy={save.isPending} actions={actions} />
       ))}
+      <UngroupedLabels labels={draft.read.other ?? {}} openIssuesBy={data.open_issues} />
       <SaveBar
         changed={isChanged(draft)}
         saved={editing.saved}

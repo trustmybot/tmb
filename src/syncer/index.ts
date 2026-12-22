@@ -11,6 +11,8 @@ export { LISTS, NOTHING_KEPT } from "./types.ts";
 export type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 export { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 export type { ReadOptions } from "./reader.ts";
+export { keepRemoteLists, keptRemoteLists, readRemoteLists, REMOTE_LISTS_ROW, type RemoteListsAnswer } from "./lists.ts";
+export { remoteName } from "./github.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
 export { remoteIssueWriter, writeIssue } from "./writer.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";

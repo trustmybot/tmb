@@ -1,0 +1,145 @@
+// A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
+// remote with GraphQL queries alone, and the last read of each remote, kept on a sync_state row of
+// its own. Nothing here writes to the remote, and nothing here throws on a remote's answer.
+import { emptySyncRow, type RemoteLists, type Store } from "../engine/index.ts";
+import { GRAPHQL_PATH, type Repo } from "./github.ts";
+import { type Refusal, refusalOf } from "./reader.ts";
+import { type Answer, type Ask, waitAsked } from "./transport.ts";
+
+/**
+ * The sync_state row of the last read of a remote's lists, kept in `resume` with the time read: not
+ * a polled list, so it has no claim, full pass, synced time or error.
+ */
+export const REMOTE_LISTS_ROW = "remote_lists";
+
+export type RemoteListsAnswer = { ok: true; lists: RemoteLists } | ({ ok: false } & Refusal);
+
+/** The most label pages one read takes, a hundred labels each; a repo with more is not read in part. */
+const LABEL_PAGES = 50;
+
+/** The parts of the query a server or a repo may refuse, each asked on the first page only. */
+const OPTIONAL = {
+  issueTypes: "issueTypes(first: 100) { nodes { name description isEnabled } }",
+  issueFields: "issueFields(first: 100) { nodes { ... on IssueFieldCommon { name } ... on IssueFieldSingleSelect { options { name } } } }",
+  milestones: "milestones(states: OPEN, first: 1) { totalCount }",
+} as const;
+type Optional = keyof typeof OPTIONAL;
+
+/** What an error that names each part says: its field, or its type. */
+const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i };
+
+const listsQuery = (parts: readonly Optional[]): string => `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    labels(first: 100, after: $after) { nodes { name description } pageInfo { hasNextPage endCursor } }
+    ${parts.map((part) => OPTIONAL[part]).join("\n    ")}
+  }
+}`;
+
+type Raw = Record<string, any>;
+type Page = { repository: Raw; errors: Raw[] } | { refusal: Refusal; errors: Raw[]; rejected: boolean };
+
+const failed = (why: string): Refusal => ({ cannot: "failed", why, waitUntil: null });
+
+/** One GraphQL answer. `rejected` says the remote refused the query itself, so asking less may pass. */
+function pageOf(answer: Answer, repo: Repo, now: Date): Page {
+  const refusal = refusalOf(answer, repo, now);
+  if (refusal !== null) return { refusal, errors: [], rejected: false };
+  const sent = answer as Extract<Answer, { sent: true }>;
+  let body: Raw | null;
+  try {
+    body = JSON.parse(sent.body) as Raw;
+  } catch {
+    body = null;
+  }
+  const errors: Raw[] = Array.isArray(body?.errors) ? (body!.errors as Raw[]) : [];
+  if (errors.some((error) => error?.type === "RATE_LIMITED")) {
+    const waitUntil = waitAsked({ ...sent, status: 403, headers: { "x-ratelimit-remaining": "0", ...sent.headers } }, now) ?? new Date(now.getTime() + 60_000).toISOString();
+    return { refusal: { cannot: "rate_limited", why: `the remote asked for a wait until ${waitUntil}`, waitUntil }, errors, rejected: false };
+  }
+  const repository = body?.data?.repository;
+  if (repository !== null && typeof repository === "object") return { repository, errors };
+  const said = errors.map((error) => (typeof error?.message === "string" ? error.message : "")).filter((message) => message !== "").join("; ").slice(0, 200);
+  const rejected = errors.length > 0 && body?.data?.repository !== null;
+  return { refusal: failed(`the remote's GraphQL answer held no repository${said === "" ? "" : `: ${said}`}`), errors, rejected };
+}
+
+/** The nodes of one part, or null when it was not read whole: an error on it, or no list of nodes. */
+function nodesOf(repository: Raw, errors: readonly Raw[], part: Optional): Raw[] | null {
+  if (errors.some((error) => Array.isArray(error?.path) && error.path[1] === part)) return null;
+  const nodes = repository[part]?.nodes;
+  return Array.isArray(nodes) && nodes.every((node) => typeof node?.name === "string") ? nodes : null;
+}
+
+const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+/**
+ * Reads the repo's lists, one query and one more for each further page of labels. A query the
+ * remote rejects for issue types or issue fields is asked again without them, and what was not
+ * read is null. Without the labels the read fails, saying why.
+ */
+export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; now?: Date }): Promise<RemoteListsAnswer> {
+  const { repo, ask } = options;
+  if (repo === null) return { ok: false, cannot: "not_github", why: "no GitHub repository is named", waitUntil: null };
+  const now = options.now ?? new Date();
+  const page = async (parts: readonly Optional[], after: string | null): Promise<Page> =>
+    pageOf(await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: listsQuery(parts), variables: { owner: repo.owner, name: repo.name, after } } }), repo, now);
+  try {
+    let parts = Object.keys(OPTIONAL) as Optional[];
+    let first = await page(parts, null);
+    while ("refusal" in first && first.rejected && parts.length > 0) {
+      const said = JSON.stringify(first.errors);
+      const named = parts.filter((part) => NAMES[part].test(said));
+      // An error that names no part, such as a missing permission, is tried once with none.
+      parts = named.length === 0 ? [] : parts.filter((part) => !named.includes(part));
+      first = await page(parts, null);
+    }
+    if ("refusal" in first) return { ok: false, ...first.refusal };
+
+    const labels: RemoteLists["labels"] = [];
+    let current: Page = first;
+    for (let pages = 1; ; pages += 1) {
+      if ("refusal" in current) return { ok: false, ...current.refusal };
+      const found = current.repository.labels;
+      const whole = Array.isArray(found?.nodes) && found.nodes.every((node: Raw) => typeof node?.name === "string") && !current.errors.some((error) => Array.isArray(error?.path) && error.path[1] === "labels");
+      if (!whole) return { ok: false, ...failed("the remote did not give the repository's labels") };
+      labels.push(...(found.nodes as Raw[]).map((node) => ({ name: node.name as string, description: textOrNull(node.description) })));
+      if (found.pageInfo?.hasNextPage !== true) break;
+      if (pages >= LABEL_PAGES || typeof found.pageInfo.endCursor !== "string") return { ok: false, ...failed(`the repository's labels did not end after ${pages} pages`) };
+      current = await page([], found.pageInfo.endCursor);
+    }
+
+    // Only what the answered query asked for is read.
+    const { errors } = first;
+    const repository: Raw = Object.fromEntries(parts.map((part) => [part, first.repository[part]]));
+    const types = nodesOf(repository, errors, "issueTypes");
+    const fields = nodesOf(repository, errors, "issueFields");
+    const open = repository.milestones?.totalCount;
+    return {
+      ok: true,
+      lists: {
+        labels,
+        types: types === null ? null : types.filter((node) => node.isEnabled !== false).map((node) => ({ name: node.name, description: textOrNull(node.description) })),
+        fields: fields === null ? null : fields.map((node) => ({ name: node.name, options: Array.isArray(node.options) ? node.options.map((option: Raw) => String(option.name)) : [] })),
+        openMilestone: typeof open === "number" ? open > 0 : null,
+      },
+    };
+  } catch (error) {
+    return { ok: false, ...failed(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
+/** Keeps a read as the last of `remote`, a `host/owner/name` as remoteName writes it, with its time. */
+export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists, readAt: Date = new Date()): void {
+  store.mirror.putSyncRow({ ...emptySyncRow(remote, REMOTE_LISTS_ROW), resume: JSON.stringify({ readAt: readAt.toISOString(), lists }) });
+}
+
+/** The last lists read of `remote` and when, or null when none is kept or the row cannot be read. */
+export function keptRemoteLists(store: Store, remote: string): { readAt: string; lists: RemoteLists } | null {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === REMOTE_LISTS_ROW);
+  try {
+    const kept = JSON.parse(row?.resume ?? "null") as { readAt: string; lists: RemoteLists } | null;
+    return kept !== null && typeof kept.readAt === "string" && Array.isArray(kept.lists?.labels) ? kept : null;
+  } catch {
+    return null;
+  }
+}

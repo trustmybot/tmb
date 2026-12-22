@@ -658,6 +658,8 @@ export function usePinWrite(list: PinList) {
 /** The project's label list as the `labels` setting holds it: each label, `<group>/<value>`, with its description. */
 export interface LabelList {
   groups: Record<string, { at_most?: number; labels: Record<string, string> }>;
+  /** The project's own labels in no group, each name with its description. */
+  other?: Record<string, string>;
   mapping?: Record<string, string>;
 }
 

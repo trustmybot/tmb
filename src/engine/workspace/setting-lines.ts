@@ -82,14 +82,15 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
   return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}${prTests}${labels}${types}${fields}${required}`;
 }
 
-/** A label list in a line: each group with its limit and labels, then the mapping when there is one. */
+/** A label list in a line: each group with its limit and labels, then the labels with no group and the mapping when there are any. */
 export function labelListText(list: LabelList): string {
   const groups = Object.entries(list.groups).map(([name, group]) => {
     const labels = Object.keys(group.labels);
     return `${name}${group.at_most === undefined ? "" : ` (at most ${group.at_most})`}: ${labels.length === 0 ? "(none)" : labels.join(", ")}`;
   });
   const mapping = Object.entries(list.mapping ?? {}).map(([own, target]) => `${own} as ${target}`);
-  return [...groups, ...(mapping.length === 0 ? [] : [`mapping ${mapping.join(", ")}`])].join("; ");
+  const other = Object.keys(list.other ?? {});
+  return [...groups, ...(other.length === 0 ? [] : [`no group: ${other.join(", ")}`]), ...(mapping.length === 0 ? [] : [`mapping ${mapping.join(", ")}`])].join("; ");
 }
 
 /** One line per setting, as the command line shows them. */

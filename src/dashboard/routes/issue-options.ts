@@ -37,16 +37,18 @@ function issueForms(store: Store, actor: Actor, context: OperationContext, named
 
 /** The repo's label groups in force, its own list's or the project's; while its list names no area, the areas are the code graph's, as issue_create reads them. */
 function labelGroups(store: Store, projectDir: string, repo: string | null): LabelGroupOptions[] {
-  const { groups } = labelListInForce(readSettings(store), repo).list;
+  const { groups, other = {} } = labelListInForce(readSettings(store), repo).list;
+  // The labels with no group are offered too, under no name: no group's name is empty.
+  const ungrouped: LabelGroupOptions[] = Object.keys(other).length === 0 ? [] : [{ name: "", at_most: null, labels: Object.entries(other).map(([name, description]) => ({ name, description })) }];
   const listed = Object.entries(groups).map(([name, group]) => ({
     name,
     at_most: group.at_most ?? null,
     labels: Object.entries(group.labels).map(([label, description]) => ({ name: label, description })),
   }));
   const own = listed.find((group) => group.name === AREA_GROUP);
-  if (own !== undefined && own.labels.length > 0) return listed;
+  if (own !== undefined && own.labels.length > 0) return [...listed, ...ungrouped];
   const labels = graphAreas(projectDir, repo).map(({ name, purpose }) => ({ name: areaLabel(name), description: purpose }));
-  return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }];
+  return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }, ...ungrouped];
 }
 
 /** The label of a code graph area. */

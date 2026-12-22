@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkIssueLabels, DEFAULT_LABEL_LIST, type LabelList, labelListInForce, labelListOf, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { checkIssueLabels, DEFAULT_LABEL_LIST, OPERATIONS, type LabelList, labelListInForce, labelListOf, readSettings, SettingError, settingLines, type Settings, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { configFilePath, withGraphAreas, withTriageMark } from "../../../../src/engine/workspace/index.ts";
 
@@ -111,7 +111,7 @@ describe("the labels setting", () => {
     expect(refusalOf({ groups: { status: { at_most: 1.5, labels: {} } } })).toContain("at_most must be a positive whole number");
     expect(refusalOf({ groups: { status: { at_most: "1", labels: {} } } })).toContain("at_most must be a positive whole number");
     expect(refusalOf({ groups: { status: { max: 1, labels: {} } } })).toContain("takes at_most and labels, not max");
-    expect(refusalOf({ groups: {}, areas: {} })).toContain("labels takes groups and mapping, not areas");
+    expect(refusalOf({ groups: {}, areas: {} })).toContain("labels takes groups, other and mapping, not areas");
     expect(refusalOf([])).toContain("labels must be a table");
     expect(() => writeSetting(store, HUMAN, "labels", { groups: { Theme: { labels: {} } } })).toThrow(SettingError);
     expect(readSettings(store).labels).toBeNull();
@@ -229,5 +229,69 @@ describe("the triage mark", () => {
   test("a list without status/triage marks nothing and leaves the labels as they are", () => {
     expect(withTriageMark(OWN, facts([], { hasType: false }))).toEqual([]);
     expect(withTriageMark(OWN, facts(["status/triage", "area/login"]))).toEqual(["status/triage", "area/login"]);
+  });
+});
+
+describe("labels with no group", () => {
+  const WITH_OTHER: LabelList = {
+    groups: { status: { at_most: 1, labels: { "status/triage": "Not triaged." } }, area: { labels: { "area/web": "The web." } } },
+    other: { "needs design": "Waiting for a design.", Bug: "Something is broken." },
+    mapping: { defect: "Bug" },
+  };
+
+  test("are held, may be a mapping's target, round-trip through config.toml and show in every line", () => {
+    expect(writeSetting(store, HUMAN, "labels", WITH_OTHER)).toBe(true);
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain('labels.other."needs design" = "Waiting for a design."\n');
+    expect(readSettings(store).labels).toEqual(WITH_OTHER);
+    expect(labelListInForce(readSettings(store)).list).toEqual(WITH_OTHER);
+    expect(settingLines(readSettings(store)).join("\n")).toContain("no group: needs design, Bug");
+  });
+
+  test("are taken by issue_create and issue_update, with the project's own triage label, and kept through other writes", async () => {
+    writeSetting(store, HUMAN, "labels", { ...WITH_OTHER, other: { ...WITH_OTHER.other, "needs triage": "Not looked at." }, mapping: { "needs triage": "status/triage" } });
+    const made = OPERATIONS.issue_create.run(store, HUMAN, { title: "One", labels: ["needs design"] });
+    expect(made.labels).toEqual(["needs design", "needs triage"]);
+    const { issue } = await OPERATIONS.issue_update.run(store, HUMAN, { id: made.id, type: "Bug", priority: "high", labels: ["needs design", "needs triage", "area/web"] });
+    expect(issue.labels).toEqual(["needs design", "area/web"]);
+    writeSetting(store, HUMAN, "base_branch", "main");
+    expect(readSettings(store).labels?.other).toHaveProperty("needs design");
+  });
+
+  test("are accepted on an issue, have no limit, and are no area", () => {
+    const check = checkIssueLabels(WITH_OTHER, { labels: ["needs design", "Bug", "defect"], hasType: true, hasPriority: true, fromRemote: [] });
+    expect(check).toEqual({ refusals: [], needsTriage: true });
+  });
+
+  test("are named by a refusal of an unknown label", () => {
+    const [refusal] = checkIssueLabels(WITH_OTHER, { labels: ["nope"], hasType: true, hasPriority: true, fromRemote: [] }).refusals;
+    expect(refusal).toContain("with no group are needs design, Bug");
+  });
+
+  test("need a name and a description, and may not sit in a group too", () => {
+    expect(refusalOf({ groups: {}, other: { " ": "x" } })).toContain("non-empty");
+    expect(refusalOf({ groups: {}, other: { bug: " " } })).toContain('the label "bug" has no description');
+    expect(refusalOf({ groups: WITH_OTHER.groups, other: { "area/web": "Twice." } })).toContain('the label "area/web" is both');
+  });
+});
+
+describe("the triage mark in the project's own words", () => {
+  const list: LabelList = {
+    groups: { status: { at_most: 1, labels: { "status/triage": "Not triaged.", "status/blocked": "Blocked." } }, area: { labels: { "area/web": "The web." } } },
+    mapping: { untriaged: "status/triage", "needs triage": "status/triage" },
+  };
+  const lacking = { hasType: false, hasPriority: true };
+  const whole = { hasType: true, hasPriority: true };
+
+  test("adds the first mapped label by name and never status/triage", () => {
+    expect(withTriageMark(list, { labels: ["area/web"], ...lacking })).toEqual(["area/web", "needs triage"]);
+    expect(withTriageMark(list, { labels: ["untriaged", "area/web"], ...lacking })).toEqual(["area/web", "needs triage"]);
+  });
+
+  test("removes every mapped label once the issue lacks nothing", () => {
+    expect(withTriageMark(list, { labels: ["needs triage", "untriaged", "status/triage", "area/web"], ...whole })).toEqual(["area/web"]);
+  });
+
+  test("is not added when its group is full", () => {
+    expect(withTriageMark(list, { labels: ["status/blocked"], ...lacking })).toEqual(["status/blocked"]);
   });
 });
