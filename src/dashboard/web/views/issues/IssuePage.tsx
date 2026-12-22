@@ -10,7 +10,7 @@ import { CommentCard, Timeline } from './Timeline.tsx';
 
 export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
   const [editing, setEditing] = useState(false);
-  const { issue, comments, tasks, decision_in_force: inForce } = detail;
+  const { issue, comments, decision_in_force: inForce } = detail;
   const open = issue['state'] === 'open';
   const count = comments.length;
   return (
@@ -42,7 +42,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           <Timeline comments={comments} inForce={inForce} />
           <Composer id={id} open={open} updatedAt={String(issue['updated_at'])} />
         </div>
-        <Sidebar issue={issue} tasks={tasks} />
+        <Sidebar key={id} detail={detail} />
       </div>
     </div>
   );

@@ -2,10 +2,11 @@ import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskDetail } from '../../api/index.ts';
 import { Badge, hrefFor } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
-import { AgentRunsSection, CheckRunsSection, SpecSection } from './sections.tsx';
+import { SpecSection } from './sections.tsx';
+import { TimelineSection } from './TimelineSection.tsx';
 
 export function TaskPage({ detail }: { detail: TaskDetail }) {
-  const { task, check_runs, runs } = detail;
+  const { task } = detail;
   const issueId = String(task['issue_id']);
   return (
     <div className="space-y-6">
@@ -24,13 +25,13 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
         </div>
+        <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
         <TaskSidebar task={task} />
         <div className="min-w-0 space-y-8">
           <SpecSection body={task['spec']} />
-          <CheckRunsSection runs={check_runs} />
-          <AgentRunsSection runs={runs} />
+          <TimelineSection detail={detail} />
         </div>
       </div>
     </div>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, LogIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, SectionRail, type NavTab } from './ui/index.ts';
-import { AuditView, CodeView, InsightsView, IssuesView, IssueView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
@@ -11,9 +11,11 @@ export const TABS: readonly NavTab[] = [
   ['issues', PAGE_NAME.issues, IssueOpenedIcon],
   ['tasks', PAGE_NAME.tasks, TasklistIcon],
   ['runs', PAGE_NAME.runs, PlayIcon],
-  ['audit', PAGE_NAME.audit, LogIcon],
   ['code', PAGE_NAME.code, CodeIcon],
 ];
+
+/** The dock tile a page with no tile of its own is marked under. */
+const DOCK_PARENT: Readonly<Record<string, string>> = { milestones: 'issues', labels: 'issues' };
 
 const APP_NAME = 'TMB Dashboard';
 
@@ -44,6 +46,7 @@ export function App() {
   const [tab = 'overview', id] = useHashRoute();
   const help = helpKey(tab, id);
   const page = PAGE_NAME[help];
+  const tile = DOCK_PARENT[tab] ?? tab;
   const main = useRef<HTMLElement>(null);
   // Read so that the dock's links follow the chosen repo.
   useHashParam(REPO_PARAM);
@@ -66,7 +69,7 @@ export function App() {
         </main>
       </div>
       <SectionRail root={main} page={id ? `${tab}/${id}` : tab} />
-      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tab) ? tab : 'overview'} hrefOf={(key) => pageHref(key)} />
+      <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key)} />
     </>
   );
 }
@@ -74,10 +77,11 @@ export function App() {
 function TabView({ tab, id }: { tab: string; id: string | undefined }) {
   switch (tab) {
     case 'issues': return <IssuesView />;
+    case 'milestones': return id ? <MilestoneView id={id} /> : <MilestonesView />;
+    case 'labels': return <LabelsView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
     case 'insights': return <InsightsView />;
-    case 'audit': return <AuditView />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;
   }

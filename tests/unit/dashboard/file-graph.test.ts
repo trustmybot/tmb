@@ -6,10 +6,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CodeGraphView, GraphReads } from "../../../src/dashboard/graph/index.ts";
+import type { FileEdgeKind } from "../../../src/dashboard/graph/code-graph-types.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { openView } from "../../../src/engine/workspace/fresh.ts";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
+import { CALL_EDGES, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { upsertArea } from "../../../src/engine/graph/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
@@ -45,7 +46,16 @@ export function main(): number {
   return new Cart().total();
 }
 `,
+  "src/prices.ts": `import { applyDiscount } from "./pricing";
+
+export function discounted(prices: number[]): number[] {
+  return prices.map(applyDiscount);
+}
+`,
 };
+
+/** Every kind of edge the file graph may hold: the code graph package's call edges, and imports. */
+const KINDS = [...CALL_EDGES, "imports"];
 
 type Edge = { src: number; dst: number; kind: string; weight: number };
 type FilesBody = { files: { path: string; purpose: string }[]; edges: Edge[]; commit: string };
@@ -98,7 +108,7 @@ describe("the file graph of a small project", () => {
     const placed = upsertArea(db, HUMAN, { name: "shop", purpose: "The shop's code.", include: ["src/**"], exclude: [] }, git(project, "rev-parse", "HEAD"));
     expect("reason" in placed).toBe(false);
     const graph = new CodeGraphView(db, layer).files();
-    expect(graph.files.map((f) => f.path)).toEqual(["README.md", "src/cart.ts", "src/main.ts", "src/pricing.ts"]);
+    expect(graph.files.map((f) => f.path)).toEqual(["README.md", "src/cart.ts", "src/main.ts", "src/prices.ts", "src/pricing.ts"]);
     expect(graph.files.find((f) => f.path === "README.md")!.purpose).toBe("");
     expect(graph.files.find((f) => f.path === "src/cart.ts")!.purpose).toBe("shop");
   });
@@ -114,14 +124,16 @@ describe("the file graph of a small project", () => {
     // cart calls applyDiscount twice and tax once.
     expect(edges.find((e) => e.src === "src/cart.ts" && e.dst === "src/pricing.ts" && e.kind === "calls")?.weight).toBe(3);
     expect(edges.some((e) => e.src === "src/main.ts" && e.dst === "src/cart.ts")).toBe(true);
+    // prices hands applyDiscount to map without calling it.
+    expect(edges.find((e) => e.src === "src/prices.ts" && e.dst === "src/pricing.ts" && e.kind === "references")?.weight).toBe(1);
     expect(edges.some((e) => e.src === "README.md" || e.dst === "README.md")).toBe(false);
     // No proven edge between two files is left out.
     const pairs = db
       .query(
         `SELECT DISTINCT s.path AS src, d.path AS dst, e.kind FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND s.path <> d.path AND e.kind IN ('calls', 'instantiates', 'runs', 'sources', 'imports')`,
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND s.path <> d.path AND e.kind IN (${KINDS.map(() => "?").join(", ")})`,
       )
-      .all(layer) as { src: string; dst: string; kind: string }[];
+      .all(layer, ...KINDS) as { src: string; dst: string; kind: string }[];
     expect(pairs.length).toBe(edges.length);
   });
 
@@ -144,6 +156,15 @@ describe("the file graph of a small project", () => {
 // The page's own pieces, loaded by a non-literal path as render-page.ts does, which keeps the
 // pages, checked by the dashboard's own tsconfig, out of the root typecheck.
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
+
+describe("the kinds of edge the dashboard draws", () => {
+  test("are the code graph package's own, on the page and in the server's type", async () => {
+    const { FILE_EDGE_KINDS } = (await import(path.join(WEB, "types.ts"))) as { FILE_EDGE_KINDS: readonly string[] };
+    expect([...FILE_EDGE_KINDS].sort()).toEqual([...KINDS].sort());
+    const typed: Record<FileEdgeKind, true> = { calls: true, imports: true, runs: true, sources: true, instantiates: true, references: true };
+    expect(Object.keys(typed).sort()).toEqual([...KINDS].sort());
+  });
+});
 
 type Symbol = { id: number; kind: string; name: string; qualifiedName: string; unnamed: boolean; parent: number | null; startLine: number; endLine: number; signature: string; unresolved: number; callsOut: number; calls: { resolved: number; external: number; unresolved: number } };
 type SymbolRow = { symbol: Symbol | null; callbacks: number; callsOut: number; unresolved: number };

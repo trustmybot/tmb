@@ -87,13 +87,27 @@ describe("the views, shared pieces and ui take every colour and radius from the 
   });
 });
 
-/** Each light-dark() token's day and night values, by name. */
+/** Each light-dark() token's day and night values, by name, and those of each token that is another's alias. */
 function tokens(): Map<string, { day: string; night: string }> {
   const out = new Map<string, { day: string; night: string }>();
   for (const m of SKIN.matchAll(/(--[\w-]+):\s*light-dark\(\s*(#[0-9a-fA-F]{6}|rgb\([^)]*\)),\s*(#[0-9a-fA-F]{6}|rgb\([^)]*\))\s*\);/g)) {
     out.set(m[1]!, { day: m[2]!, night: m[3]! });
   }
+  for (const m of SKIN.matchAll(/(--[\w-]+):\s*var\((--[\w-]+)\);/g)) {
+    const source = out.get(m[2]!);
+    if (source) out.set(m[1]!, source);
+  }
   return out;
+}
+
+/** The legend the page's edge kinds call for: one entry per dash pattern in DepGraph.tsx's DASH, "" for a solid line, naming every kind drawn with it. */
+async function expectedEdgeLegend(): Promise<{ label: string; dash: string }[]> {
+  const { FILE_EDGE_KINDS } = (await import(path.join(CODE, "types.ts"))) as { FILE_EDGE_KINDS: readonly string[] };
+  const table = /const DASH\b[^=]*= \{([^}]*)\}/.exec(readFileSync(path.join(CODE, "DepGraph.tsx"), "utf8"))?.[1] ?? "";
+  const dashes = new Map([...table.matchAll(/(\w+): '([^']*)'/g)].map((m) => [m[1]!, m[2]!]));
+  expect([...dashes.keys()].sort()).toEqual([...FILE_EDGE_KINDS].sort());
+  const kindsByDash = Map.groupBy(FILE_EDGE_KINDS, (kind) => dashes.get(kind)!);
+  return [...kindsByDash].map(([dash, kinds]) => ({ dash, label: kinds.map((kind) => kind[0]!.toUpperCase() + kind.slice(1)).join(", ") }));
 }
 
 describe("the code graph's colours come from one named palette with a day and a night value", () => {
@@ -139,8 +153,13 @@ describe("the code graph's colours come from one named palette with a day and a 
     expect(languages).toMatch(/data-lang="ts"[^]*?tmb-lang-swatch tmb-lang-0[^]*?>ts</);
     expect(languages).toMatch(/data-lang="py"[^]*?tmb-lang-swatch tmb-lang-1[^]*?>py</);
     const kinds = /aria-label="Edge kinds"[^]*?<\/div>/.exec(html)?.[0] ?? "";
-    for (const kind of ["Calls", "Imports", "Runs, Sources", "Instantiates"]) expect(kinds).toContain(kind);
-    expect(kinds.match(/stroke-dasharray="[^"]+"/g)).toHaveLength(3);
+    const legend = [...kinds.matchAll(/<span><svg[^>]*><path([^>]*)>[^]*?<\/svg>([^<]*)<\/span>/g)].map((m) => ({
+      label: m[2]!,
+      dash: /stroke-dasharray="([^"]+)"/.exec(m[1]!)?.[1] ?? "",
+    }));
+    const expected = await expectedEdgeLegend();
+    expect(legend).toEqual(expected);
+    expect(kinds.match(/stroke-dasharray="[^"]+"/g)).toHaveLength(expected.filter((entry) => entry.dash !== "").length);
     expect(html).not.toContain("rounded-full");
   });
 
@@ -206,6 +225,88 @@ describe("the charts take every colour and opacity from chart tokens with a day 
     const named = CHARTS.flatMap((f) => [...readFileSync(path.join(WEB, "ui", "charts", f), "utf8").matchAll(/--tmb-chart-[\w-]+/g)].map((m) => m[0]));
     expect(named.length).toBeGreaterThan(0);
     for (const name of new Set(named)) expect({ name, defined: SKIN.includes(`${name}:`) }).toEqual({ name, defined: true });
+  });
+});
+
+/** Yellow-green to green: the hues before the logo's teal, at a strength the eye reads as a colour. */
+const isGreen = (c: number[]) => {
+  const [r, g, b] = c as [number, number, number];
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+  if (chroma < 12 || g !== Math.max(r, g, b)) return false;
+  const hue = 120 + (60 * (b - r)) / chroma;
+  return hue >= 60 && hue <= 165;
+};
+/** Every hex and rgb colour written in `text`, as it is written and as its channels. */
+const coloursIn = (text: string): { written: string; rgb: number[] }[] => [
+  ...[...text.matchAll(/#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b/g)].map((m) => ({ written: m[0], rgb: hex(m[0]) })),
+  ...[...text.matchAll(/\brgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)].map((m) => ({ written: m[0], rgb: m.slice(1, 4).map(Number) })),
+];
+
+describe("the dashboard has one green, the logo's teal", () => {
+  const PRIMER_FILE = path.join(WEB, "theme", "primer-tokens.css");
+  const RAIN_FILE = path.join(WEB, "theme", "palette.ts");
+
+  test("the success tone is the teal token that plain bars and the accent read", () => {
+    const t = tokens();
+    expect(SKIN).toContain("--tone-ok: var(--tmb-teal);");
+    expect(SKIN).toContain("--tone-accent: var(--tmb-teal);");
+    expect(t.get("--tone-ok")).toEqual(t.get("--tmb-chart-series-0")!);
+    for (const name of ["--fgColor-success", "--fgColor-open", "--bgColor-success-emphasis", "--bgColor-open-emphasis", "--borderColor-success-emphasis"]) {
+      expect(SKIN).toContain(`${name}: var(--tone-ok);`);
+    }
+    expect(/\.tmb-live-pulse \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--tone-ok);");
+  });
+
+  test("no green but the teal is written in the page's code, outside Primer's generated file and the digital rain's palette", () => {
+    const found = sources(WEB)
+      .filter((f) => f !== PRIMER_FILE && f !== RAIN_FILE)
+      .flatMap((f) => coloursIn(code(readFileSync(f, "utf8"))).filter((c) => isGreen(c.rgb)).map((c) => `${path.relative(WEB, f)}: ${c.written}`));
+    expect(found).toEqual([]);
+    expect(SKIN).not.toContain("--tmb-green");
+  });
+
+  test("every green token of Primer's generated file takes the skin's value", () => {
+    const skinned = /:root\[data-color-mode\]\[data-light-theme\]\[data-dark-theme\] \{[^]*?\n\}/.exec(SKIN)?.[0] ?? "";
+    const greens = [...readFileSync(PRIMER_FILE, "utf8").matchAll(/(--[\w-]+):([^;]+);/g)].filter((m) => coloursIn(m[2]!).some((c) => isGreen(c.rgb))).map((m) => m[1]!);
+    expect(greens).toContain("--fgColor-success");
+    expect([...new Set(greens)].filter((name) => !skinned.includes(`  ${name}: `))).toEqual([]);
+  });
+
+  test("the green scan tells the greens it forbids from the teal", () => {
+    for (const green of ["#3fb950", "#1a7f37", "#2ea043", "#7ee787", "#4ac26b66", "rgb(63 185 80 / 0.2)"]) expect({ green, caught: coloursIn(green).some((c) => isGreen(c.rgb)) }).toEqual({ green, caught: true });
+    for (const teal of ["#0d9488", "#2dd4bf", "rgb(45 212 191 / 0.2)"]) expect({ teal, caught: coloursIn(teal).some((c) => isGreen(c.rgb)) }).toEqual({ teal, caught: false });
+  });
+
+  test("the teal keeps 3:1 as a bar or dot and its text 4.5:1 on a card, a badge and the page, by day and by night", () => {
+    const t = tokens();
+    const darkened = /--tone-ok-text: light-dark\(color-mix\(in srgb, var\(--tmb-teal\) (\d+)%, black\), var\(--tmb-teal\)\);/.exec(SKIN);
+    expect(darkened).not.toBeNull();
+    const fillAlpha = Number(/\.tmb-tinted \{[^}]*background-color: rgb\(from var\(--tone\) r g b \/ (\d+)%\)/.exec(SKIN)?.[1]) / 100;
+    for (const mode of ["day", "night"] as const) {
+      const teal = hex(t.get("--tone-ok")![mode]);
+      const text = mode === "day" ? over(teal, Number(darkened![1]) / 100, [0, 0, 0]) : teal;
+      const [page] = rgba(t.get("--tmb-bg")![mode]);
+      const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")![mode]);
+      const card = over(surface, surfaceAlpha, page);
+      const badge = over(teal, fillAlpha, card);
+      for (const under of [page, card]) expect(contrast(teal, under)).toBeGreaterThanOrEqual(3);
+      for (const under of [page, card, badge]) expect(contrast(text, under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("a success status keeps an icon and a word of its own, and a pattern apart from fail and warning in one bar", async () => {
+    const { STATUS } = (await import(path.join(WEB, "shared", "status.ts"))) as { STATUS: Record<string, { tone: string; icon: unknown; word: string }> };
+    const looks = Object.values(STATUS);
+    const ok = looks.filter((l) => l.tone === "ok");
+    expect(ok.length).toBeGreaterThan(0);
+    for (const look of ok) {
+      expect(look.word).not.toBe("");
+      expect(looks.filter((l) => l.icon === look.icon)).toEqual([look]);
+    }
+    const { statusSeries } = await import(path.join(WEB, "views", "insights", "mappings.ts"));
+    const { seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+    const bar = seriesLooks(["passed", "failed", "not_run"].map(statusSeries)) as { pattern: string; tone: string }[];
+    expect(bar.map((s) => [s.tone, s.pattern])).toEqual([["ok", "solid"], ["bad", "hatch"], ["warn", "dots"]]);
   });
 });
 

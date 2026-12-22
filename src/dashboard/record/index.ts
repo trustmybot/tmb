@@ -6,9 +6,9 @@ export {
   clampLimit,
   type ComparedMeasure,
   type ComparedPeriod,
-  type ComparedValue,
   type InsightChecks,
   type InsightCompare,
+  type InsightFlow,
   type InsightOutcomes,
   type InsightQuality,
   type InsightThroughput,
@@ -19,13 +19,16 @@ export {
   RecordQueries,
   type ReviewedThing,
   type RoleSpreads,
+  type TokenSpread,
   TIP_CACHE_MS,
+  TRIAGE_LABEL,
   TZ_OFFSET_MAX,
 } from "./queries.ts";
 export {
   ALL_TIME,
   BASELINE_PARAMS,
   type BetterDirection,
+  type ComparedValue,
   type CompareMeasure,
   type ChangeWord,
   DEFAULT_INSIGHT_RANGE,
@@ -42,11 +45,13 @@ export {
   type InsightRange,
   type InsightScope,
   parseFilters,
+  parseGranularity,
   parsePeriod,
   type Period,
   PeriodError,
   PERCENTILE_METHOD,
+  type SessionsLeftOut,
   type Spread,
   TOP_TOOLS,
 } from "./insights.ts";
-export { type ListPins, type PinnedRow } from "./queries.ts";
+export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";

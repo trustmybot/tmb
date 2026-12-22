@@ -92,7 +92,7 @@ describe("the Human's changes", () => {
 describe("every page shows its data", () => {
   // The root tsconfig has no DOM types, so the few DOM pieces used here are typed by hand.
   type Node = { textContent: string | null; appendChild(child: Node): void };
-  const dom = () => globalThis as unknown as { document: { body: Node; createElement(tag: string): Node }; window: { location: { hash: string } } };
+  const dom = () => globalThis as unknown as { document: { body: Node; createElement(tag: string): Node; title: string }; window: { location: { hash: string } } };
   let root: Node;
   // Kept so teardown can stop them before happy-dom goes: a React update or a query still live
   // after the DOM is unregistered throws "window is not defined" (trustmybot/tmb#377).
@@ -180,8 +180,8 @@ describe("every page shows its data", () => {
     await show("#/tasks", SEED.taskTitle, SEED.branch, SEED.featureName);
   });
 
-  test("one task: spec, check commands with their output, and its agent runs", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
+  test("one task: spec, and a timeline of its worker run, its check commands with their output, and its branch's review", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Review 1", "reviewed the whole branch", SEED.branch);
   });
 
   test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
@@ -236,10 +236,11 @@ describe("every page shows its data", () => {
     await show("#/runs", "Agent Runs and Check Runs", "Agent run", "Check", "Per Session", "Per Day", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerModel, "max turns");
   });
 
-  test("audit", async () => {
-    await show("#/audit", SEED.auditWhat, JSON.parse(SEED.auditDetail) as string);
-    // The value as text, never as raw JSON.
-    expect(root.textContent).not.toContain(SEED.auditDetail);
+  test.each(["#/audit", "#/audit?kind=waiver&sort=what&order=asc", "#/audit/1"])("%s, an address of the page that is gone, shows Overview", async (hash) => {
+    await show("#/issues", SEED.milestone);
+    await show(hash, "Open Issues", "Open Feature Branches", "Recent Agent Runs");
+    expect(root.textContent).not.toContain("Audit");
+    expect(dom().document.title).toStartWith("Overview");
   });
 
   test("code: folders, then a file's functions, then one function", async () => {

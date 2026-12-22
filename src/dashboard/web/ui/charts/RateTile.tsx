@@ -11,10 +11,12 @@ export interface RateTileProps {
   of: string;
   /** What the numerator did, such as "passed their first review". */
   did: string;
+  /** The words a rate over few rows gains, such as "few tasks". */
+  few?: string;
 }
 
-export const rateWords = ({ numerator, denominator, of, did }: Omit<RateTileProps, 'title'>) =>
-  denominator > 0 ? `${numerator.toLocaleString('en-US')} of ${denominator.toLocaleString('en-US')} ${of} ${did}` : `not measured: no ${of} yet`;
+export const rateWords = ({ numerator, denominator, of, did, few }: Omit<RateTileProps, 'title'>) =>
+  denominator > 0 ? `${numerator.toLocaleString('en-US')} of ${denominator.toLocaleString('en-US')} ${of} ${did}${few ? `, ${few}` : ''}` : `not measured: no ${of} yet`;
 
 export function RateTile(props: RateTileProps) {
   const { title, numerator, denominator } = props;
