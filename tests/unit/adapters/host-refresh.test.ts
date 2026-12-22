@@ -304,7 +304,7 @@ describe("refreshing a project's host files after an update", () => {
     const dir = newProject("p");
     wire(dir, A);
     withStore(dir, (store) => tieProgram(store, HUMAN, { program: "tmb-dev", version: A, command: commandOf("tmb-dev") }));
-    expect(refresh(dir)).toContain(`from tmb ${A} to ${B}`);
+    expect(refresh(dir)).toContain(`from tmb-dev ${A} to tmb ${B}`);
   });
 
   test("a project wired by another program is left alone even when the record's newest row names this one", () => {

@@ -43,7 +43,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Part | What it does |
 |---|---|
 | Detect | Finds the host's program on the machine. |
-| Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. Per project, when the Human runs init. |
+| Set up | Registers tmb's tool server with the host, writes the roles and the skills in the host's format, and wires the host's events to the engine. When the Human runs init in a project; [Codex's tool server and events](#where-codex-finds-the-tool-server-and-the-hooks) are one entry for all projects. |
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the Human's own entries. The engine gives only the list and names no host key. |
 | Name what is left | Lists the steps only the Human can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
@@ -94,7 +94,7 @@ tmb changes only its own part: every other byte of `config.toml`, every other ho
 - **Example 1.** `tmb init` in a second project adds it to the list and changes nothing else. `tmb remove` there takes it off the list and says that the entry stays, naming the projects that use it. The last project's `tmb remove` takes the entry, the hooks and the list out; a listed project whose record is gone does not count.
 - **Example 2.** An earlier tmb wired the project's own `.codex/config.toml` and `.codex/hooks.json`. The next `tmb init` wires the user's folder, then takes tmb's part out of those two files: from then on the shared hooks act there. A file is deleted if tmb made it and nothing else is left, and git's own bytes go back if what is left says what git holds.
 - **Example 3.** The refresh after an update runs in that project before any init. It refreshes the project's own files and moves nothing: Codex does not run a new hook until the Human reviews it, so moved hooks would leave tmb's gates off with no word. Until init, [the project's own hooks act and the shared ones stay silent](#until-a-project-is-moved-its-own-hooks-act).
-- **Edge case 1.** The entry runs another tmb program, such as `tmb-dev`. Init replaces it and names both programs in one line: one entry runs one program, for every project on it.
+- **Edge case 1.** The entry runs another tmb program, such as `tmb-dev`. Init replaces it and names both programs in one line: one entry runs one program, for every project on it ([ENGINE.md](ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 2.** A file there cannot be parsed. Init, remove and uninstall stop, name the file, and write nothing to it.
 
 ### Until a project is moved, its own hooks act
@@ -109,6 +109,7 @@ It looks in the `.codex/hooks.json` files Codex reads for the session: those fro
 - **Edge case 2.** The worktree's branch still commits tmb's old hooks, and the main checkout has none. Codex never reads the worktree's copy, so the shared hooks act.
 - **Edge case 3.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
 - **Edge case 4.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
+- **Edge case 5.** A commit brings tmb's old hooks back into a moved project's own `.codex/hooks.json`, as a merge of an older branch can. The shared hooks go silent there, and Codex runs no hook the Human has not reviewed, so no gate acts until they review those hooks in Codex or run `tmb init` again.
 
 ## The tool server learns its session the host's way
 

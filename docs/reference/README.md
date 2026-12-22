@@ -42,7 +42,7 @@ On Windows, set `$env:TMB_CHANNEL` or `$env:TMB_INSTALL_VERSION` before running 
 
 The examples on this page say `tmb`; use the name of the program you installed.
 
-- **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it.
+- **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it. Projects that share tmb's one Codex entry move together: the last `init` in any of them sets the program for all ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead. A session still on an older build when a newer one reshapes the record writes nothing: its call is refused with the same words and "call the tool again", and the session moves to the installed build at its next tool call.
 - **A `tmb` whose version names dev or rc keeps following that channel.** The installer points it out when it installs the channel's own name.
 
@@ -57,7 +57,7 @@ Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows
 - **A look at session start,** at most once an hour. A newer build is downloaded in the background and checked against the published checksums. `tmb update`, or the end of any session, installs it at once. With no network tmb runs the version it has.
 - **An update is hot.** Every tmb call runs the installed build at once, and a running session's tool server moves to it at its next tool call, whatever tasks and runs are open ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). It says so in one line, and the conversation is kept. If the move fails, it says how to restart tmb's tool server (in Claude Code: `/mcp`, then Reconnect on tmb).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
-- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project set up with another channel's program is left alone.
+- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project whose wiring calls another channel's program is left alone.
 - **`TMB_NO_UPDATE=1` turns updates off,** and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
@@ -82,7 +82,7 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
-| `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds and the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
+| `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds and, when it runs this program, the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |

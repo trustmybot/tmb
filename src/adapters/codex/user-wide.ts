@@ -84,6 +84,15 @@ export class UserWideWiring {
     }
   }
 
+  /** Whether the entry wires the project and each of tmb's hooks is there. Never throws. */
+  wiresFully(projectDir: string): boolean {
+    try {
+      return this.wires(projectDir) && this.hooks.missing().length === 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** The tmb command the entry runs for the project; null when it does not wire the project, or cannot be read. Never throws. */
   wiredCommand(projectDir: string): string[] | null {
     return this.wires(projectDir) ? this.config.command() : null;

@@ -135,9 +135,9 @@ export class CodexAdapter implements HostAdapter {
     return !userWide.isInside(projectDir) && (toolServer.registers(projectDir) || hooksFile.wiresTmb(projectDir));
   }
 
-  /** A project not on the user-wide entry, or with wiring in its own files too, is set up again by a plain init. */
+  /** A project not on the user-wide entry, or on one that lacks a hook of tmb's, or with wiring in its own files too, is set up again by a plain init. */
   needsSetup(projectDir: string): boolean {
-    return !this.parts.userWide.wires(projectDir) || this.wiredInProject(projectDir);
+    return !this.parts.userWide.wiresFully(projectDir) || this.wiredInProject(projectDir);
   }
 
   /** Takes tmb's table and hooks out of the project's own files, which then show to git again unless tmb deleted them. */

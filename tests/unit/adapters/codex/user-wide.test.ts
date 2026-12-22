@@ -234,6 +234,20 @@ describe("the automatic refresh", () => {
     expect(existsSync(path.join(dir, ".codex", "config.toml"))).toBe(false);
   });
 
+  test("after another program's init took over the entry, names the program that wired the project before, at the same version too", () => {
+    const [mine, other] = [newProject("mine"), newProject("other")];
+    adapter.setup(mine, ["/opt/tmb/bin/tmb-dev"]);
+    withStore(mine, (store) => {
+      tieProgram(store, HUMAN, { program: "tmb-dev", version: "2.0.0", command: ["/opt/tmb/bin/tmb-dev"] });
+      writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
+    });
+    expect(refresh(mine)).toBeNull();
+    adapter.setup(other, COMMAND);
+    expect(refresh(mine)).toStartWith("tmb refreshed this project's host files from tmb-dev 2.0.0 to tmb 2.0.0:");
+    expect(read(path.join(mine, ".git", "hooks", "pre-push"))).toContain(COMMAND[0]!);
+    expect(refresh(mine)).toBeNull();
+  });
+
   test("wires no project that is wired nowhere", () => {
     const [on, off] = [newProject("on"), newProject("off")];
     adapter.setup(on, COMMAND);
