@@ -9,6 +9,7 @@ import path from "node:path";
 import { isTmbHookCommand, TMB_HOOKS } from "../../../src/adapters/claude-code/settings.ts";
 import { projectDbPath, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
+import { excludeLines, statusLines } from "../../lib/git.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -120,6 +121,9 @@ describe("tmb init on a fresh project", () => {
     expect(tmbHooksByEvent(settings)).toEqual(wiredByEvent());
 
     expect(readdirSync(path.join(project, ".claude", "agents")).sort()).toEqual(["reviewer.md", "worker.md"]);
+    // Nothing of tmb's shows in the repo: git status is empty and no .gitignore was written.
+    expect(statusLines(project)).toEqual([]);
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     for (const role of SUBAGENT_ROLES) expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toContain(role.prompt.trim());
 
     const again = tmb(["init", "--host", "claude-code"], project);
@@ -165,9 +169,10 @@ describe("tmb remove", () => {
     expect(readFileSync(path.join(project, MINE_AGENT)).equals(agentBytes)).toBe(true);
     expect(readdirSync(path.join(project, ".claude", "agents"))).toEqual(["mine.md"]);
     noTmbHookLeft(project);
-    // The record is the Human's data: remove keeps it, and keeps the lines init added to .gitignore.
+    // The record is the Human's data: remove keeps it, and its .git/info/exclude line; init never touched .gitignore.
     expect(existsSync(projectDbPath(project))).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toStartWith(humanGitignore);
+    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(humanGitignore);
+    expect(excludeLines(project)).toEqual(["/.tmb/"]);
   });
 
   test("after init on a fresh project, deletes the .mcp.json init created and leaves no tmb hook", () => {

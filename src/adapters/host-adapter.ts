@@ -166,7 +166,7 @@ export interface HostAdapter {
   /**
    * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
    * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is
-   * clean with these left aside, and each one tmb keeps out of git is a .gitignore line of tmb's. Reads only.
+   * clean with these left aside, and each one tmb keeps out of git is a .git/info/exclude line of tmb's. Reads only.
    */
   ownFiles?(projectDir: string): string[];
   /** Undoes exactly what init added; returns what changed, one line each. */

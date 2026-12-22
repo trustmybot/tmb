@@ -126,7 +126,7 @@ export class InitRun extends SetupRun {
     }
     // A folder that is not a git work tree and holds repos, or held them at an earlier init, is a workspace.
     // One that holds none, and never did, gets git init: it is then a project of one repo. git init runs
-    // before anything is written, so the host's registrations find a work tree and add their .gitignore lines.
+    // before anything is written, so the host's registrations find a work tree and add their .git/info/exclude lines.
     const scan = inGitWorkTree(projectDir) ? null : scanWorkspace(projectDir);
     const workspace = scan !== null && (stored.repos !== null || scan.repos.length > 0);
     if (scan !== null && !workspace) this.initGit();

@@ -118,7 +118,7 @@ The folder you run `tmb init` in decides the project's shape ([One record, one o
 | The folder | The project |
 |---|---|
 | Is a git work tree, or inside one | One repo, the folder itself, named `.` |
-| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.gitignore` gets init's lines on the first run. A folder that held nothing also gets an empty first commit, under your git identity; one with files gets none, and init says you make the first commit ([A repo with no commit](../flows/2_ONBOARD.md#a-repo-with-no-commit)) |
+| Is in no git work tree and holds no git repo | One repo: init runs `git init` in it and says so, before it writes anything, so `.git/info/exclude` gets init's lines on the first run. A folder that held nothing also gets an empty first commit, under your git identity; one with files gets none, and init says you make the first commit ([A repo with no commit](../flows/2_ONBOARD.md#a-repo-with-no-commit)) |
 | Is not a git work tree but holds git repos | A workspace: its repos share one record in that folder |
 
 In a workspace init also:
@@ -184,7 +184,7 @@ The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md)
 - Writes two agent files in `.claude/agents/`, marked as tmb's: `worker.md`, the worker that carries out one task, and `reviewer.md`, the reviewer that judges a finished change. The reviewer gets no tool that edits files, and keeps its shell to run checks. Both get tmb's tools.
 - Writes tmb's own skills in `.claude/skills/`, one folder each, marked as tmb's. A role loads one when its trigger fires.
 - Never overwrites an agent file in `.claude/agents/` that tmb did not write, nor one of its own that you edited since tmb wrote it.
-- In a git work tree, adds `.tmb/` and `.claude/settings.local.json` to `.gitignore`. It also adds `.mcp.json` if init created that file.
+- In a git work tree, keeps what it writes out of git with lines in the repo's `.git/info/exclude`, and never edits `.gitignore`: `.tmb/`, `.claude/settings.local.json`, each agent file and skill folder of tmb's, and `.mcp.json` if init created that file. It says so in one line per host. A path git already ignores or tracks gets no line, and nothing else in `.claude/` does, so a file you add there still shows in `git status`. A project an earlier tmb set up, whose lines are in `.gitignore`, gets the missing ones in `.git/info/exclude` the next time tmb refreshes its files, and its `.gitignore` stays as it is.
 - In a git work tree, writes git's pre-push hook, so every push asks tmb first, and tmb refuses only an unreviewed push to the base branch; in a multi-repo workspace, one in each repo tmb works in. A pre-push hook that is not tmb's is left alone, and init prints the line to add to it.
 - Indexes the code graph of the base branch, once it has a commit; in a multi-repo workspace, each repo's from its own base branch.
 
@@ -445,7 +445,7 @@ It removes only what `tmb init` added:
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.
 - git's pre-push hook, if tmb wrote it.
 
-It keeps the record in `.tmb/`, because that is your data. It does not remove the `.gitignore` lines. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
+It keeps the record in `.tmb/`, because that is your data. It takes out the `.git/info/exclude` lines init added and keeps yours; the `.tmb/` line stays while the record does, and `tmb purge` takes it out. It leaves `.gitignore` as it is, lines an earlier tmb added there included. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
 
 **`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 

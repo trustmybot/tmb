@@ -1,12 +1,12 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
-import { detectProgram, keptRecordLine, listed, setUpRecord, shown } from "../common/index.ts";
+import { type GitTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { McpJsonFile } from "./mcp-json.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
@@ -136,7 +136,6 @@ export class ClaudeCodeAdapter implements HostAdapter {
     const mcpFile = shown(projectDir, server.file);
     if (!server.changed) lines.push(`${mcpFile} already registers the tmb tool server; nothing to add.`);
     else lines.push(server.created ? `Created ${mcpFile} with the tmb tool server.` : `Registered the tmb tool server in ${mcpFile}.`);
-    if (server.gitignoreChanged) lines.push(`Added ${mcpFile} to .gitignore.`);
 
     const installed = settings.install(projectDir, tmbCommand);
     const file = shown(projectDir, installed.settingsFile);
@@ -145,15 +144,27 @@ export class ClaudeCodeAdapter implements HostAdapter {
       installed.hooksAdded.length > 0 ? `Added ${hooksNamed(installed.hooksAdded)} to ${file}.` : `${file} already has tmb's hooks; nothing to add.`,
     );
     if (installed.hooksRemoved.length > 0) lines.push(`Removed tmb's hooks this version no longer wires under ${listed(installed.hooksRemoved)} from ${file}.`);
-    if (installed.gitignoreChanged) lines.push(`Added ${file} to .gitignore.`);
 
-    lines.push(...roleFiles.setUp(projectDir, roles), ...skillFiles.setUp(projectDir, SKILLS));
+    lines.push(...roleFiles.setUp(projectDir, roles), ...skillFiles.setUp(projectDir, SKILLS), ...keepHostOutOfGit(projectDir, HOST_NAME, this.keptOutOfGit(projectDir)));
     return lines;
   }
 
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  /**
+   * What tmb keeps out of git: each agent file of tmb's, each skill folder of tmb's, the .mcp.json when
+   * tmb made it, and the settings file when it wires tmb's hooks; never the .claude folder, where the Human keeps their own files.
+   */
+  private keptOutOfGit(projectDir: string): GitTarget[] {
+    const { toolServer, settings, roleFiles, skillFiles } = this.parts;
+    const skillFolders = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile).map((main) => ({ path: path.dirname(main), folder: true }));
+    const files = roleFiles.owned(projectDir);
+    if (toolServer.tmbMade(projectDir)) files.push(toolServer.path(projectDir));
+    if (settings.wiresTmb(projectDir)) files.push(settings.path(projectDir));
+    return [...files.map((file) => ({ path: file })), ...skillFolders];
   }
 
   /** tmb's agent and skill files, its .mcp.json when tmb made it, and the settings file when it wires tmb's hooks. */
@@ -166,12 +177,14 @@ export class ClaudeCodeAdapter implements HostAdapter {
   }
 
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
-    return this.parts.roleFiles.setUp(projectDir, roles);
+    return [...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.keptOutOfGit(projectDir))];
   }
 
   remove(projectDir: string): string[] {
     const { toolServer, settings, roleFiles, skillFiles } = this.parts;
     const lines: string[] = [];
+    // Read before the files go: what is tmb's is told by the files themselves.
+    const keptOut = this.keptOutOfGit(projectDir);
 
     const server = toolServer.unregister(projectDir);
     const mcpFile = shown(projectDir, server.file);
@@ -191,6 +204,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
       lines.push(removed.fileDeleted ? `Removed ${what}, then the now-empty ${file}.` : `Removed ${what} from ${file}.`);
     }
 
+    releaseHostFromGit(projectDir, keptOut);
     lines.push(...keptRecordLine(projectDir));
     return lines;
   }

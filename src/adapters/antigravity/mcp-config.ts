@@ -2,7 +2,7 @@
 // replaces and removes only its own entry, mcpServers.tmb; every other key is the Human's and stays.
 import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOST_ID, SERVER_KEY, SERVERS_KEY } from "./host.ts";
 
@@ -34,7 +34,7 @@ function read(file: string): JsonObject {
   }
 }
 
-export type RegisterResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
+export type RegisterResult = { file: string; changed: boolean; created: boolean };
 export type UnregisterResult = { file: string; removed: boolean; fileDeleted: boolean; folderDeleted: boolean };
 
 /** tmb's tool server entry in the project's .agents/mcp_config.json. */
@@ -70,9 +70,7 @@ export class AntigravityMcpConfig {
       writeJsonObject(file, config);
       if (!existed) recordCreated(projectDir, { config: true });
     }
-    // A config tmb made holds only a machine-specific path, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).config && ignoreInGit(projectDir, FILES.configGitignoreEntry);
-    return { file, changed, created: !existed && changed, gitignoreChanged };
+    return { file, changed, created: !existed && changed };
   }
 
   /** Takes tmb's entry out, deletes the config when tmb made it and nothing else is left, and the .agents folder tmb made when left empty. */

@@ -2,7 +2,7 @@
 // own entry and never touches another server's.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { deleteFile, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, HOST_ID, SERVER_KEY } from "./host.ts";
 
 /** The words tmb's entry puts after the tmb command: its tool server for this host. */
@@ -20,7 +20,7 @@ function serversOf(config: JsonObject, file: string): JsonObject {
   return servers;
 }
 
-export type RegisterResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
+export type RegisterResult = { file: string; changed: boolean; created: boolean };
 export type UnregisterResult = { file: string; removed: boolean; fileDeleted: boolean };
 
 /** tmb's tool server entry in the project's .mcp.json. */
@@ -51,9 +51,7 @@ export class McpJsonFile {
       writeJsonObject(file, config);
       if (created) writeJsonObject(this.markerPath(projectDir), { created: FILES.mcpJson });
     }
-    // A .mcp.json tmb made holds only a machine-specific path, so it stays out of git.
-    const gitignoreChanged = existsSync(this.markerPath(projectDir)) && ignoreInGit(projectDir, FILES.mcpJson);
-    return { file, changed, created: created && changed, gitignoreChanged };
+    return { file, changed, created: created && changed };
   }
 
   unregister(projectDir: string): UnregisterResult {

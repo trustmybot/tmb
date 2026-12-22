@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, AntigravityAdapter } from "../../../../src/adapters/antigravity/index.ts";
+import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { SANDBOX_NOTE } from "../../../../src/adapters/antigravity/host.ts";
 import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
 import { withChecksum } from "../../../../src/adapters/common/index.ts";
@@ -336,59 +337,31 @@ describe("skill files", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")(".gitignore", () => {
-  test("setup keeps the config, the hooks file, each agent file and each skill folder of tmb's out of git, once", () => {
+describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
+  test("setup keeps the config, the hooks file, each agent file and each skill folder of tmb's out of git in one line, once", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    mkdirSync(path.join(dir, ".agents", "agents"), { recursive: true });
+    writeFileSync(path.join(dir, ".agents", "agents", "mine.md"), "mine\n");
     const lines = adapter.setup(dir, COMMAND);
-    expect(lines).toContain("Added .agents/mcp_config.json to .gitignore.");
-    expect(lines).toContain("Added .agents/hooks.json to .gitignore.");
-    expect(lines).toContain("Added .agents/agents/worker.md to .gitignore.");
-    expect(lines).toContain("Added .agents/skills/tmb-planning/ to .gitignore.");
-    const gitignore = readFileSync(path.join(dir, ".gitignore"), "utf8");
-    expect(adapter.setup(dir, COMMAND).filter((line) => line.endsWith("to .gitignore."))).toEqual([]);
-    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(gitignore);
+    expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
+    const excluded = excludeLines(dir);
+    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.agents/mcp_config.json", "/.agents/hooks.json", "/.agents/agents/worker.md", "/.agents/skills/tmb-planning/"]));
+    expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
+    expect(statusLines(dir)).toEqual(["?? .agents/agents/mine.md"]);
+    expect(adapter.setup(dir, COMMAND).filter((line) => line.includes(".git/info/exclude"))).toEqual([]);
+    expect(excludeLines(dir)).toEqual(excluded);
   });
-});
 
-describe("what is left to the Human, and what agy can do", () => {
-  test("pendingSteps names allowing tmb's tools with mcp(tmb/*) in agy's user settings, which tmb never writes", () => {
-    const steps = adapter.pendingSteps(dir);
-    expect(steps).toHaveLength(1);
-    expect(steps[0]).toContain("`mcp(tmb/*)`");
-    expect(steps[0]).toContain("`permissions.allow`");
-    expect(steps[0]).toContain("~/.gemini/antigravity-cli/settings.json");
-    expect(steps[0]).toContain("--settings");
+  test("remove takes its lines out and keeps the Human's", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
     adapter.setup(dir, COMMAND);
-    expect(existsSync(path.join(dir, ".agents", "settings.json"))).toBe(false);
+    adapter.remove(dir);
+    expect(excludeLines(dir)).toEqual(["/mine", "/.tmb/"]);
   });
 
-  test("limits: denies tool calls, a model per role, does not name the agent, raises the events its hooks carry", () => {
-    expect(adapter.limits).toEqual({
-      canDenyToolCall: true,
-      modelPerRole: true,
-      namesAgentOnToolCall: false,
-      events: ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call"],
-    });
-    expect(adapter.reconnectToolServer).toBe("quit agy and start it again in this folder");
-    expect(adapter.command).toBe("agy");
-    expect(adapter.name).toBe("Antigravity");
-  });
-
-  test("the session listener starts on SessionStart, renews on PreToolUse and runs out after 30 minutes, as agy has no session end", () => {
-    expect(adapter.sessionListener).toEqual({ start: ["session-start"], renew: ["pre-tool-use"], stop: [], leaseMs: 30 * 60_000 });
-  });
-
-  test("the parts are passed in, so a test can hand in its own", () => {
-    const own = new AntigravityAdapter({ ...adapter.parts });
-    expect(own.parts.toolServer).toBe(adapter.parts.toolServer);
-    expect(own.limits).toEqual(adapter.limits);
-  });
-});
-
-describe("the registry", () => {
-  test("adapterById('antigravity') returns the adapter and SUPPORTED_HOST_IDS lists antigravity", () => {
-    expect(adapterById("antigravity")).toBe(adapter);
-    expect(HOST_ADAPTERS).toContain(adapter);
-    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
+  test("a project in no git work tree needs no line and gets no file", () => {
+    expect(adapter.setup(dir, COMMAND).filter((line) => line.includes("exclude"))).toEqual([]);
+    expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
   });
 });

@@ -10,9 +10,9 @@ export type GitResult = { ok: boolean; stdout: string; stderr: string; /** git's
 
 /**
  * How one git call runs. `maxOutputBytes` raises the output git may write before the call fails
- * with ENOBUFS; left out, the call keeps spawnSync's default of about 1 MB.
+ * with ENOBUFS; left out, the call keeps spawnSync's default of about 1 MB. `input` is what git reads on its standard input.
  */
-export type GitRunOptions = { maxOutputBytes?: number };
+export type GitRunOptions = { maxOutputBytes?: number; input?: string };
 
 /** Set on a call the installed tmb hands over to a kept build, so it is handed over only once. */
 export const HANDED_OVER_VARIABLE = "TMB_HANDED_OVER";
@@ -52,7 +52,8 @@ export function withoutHandOverVariables(env: NodeJS.ProcessEnv, platform: NodeJ
 /** Runs git in `cwd` with the inherited environment less the hand-over variables; `env` adds variables. */
 export function runGit(cwd: string, args: readonly string[], env?: Record<string, string>, options?: GitRunOptions): GitResult {
   const maxBuffer = options?.maxOutputBytes === undefined ? {} : { maxBuffer: options.maxOutputBytes };
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, env: { ...withoutHandOverVariables(process.env), ...env } });
+  const input = options?.input === undefined ? {} : { input: options.input };
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, ...input, env: { ...withoutHandOverVariables(process.env), ...env } });
   if (result.error) return { ok: false, stdout: "", stderr: result.error.message, status: null };
   return { ok: result.status === 0, stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status };
 }

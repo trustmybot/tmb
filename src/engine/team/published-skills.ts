@@ -6,10 +6,10 @@
 // roles, the commit and a hash of the files. Where the folder goes and what tmb's mark is are the
 // host's, as for a project skill.
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gitFailure, runGit, runningName } from "../platform/index.ts";
+import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName } from "../platform/index.ts";
 import { type Actor, type Store, ValueError } from "../record/index.ts";
 import {
   attachableRoles,
@@ -233,54 +233,14 @@ export function vetPublishedSkill(host: ProjectSkillHost, url: string, folder?: 
   });
 }
 
-/** The project's `.git/info/exclude`, as git names it, so a worktree's is its repository's. */
-function excludeFileOf(projectDir: string): string {
-  const result = runGit(projectDir, ["rev-parse", "--git-path", "info/exclude"], GIT_ENV);
-  if (!result.ok) throw new ValueError(`the project is not in a git repository, so a published skill cannot be kept out of git: ${gitFailure(result)}`);
-  return path.resolve(projectDir, result.stdout);
-}
-
-/**
- * The line that keeps `folder` out of git: its path from the repository's top level, between slashes.
- * git reads `info/exclude` from the top level, so a project in a subfolder of its repository puts
- * that subfolder, as `git rev-parse --show-prefix` names it, before the folder's path in the project.
- */
-function excludeLineOf(projectDir: string, folder: string): string {
-  const relative = path.relative(projectDir, folder);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) throw new ValueError(`the host's skill folder ${folder} is outside the project, so it cannot be kept out of its git`);
-  const prefix = runGit(projectDir, ["rev-parse", "--show-prefix"], GIT_ENV);
-  if (!prefix.ok) throw new ValueError(`the project is not in a git repository, so a published skill cannot be kept out of git: ${gitFailure(prefix)}`);
-  return `/${gitignoreLiteral(`${prefix.stdout}${relative.split(path.sep).join("/")}`)}/`;
-}
-
-/**
- * `text` as a gitignore pattern that matches only itself: each backslash, `*`, `?` and `[` escaped
- * with a backslash, per gitignore(5), and a leading `!` or `#` too. A project in `mono/pk[g]` is then kept
- * out of git, and its remove finds the same line.
- */
-function gitignoreLiteral(text: string): string {
-  return text.replace(/[\\*?[]/g, "\\$&").replace(/^[!#]/, "\\$&");
-}
-
-function readLines(file: string): string[] {
-  return existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
-}
-
-/** Adds `line` to the exclude file once; true when it was not there before. */
-function addExcludeLine(file: string, line: string): boolean {
-  const lines = readLines(file);
-  if (lines.includes(line)) return false;
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
-  return true;
-}
-
-/** Takes every copy of `line` out of the exclude file; one with none is left as it is. */
-function removeExcludeLine(file: string, line: string): void {
-  const lines = readLines(file);
-  if (!lines.includes(line)) return;
-  writeFileSync(file, lines.filter((each) => each !== line).join("\n"));
+/** Runs a step of the shared exclude code, refusing as a published skill's install does when the project is in no git repository or the folder is outside it. */
+function inExcludeFile<T>(step: () => T): T {
+  try {
+    return step();
+  } catch (error) {
+    if (error instanceof ExcludeError) throw new ValueError(`${error.message}, so a published skill cannot be kept out of git`);
+    throw error;
+  }
 }
 
 /** Copies the vetted files of `from` into `to`, which must not exist yet. */
@@ -315,8 +275,8 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
     return viewOf(store.getExtension(held.id)!);
   }
   const folder = path.dirname(host.skillFile(projectDir, skill));
-  const excludeFile = excludeFileOf(projectDir);
-  const excludeLine = excludeLineOf(projectDir, folder);
+  const excludeFile = inExcludeFile(() => excludeFileOf(projectDir));
+  const excludeLine = inExcludeFile(() => excludeLineOf(projectDir, { path: folder, folder: true }));
   // No installed row holds the folder here (that case returned above), so whatever is there is not
   // this install's to replace, even with a removed or broken row for the same source (Edge case 8).
   if (existsSync(folder) || isLink(folder)) {
@@ -355,5 +315,5 @@ export function removeSkill(store: Store, host: ProjectSkillHost, projectDir: st
   const held = store.listExtensions({ kind: "skill" }).find((extension) => extension.name === skill && extension.state !== "removed");
   if (held === undefined || held.source === PROJECT_SKILL_SOURCE) return removeProjectSkill(store, host, projectDir, skill, actor);
   const folder = path.dirname(host.skillFile(projectDir, skill));
-  return removeSkillFolder(store, held.id, folder, actor, () => removeExcludeLine(excludeFileOf(projectDir), excludeLineOf(projectDir, folder)));
+  return removeSkillFolder(store, held.id, folder, actor, () => inExcludeFile(() => void removeExcludeLine(excludeFileOf(projectDir), excludeLineOf(projectDir, { path: folder, folder: true }))));
 }

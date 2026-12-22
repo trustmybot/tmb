@@ -93,7 +93,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 | The record and one code graph per repo | `.tmb/` |
 | Claude Code's project files | The project |
 | git's pre-push hook | Each repo tmb works in |
-| Ignore lines | `.gitignore` |
+| Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore` |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
@@ -217,7 +217,7 @@ Every tmb call there runs the installed build from the moment it is installed: C
 After `tmb remove`, three things stay:
 
 - the record, which is the Human's data;
-- the lines init added to `.gitignore`;
+- the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
 
 **`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), and that program's state folder with its kept builds. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
