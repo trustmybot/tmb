@@ -1,5 +1,5 @@
-// The Issues page's filter bar and the shared pieces it is built from: each categorical field filters
-// alone and combined, a menu counts rows under the other filters, a chosen value is marked by a check,
+// The Issues page's filter bar and the shared pieces it is built from: the Open and Closed tabs with
+// their counts, an issue's sub-issues beside its title, each categorical field filters alone and combined, a menu counts rows under the other filters, a chosen value is marked by a check,
 // aria-checked and a named chip, the sort is set from the column headers only, and the filters and
 // sort live in the address so a reload or a copied link restores them.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -19,6 +19,8 @@ type Facets = {
   facetOptions(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, field: Field): Array<{ value: string; name: string; count: number }>;
   chosenValues(params: URLSearchParams, field: Field): string[];
   paramValues(field: Field, values: string[]): string[];
+  chosenTab(params: URLSearchParams, tabs: Field): string;
+  tabCounts(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, tabs: Field): Array<{ value: string; name: string; count: number }>;
   NO_VALUE: string;
   ANY_VALUE: string;
 };
@@ -29,33 +31,39 @@ type Hash = {
 };
 
 const ROWS: Row[] = [
-  { id: "a", title: "Alpha", state: "open", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
-  { id: "b", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
-  { id: "c", title: "Charlie", state: "closed", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "d", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
+  { id: "a", author: "human", title: "Alpha", state: "open", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
+  { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
+  { id: "c", author: "octocat", title: "Charlie", state: "closed", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "d", author: "planner", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
 ];
 
 let facets: Facets;
 let hash: Hash;
 let fields: readonly Field[];
+let tabs: Field;
+let narrowing: readonly Field[];
 
 beforeAll(async () => {
   facets = (await import(path.join(WEB, "shared", "filters", "facets.ts"))) as Facets;
   hash = (await import(path.join(WEB, "shared", "filters", "hashQuery.ts"))) as Hash;
-  fields = ((await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as { ISSUE_FILTERS: readonly Field[] }).ISSUE_FILTERS;
+  const list = (await import(path.join(WEB, "views", "issues", "IssueList.tsx"))) as { ISSUE_FILTERS: readonly Field[]; ISSUE_TABS: Field };
+  fields = list.ISSUE_FILTERS;
+  tabs = list.ISSUE_TABS;
+  narrowing = [tabs, ...fields];
 });
 
-const field = (key: string) => fields.find((f) => f.key === key)!;
-const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, fields, choice).map((r) => r.id);
+const field = (key: string) => narrowing.find((f) => f.key === key)!;
+const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers state, milestone, type, label, assignee and priority filters, milestone straight after state", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "milestone", "type", "label", "assignee", "priority"]);
+  test("the Issues page offers author, milestone, type, label, assignee and priority filters, and no State filter", () => {
+    expect(fields.map((f) => f.key)).toEqual(["author", "milestone", "type", "label", "assignee", "priority"]);
     expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee"]);
   });
 
   test("each field filters alone", () => {
     expect(ids({ state: ["closed"] })).toEqual(["c"]);
+    expect(ids({ author: ["octocat"] })).toEqual(["b", "c"]);
     expect(ids({ type: ["bug"] })).toEqual(["a", "c"]);
     expect(ids({ label: ["ui"] })).toEqual(["a", "b"]);
     expect(ids({ milestone: ["M1"] })).toEqual(["a", "c"]);
@@ -69,26 +77,33 @@ describe("the Issues page's filters", () => {
     expect(ids({ assignee: ["zax", "kim"] })).toEqual(["d"]);
     expect(ids({ type: ["bug", "feature"] })).toEqual(["a", "b", "c"]);
     expect(ids({ state: ["closed"], priority: ["low"] })).toEqual([]);
+    expect(ids({ author: ["octocat"], assignee: ["kim"], milestone: ["M1"] })).toEqual(["c"]);
   });
 
   test("the no-value choice keeps the rows that hold none", () => {
     expect(ids({ milestone: [facets.NO_VALUE] })).toEqual(["b"]);
     expect(ids({ label: [facets.NO_VALUE] })).toEqual(["c"]);
     expect(ids({ type: [facets.NO_VALUE] })).toEqual(["d"]);
+    expect(ids({ assignee: [facets.NO_VALUE] })).toEqual(["b"]);
   });
 
   test("a menu's counts count rows under the other filters, not its own", () => {
     const choice = { state: ["open"], type: ["bug"] };
-    expect(facets.facetOptions(ROWS, fields, choice, field("type"))).toEqual([
+    expect(facets.facetOptions(ROWS, narrowing, choice, field("type"))).toEqual([
       { value: "bug", name: "bug", count: 1 },
       { value: "feature", name: "feature", count: 1 },
       { value: facets.NO_VALUE, name: "No type", count: 1 },
     ]);
-    expect(facets.facetOptions(ROWS, fields, choice, field("state"))).toEqual([
+    expect(facets.tabCounts(ROWS, narrowing, choice, tabs)).toEqual([
       { value: "open", name: "Open", count: 1 },
       { value: "closed", name: "Closed", count: 1 },
     ]);
-    expect(facets.facetOptions(ROWS, fields, {}, field("priority")).map((o) => [o.name, o.count])).toEqual([
+    expect(facets.facetOptions(ROWS, narrowing, { state: ["open"] }, field("assignee")).map((o) => [o.name, o.count])).toEqual([
+      ["zax", 2],
+      ["kim", 1],
+      ["No one", 1],
+    ]);
+    expect(facets.facetOptions(ROWS, narrowing, {}, field("priority")).map((o) => [o.name, o.count])).toEqual([
       ["High", 2],
       ["Low", 1],
       ["No priority", 1],
@@ -102,6 +117,22 @@ describe("the Issues page's filters", () => {
     expect(facets.paramValues(field("state"), [])).toEqual([facets.ANY_VALUE]);
     expect(facets.chosenValues(new URLSearchParams(`state=${facets.ANY_VALUE}`), field("state"))).toEqual([]);
     expect(facets.chosenValues(new URLSearchParams("label=ui&label=dashboard"), field("label"))).toEqual(["ui", "dashboard"]);
+  });
+});
+
+describe("the Open and Closed tabs", () => {
+  test("each tab counts its rows under the other filters, 0 included, whichever tab is open", () => {
+    const counts = (choice: Record<string, string[]>) => facets.tabCounts(ROWS, narrowing, choice, tabs).map((t) => [t.name, t.count]);
+    expect(counts({ state: ["open"] })).toEqual([["Open", 3], ["Closed", 1]]);
+    expect(counts({ state: ["closed"], author: ["octocat"] })).toEqual([["Open", 1], ["Closed", 1]]);
+    expect(counts({ state: ["open"], priority: ["high"] })).toEqual([["Open", 2], ["Closed", 0]]);
+  });
+
+  test("the address's state key opens its tab; none, any or an unknown one opens Open", () => {
+    const opened = (query: string) => facets.chosenTab(new URLSearchParams(query), tabs);
+    expect(opened("state=closed&label=ui")).toBe("closed");
+    expect(opened("state=open")).toBe("open");
+    for (const query of ["", `state=${facets.ANY_VALUE}`, "state=gone"]) expect(opened(query)).toBe("open");
   });
 });
 
@@ -150,7 +181,13 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["state", "milestone", "type", "label", "assignee", "priority"]);
+    expect(Object.keys(loaded.menus)).toEqual(["author", "milestone", "type", "label", "assignee", "priority"]);
+    expect(loaded.tabs).toEqual([
+      { text: "Open 3", checked: "true", bold: true, outlined: true },
+      { text: "Closed 1", checked: "false", bold: false, outlined: false },
+    ]);
+    expect(loaded.chips).toEqual([]);
+    expect(loaded.clearFilters).toBe(false);
     expect(loaded.headers.find((h) => h.text === "Opened")).toMatchObject({ ariaSort: "descending", button: true });
     expect(loaded.headers.every((h) => h.button)).toBe(true);
   });
@@ -163,9 +200,9 @@ describe("the Issues page in a browser", () => {
     expect(ui).toMatchObject({ role: "menuitemcheckbox", checked: "true", checkShown: true });
     expect(s.menus["label"]!.items.find((i) => i.name === "dashboard")).toMatchObject({ checked: "false", checkShown: false });
     expect(s.menus["label"]!.trigger).toContain("ui");
-    expect(s.chips).toEqual(["State: Open|Remove filter State: Open", "Label: ui|Remove filter Label: ui"]);
+    expect(s.chips).toEqual(["Label: ui|Remove filter Label: ui"]);
     expect(s.clearFilters).toBe(true);
-    expect(s.menus["state"]!.items.find((i) => i.name === "Open")).toMatchObject({ role: "menuitemradio", checked: "true", checkShown: true });
+    expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Closed 0"]);
   });
 
   test("filters combine, and a column header sorts, both kept in the address", () => {
@@ -177,16 +214,40 @@ describe("the Issues page in a browser", () => {
     expect(sorted.headers.find((h) => h.text === "Opened")!.ariaSort).toBe("none");
   });
 
-  test("removing a chip drops that value; Clear filters drops every filter and keeps the repo and sort", () => {
-    expect(step("first chip removed").hash).toBe("#/issues?repo=shop&label=ui&priority=high&sort=title&order=asc&state=%7Eany");
+  test("removing a chip drops that value; Clear filters drops every filter and keeps the repo, tab and sort", () => {
+    expect(step("first chip removed").hash).toBe("#/issues?repo=shop&priority=high&sort=title&order=asc");
     const cleared = step("cleared");
-    expect(cleared.hash).toBe("#/issues?repo=shop&sort=title&order=asc&state=%7Eany");
-    expect(cleared.titles).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
+    expect(cleared.hash).toBe("#/issues?repo=shop&sort=title&order=asc");
+    expect(cleared.titles).toEqual(["Alpha", "Bravo", "Delta"]);
     expect(cleared.chips).toEqual([]);
   });
 
+  test("Author and Assignee combine, each with a chip and its place in the address, and the tab counts follow them", () => {
+    const author = step("author octocat");
+    expect(author.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat");
+    expect(author.titles).toEqual(["Bravo"]);
+    expect(author.tabs.map((t) => t.text)).toEqual(["Open 1", "Closed 1"]);
+    const both = step("assignee No one");
+    expect(both.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone");
+    expect(both.chips).toEqual(["Author: octocat|Remove filter Author: octocat", "Assignee: No one|Remove filter Assignee: No one"]);
+    expect(both.tabs.map((t) => t.text)).toEqual(["Open 1", "Closed 0"]);
+  });
+
+  test("a tab keeps the filters and is in the address; Open, the default, is the address without one", () => {
+    const closed = step("Closed tab");
+    expect(closed.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=closed");
+    expect(closed.tabs.map((t) => [t.checked, t.bold, t.outlined])).toEqual([["false", false, false], ["true", true, true]]);
+    expect(closed.titles).toEqual([]);
+    expect(step("Open tab").hash).toBe(step("assignee No one").hash);
+    expect(step("Open tab").titles).toEqual(["Bravo"]);
+  });
+
+  test("only a row with sub-issues shows them, closed of total in digits, in words and as a bar", () => {
+    expect(step("loaded").subIssues).toEqual([{ digits: "3/7", words: "3 of 7 sub-issues closed", now: "3", max: "7" }]);
+  });
+
   test("a reload of a copied link restores the same filters and sort", async () => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), step("sorted by title").hash], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), step("sorted by title").hash, "loaded"], { stdout: "pipe", stderr: "pipe" });
     const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     expect(code).toBe(0);
     const reloaded = (JSON.parse(out) as IssueListView[])[0]!;
@@ -196,13 +257,13 @@ describe("the Issues page in a browser", () => {
   });
 
   test("filters that leave no row show an empty state naming them, with a way to clear them", async () => {
-    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), "#/issues?state=closed&priority=low"], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(ROWS), "#/issues?state=closed&priority=low", "loaded"], { stdout: "pipe", stderr: "pipe" });
     const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     expect(code).toBe(0);
     const empty = (JSON.parse(out) as IssueListView[])[0]!;
     expect(empty.titles).toEqual([]);
-    expect(empty.empty).toBe("No issues match these filters");
-    expect(empty.emptyDescription).toBe("Filters in force: State: Closed, Priority: Low.");
+    expect(empty.empty).toBe("No closed issues match these filters");
+    expect(empty.emptyDescription).toBe("Filters in force: Priority: Low.");
     expect(empty.emptyActions).toEqual(["Clear filters"]);
   });
 });

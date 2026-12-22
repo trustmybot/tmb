@@ -36,7 +36,7 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder }: { list
             <FilterMenu
               key={f.key}
               field={f}
-              options={facetOptions(rows, list.fields, list.choice, f)}
+              options={facetOptions(rows, list.narrowing, list.choice, f)}
               chosen={list.choice[f.key] ?? []}
               onChange={(values) => list.setValues(f, values)}
             />

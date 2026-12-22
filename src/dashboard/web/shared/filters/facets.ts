@@ -35,6 +35,11 @@ export interface NumberField {
   number: (row: Row) => number | null;
 }
 
+/** One field a list's tabs choose by: always exactly one of `order`, whose first is the tab an address that names none opens. */
+export interface TabField extends FilterField {
+  order: readonly [string, ...string[]];
+}
+
 export type ListField = FilterField | NumberField;
 
 export const isNumberField = (field: ListField): field is NumberField => 'kind' in field;
@@ -82,6 +87,18 @@ export function chosenValues(params: URLSearchParams, field: ListField): string[
   const named = params.getAll(field.key).filter((v) => v !== '');
   if (named.includes(ANY_VALUE)) return [];
   return named.length > 0 ? [...new Set(named)] : [...(field.defaults ?? [])];
+}
+
+/** The tab the address opens: the first one when it names none of them. */
+export function chosenTab(params: URLSearchParams, tabs: TabField): string {
+  const named = params.getAll(tabs.key);
+  return tabs.order.find((v) => named.includes(v)) ?? tabs.order[0];
+}
+
+/** Each tab with how many rows it holds under every filter in force. */
+export function tabCounts(rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, tabs: TabField): FacetOption[] {
+  const filtered = applyFilters(rows, fields, choice, tabs.key);
+  return tabs.order.map((value) => ({ value, name: valueName(tabs, value), count: filtered.filter((row) => tabs.values(row).includes(value)).length }));
 }
 
 export const readChoice = (params: URLSearchParams, fields: readonly ListField[]): FilterChoice =>
