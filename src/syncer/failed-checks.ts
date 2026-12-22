@@ -55,7 +55,7 @@ export async function refreshFailedChecks(options: {
   queue = [...queue.filter((target) => priority.has(target.id)), ...queue.filter((target) => !priority.has(target.id))];
   const wait = rows.flatMap((entry) => entry.waitUntil === null ? [] : [entry.waitUntil]).sort().at(-1) ?? null;
   if (wait !== null && Date.parse(wait) > now().getTime()) {
-    store.mirror.putSyncRow({ ...row, resume: JSON.stringify(queue), waitUntil: wait });
+    store.mirror.putSyncRow({ ...row, resume: JSON.stringify(queue) });
     return;
   }
 

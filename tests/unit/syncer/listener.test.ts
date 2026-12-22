@@ -277,7 +277,7 @@ describe("runListener", () => {
 
     child.on.status("Listening for events on pull request #2");
     await until(() => listener.logs.some((line) => line.includes("asked, open")), "the ask once attached");
-    expect(listener.asks.asked.map((request) => request.path)).toEqual(["repos/trustmybot/tmb/pulls/2", "graphql"]);
+    expect(listener.asks.asked.map((request) => request.path)).toEqual(["repos/trustmybot/tmb/pulls/2", "graphql", "repos/trustmybot/tmb/pulls/2/commits?per_page=100&page=1"]);
     expect(withStore((store) => store.mirror.pullRequestAt(PR(2)))).toMatchObject({ remote_id: "P2", state: "open", checks: "pending" });
     expect(withStore((store) => store.getFeature(featureId)!.state)).toBe("pr_open");
 

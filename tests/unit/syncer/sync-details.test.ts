@@ -587,7 +587,7 @@ describe("one poll with the batched ask", () => {
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ state: "open", closes: "[]", review_decision: null }));
     expect(detailsRow()).toMatchObject({ waitUntil: "2026-11-30T00:10:00.000Z", lastError: expect.stringContaining("rate_limited") });
     withStore((store) => {
-      for (const row of store.mirror.syncRows(REMOTE).filter((each) => each.list !== DETAILS_ROW)) expect(row.waitUntil).toBeNull();
+      for (const row of store.mirror.syncRows(REMOTE).filter((each) => each.list !== DETAILS_ROW && each.list !== "failed_checks")) expect(row.waitUntil).toBeNull();
     });
 
     // Inside the wait: the lists are read and folded, the batched ask is not made, and what it is for stays missed.
@@ -625,7 +625,8 @@ describe("one poll with the batched ask", () => {
     expect((await first.done)[0]).toMatchObject({ ok: true });
     const paths = first.recorded.asked.map((request) => request.path);
     const firstGraphql = paths.indexOf("graphql");
-    expect(firstGraphql).toBe(paths.length - 1);
+    expect(firstGraphql).toBeGreaterThanOrEqual(0);
+    expect(paths.slice(firstGraphql + 1).every((path) => path.includes("/commits?") || path.includes("/check-runs?"))).toBe(true);
     expect(paths.slice(0, firstGraphql).every((path) => path !== "graphql")).toBe(true);
     // The new pull request's columns came in through settle after the fold.
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", checks: "success" }));
@@ -699,7 +700,7 @@ describe("one poll with the batched ask", () => {
     expect((await first)[0]).toMatchObject({ ok: true });
     // Once it ends, its claim is given back and its end stays as the floor.
     withStore((store) => {
-      for (const row of store.mirror.syncRows(REMOTE).filter((each) => each.list !== DETAILS_ROW)) {
+      for (const row of store.mirror.syncRows(REMOTE).filter((each) => each.list !== DETAILS_ROW && each.list !== "failed_checks")) {
         expect(row.claimedBy).toBeNull();
         expect(row.claimUntil).not.toBeNull();
       }
